@@ -1,0 +1,3634 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-07T11:11:01.338249+00:00",
+  "scope": "Curated traceability index for G0 official API/CLI, file format, competitions, open-source EDA, PCB algorithms and AI system research. Old source snapshots are not copied into this repository; raw full text belongs in ignored local/.",
+  "evidence_rules": [
+    "Separate vendor docs, source code, author claims and local versioned CLI query evidence.",
+    "A public URL or content hash does not grant a redistribution license.",
+    "Abstract-only and bibliographic records do not support unobserved method details or performance claims.",
+    "No benchmark or vendor service result is treated as reproduced unless a matching local run receipt exists."
+  ],
+  "sources": [
+    {
+      "id": "eda-ai-cli",
+      "area": "lceda-official",
+      "title": "官方面向 AI 的客户端 CLI 详细工作流",
+      "url": "https://prodocs.lceda.cn/storage/texts/api/guide/cli-for-ai.md",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:21:21.796527+00:00",
+      "sha256": "78c1fd8e0ec97322ac8c52d86a006a0e882a4e430bf5f793120b7a08db2ebb6c",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-ai-cli.md",
+      "license_or_terms": "官方公开文档，未见开放再分发许可；仅本地研究",
+      "claims": [
+        "官方面向 AI 的客户端 CLI 详细工作流"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "4.1 / 4.4 / 11.3",
+          "short_quote": "Mainland China: lceda-pro；Schematic: 10mil；PCB: mil"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-ai-init",
+      "area": "lceda-official",
+      "title": "官方 AI 向导以 SDK engines 为最低 Node 版本依据",
+      "url": "https://prodocs.lceda.cn/storage/texts/api/guide/how-to-start-for-ai.md",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:14:23.361733+00:00",
+      "sha256": "32951707fd72b361fbc805740b1b916a768431f443a2b7ed142addd1b7b62feb",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-ai-init.md",
+      "license_or_terms": "官方公开文档，未见开放再分发许可；仅本地研究",
+      "claims": [
+        "官方 AI 向导以 SDK engines 为最低 Node 版本依据"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "官方 AI 向导以 SDK engines 为最低 Node 版本依据"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-api-skill-package",
+      "area": "lceda-official",
+      "title": "官方 Skill 的软件包声明、Node 版本及依赖",
+      "url": "https://api.github.com/repos/easyeda/easyeda-api-skill/contents/package.json",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:14:24.364130+00:00",
+      "sha256": "a5048189f0909004d3fe82ca9ad964e97482c0418f2997b98cef43c7ba8253d1",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-api-skill-package.json",
+      "license_or_terms": "按 package.json 原文核实；不将声明扩展为每个文档授权",
+      "claims": [
+        "官方 Skill 的软件包声明、Node 版本及依赖"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "package.json",
+          "short_quote": "version: 1.1.85；server: node scripts/bridge-server.mjs"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-api-skill-readme",
+      "area": "lceda-official",
+      "title": "官方 Skill 的桥接 HTTP API、端口和文档结构",
+      "url": "https://api.github.com/repos/easyeda/easyeda-api-skill/contents/README.md",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:14:23.235845+00:00",
+      "sha256": "173add796c8a7638f8d639b5ff156b5bdfe31152a7df5683298233c7ac2fcd9d",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-api-skill-readme.json",
+      "license_or_terms": "未确认，GitHub 仓库元数据 license=null；不再分发其源码",
+      "claims": [
+        "官方 Skill 的桥接 HTTP API、端口和文档结构"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "官方 Skill 的桥接 HTTP API、端口和文档结构"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-api-skill-server",
+      "area": "lceda-official",
+      "title": "真实桥接服务实现，用于研究连接与错误边界",
+      "url": "https://api.github.com/repos/easyeda/easyeda-api-skill/contents/scripts/bridge-server.mjs",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:14:55.304760+00:00",
+      "sha256": "4957809c55571845b14fb8484fb8943d38c1150f72e200a37b509e4b06befb4d",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-api-skill-server.json",
+      "license_or_terms": "未核实独立授权；快照仅本地研究",
+      "claims": [
+        "真实桥接服务实现，用于研究连接与错误边界"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "LISTEN_HOST 和路由",
+          "short_quote": "127.0.0.1；GET /health；GET /eda-windows；POST /execute"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-gateway-manifest",
+      "area": "lceda-official",
+      "title": "网关 1.0.9 / eda ~3.2.0 / Run API Gateway",
+      "url": "https://api.github.com/repos/easyeda/eext-run-api-gateway/contents/extension.json",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:14:22.623914+00:00",
+      "sha256": "a6aa744626ac54da40d21f0d3493333ed3b9130f7fd6aaabee9954111418790b",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-gateway-manifest.json",
+      "license_or_terms": "Apache-2.0",
+      "claims": [
+        "网关 1.0.9 / eda ~3.2.0 / Run API Gateway"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "extension.json",
+          "short_quote": "version: 1.0.9；engines.eda: ~3.2.0；license: Apache-2.0"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-gateway-readme",
+      "area": "lceda-official",
+      "title": "官方网关真实存在，说明扩展安装与自动连接流程",
+      "url": "https://api.github.com/repos/easyeda/eext-run-api-gateway/contents/README.md",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:14:22.544498+00:00",
+      "sha256": "29891daeb6a8dc36d393d2aa3b9014ab5578a3fc4ac8a8eb52f9b9f829eec9f0",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-gateway-readme.json",
+      "license_or_terms": "Apache-2.0（仓库声明）",
+      "claims": [
+        "官方网关真实存在，说明扩展安装与自动连接流程"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "官方网关真实存在，说明扩展安装与自动连接流程"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-gateway-source",
+      "area": "lceda-official",
+      "title": "网关真实协议实现，用于研究待调用边界",
+      "url": "https://api.github.com/repos/easyeda/eext-run-api-gateway/contents/src/index.ts",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:14:23.026666+00:00",
+      "sha256": "e436279587a53b0368e7f76f9512a5cc20155118cbd8ee95f2c9176ddbd631f5",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-gateway-source.json",
+      "license_or_terms": "Apache-2.0（仓库声明）",
+      "claims": [
+        "网关真实协议实现，用于研究待调用边界"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "网关真实协议实现，用于研究待调用边界"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-auto-routing-api",
+      "area": "lceda-official",
+      "title": "PCB_Document.autoRouting() method | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_document.autorouting.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:15:58.546081+00:00",
+      "sha256": "a793d1833f731bfb7f80d1924ed40cc6146d8340d34910d319ee349b8b149fbe",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-auto-routing-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "原生自动布线方法及其返回值"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "备注",
+          "short_quote": "固定的 900 秒；停用层会被静默忽略"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-cli",
+      "area": "lceda-official",
+      "title": "命令行客户端 | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/guide/cli.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:21:21.440816+00:00",
+      "sha256": "bdcf0565164caeda523e82d9f96fb4fb655ad70655ea676bb271f445df183b8e",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-cli.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "客户端 V4.1.60+ 内置 CLI 与 MCP，区别于网页版扩展桥接"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "获取客户端 / 返回值结构 / 坐标系与单位",
+          "short_quote": "版本 V4.1.60 及以上；PCB 单位为 mil"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-command-group-api",
+      "area": "lceda-official",
+      "title": "PCB_Document.beginCommandGroup() method | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_document.begincommandgroup.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:15:58.358284+00:00",
+      "sha256": "557b254937d64af6668dda3c38dbb004239b82dd3b487355ce1c588a4b9bb4bf",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-command-group-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "命令组的版本与回滚边界"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "命令组的版本与回滚边界"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-comparison-api",
+      "area": "lceda-official",
+      "title": "SYS_Tool class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.sys_tool.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:12.125106+00:00",
+      "sha256": "f503ce933388646843e05fecefd414117aeca2a807203daa6a2390fe3ebaa28a",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-comparison-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "网表、PCB 和原理图对比"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "网表、PCB 和原理图对比"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-component-api",
+      "area": "lceda-official",
+      "title": "PCB_PrimitiveComponent class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_primitivecomponent.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.787520+00:00",
+      "sha256": "65e6514611b320d6018e5e3e5b4e5b61bd021b8f0bb99c46c0d158834c1d8d61",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-component-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "元件与其焊盘的图元查询及修改"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "元件与其焊盘的图元查询及修改"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-design-rule",
+      "area": "lceda-official",
+      "title": "设计规则 | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/pcb/design-design-rule/",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.545276+00:00",
+      "sha256": "be1630422d4a8c90a45e2a42d7592055daa2dff476bbb42a4fd8ac6cb156b8a0",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-design-rule.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "PCB 规则配置与规则优先级"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "PCB 规则配置与规则优先级"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-document-api",
+      "area": "lceda-official",
+      "title": "PCB_Document class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_document.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:15:58.282776+00:00",
+      "sha256": "f1cd881ddca37f75be2d6ad9aadf4538fc02ee64b63e9bef73d2f3891bc71160",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-document-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "PCB_Document 包含自动布局布线、导入变更、飞线及命令组"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "PCB_Document 包含自动布局布线、导入变更、飞线及命令组"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-drc-api",
+      "area": "lceda-official",
+      "title": "PCB_Drc class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_drc.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.939311+00:00",
+      "sha256": "24a62b5ae4361bd89acfb8d3b814037bc6c853a6cd0fc67a9952cedaf3ee0dd4",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-drc-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "规则组、差分对和 DRC API"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "规则组、差分对和 DRC API"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-drc-detailed",
+      "area": "lceda-official",
+      "title": "PCB_Drc.checkDetailed() method | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_drc.checkdetailed.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:12.089304+00:00",
+      "sha256": "7c3af92244b8d49c3cd58f64a80a2266f7b74b56aed0cb8abf650fddf0634cb2",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-drc-detailed.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "checkDetailed 的真实返回签名"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "签名与备注",
+          "short_quote": "Promise<IPCB_DrcResult>；ADD since EDA v4.1.93；INCOMPLETE_RESULT"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-drc-result",
+      "area": "lceda-official",
+      "title": "IPCB_DrcResult interface | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.ipcb_drcresult.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:12.117594+00:00",
+      "sha256": "d7c204eec57ee7e227c4d5c8a389adea2020c1ca2e9d75a64e2d978816f06b83",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-drc-result.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "DRC 返回状态、时间和明细"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "属性表",
+          "short_quote": "failedItems；state；totalCount；violations；checkedAt"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-format",
+      "area": "lceda-official",
+      "title": "嘉立创EDA文件格式 | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/format/index/",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.652179+00:00",
+      "sha256": "bc48b60f4aa245c67984ebaa8c7d97d4c04d73e6ec32e25e3ea6c1748747fb91",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-format.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "Pro 文件格式版本与最终一致性语义"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "Pro 文件格式版本与最终一致性语义"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-gerber",
+      "area": "lceda-official",
+      "title": "导出PCB生产文件Gerber | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/pcb/export-pcb-fabrication-file-gerber/",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.792524+00:00",
+      "sha256": "570f105dbfe801610d0cb511d5c004874a8ce814076925f3d3ae2382d5fff3a7",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-gerber.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "制板 Gerber 导出与检查"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "制板 Gerber 导出与检查"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-import-changes",
+      "area": "lceda-official",
+      "title": "从原理图导入变更 | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/pcb/design-import-changes-from-schematic/",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.505612+00:00",
+      "sha256": "532e56b03eda3ec0360ff48168b0d8548fe70a61bb0b825155948a75fd1f3777",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-import-changes.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "从原理图导入更改与匹配"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "注意",
+          "short_quote": "PCB导入变更后，有些变更你将无法撤销"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-import-changes-api",
+      "area": "lceda-official",
+      "title": "PCB_Document.importChanges() method | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_document.importchanges.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:15:58.374287+00:00",
+      "sha256": "9480272c734c0f5a7dcbc14c2624a75dcf22dfb34d5a027d74b62c719b4ca31d",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-import-changes-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "从原理图导入变更的真实签名"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "签名与备注",
+          "short_quote": "importChanges(uuid?: string): Promise<boolean>；备注另提 force"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-invoke",
+      "area": "lceda-official",
+      "title": "调用扩展 API | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/guide/invoke-apis.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:21:21.415966+00:00",
+      "sha256": "14ef41ad747145a3bc2e54bddd4c8009bc7ad45e534ef477d191db12e6ed08b3",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-invoke.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "eda 命名空间及扩展 API 的调用规则"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "eda 命名空间及扩展 API 的调用规则"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-layer-api",
+      "area": "lceda-official",
+      "title": "PCB_Layer class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_layer.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.686179+00:00",
+      "sha256": "33a860a6c575937724a0a5a5e9ef5b73f8057bb317d98b9bf1ecfa1c730054d8",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-layer-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "层数、图层和物理叠层 API"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "层数、图层和物理叠层 API"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-layer-manager",
+      "area": "lceda-official",
+      "title": "图层管理器 | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/pcb/tools-layer-manager/",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.459017+00:00",
+      "sha256": "a8b68882d8806126acb7e20ab704c2778ea49a63bb430623d90a5a06c93db2a2",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-layer-manager.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "图层管理与内层配置"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "物理堆叠",
+          "short_quote": "目前该参数只做记录；该物理堆叠设置不影响导出Gerber"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-line-api",
+      "area": "lceda-official",
+      "title": "PCB_PrimitiveLine class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_primitiveline.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.840076+00:00",
+      "sha256": "bb896e948122b84135bdd724c3101108694f36b9be0842009630ebcfb80ad331",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-line-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "具备网络和层标识的导线图元"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "具备网络和层标识的导线图元"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-line-create",
+      "area": "lceda-official",
+      "title": "PCB_PrimitiveLine.create() method | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_primitiveline.create.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:21:21.335800+00:00",
+      "sha256": "f259e06a25bef9d21406b2836260319510bb61e7df6b2e7aba57dd270f7a0208",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-line-create.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "导线创建详细签名、mil 示例及原生分割语义"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "导线创建详细签名、mil 示例及原生分割语义"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-manufacture-api",
+      "area": "lceda-official",
+      "title": "PCB_ManufactureData class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_manufacturedata.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.974140+00:00",
+      "sha256": "d81091fd5d22b5c78e74670afdef7fd9f20bfc0782de7c071776e03c29708ed9",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-manufacture-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "Gerber、BOM、坐标及 DSN 导出"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "Gerber、BOM、坐标及 DSN 导出"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-net-api",
+      "area": "lceda-official",
+      "title": "PCB_Net class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_net.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.733692+00:00",
+      "sha256": "8d13b085170c5eddc42fa5dd4727b718d37f623eebab4c16e9317bf2ac4b1627",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-net-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "网络和 PCB 网表 API"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "网络和 PCB 网表 API"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-ratlines-api",
+      "area": "lceda-official",
+      "title": "PCB_Document.getRatlines() method | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_document.getratlines.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:15:58.358284+00:00",
+      "sha256": "f04c0f9a0e548ec19ee2227dd9e36737fec4d66845f6254c34d8ba3c50e0c657",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-ratlines-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "分页读取未完成连接的飞线"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "分页读取未完成连接的飞线"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-sch-netlist-api",
+      "area": "lceda-official",
+      "title": "SCH_Netlist class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.sch_netlist.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:12.079304+00:00",
+      "sha256": "fba1795c2233ae608ba130421dbbc9f775147a5316d80ca703d449b265c59dd4",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-sch-netlist-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "原理图网表读取与修改"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "原理图网表读取与修改"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-schematic-to-pcb",
+      "area": "lceda-official",
+      "title": "更新PCB/转换原理图到PCB | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/schematic/design-update-convert-schematic-to-pcb/",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.491108+00:00",
+      "sha256": "1f6adf766691624c98823fbf1a29a333e7f8fd125d19b8b803218fbcfa0c0e1c",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-schematic-to-pcb.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "原理图更新及转换 PCB 的原生操作"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "原理图更新及转换 PCB 的原生操作"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-source-pcb",
+      "area": "lceda-official",
+      "title": "DMT_SourcePcb class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.dmt_sourcepcb.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:12.220343+00:00",
+      "sha256": "4b9c262c7e737c7ca3a04de5c8ac73e7dc5fa55c9061b0135f9bf3c3ac6ee807",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-source-pcb.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "源数据 PCB API 当前明确为 NOT_IMPLEMENTED"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "类备注",
+          "short_quote": "当前为占位实现；所有方法均返回 NOT_IMPLEMENTED"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-start",
+      "area": "lceda-official",
+      "title": "如何开始 | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/guide/how-to-start.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.390943+00:00",
+      "sha256": "b1b7173d29c4720d83b70a9cfeba8c9beffbb30b4d0c22594497032e8ea78e44",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-start.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "扩展运行范围、SDK、导入位置与开发环境"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "扩展运行范围、SDK、导入位置与开发环境"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-start-auto-routing-api",
+      "area": "lceda-official",
+      "title": "PCB_Document.startAutoRouting() method | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_document.startautorouting.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:15:58.358284+00:00",
+      "sha256": "c4798347761740c7eba4e45e282371e01114d1f6ae185ebebc0ba1e54f806ede",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-start-auto-routing-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "自动布线作业模型及版本要求"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "备注",
+          "short_quote": "ADD since EDA v4.1.79"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-tool-api",
+      "area": "lceda-official",
+      "title": "PCB_Tool class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_tool.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:12.329118+00:00",
+      "sha256": "b4fd64e7b72b0555cef0f7331787e7fe98fa3671137842528f557f78d921c851",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-tool-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "PCB_Tool 页面目前没有已公开方法列表"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "PCB_Tool 页面目前没有已公开方法列表"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-types",
+      "area": "lceda-official",
+      "title": "pro-api-types | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/guide/ancillary-projects/pro-api-types.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.454020+00:00",
+      "sha256": "e04fb938d7e63884f2495a06faaf0edaa466e1518f0dd7605d3f414a07e102a8",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-types.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "官方 TypeScript 类型包与 Apache-2.0 许可"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "官方 TypeScript 类型包与 Apache-2.0 许可"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-ui-drc",
+      "area": "lceda-official",
+      "title": "检查DRC | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/pcb/design-check-drc/",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.705981+00:00",
+      "sha256": "d72cdf9cfab8b5118dd82e724f59e8a9cb954d3053a3ee3396497b547c622be1",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-ui-drc.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "原生 DRC 检查流程"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "原生 DRC 检查流程"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-via-api",
+      "area": "lceda-official",
+      "title": "PCB_PrimitiveVia class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_primitivevia.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:11.907640+00:00",
+      "sha256": "7ef4b3b6b467fcf17bea0a5da91a98f98cfdfd2c6feb3e2ec3ead106723e10bf",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-via-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "具备网络、孔径、盘径和类型的过孔"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "具备网络、孔径、盘径和类型的过孔"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-via-create",
+      "area": "lceda-official",
+      "title": "PCB_PrimitiveVia.create() method | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_primitivevia.create.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:21:21.359976+00:00",
+      "sha256": "4c9964efe08581da252e3fc00be91dbf1b0df792bf51b3ae913c8eafdcab1a2c",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-via-create.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "过孔创建详细签名及 mil 尺寸示例"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "过孔创建详细签名及 mil 尺寸示例"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-pro-websocket-api",
+      "area": "lceda-official",
+      "title": "SYS_WebSocket class | 嘉立创EDA专业版用户指南",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.sys_websocket.html",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:12.177208+00:00",
+      "sha256": "1171e0b3776c522dd64c9a879d89c0f965e81268d11a4c38a8834713c6bb0d1e",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-pro-websocket-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "扩展通过 WebSocket 与外部服务交互"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "扩展通过 WebSocket 与外部服务交互"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-sdk-license",
+      "area": "lceda-official",
+      "title": "SDK 授权原文",
+      "url": "https://api.github.com/repos/easyeda/easyeda-api-sdk/contents/LICENSE",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:14:22.813097+00:00",
+      "sha256": "1bb9dc816566895925b1300985def346963a91e992e21581aa97ee1b2c289a56",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-sdk-license.json",
+      "license_or_terms": "Apache-2.0",
+      "claims": [
+        "SDK 授权原文"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "SDK 授权原文"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-sdk-package",
+      "area": "lceda-official",
+      "title": "SDK package 1.6.31 / Node >=20.17.0 / Apache-2.0 / types ^0.4.29",
+      "url": "https://api.github.com/repos/easyeda/easyeda-api-sdk/contents/package.json",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:14:22.838230+00:00",
+      "sha256": "319959f1855407fd3cca017bde4cd261f6bd9932c75e3a0ba5a2e9ddc79ed635",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-sdk-package.json",
+      "license_or_terms": "Apache-2.0",
+      "claims": [
+        "SDK package 1.6.31 / Node >=20.17.0 / Apache-2.0 / types ^0.4.29"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "package.json",
+          "short_quote": "version: 1.6.31；engines.node: >=20.17.0"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-std-api",
+      "area": "lceda-official",
+      "title": "如何使用API | 嘉立创EDA标准版用户指南",
+      "url": "https://docs.lceda.cn/cn/API/1-How-to-Use-API/",
+      "version_or_revision": "嘉立创 EDA 官方文档（产品行为与 API 的一手资料）",
+      "retrieved_at": "2026-11-21T08:11:12.437642+00:00",
+      "sha256": "f4298796ba01f31bccee67b6cd76fda18b4118160ec7b247452f8f0ab5e1a881",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-std-api.html",
+      "license_or_terms": "公开访问不等于开放许可；文档版权归原作者，仅作本项目研究证据，未据此授予再分发许可。",
+      "claims": [
+        "标准版 API 入口，与 Pro 并非同一 API"
+      ],
+      "limitations": [
+        "已读取官方网页，未在用户安装的 EDA 中运行验证；BETA 接口应以运行时能力探测和当前类型版本为准。"
+      ],
+      "evidence": [
+        {
+          "locator": "正文或方法表，完整文本见 text_path（如有）",
+          "paraphrase": "标准版 API 入口，与 Pro 并非同一 API"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-types-npm",
+      "area": "lceda-official",
+      "title": "npm latest 类型包版本0.4.30及完整性元数据",
+      "url": "https://registry.npmjs.org/@jlceda/pro-api-types/latest",
+      "version_or_revision": "官方 easyeda GitHub 仓库 / 官方文档 / npm 官方命名空间公开数据",
+      "retrieved_at": "2026-11-21T08:14:23.833023+00:00",
+      "sha256": "db4b17e3ef5cb94fe7be2a56db2f7709ffc5048f1aa7e5345f4d2ac1eb93fe3c",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-types-npm.json",
+      "license_or_terms": "Apache-2.0（package license 声明）",
+      "claims": [
+        "npm latest 类型包版本0.4.30及完整性元数据"
+      ],
+      "limitations": [
+        "已核实公开文本和版本声明；未安装官方网关、未运行桥接、未验证用户客户端兼容。"
+      ],
+      "evidence": [
+        {
+          "locator": "version 与 license",
+          "short_quote": "0.4.30；Apache-2.0"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-types-package",
+      "area": "lceda-official",
+      "title": "官方 @jlceda/pro-api-types 0.4.30 npm 发布包",
+      "url": "https://registry.npmjs.org/@jlceda/pro-api-types/-/pro-api-types-0.4.30.tgz",
+      "version_or_revision": "官方 @jlceda npm 命名空间的版本固定包",
+      "retrieved_at": "2026-11-21T08:16:32.505724+00:00",
+      "sha256": "28f9b903ed9e1a10c096ff6e4ca0be524f916708b15c2dbb22f6a605fcb0ce3e",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-types-package-0.4.30.tgz",
+      "license_or_terms": "Apache-2.0（npm package license 声明；快照仅本地研究）",
+      "claims": [
+        "固定类型包核验 importChanges 的 force 参数、自动布线与 DRC 签名"
+      ],
+      "limitations": [
+        "类型声明不等于运行时已实现或用户版本包含；未安装该包，也未调用 EDA。"
+      ],
+      "evidence": [
+        {
+          "locator": "package/index.d.ts",
+          "short_quote": "public importChanges(uuid?: string): Promise<boolean>"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-component-modify",
+      "area": "lceda-official",
+      "title": "嘉立创 EDA 修改元件与重新读取验证",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_primitivecomponent.modify.html",
+      "version_or_revision": "嘉立创 EDA 官方 API 文档",
+      "retrieved_at": "2026-11-21T13:46:43.759013+00:00",
+      "sha256": "2499ca2a45c19c7bf00989e6c3201e95a39961d8a9142e398cf373a759629821",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-component-modify-20261121.html",
+      "license_or_terms": "公开文档版权归原作者；全文仅本地研究，公开保留链接、短引文与原创总结。",
+      "claims": [
+        "元件位置修改返回对象不等于当前画布状态；必须重新get并核对物理焊盘。"
+      ],
+      "limitations": [
+        "BETA接口；本轮固定动作经模拟测试，尚未在用户PCB副本完成原生写入/重开验证。"
+      ],
+      "evidence": [
+        {
+          "locator": "modify 示例步骤4",
+          "short_quote": "modify 返回后需要重新 get()"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-group-commit",
+      "area": "lceda-official",
+      "title": "嘉立创 EDA 提交命令组",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_document.commitcommandgroup.html",
+      "version_or_revision": "嘉立创 EDA 官方 API 文档",
+      "retrieved_at": "2026-11-21T13:46:44.165355+00:00",
+      "sha256": "e42908ff27bc8137571d333d6f449e9a660a6e79830859509bfa0e6542b81891",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-group-commit-20261121.html",
+      "license_or_terms": "公开文档版权归原作者；全文仅本地研究，公开保留链接、短引文与原创总结。",
+      "claims": [
+        "组提交返回boolean；提交后形成一个撤销单元，不表示完成设计验收。"
+      ],
+      "limitations": [
+        "BETA接口；本轮固定动作经模拟测试，尚未在用户PCB副本完成原生写入/重开验证。"
+      ],
+      "evidence": [
+        {
+          "locator": "签名/备注",
+          "short_quote": "commitCommandGroup"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-group-rollback",
+      "area": "lceda-official",
+      "title": "嘉立创 EDA 回滚未提交命令组",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_document.rollbackcommandgroup.html",
+      "version_or_revision": "嘉立创 EDA 官方 API 文档",
+      "retrieved_at": "2026-11-21T13:46:44.514738+00:00",
+      "sha256": "d2b11561887d2531e77a3983ed73c8ccba03b72f701825d170415c1b5a1fa045",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-group-rollback-20261121.html",
+      "license_or_terms": "公开文档版权归原作者；全文仅本地研究，公开保留链接、短引文与原创总结。",
+      "claims": [
+        "仅回滚未提交的组；还需读取结果，不能从请求成功推断已经恢复。"
+      ],
+      "limitations": [
+        "BETA接口；本轮固定动作经模拟测试，尚未在用户PCB副本完成原生写入/重开验证。"
+      ],
+      "evidence": [
+        {
+          "locator": "备注",
+          "short_quote": "按逆序撤销组内已执行的写操作"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-document-source",
+      "area": "lceda-official",
+      "title": "嘉立创 EDA 读取当前文档源码",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.sys_filemanager.getdocumentsource.html",
+      "version_or_revision": "嘉立创 EDA 官方 API 文档",
+      "retrieved_at": "2026-11-21T13:46:44.808752+00:00",
+      "sha256": "f1acb4743544ce7732acd56ae3590ae5b3ff26e29e0a94cbd1a55d3ac732eecc",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-document-source-20261121.html",
+      "license_or_terms": "公开文档版权归原作者；全文仅本地研究，公开保留链接、短引文与原创总结。",
+      "claims": [
+        "可读取source建立快照摘要；undefined必须拒绝。"
+      ],
+      "limitations": [
+        "BETA接口；本轮固定动作经模拟测试，尚未在用户PCB副本完成原生写入/重开验证。"
+      ],
+      "evidence": [
+        {
+          "locator": "返回值",
+          "short_quote": "undefined 表示当前未打开文档或数据获取失败"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-project-import",
+      "area": "lceda-official",
+      "title": "嘉立创 EDA 本地工程导入与格式边界",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.sys_filemanager.importprojectbyprojectfile.html",
+      "version_or_revision": "嘉立创 EDA 官方 API 文档",
+      "retrieved_at": "2026-11-21T13:46:45.145685+00:00",
+      "sha256": "8c934eeda435b1095e0c6a614a804085885a84e3921aebffb961606abee2f573",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-project-import-20261121.html",
+      "license_or_terms": "公开文档版权归原作者；全文仅本地研究，公开保留链接、短引文与原创总结。",
+      "claims": [
+        "epro2归档需导入；离线路径模式仅离线可用，同名项目不覆盖。"
+      ],
+      "limitations": [
+        "BETA接口；本轮固定动作经模拟测试，尚未在用户PCB副本完成原生写入/重开验证。"
+      ],
+      "evidence": [
+        {
+          "locator": "saveTo 参数说明",
+          "short_quote": "Offline Client Local Path 仅离线客户端可用"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-netlist-export",
+      "area": "lceda-official",
+      "title": "嘉立创 EDA PCB原生网表导出",
+      "url": "https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_manufacturedata.getnetlistfile.html",
+      "version_or_revision": "嘉立创 EDA 官方 API 文档",
+      "retrieved_at": "2026-11-21T13:46:45.524948+00:00",
+      "sha256": "9630f9e4eab8c3b0586a1de0200024b71105df6864fa1c0c2acd1e85f78aefa9",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-netlist-export-20261121.html",
+      "license_or_terms": "公开文档版权归原作者；全文仅本地研究，公开保留链接、短引文与原创总结。",
+      "claims": [
+        "getNetlistFile可返回undefined；取得文件不证明与原理图网络一致。"
+      ],
+      "limitations": [
+        "BETA接口；本轮固定动作经模拟测试，尚未在用户PCB副本完成原生写入/重开验证。"
+      ],
+      "evidence": [
+        {
+          "locator": "签名/返回值",
+          "short_quote": "网表文件数据"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-kicad-to-easyeda-eprj3-converter",
+      "area": "lceda-official",
+      "title": "EasyEDA Pro EPRJ3 local project converter from KiCad, fixed source commit",
+      "url": "https://github.com/easyeda/kicad-to-easyeda-eprj3/tree/c9ee416a8cf52bae403d70e8fabe6d6b08e52ddd",
+      "version_or_revision": "EasyEDA GitHub organization repository, pinned commit c9ee416a8cf52bae403d70e8fabe6d6b08e52ddd; repository documentation and source code, not a runtime certification",
+      "retrieved_at": "2026-12-02T17:04:59+00:00",
+      "sha256": "20078748b95de797a6e1d50eb1a2a925fbbcd90c3b09d9b81a694a0ae7c9973b",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/kicad-to-easyeda-eprj3-c9ee416-2026-12-03-v2/source-manifest.json",
+      "license_or_terms": "Repository Apache-2.0; vendored scripts/lib/eprj3.js and scripts/lib/utils.js are identified by the repository as MIT-licensed and their license text is archived. Snapshot stores selected source/document files only; no example PCB/SCH or bundled example library is included.",
+      "claims": [
+        "README documents conversion of KiCad project files into a local EPRJ3 folder containing a project index, schematic documents and PCB documents, which it says can be opened by EasyEDA Pro.",
+        "The converter embeds schematic SYMBOL/DEVICE records and PCB FOOTPRINT/DEVICE records, then creates PCB PAD_NET records keyed by component, pad number and generated physical pad identity.",
+        "The package metadata identifies version 1.0.9, Node.js >=18 and no npm dependencies.",
+        "A schematic instance FootprintName UUID is empty and PCB-generated Device/Footprint UUIDs are independent, so source claims do not establish cross-document native library identity."
+      ],
+      "limitations": [
+        "Static source review only. Converter code was not run, no EPRJ3 output was generated, and no project was opened in Pro 4.1.100.",
+        "Converting a KiCad PCB carries reference placements, copper routes, vias and zones into the output. Those reference geometries must not enter the blind placement optimizer.",
+        "A schematic-only conversion could avoid writing reference PCB geometry, but blank target PCB creation and Pro-side footprint/device resolution remain unverified.",
+        "The README calls conversion best-effort and explicitly excludes 3D models, full net-class semantics, SPICE models and custom rules; unsupported elements may be skipped with warnings.",
+        "The converter derives inner copper layers and adjusts a template stackup to match total board thickness, but does not import physical dielectric material and thickness for each layer.",
+        "The converter adjusts a template stackup to match total KiCad board thickness but does not import physical dielectric material/thickness data per layer."
+      ],
+      "evidence": [
+        {
+          "locator": "README.md, project conversion features and browser/local workflow",
+          "short_quote": "generates a complete eprj3 folder project"
+        },
+        {
+          "locator": "scripts/lib/schematic-convert.js, ensureSymbolDoc and schematic COMPONENT emission",
+          "short_quote": "FootprintName uuid may be empty because the schematic is not bound to a specific PCB footprint document yet"
+        },
+        {
+          "locator": "scripts/lib/pcb-convert.js, ensureFootprintDoc and convertFootprint",
+          "short_quote": "Library docs carry no instance nets — nets are wired per placement via PAD_NET"
+        },
+        {
+          "locator": "README.md, Conversion Coverage (best-effort)",
+          "short_quote": "Not migrated: 3D models, net classes, SPICE models, custom rules"
+        },
+        {
+          "locator": "package.json; LICENSE; build/licenses/easyeda-eprj3-skill-LICENSE.txt",
+          "short_quote": "version 1.0.9; Apache-2.0 repository license; MIT vendored core license"
+        },
+        {
+          "locator": "repository source-manifest.json",
+          "short_quote": "21 selected files with byte lengths and SHA-256 hashes; example CAD data excluded"
+        },
+        {
+          "locator": "research/eda/snapshots/eda-ai-cli.md:268-271",
+          "short_quote": "easyeda-pro open --path supports .eprj/.eprj2/.eprj3/.elib"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-ai-cli-guide-2026-12-06",
+      "area": "lceda-official",
+      "title": "官方 AI 客户端 CLI 指南（2026-12-06 快照）",
+      "url": "https://prodocs.lceda.cn/docs/cli-for-ai.md",
+      "version_or_revision": "嘉立创 EDA Pro 官方 AI CLI 指南，一手产品工作流文档；HTTP 200，Last-Modified 为 2026-12-04T18:03:30Z",
+      "retrieved_at": "2026-12-06T12:48:58.132505+00:00",
+      "sha256": "44ca79d1ea597812cec6d2ec8b2a19c15225d793a6b4a696e26f39d1008e1a83",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-ai-cli-docs-2026-12-06-124857Z-e3d782ef.md",
+      "license_or_terms": "官方公开文档；未见开放再分发许可。完整快照仅本地研究，tracked 文件仅记录原创摘要和定位。",
+      "claims": [
+        "指南明确可能落后于已安装客户端，命令、API 签名和文件字段应以本机 CLI --help 与 doc 命令输出为准。",
+        "指南推荐对本地文件夹工程使用 schematic Source API，并说明写入后数据刷新异步；持久化、画布一致性、工程树和文档页签分别使用不同 readiness barrier。",
+        "Source 类列出了原理图组件、导线、属性、引脚和文档方法；指南称 PCB 与 DMT Source 类目前在 doc api 中没有可调用签名，应先向当前安装客户端查证。",
+        "invoke 的调用超时只停止 CLI 等待，不会中断编辑器中正在运行的代码，迟到结果会被丢弃；提高 timeout 或重试写操作前必须先查状态，避免重复写入。",
+        "文档说明 invoke 须检查外层 ok 与 value 的业务结果；仅外层 ok=true 不是设计成功证据。"
+      ],
+      "limitations": [
+        "本次为在线文档快照与静态阅读，不证明当前用户已安装版本提供每项 Source API，也不证明网页示例的签名和行为与 4.1.126 完全相同。",
+        "该指南描述的 invoke 可访问本机文件及系统接口；设计写操作仍须受项目既有固定 action、安全边界和会话身份规则约束。",
+        "指南中的会话关闭建议不能覆盖本项目保留用户原有会话的规则。"
+      ],
+      "evidence": [
+        {
+          "locator": "lines 1-18, 48-92",
+          "paraphrase": "文档版本可能滞后；推荐本地工程；介绍原理图 Source API、异步刷新与四种不同就绪屏障，并指出 PCB/DMT Source 签名尚未公开。"
+        },
+        {
+          "locator": "lines 94-109, 238-240, 492-501, 923-958, 1756-1768",
+          "paraphrase": "列出写入后的核验规则、invoke 外层/业务结果差别、命令行长度与超时边界、源码持久化及画布一致性等待和超时后的迟到执行语义。"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-cn-pro-download-2026-12-06",
+      "area": "lceda-official",
+      "title": "嘉立创 EDA 国内客户端下载页（2026-12-06 快照）",
+      "url": "https://lceda.cn/page/download",
+      "version_or_revision": "嘉立创 EDA 国内官方客户端下载网页，一手产品发布信息；HTTP 200",
+      "retrieved_at": "2026-12-06T12:48:58.218983+00:00",
+      "sha256": "635df8f39c65608fcc1ff608e895e6182ee7804f422c31f639e699389736cebe",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-cn-download-2026-12-06-124857Z-e3d782ef.html",
+      "license_or_terms": "官方公开网页；未见开放再分发许可。HTML 原件和派生纯文本仅本地研究。",
+      "claims": [
+        "页面在 Windows 10 及以上 x64 专业版下载项列出 lceda-pro-windows-x64-4.1.126.exe。",
+        "页面另列 Windows ARM64、Windows 7 x64、Linux 与 macOS 包；不同平台文件不可混作同一安装包。"
+      ],
+      "limitations": [
+        "下载页会动态变化；快照只证明抓取时页面所列版本和链接文本。",
+        "页面列表本身不证明安装包已下载、签名有效、安装成功或本机客户端已升级；这些事项须另以安装器与本机 CLI 证据核实。"
+      ],
+      "evidence": [
+        {
+          "locator": "提取文本第 42-53 行；原始 HTML 中 Windows x64 下载链接的 data-url",
+          "paraphrase": "嘉立创 EDA Pro Windows 10 及以上 x64 项列出 4.1.126 安装文件。"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "eda-cn-pro-release-record-2026-12-06",
+      "area": "lceda-official",
+      "title": "嘉立创 EDA Pro 4.1.126 更新记录（2026-12-06 快照）",
+      "url": "https://pro.lceda.cn/page/update-record",
+      "version_or_revision": "嘉立创 EDA Pro 国内官方更新记录，一手版本发布信息；HTTP 200",
+      "retrieved_at": "2026-12-06T12:48:58.483613+00:00",
+      "sha256": "764dd65aed8ccaf39835a9dcd889bd64069773d083119768057cc0638fd86575",
+      "snapshot_location": "old PCB ignored snapshot: research/eda/snapshots/eda-cn-pro-update-record-2026-12-06-124857Z-e3d782ef.html",
+      "license_or_terms": "官方公开网页；未见开放再分发许可。HTML 原件和派生纯文本仅本地研究。",
+      "claims": [
+        "官方更新记录将 Pro 4.1.126 的发布日期列为 2026-12-04。",
+        "记录该版修复原理图/PCB 交叉选择同步、PCB 3D 预览及布线行为等问题，并说明撤回若干 3D 预览接口。"
+      ],
+      "limitations": [
+        "更新记录只说明官方发布内容，不证明某台客户端已经安装或其运行时能力；仍需本机版本及 CLI 能力探测。",
+        "发布说明摘要不替代实际工程验证、板级 DRC、CAM 检查或功能测试。"
+      ],
+      "evidence": [
+        {
+          "locator": "提取文本第 210-232 行，版本标题及发布日期、版本变更摘要",
+          "paraphrase": "版本记录列出 V4.1.126、2026.12.04 及该版主要修复和接口撤回事项。"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "algorithm-lee-1961",
+      "area": "pcb-ai-algorithms",
+      "title": "An Algorithm for Path Connections and Its Applications",
+      "url": "https://doi.org/10.1109/tec.1961.5219222",
+      "version_or_revision": "Original IEEE publication metadata through Crossref",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "25b5a2864abdc001bfb43573fa59557bdb0d1ea24e73df4d6a2c9095aac1c412",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/lee-1961-crossref.json",
+      "license_or_terms": "Bibliographic metadata snapshot only. Full text was not retrieved.",
+      "claims": [
+        "Foundational path-connection algorithm reference used for the classical maze-routing lineage."
+      ],
+      "limitations": [
+        "The paper full text was not accessed. No empirical PCB performance claim is based on this record."
+      ],
+      "evidence": [
+        {
+          "locator": "Crossref title and publication record",
+          "paraphrase": "Original publication metadata for Lee's path-connection algorithm."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "algorithm-astar-1968",
+      "area": "pcb-ai-algorithms",
+      "title": "A Formal Basis for the Heuristic Determination of Minimum Cost Paths",
+      "url": "https://doi.org/10.1109/tssc.1968.300136",
+      "version_or_revision": "Original IEEE publication metadata through Crossref",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "407bc22812f8bff2a2c5fe78ce811d6c7c6bec53c3f2299c203fa678adf3bcef",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/astar-1968-crossref.json",
+      "license_or_terms": "Bibliographic metadata snapshot only. Full text was not retrieved.",
+      "claims": [
+        "Foundational A-star search reference."
+      ],
+      "limitations": [
+        "The paper full text was not accessed. A-star's optimality conditions are stated as algorithmic background, not as a PCB result."
+      ],
+      "evidence": [
+        {
+          "locator": "Crossref title and publication record",
+          "paraphrase": "Original publication metadata for heuristic minimum-cost path search."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "algorithm-pathfinder-1995",
+      "area": "pcb-ai-algorithms",
+      "title": "PathFinder: A Negotiation-Based Performance-Driven Router for FPGAs",
+      "url": "https://doi.org/10.1109/fpga.1995.242049",
+      "version_or_revision": "Original ACM/IEEE publication metadata through Crossref",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "29449fe0ff92b2b042080faae96dc66d6db079e27200c0112a9ffbba70cd12ff",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/pathfinder-1995-crossref.json",
+      "license_or_terms": "Bibliographic metadata snapshot only. Full text was not retrieved.",
+      "claims": [
+        "Negotiated congestion reference from FPGA routing, considered as a transferable search pattern only."
+      ],
+      "limitations": [
+        "FPGA routing resources are structured switch graphs and differ materially from free-form PCB geometry."
+      ],
+      "evidence": [
+        {
+          "locator": "Crossref title and publication record",
+          "paraphrase": "Publication title identifies negotiation-based FPGA routing."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "placement-multiconstraint-2024",
+      "area": "pcb-ai-algorithms",
+      "title": "Automatic Multi-Constraint Placement of Printed Circuit Board",
+      "url": "https://doi.org/10.1109/icccas62034.2024.10652855",
+      "version_or_revision": "IEEE conference paper metadata and abstract mirror",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "89aa9e763524ab563beae63ce3bff5dae343940f2e7615e4a2183eee781bf67d",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/multi-constraint-placement-semanticscholar.json",
+      "license_or_terms": "Abstract metadata only. Publisher paper not retrieved or redistributed.",
+      "claims": [
+        "The abstract describes B-star-tree and simulated-annealing placement, irregular-outline obstacle handling, and industrial-case experiments."
+      ],
+      "limitations": [
+        "Only the abstract was reviewed. Benchmark composition, constraints, and reported results could not be independently audited."
+      ],
+      "evidence": [
+        {
+          "locator": "Abstract",
+          "paraphrase": "The proposed placement method combines B-star-tree representation and simulated annealing."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "placement-modern-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "Modern Automatic PCB Placement With Complex Constraints",
+      "url": "https://doi.org/10.1109/tcad.2025.3618936",
+      "version_or_revision": "IEEE journal paper metadata and abstract mirror",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "d6ec936656c24788d0a8f7539df133bf840dced5badeeaa963fa64e0286994c7",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/modern-pcb-placement-semanticscholar.json",
+      "license_or_terms": "Abstract metadata only. Publisher paper not retrieved or redistributed.",
+      "claims": [
+        "The abstract describes simulated-annealing pad alignment, force-directed placement from power-flow anchors, and window-based legalization."
+      ],
+      "limitations": [
+        "Only the abstract was reviewed. Routability improvements quoted by the authors have not been independently reproduced."
+      ],
+      "evidence": [
+        {
+          "locator": "Abstract",
+          "paraphrase": "The framework explicitly combines global placement, pad alignment, and legality-oriented legalization."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "routing-aco-2024",
+      "area": "pcb-ai-algorithms",
+      "title": "Automatic Routing of Printed Circuit Board Traces Using Ant Colony Optimization Algorithm",
+      "url": "https://doi.org/10.1109/la-cci62337.2024.10814812",
+      "version_or_revision": "IEEE conference paper metadata and abstract mirror",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "ef593207c815927c2e0d57b9137de1cedfda46c92fa13565e8ca609ad9d08cb8",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/aco-routing-semanticscholar.json",
+      "license_or_terms": "Abstract metadata only. Publisher paper not retrieved or redistributed.",
+      "claims": [
+        "The abstract describes grid-based ant-colony routing aimed at trace-length matching and reports three test scenarios."
+      ],
+      "limitations": [
+        "Abstract-level evidence only. It does not establish general board completion, full DRC, SI, or manufacturing quality."
+      ],
+      "evidence": [
+        {
+          "locator": "Abstract",
+          "paraphrase": "The objective combines trace intersections and length difference in three scenarios."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "routing-d3qn-2024",
+      "area": "pcb-ai-algorithms",
+      "title": "Reinforcement Learning Based PCB Routing Using Dueling Double Deep Q Network",
+      "url": "https://doi.org/10.1109/icicm63644.2024.10814351",
+      "version_or_revision": "IEEE conference paper metadata and abstract mirror",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "99fdb1a49295dcfe0d6c8f7d642a179fe909e96e23dd34e4dc543613d263247b",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/d3qn-routing-semanticscholar.json",
+      "license_or_terms": "Abstract metadata only. Publisher paper not retrieved or redistributed.",
+      "claims": [
+        "The abstract describes local-observation multi-agent D3QN routing."
+      ],
+      "limitations": [
+        "Task corpus, action representation, independent rule checking, and reproducibility could not be audited from the abstract."
+      ],
+      "evidence": [
+        {
+          "locator": "Abstract",
+          "paraphrase": "The work frames routing as local-observation multi-agent reinforcement learning."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "routing-sernet-2024",
+      "area": "pcb-ai-algorithms",
+      "title": "SER-NET: A Neuralized PCB Simultaneous Escape Routing Method Using Deep Reinforcement Learning",
+      "url": "https://doi.org/10.1109/icicm63644.2024.10814469",
+      "version_or_revision": "IEEE conference paper metadata and abstract mirror",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "6a2faf835a173bd4d43b015c8861fd6deca95870ff7f0bce52665058bde5dc1a",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/sernet-escape-semanticscholar.json",
+      "license_or_terms": "Abstract metadata only. Publisher paper not retrieved or redistributed.",
+      "claims": [
+        "The abstract describes learning-based simultaneous escape routing with endpoint assignment and a negotiation router."
+      ],
+      "limitations": [
+        "The task is dense IC escape routing. Abstract claims are not evidence for complete MCU board routing."
+      ],
+      "evidence": [
+        {
+          "locator": "Abstract",
+          "paraphrase": "The method separates escape endpoint assignment from end-to-end routing."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "routing-stgat-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "ST-GAT: A Spatial-Temporal Graph Attention Network for Multi-Agent Reinforcement Learning-Based PCB Routing",
+      "url": "https://doi.org/10.1109/ecie69549.2026.11565623",
+      "version_or_revision": "IEEE conference paper metadata and abstract mirror",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "d3d1c616b13cdd401efbdc4355fca74a62f3311e8a7d8165a0916adef8d7cd1f",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/stgat-routing-semanticscholar.json",
+      "license_or_terms": "Abstract metadata only. Publisher paper not retrieved or redistributed.",
+      "claims": [
+        "The abstract describes a graph-attention multi-agent routing proposal evaluated by its authors on ISPD benchmark suites."
+      ],
+      "limitations": [
+        "Very recent abstract-only evidence. Board technology, benchmark mapping, and reported comparisons require full-paper review."
+      ],
+      "evidence": [
+        {
+          "locator": "Abstract",
+          "paraphrase": "The proposal models routing as decentralized multi-agent decision-making over a dynamic heterogeneous graph."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "ai-pcbrouteagent-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "PCBRouteAgent: How Close Are LLM Agents to Becoming PCB Routing Engineers?",
+      "url": "https://arxiv.org/abs/2611.08175v2",
+      "version_or_revision": "Author preprint on arXiv, version 2",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "482aa9a93a3ebdf28edb346cead714ca67598b66b4b43efe7d302a4124ce3edd",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/pcbrouteagent-2611.08175v2.pdf",
+      "license_or_terms": "Preprint rights remain with authors or rights holders. Full copy retained in ignored local research snapshots only.",
+      "claims": [
+        "Sections 3-5 describe a global routing planner, KiCad native push-and-shove execution, bounded recovery, and PCBWorld-Bench evaluation."
+      ],
+      "limitations": [
+        "Preprint, not peer-reviewed here. Benchmark is predominantly two-layer. Authors document a differential-pair failure and weak large-board clean-pass results."
+      ],
+      "evidence": [
+        {
+          "locator": "pp. 10-16, Experimental Setup, Results, and Conclusion",
+          "paraphrase": "Evaluation uses 128 synthetic D2 boards, 99 D3-A, 10 D3-B, and 10 D3-C boards with KiCad engine scoring."
+        },
+        {
+          "locator": "p. 15, Remaining gap to PCB engineering",
+          "short_quote": "completes all 55 connections but routes D+ and D- independently"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "ai-pcbrouteagent-code",
+      "area": "pcb-ai-algorithms",
+      "title": "PCBRouteAgent official implementation README",
+      "url": "https://raw.githubusercontent.com/chip-ai-agent/PCBRouteAgent/main/README.md",
+      "version_or_revision": "Author-maintained public repository",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "a556f31bcc57eed4094a02692ba8731e08ae6c693c0453408acb9c151fcef385",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/pcbrouteagent-readme.md",
+      "license_or_terms": "README declares BSD 3-Clause for repository. Confirm notices and submodule licenses before reuse.",
+      "claims": [
+        "The agent calls KiCad's native router through PCBWorld and requires benchmark data and an external model API."
+      ],
+      "limitations": [
+        "README is mutable and no code was installed or run. Its workflow is not a JLCEDA integration."
+      ],
+      "evidence": [
+        {
+          "locator": "Method, Installation, and License",
+          "paraphrase": "The project depends on PCBWorld submodules, test splits, and a model API."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "ai-omnirouting-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "OmniRouting: A Semantic-Coupled Multimodal Benchmark for Constraint-Aware Spatial Reasoning in PCB Routing",
+      "url": "https://arxiv.org/abs/2608.04434v1",
+      "version_or_revision": "Author preprint on arXiv, version 1",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "b60711d7749b771ff6bb4e3329d5bd0c53238fbdba3fc1caf1b6daba5370159f",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/omnirouting-2608.04434v1.pdf",
+      "license_or_terms": "Preprint rights remain with authors or rights holders. Full copy retained in ignored local research snapshots only.",
+      "claims": [
+        "The paper proposes multimodal PCB routing tasks covering connectivity, rule compliance, electrical intent, and tool use."
+      ],
+      "limitations": [
+        "Preprint. The authors state that the dataset will be released, availability and licenses were not verified, and the evaluation engine is an author implementation."
+      ],
+      "evidence": [
+        {
+          "locator": "pp. 2-4, Benchmark Construction and Evaluation Metrics",
+          "paraphrase": "The preprint describes 1,681 schematic-linked two-to-eight-layer designs and explicitly separates absolute legality from similarity to an expert route."
+        },
+        {
+          "locator": "p. 7, Main Results and Findings",
+          "paraphrase": "The authors report large gaps between current model results and the human reference and warn that high file-load rate does not imply complete routing."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "ai-rac-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "RAC: A Relational Agent Contract for Constraint-Governed Engineering Tasks",
+      "url": "https://arxiv.org/abs/2610.20935v1",
+      "version_or_revision": "Author preprint on arXiv, version 1",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "a1ba6a3a972dfc003803eba7c1c392fa821d5748ddcadda5e28d7a9be28ee99b",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/rac-2610.20935v1.pdf",
+      "license_or_terms": "Preprint rights remain with authors or rights holders. Full copy retained in ignored local research snapshots only.",
+      "claims": [
+        "The paper assigns semantic relations to the agent, geometric realization to domain tools, and artifact checking to independent verifiers."
+      ],
+      "limitations": [
+        "The 98-task PCB suite and its checker coverage are author-defined. Its pass percentages are not evidence for general production PCB quality."
+      ],
+      "evidence": [
+        {
+          "locator": "pp. 3-5, Evaluation of RAC with PCB Layout Synthesis",
+          "paraphrase": "The paper reports 98 PCB tasks over six seeds and measures clean pass against its listed predicates."
+        },
+        {
+          "locator": "p. 9, Limitations",
+          "paraphrase": "The authors bound validity by the correctness and coverage of the realizer and independent checker."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "kicad-pcbnew-10",
+      "area": "pcb-ai-algorithms",
+      "title": "KiCad 10 PCB Editor Reference Manual",
+      "url": "https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html",
+      "version_or_revision": "Official KiCad documentation",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "db0bf22c0e7e38ce93581b3ba23c2dc5e8a1ac43fec01921fdc09a6e5a7adeea",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/kicad-pcbnew-10.html",
+      "license_or_terms": "Documentation snapshot retained locally for research. Reuse must follow the documentation license.",
+      "claims": [
+        "Documents native PCB editing, DRC, interactive push-and-shove and walk-around routing, differential-pair/length tuning, 3D viewer, manufacturing export, and DSN/SES exchange."
+      ],
+      "limitations": [
+        "Documentation establishes product features for the stated KiCad version, not JLCEDA behavior or this repository's compatibility."
+      ],
+      "evidence": [
+        {
+          "locator": "Interactive Router; Design Rules; 3D Viewer; Specctra DSN/SES sections",
+          "paraphrase": "KiCad exposes native board rules and router workflows alongside import/export interfaces."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "kicad-cli-10",
+      "area": "pcb-ai-algorithms",
+      "title": "KiCad 10 Command-Line Interface Reference",
+      "url": "https://docs.kicad.org/10.0/en/cli/cli.html",
+      "version_or_revision": "Official KiCad documentation",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "f61627dfb0c70b363d74013d74cec0dc4a1b117eba08bdbde7cd97cc71a90575",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/kicad-cli-10.html",
+      "license_or_terms": "Documentation snapshot retained locally for research. Reuse must follow the documentation license.",
+      "claims": [
+        "Documents PCB DRC, schematic ERC/netlist, Gerber, drill, position, and STEP export commands."
+      ],
+      "limitations": [
+        "No KiCad installation or board was tested in this research pass. CLI output is not a JLCEDA check."
+      ],
+      "evidence": [
+        {
+          "locator": "PCB DRC; Schematic export netlist; PCB export sections",
+          "paraphrase": "The CLI offers explicit check and output commands for KiCad-native designs."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "kicad-ipc-api-10",
+      "area": "pcb-ai-algorithms",
+      "title": "KiCad API and Bindings Overview",
+      "url": "https://dev-docs.kicad.org/en/apis-and-binding/",
+      "version_or_revision": "Official KiCad developer documentation",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "b6c9417cdf6ed2b038d1c77b79352854db8c1ab9b2a28326417dbf7531c7a469",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/kicad-ipc-api-index.html",
+      "license_or_terms": "Documentation snapshot retained locally for research. Reuse must follow the documentation license.",
+      "claims": [
+        "The overview labels legacy PCB Python scripting and points new plugins to the KiCad IPC API for control of a running instance."
+      ],
+      "limitations": [
+        "Overview page only. Specific IPC methods and version support were not tested here."
+      ],
+      "evidence": [
+        {
+          "locator": "APIs and Bindings Pages",
+          "short_quote": "use the IPC API for new plugins"
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "kicad-pns-router-source",
+      "area": "pcb-ai-algorithms",
+      "title": "KiRouter push-and-sometimes-shove source file",
+      "url": "https://raw.githubusercontent.com/KiCad/kicad-source-mirror/master/pcbnew/router/pns_router.cpp",
+      "version_or_revision": "KiCad public source mirror, mutable master snapshot",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "2708532ac2257212ccce897e8ee47ffae0f39209632ec3bd45faae742ba0a45c",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/kicad-pns-router.cpp",
+      "license_or_terms": "File header declares GPL-3.0-or-later. No source code was copied into this project.",
+      "claims": [
+        "Implementation includes distinct route placement, shove, drag, differential-pair, meander, and topology-related modules."
+      ],
+      "limitations": [
+        "Mutable upstream branch and one source file only. It does not define the whole router or establish runtime performance."
+      ],
+      "evidence": [
+        {
+          "locator": "Includes and ROUTER implementation",
+          "paraphrase": "The native router is a geometric editor subsystem, not merely an LLM-generated path writer."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "freerouting-readme-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "Freerouting README and supported interchange workflow",
+      "url": "https://raw.githubusercontent.com/freerouting/freerouting/master/README.md",
+      "version_or_revision": "Freerouting public repository README",
+      "retrieved_at": "2026-11-22T13:11:28+00:00",
+      "sha256": "019910feea9eeb9af6e7cc06cb9bd5a2c4699f59d805ca453aff0464b616015c",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/freerouting-readme.md",
+      "license_or_terms": "Repository declares GPL-3.0. Hosted API access and service terms are separate from the local engine license.",
+      "claims": [
+        "Documents DSN input, SES output, CLI/GUI/API, local mode, and an MCP server integration."
+      ],
+      "limitations": [
+        "README is mutable. The JLCEDA Pro DSN/SES round trip and router quality were not tested."
+      ],
+      "evidence": [
+        {
+          "locator": "Introduction; CLI; MCP",
+          "paraphrase": "Freerouting is an external candidate router behind a documented interchange format."
+        },
+        {
+          "locator": "Security Advisory",
+          "paraphrase": "The README documents a November 2026 OpenJDK issue affecting exposed Base64 API deployments and describes patched images."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "ai-cadet-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "CADET: Construction of PCB Routing Instances with Executable Demonstrations",
+      "url": "https://arxiv.org/abs/2611.16913v1",
+      "version_or_revision": "Author preprint on arXiv, version 1, and author-maintained repository README",
+      "retrieved_at": "2026-11-22T13:36:11+00:00",
+      "sha256": "dd71cb9c09f82e62822270d9ad6b992cb12d78513da11a23b817d01c32332d1e",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/cadet-2611.16913v1.pdf",
+      "license_or_terms": "Repository README declares BSD-3-Clause. License file and dataset attribution were not independently checked.",
+      "claims": [
+        "Constructs 100,000 synthetic two-layer routing instances with replayable KiCad engine action demonstrations, then trains by behavior cloning and PPO."
+      ],
+      "limitations": [
+        "Evaluation is on KiCad PCBWorld and boards with at most 100 pads, with a two-layer demonstration distribution. Authors report lower routability and more vias than FreeRouting at comparable D3-B clean-pass."
+      ],
+      "evidence": [
+        {
+          "locator": "pp. 6-8, Experimental Setup and Main Results",
+          "paraphrase": "On 141 D3-B test boards, authors report 67.2% clean-pass for CADET@1 versus 38.0% for PPO trained on RouteDemos and 65.6% for FreeRouting@1."
+        },
+        {
+          "locator": "p. 9, Limitations",
+          "paraphrase": "The work explicitly limits its evaluation to two-layer boards with at most 100 pads."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "ai-pcbworld-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "PCBWorld: A Benchmark Environment for Engine-Grounded PCB Design Automation",
+      "url": "https://arxiv.org/abs/2607.05915v4",
+      "version_or_revision": "Author preprint on arXiv, version 4, and author-maintained repository README",
+      "retrieved_at": "2026-11-22T13:36:11+00:00",
+      "sha256": "bbbc60f63e884412871414f31ff1a23da97c1e5019bfa2fd0cf45f29970b010b",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/pcbworld-2607.05915v4.pdf",
+      "license_or_terms": "README describes the environment as BSD-3-Clause and KiCad engine as GPLv3, with per-board source attribution. Individual board licenses remain separate.",
+      "claims": [
+        "Wraps KiCad's native push-and-shove router and DRC in a headless, engine-grounded environment with synthetic generators and 679 curated open-source boards."
+      ],
+      "limitations": [
+        "Paper benchmark and environment are tied to KiCad versions and curated source-board licenses. No JLCEDA interoperability or user-project compatibility was tested."
+      ],
+      "evidence": [
+        {
+          "locator": "pp. 2-5, Environment and Board Datasets",
+          "paraphrase": "Native board operations return state and DRC after each action, and benchmark scoring uses KiCad independently of the agent policy."
+        },
+        {
+          "locator": "README, Versions and Licensing",
+          "paraphrase": "Current repository README identifies PCBWorld v1.2.2, KiCad 9.0.8, Python 3.12+, and separate environment/engine licenses."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "ai-omnilayout-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "OmniLayout: A Schematic-Coupled Multimodal Benchmark for Constraint-Aware Geometric Reasoning in PCB Layout",
+      "url": "https://arxiv.org/abs/2607.03261v3",
+      "version_or_revision": "Author preprint on arXiv, version 3",
+      "retrieved_at": "2026-11-22T13:36:11+00:00",
+      "sha256": "bed9a3e0893852e4dd34befb45c4b4384b7d7860c47444bcfd0c987fa51ac142",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/omnilayout-2607.03261v3.pdf",
+      "license_or_terms": "Preprint rights remain with authors or rights holders. Full copy retained in ignored local research snapshots only.",
+      "claims": [
+        "Describes 1,681 schematic-coupled designs, 77,240 component placements, and geometric, routability, electrical-relation and tool-use evaluation tasks."
+      ],
+      "limitations": [
+        "Preprint results use the authors' EAGLE XML parsing, rendering, FreeRouting and checker pipeline. Dataset release and per-design licenses were not independently audited."
+      ],
+      "evidence": [
+        {
+          "locator": "pp. 1-4, Benchmark Construction",
+          "paraphrase": "The benchmark includes expert placement references, schematic-derived relations, board images and two-to-eight-layer source layouts."
+        },
+        {
+          "locator": "pp. 7-9, Main Results and Limitations",
+          "paraphrase": "The authors report substantial LMM overlap, routability and relation-preservation failures and discuss the bounded coverage of their placement evaluator."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "algorithm-whole-route-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "Whole-Route Planning of a Memory Bus Between Two BGAs: An Exact Model of Crossings and Layer Changes, Negotiated to DRC-Clean Copper",
+      "url": "https://arxiv.org/abs/2610.35601v1",
+      "version_or_revision": "Author preprint on arXiv, version 1",
+      "retrieved_at": "2026-11-22T13:36:11+00:00",
+      "sha256": "9de36dfc5dd719961ae2bbd83b9c6aa89a590c8306064aa821745a3c387548fa",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/whole-route-2610.35601v1.pdf",
+      "license_or_terms": "Preprint rights remain with authors or rights holders. Paper describes code as open source; repository and license were not independently retrieved.",
+      "claims": [
+        "Combines exact constraint programming for lane crossing order and layer changes with LP geometry, rule audits and negotiated feedback to route BGA-to-BGA memory buses."
+      ],
+      "limitations": [
+        "Evaluates two public DDR3 designs plus generated buses. The authors state the method does not perform length matching and that its endpoint search is locally estimated."
+      ],
+      "evidence": [
+        {
+          "locator": "pp. 1, 7-9, Abstract, Results and Limitations",
+          "paraphrase": "Authors report DRC-clean H3 and Zynq bus subsets and enumerate via/copper/open/DRC results against a production router, FreeRouting and human routes."
+        },
+        {
+          "locator": "p. 9, Limitations and Future Work",
+          "paraphrase": "The paper says length matching is future work, multi-layer results are synthetic, and two boards are few for evaluation."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "ai-pcbschemagen-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "PCBSchemaGen: Reward-Guided LLM Code Synthesis for Printed Circuit Boards Schematic Design with Structured Verification",
+      "url": "https://arxiv.org/abs/2602.00510v2",
+      "version_or_revision": "Author preprint on arXiv, version 2, and author-maintained public repository README",
+      "retrieved_at": "2026-11-22T13:36:11+00:00",
+      "sha256": "75481a387c4e2731b3b9e254321a57dbaf993f1eed3ebe915be98ea5f6eee345",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/pcbschemagen-2602.00510v2.pdf",
+      "license_or_terms": "Repository README identifies benchmarks and verifier but this pass did not verify a license for every bundled symbol/data asset.",
+      "claims": [
+        "Combines datasheet-induced schema, pin-level deterministic verification and inference-time repair for schematic generation."
+      ],
+      "limitations": [
+        "Evaluates structural schematic correctness on 227 tasks. It does not measure circuit SPICE behavior, PCB placement/routing, EMI or thermal performance."
+      ],
+      "evidence": [
+        {
+          "locator": "pp. 1, 7-8, Abstract and Main Results",
+          "paraphrase": "The paper reports 81.3% Pass@1 on PCBBench for Gemma-4-31B across the stated two benchmark suites."
+        },
+        {
+          "locator": "p. 50, Limitations",
+          "paraphrase": "The authors identify functional simulation and high-speed/RF predicates as follow-on checker scope."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "placement-component-centric-2026",
+      "area": "pcb-ai-algorithms",
+      "title": "Component Centric Placement Using Deep Reinforcement Learning",
+      "url": "https://arxiv.org/abs/2602.23540v1",
+      "version_or_revision": "Author preprint on arXiv, version 1",
+      "retrieved_at": "2026-11-22T13:36:11+00:00",
+      "sha256": "f32523446808a6e735c8c7811c0cde96293e3100d6fb88fac5f8c6dbe96f8ff2",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/component-centric-placement-2602.23540v1.pdf",
+      "license_or_terms": "Preprint rights remain with authors or rights holders. Full copy retained in ignored local research snapshots only.",
+      "claims": [
+        "The paper compares simulated annealing, DQN, and actor-critic on an in-house nine-board component-centric placement set."
+      ],
+      "limitations": [
+        "The method centers a main device and places nearby passives in discretized candidate positions, so its task assumptions do not cover general multi-block MCU boards."
+      ],
+      "evidence": [
+        {
+          "locator": "pp. 1-4, Abstract, Method and Dataset",
+          "paraphrase": "Net proximity to a main component's power pins is used as a placement reward prior."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "opensource-kicad-autoplace-ranking-2026-v2",
+      "area": "pcb-ai-algorithms",
+      "title": "KiCad-Autoplace candidate ranking and routed-finalist selection",
+      "url": "https://github.com/DTU-EKB/KiCad-Autoplace",
+      "version_or_revision": "Project-published source code, tests, README and MIT license at immutable Git commit 12bb5556fc5c1db287285425aea49a1d79dc8ffa",
+      "retrieved_at": "2026-12-04T12:10:57Z",
+      "sha256": "7dc69d5c3eebad7008f83a3472bb9a792d7b16899b598ea40a1738d20c023c62",
+      "snapshot_location": "old PCB ignored snapshot: research/algorithms/snapshots/kicad-autoplace-candidate-ranking-2026-12-04-v2.json",
+      "license_or_terms": "MIT confirmed by LICENSE and README at the inspected commit.",
+      "claims": [
+        "The pure-Python ranker gates on overlap count, aggregates fractional ranks of crossings and HPWL, and applies deterministic tie-breakers.",
+        "The CLI may route a finalist subset and rank by measured routed percentage.",
+        "Reported corpus statistics are repository-author claims and were not independently reproduced."
+      ],
+      "limitations": [
+        "Separate KiCad plugin and no JLCEDA interoperability evidence.",
+        "Rank aggregation is not a Pareto front and does not guarantee a complete nondominated candidate set.",
+        "The FreeRouting integration and reported corpus statistics were not run or reproduced in this project."
+      ],
+      "evidence": [
+        {
+          "locator": "plugin/plugins/autoplace/ranking.py:39-103",
+          "paraphrase": "Fractional-rank pre-ordering combines crossings and HPWL after overlap legality; routed finalists are reordered by measured completion."
+        },
+        {
+          "locator": "tests/test_candidate_ranking.py:32-126",
+          "paraphrase": "Headless tests cover legality-first ranking, proxy tradeoffs, deterministic tie-breaks, input order, and route-result promotion."
+        },
+        {
+          "locator": "cli.py:161-234",
+          "paraphrase": "The multi-seed command collects placement candidates, emits a proxy ranking, routes top finalists, and emits a revised ranking."
+        },
+        {
+          "locator": "LICENSE:1-21 and README.md:116-118",
+          "paraphrase": "The repository declares the MIT license."
+        }
+      ],
+      "status": "source-project-legacy-snapshot; cited for original research; full text was not copied",
+      "review_depth_this_pass": "Legacy source register, findings summaries and cited limitations reviewed; original full text not reread unless specifically stated."
+    },
+    {
+      "id": "lceda-guide",
+      "area": "official-live-research",
+      "title": "lceda-guide",
+      "url": "https://prodocs.lceda.cn/cn/api/guide/",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with URLError; no content claim is made. <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010)>"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "URLError"
+    },
+    {
+      "id": "lceda-cli-ai",
+      "area": "official-live-research",
+      "title": "lceda-cli-ai",
+      "url": "https://prodocs.lceda.cn/docs/cli-for-ai.md",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with URLError; no content claim is made. <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010)>"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "URLError"
+    },
+    {
+      "id": "lceda-start",
+      "area": "official-live-research",
+      "title": "lceda-start",
+      "url": "https://prodocs.lceda.cn/cn/api/guide/how-to-start.html",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with URLError; no content claim is made. <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010)>"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "URLError"
+    },
+    {
+      "id": "lceda-invoke",
+      "area": "official-live-research",
+      "title": "lceda-invoke",
+      "url": "https://prodocs.lceda.cn/cn/api/guide/invoke-apis.html",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with URLError; no content claim is made. <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010)>"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "URLError"
+    },
+    {
+      "id": "lceda-format",
+      "area": "official-live-research",
+      "title": "lceda-format",
+      "url": "https://prodocs.lceda.cn/cn/format/index/",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with URLError; no content claim is made. <urlopen error _ssl.c:993: The handshake operation timed out>"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "URLError"
+    },
+    {
+      "id": "competition",
+      "area": "official-live-research",
+      "title": "competition",
+      "url": "https://oshwhub.com/activities/ai-hardware-tool-ecosystem",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with URLError; no content claim is made. <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010)>"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "URLError"
+    },
+    {
+      "id": "sdk-readme",
+      "area": "official-live-research",
+      "title": "sdk-readme",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/README.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/README.md",
+      "retrieved_at": "2026-12-07T10:35:03.330482+00:00",
+      "sha256": "e062a0d504f2cf49c48c45e680e775e6a117df5f9a0796e388d1aa6ab219bb26",
+      "bytes": 4008,
+      "snapshot_location": "local/research/official-research-20261207/sdk-readme-e062a0d504f2.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "SDK 1.6.31, extension build, packaging and Apache-2.0 declaration."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "sdk-package",
+      "area": "official-live-research",
+      "title": "sdk-package",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/package.json",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/package.json",
+      "retrieved_at": "2026-12-07T10:35:04.490043+00:00",
+      "sha256": "968737a64e1ded69a49a73525fd414a5e8387c8c7d5c0aa3e1a88d6f6bd44f4f",
+      "bytes": 1397,
+      "snapshot_location": "local/research/official-research-20261207/sdk-package-968737a64e1d.txt",
+      "license_or_terms": "Apache-2.0 in package.json.",
+      "claims": [
+        "Node >=20.17.0; SDK 1.6.31; dependency and script declarations."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "sdk-license",
+      "area": "official-live-research",
+      "title": "sdk-license",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/LICENSE",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/LICENSE",
+      "retrieved_at": "2026-12-07T10:35:05.822188+00:00",
+      "sha256": "4822eb00dda345a406cc96b8dc352f5d851c5fb216c0fcc14190a107b56222e4",
+      "bytes": 10882,
+      "snapshot_location": "local/research/official-research-20261207/sdk-license-4822eb00dda3.txt",
+      "license_or_terms": "Apache-2.0; downloaded official LICENSE.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "freerouting-readme",
+      "area": "official-live-research",
+      "title": "freerouting-readme",
+      "url": "https://raw.githubusercontent.com/freerouting/freerouting/master/README.md",
+      "resolved_url": "https://raw.githubusercontent.com/freerouting/freerouting/master/README.md",
+      "retrieved_at": "2026-12-07T10:35:08.967254+00:00",
+      "sha256": "eab33c47231b168dcc27c4c3fd8142a8ce0158ffb428d3043d0b18621c4d29f9",
+      "bytes": 13270,
+      "snapshot_location": "local/research/official-research-20261207/freerouting-readme-eab33c47231b.txt",
+      "license_or_terms": "Repository declares GPL-3.0; hosted service terms separate.",
+      "claims": [
+        "Specctra DSN input, SES output; local CLI, API, MCP and integration docs."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "autodmp-readme",
+      "area": "official-live-research",
+      "title": "autodmp-readme",
+      "url": "https://raw.githubusercontent.com/NVlabs/AutoDMP/main/README.md",
+      "resolved_url": "https://raw.githubusercontent.com/NVlabs/AutoDMP/main/README.md",
+      "retrieved_at": "2026-12-07T10:35:09.947008+00:00",
+      "sha256": "05bd0d3b862c136caec5956c68996fb42f0ebbe18ae9e2b6b277baa10cb8627b",
+      "bytes": 2762,
+      "snapshot_location": "local/research/official-research-20261207/autodmp-readme-05bd0d3b862c.txt",
+      "license_or_terms": "Apache-2.0 with BSD notices in official LICENSE; benchmark-repo dependencies separate.",
+      "claims": [
+        "IC macro/standard cell placement built over DREAMPlace; multi-objective tuning."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "autodmp-license",
+      "area": "official-live-research",
+      "title": "autodmp-license",
+      "url": "https://raw.githubusercontent.com/NVlabs/AutoDMP/main/LICENSE",
+      "resolved_url": "https://raw.githubusercontent.com/NVlabs/AutoDMP/main/LICENSE",
+      "retrieved_at": "2026-12-07T10:35:13.712172+00:00",
+      "sha256": "74db2506d29d202ca0d1f16e719c689768e80b6b4d72c1615adf6f95b34f4ac4",
+      "bytes": 13751,
+      "snapshot_location": "local/research/official-research-20261207/autodmp-license-74db2506d29d.txt",
+      "license_or_terms": "Apache-2.0 plus PORTIONS BSD terms; preserve notices.",
+      "claims": [
+        "Exact repository LICENSE and portion notices."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "dreamplace-readme",
+      "area": "official-live-research",
+      "title": "dreamplace-readme",
+      "url": "https://raw.githubusercontent.com/limbo018/DREAMPlace/master/README.md",
+      "resolved_url": "https://raw.githubusercontent.com/limbo018/DREAMPlace/master/README.md",
+      "retrieved_at": "2026-12-07T10:35:16.115857+00:00",
+      "sha256": "d546c9f4b6769acbe52a5e4ce60e59dfa7c63268257cb8b21ed8bc733d68815f",
+      "bytes": 24594,
+      "snapshot_location": "local/research/official-research-20261207/dreamplace-readme-d546c9f4b676.txt",
+      "license_or_terms": "Top-level repository license BSD-3-Clause; submodules/datasets separately review.",
+      "claims": [
+        "VLSI global/legal/detailed placement; CPU/GPU build and benchmarks."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "dreamplace-license",
+      "area": "official-live-research",
+      "title": "dreamplace-license",
+      "url": "https://raw.githubusercontent.com/limbo018/DREAMPlace/master/LICENSE",
+      "resolved_url": "https://raw.githubusercontent.com/limbo018/DREAMPlace/master/LICENSE",
+      "retrieved_at": "2026-12-07T10:35:18.452088+00:00",
+      "sha256": "11dc23c3ed6a92475c80c466dada7b876cf44835272452dc2a0855fa173ac384",
+      "bytes": 1500,
+      "snapshot_location": "local/research/official-research-20261207/dreamplace-license-11dc23c3ed6a.txt",
+      "license_or_terms": "BSD-3-Clause.",
+      "claims": [
+        "Exact repository LICENSE."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "sdk-repo",
+      "area": "official-live-research",
+      "title": "sdk-repo",
+      "url": "https://api.github.com/repos/easyeda/easyeda-api-sdk",
+      "resolved_url": "https://api.github.com/repos/easyeda/easyeda-api-sdk",
+      "retrieved_at": "2026-12-07T10:40:39.206079+00:00",
+      "sha256": "208f5a3614438745c4c1e4f54da62a941bb8d34119ef21064c6d55adfc4448d6",
+      "bytes": 6735,
+      "snapshot_location": "local/research/official-research-20261207/sdk-repo-208f5a361443.json",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "sdk-commit",
+      "area": "official-live-research",
+      "title": "sdk-commit",
+      "url": "https://api.github.com/repos/easyeda/easyeda-api-sdk/commits/master",
+      "resolved_url": "https://api.github.com/repos/easyeda/easyeda-api-sdk/commits/master",
+      "retrieved_at": "2026-12-07T10:40:39.920931+00:00",
+      "sha256": "9f319bb3b2f85f22437ffaf8ab718304acc580d183b78e27114245ca2882a43e",
+      "bytes": 7455,
+      "snapshot_location": "local/research/official-research-20261207/sdk-commit-9f319bb3b2f8.json",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "sdk-extension",
+      "area": "official-live-research",
+      "title": "sdk-extension",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/extension.json",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/extension.json",
+      "retrieved_at": "2026-12-07T10:40:38.955513+00:00",
+      "sha256": "b28e3118915e0ad90e8d39b65822cd51ea85dfeb0bf8e920d7f684ae6c3db8e5",
+      "bytes": 1088,
+      "snapshot_location": "local/research/official-research-20261207/sdk-extension-b28e3118915e.json",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "sdk-debug",
+      "area": "official-live-research",
+      "title": "sdk-debug",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/build/dev.ts",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/build/dev.ts",
+      "retrieved_at": "2026-12-07T10:40:40.980412+00:00",
+      "sha256": "a9f6ff3da70ee17af9703a04c4986a43bf93a31c45a41faaa09dce8836bc345b",
+      "bytes": 4703,
+      "snapshot_location": "local/research/official-research-20261207/sdk-debug-a9f6ff3da70e.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "sdk-pack",
+      "area": "official-live-research",
+      "title": "sdk-pack",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/build/packaged.ts",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/build/packaged.ts",
+      "retrieved_at": "2026-12-07T10:40:38.722809+00:00",
+      "sha256": "c28f6dd4c7b777cd8e1bc83edcb640b3903a980cb8476b1961ffd724cf7d27ce",
+      "bytes": 1280,
+      "snapshot_location": "local/research/official-research-20261207/sdk-pack-c28f6dd4c7b7.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "sdk-example",
+      "area": "official-live-research",
+      "title": "sdk-example",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/src/index.ts",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-sdk/master/src/index.ts",
+      "retrieved_at": "2026-12-07T10:40:38.740674+00:00",
+      "sha256": "199a402c85431ce48443cea3fef26bbfc6690d7e214bba332f8bf4b98467cd24",
+      "bytes": 1243,
+      "snapshot_location": "local/research/official-research-20261207/sdk-example-199a402c8543.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "autodmp-commit",
+      "area": "official-live-research",
+      "title": "autodmp-commit",
+      "url": "https://api.github.com/repos/NVlabs/AutoDMP/commits/main",
+      "resolved_url": "https://api.github.com/repos/NVlabs/AutoDMP/commits/main",
+      "retrieved_at": "2026-12-07T10:40:40.088110+00:00",
+      "sha256": "967fc3baef56c066a6260d452a68e5f5c79c98a83f49fa9889cfaac1aef12258",
+      "bytes": 4641,
+      "snapshot_location": "local/research/official-research-20261207/autodmp-commit-967fc3baef56.json",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official repository metadata."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "dreamplace-commit",
+      "area": "official-live-research",
+      "title": "dreamplace-commit",
+      "url": "https://api.github.com/repos/limbo018/DREAMPlace/commits/master",
+      "resolved_url": "https://api.github.com/repos/limbo018/DREAMPlace/commits/master",
+      "retrieved_at": "2026-12-07T10:40:41.819840+00:00",
+      "sha256": "57466596f91fc08a631cb9269fd3f04bbb36e5de1cb0200de4523a06ae99bd67",
+      "bytes": 10795,
+      "snapshot_location": "local/research/official-research-20261207/dreamplace-commit-57466596f91f.json",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official repository metadata."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "freerouting-commit",
+      "area": "official-live-research",
+      "title": "freerouting-commit",
+      "url": "https://api.github.com/repos/freerouting/freerouting/commits/master",
+      "resolved_url": "https://api.github.com/repos/freerouting/freerouting/commits/master",
+      "retrieved_at": "2026-12-07T10:40:42.195239+00:00",
+      "sha256": "efbe1af58fe28e821c7bb0b8338bff7fc54d1d4831bbdfd3af82507a2ea50ceb",
+      "bytes": 22406,
+      "snapshot_location": "local/research/official-research-20261207/freerouting-commit-efbe1af58fe2.json",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official repository metadata."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "freerouting-license",
+      "area": "official-live-research",
+      "title": "freerouting-license",
+      "url": "https://raw.githubusercontent.com/freerouting/freerouting/master/LICENSE",
+      "resolved_url": "https://raw.githubusercontent.com/freerouting/freerouting/master/LICENSE",
+      "retrieved_at": "2026-12-07T10:40:40.361074+00:00",
+      "sha256": "e1c0ad728983d8a57335e52cf1064f1affd1d454173d8cebd3ed8b4a72b48704",
+      "bytes": 35121,
+      "snapshot_location": "local/research/official-research-20261207/freerouting-license-e1c0ad728983.txt",
+      "license_or_terms": "GPL-3.0.",
+      "claims": [
+        "Exact repository LICENSE."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "deep-pcb",
+      "area": "official-live-research",
+      "title": "deep-pcb",
+      "url": "https://deeppcb.ai/",
+      "resolved_url": "https://deeppcb.com/",
+      "retrieved_at": "2026-12-07T10:40:46.965857+00:00",
+      "sha256": "d648d068cde9de26bdfec293cc671e609de56466c55ea21d800126689bf558d6",
+      "bytes": 150722,
+      "snapshot_location": "local/research/official-research-20261207/deep-pcb-d648d068cde9.html",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Commercial routing product described as learned engine; format and workflow claims."
+      ],
+      "limitations": [
+        "Homepage performance figures and named customer testimonials are vendor claims."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "deep-pcb-about",
+      "area": "official-live-research",
+      "title": "deep-pcb-about",
+      "url": "https://www.instadeep.com/products/deeppcb/",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Commercial DeepPCB vendor page."
+      ],
+      "limitations": [
+        "Retrieval failed with HTTPError; no content claim is made. HTTP Error 404: Not Found"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "HTTPError"
+    },
+    {
+      "id": "deep-pcb-defect",
+      "area": "official-live-research",
+      "title": "deep-pcb-defect",
+      "url": "https://raw.githubusercontent.com/tangsanli5201/DeepPCB/master/README.md",
+      "resolved_url": "https://raw.githubusercontent.com/tangsanli5201/DeepPCB/master/README.md",
+      "retrieved_at": "2026-12-07T10:40:42.144036+00:00",
+      "sha256": "7af2628c43ee4c516d1c948eb38507adf4552e5ed0c6e51e7406ac3fa29b4fb6",
+      "bytes": 7179,
+      "snapshot_location": "local/research/official-research-20261207/deep-pcb-defect-7af2628c43ee.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Commercial DeepPCB vendor page."
+      ],
+      "limitations": [
+        "Vendor claims are not independently reproduced; service contracts/API and project interoperability remain separate."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "lceda-guide-intl",
+      "area": "official-live-research",
+      "title": "lceda-guide-intl",
+      "url": "https://prodocs.easyeda.com/en/api/guide/",
+      "resolved_url": "https://prodocs.easyeda.com/en/api/guide/",
+      "retrieved_at": "2026-12-07T10:40:43.910199+00:00",
+      "sha256": "565052e988cdb9b2cee070829e6e8c84c9afc1076ec50517aa43ee6ee965939c",
+      "bytes": 242262,
+      "snapshot_location": "local/research/official-research-20261207/lceda-guide-intl-565052e988cd.html",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "lceda-publish",
+      "area": "official-live-research",
+      "title": "lceda-publish",
+      "url": "https://prodocs.lceda.cn/cn/api/guide/extensions-marketplace.html",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with URLError; no content claim is made. <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010)>"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "URLError"
+    },
+    {
+      "id": "lceda-manifest",
+      "area": "official-live-research",
+      "title": "lceda-manifest",
+      "url": "https://prodocs.lceda.cn/cn/api/guide/extension-json.html",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with URLError; no content claim is made. <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010)>"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "URLError"
+    },
+    {
+      "id": "lceda-stability",
+      "area": "official-live-research",
+      "title": "lceda-stability",
+      "url": "https://prodocs.lceda.cn/cn/api/guide/stability.html",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with URLError; no content claim is made. <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010)>"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "URLError"
+    },
+    {
+      "id": "lceda-api-tree",
+      "area": "official-live-research",
+      "title": "lceda-api-tree",
+      "url": "https://api.github.com/repos/easyeda/easyeda-api-skill/git/trees/main?recursive=1",
+      "resolved_url": "https://api.github.com/repos/easyeda/easyeda-api-skill/git/trees/main?recursive=1",
+      "retrieved_at": "2026-12-07T10:40:44.791843+00:00",
+      "sha256": "b07a14c599fdb84fd08134fb260ed4c9a6c0a9f477f91b6450649bb327e68931",
+      "bytes": 191498,
+      "snapshot_location": "local/research/official-research-20261207/lceda-api-tree-b07a14c599fd.json",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-guide-index",
+      "area": "official-live-research",
+      "title": "skill-guide-index",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/index.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/index.md",
+      "retrieved_at": "2026-12-07T10:47:47.997777+00:00",
+      "sha256": "26a26c25963543e6a576d3b0eea9fbeb903fabecbaba68a52094ae212bd508ce",
+      "bytes": 955,
+      "snapshot_location": "local/research/official-research-20261207/skill-guide-index-26a26c259635.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-guide-how-to-start",
+      "area": "official-live-research",
+      "title": "skill-guide-how-to-start",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/how-to-start.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/how-to-start.md",
+      "retrieved_at": "2026-12-07T10:47:42.120532+00:00",
+      "sha256": "93b397db5fff9c33865b613dec77e5b6419ec47314be9b6adb3d5a15499a957b",
+      "bytes": 16395,
+      "snapshot_location": "local/research/official-research-20261207/skill-guide-how-to-start-93b397db5fff.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-guide-invoke-apis",
+      "area": "official-live-research",
+      "title": "skill-guide-invoke-apis",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/invoke-apis.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/invoke-apis.md",
+      "retrieved_at": "2026-12-07T10:47:42.008522+00:00",
+      "sha256": "4fcdacdb40a35eb53c83706a36963bc1d04f288e6f3de5811fcd246dc82065bf",
+      "bytes": 4110,
+      "snapshot_location": "local/research/official-research-20261207/skill-guide-invoke-apis-4fcdacdb40a3.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-guide-extension-json",
+      "area": "official-live-research",
+      "title": "skill-guide-extension-json",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/extension-json.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/extension-json.md",
+      "retrieved_at": "2026-12-07T10:47:41.987820+00:00",
+      "sha256": "c0c5bdb44da9dc3b8fccd9adacf2b2ebbfd5bed0214ef12119e73eb6886d9e89",
+      "bytes": 4932,
+      "snapshot_location": "local/research/official-research-20261207/skill-guide-extension-json-c0c5bdb44da9.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-guide-error-handling",
+      "area": "official-live-research",
+      "title": "skill-guide-error-handling",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/error-handling.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/error-handling.md",
+      "retrieved_at": "2026-12-07T10:47:43.262959+00:00",
+      "sha256": "ffb216d4b8972b92da78d955c42d8e6ce93258dc1cbb75a4be211a0a96f45966",
+      "bytes": 1238,
+      "snapshot_location": "local/research/official-research-20261207/skill-guide-error-handling-ffb216d4b897.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-guide-extensions-marketplace",
+      "area": "official-live-research",
+      "title": "skill-guide-extensions-marketplace",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/extensions-marketplace.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/extensions-marketplace.md",
+      "retrieved_at": "2026-12-07T10:47:41.912560+00:00",
+      "sha256": "d7b81d4683b7714a3d46b6c1e353436bc4f8df03bace1d09f89e44bb9ce05509",
+      "bytes": 4227,
+      "snapshot_location": "local/research/official-research-20261207/skill-guide-extensions-marketplace-d7b81d4683b7.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-guide-stability",
+      "area": "official-live-research",
+      "title": "skill-guide-stability",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/stability.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/stability.md",
+      "retrieved_at": "2026-12-07T10:47:43.633943+00:00",
+      "sha256": "db41216129c0681f809f5842d6b8f918bce663064e511c299ab1269b1bd75234",
+      "bytes": 3198,
+      "snapshot_location": "local/research/official-research-20261207/skill-guide-stability-db41216129c0.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-guide-cli",
+      "area": "official-live-research",
+      "title": "skill-guide-cli",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/cli.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/cli.md",
+      "retrieved_at": "2026-12-07T10:47:43.878497+00:00",
+      "sha256": "4d8376c1ab7e97f6cb86ec0518c01aac52c6741b91705138679fdb95bc079b11",
+      "bytes": 69763,
+      "snapshot_location": "local/research/official-research-20261207/skill-guide-cli-4d8376c1ab7e.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-guide-i18n",
+      "area": "official-live-research",
+      "title": "skill-guide-i18n",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/i18n.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/i18n.md",
+      "retrieved_at": "2026-12-07T10:47:42.997000+00:00",
+      "sha256": "59997feb3bf7f91fb1ae2bf15d141d8c027e18c1ddf830af958e4e93cd28ecd4",
+      "bytes": 3049,
+      "snapshot_location": "local/research/official-research-20261207/skill-guide-i18n-59997feb3bf7.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-guide-inline-frame",
+      "area": "official-live-research",
+      "title": "skill-guide-inline-frame",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/inline-frame.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/guide/inline-frame.md",
+      "retrieved_at": "2026-12-07T10:47:43.004158+00:00",
+      "sha256": "1d183f3c3150b023ba8aebb063e5c11ce96b538108424bdb8e966242ecbfc58a",
+      "bytes": 1390,
+      "snapshot_location": "local/research/official-research-20261207/skill-guide-inline-frame-1d183f3c3150.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-user-guide-using-extension",
+      "area": "official-live-research",
+      "title": "skill-user-guide-using-extension",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/user-guide/using-extension.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/user-guide/using-extension.md",
+      "retrieved_at": "2026-12-07T10:47:43.989499+00:00",
+      "sha256": "12286ca50b7374412de9f361af09a649e3a272aa7826bf48eeff10a250604d0e",
+      "bytes": 2268,
+      "snapshot_location": "local/research/official-research-20261207/skill-user-guide-using-extension-12286ca50b73.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-format-index",
+      "area": "official-live-research",
+      "title": "skill-format-index",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/index.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/index.md",
+      "retrieved_at": "2026-12-07T10:47:44.107766+00:00",
+      "sha256": "c77941769faf75730eecd5a99c37b87a86ff68bd6bc4bea317d8b8b14f3ba0e1",
+      "bytes": 7050,
+      "snapshot_location": "local/research/official-research-20261207/skill-format-index-c77941769faf.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-format-project-index",
+      "area": "official-live-research",
+      "title": "skill-format-project-index",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/project/index.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/project/index.md",
+      "retrieved_at": "2026-12-07T10:47:44.205537+00:00",
+      "sha256": "53a947859a3a502fb3f2fc197b062a678b21e4bfa2422dad6344e9452d7cdf2c",
+      "bytes": 796,
+      "snapshot_location": "local/research/official-research-20261207/skill-format-project-index-53a947859a3a.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-format-project-common",
+      "area": "official-live-research",
+      "title": "skill-format-project-common",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/project/common.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/project/common.md",
+      "retrieved_at": "2026-12-07T10:47:44.689231+00:00",
+      "sha256": "3cb8a06fc19aa7336f0150e307a5ef8bf2afd55da7968b178411eff35b8f206f",
+      "bytes": 935,
+      "snapshot_location": "local/research/official-research-20261207/skill-format-project-common-3cb8a06fc19a.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-format-project-blob",
+      "area": "official-live-research",
+      "title": "skill-format-project-blob",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/project/blob.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/project/blob.md",
+      "retrieved_at": "2026-12-07T10:47:45.041443+00:00",
+      "sha256": "c7250e4817120d93a0ab9a8f5fc73e2a899f3e5c107b649b79eef465969123d2",
+      "bytes": 1349,
+      "snapshot_location": "local/research/official-research-20261207/skill-format-project-blob-c7250e481712.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-format-pcb-index",
+      "area": "official-live-research",
+      "title": "skill-format-pcb-index",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/pcb/index.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/pcb/index.md",
+      "retrieved_at": "2026-12-07T10:47:46.077160+00:00",
+      "sha256": "c7175d010fafb120401210e28972e21effc03577ec4cb6b4c7975c6a981a5347",
+      "bytes": 1193,
+      "snapshot_location": "local/research/official-research-20261207/skill-format-pcb-index-c7175d010faf.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-format-pcb-pad_via",
+      "area": "official-live-research",
+      "title": "skill-format-pcb-pad_via",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/pcb/pad_via.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/pcb/pad_via.md",
+      "retrieved_at": "2026-12-07T10:47:46.246157+00:00",
+      "sha256": "81f6deaa2cfa9f933718b3331d0fab966608c3765d87da676830b1b90d83579b",
+      "bytes": 4795,
+      "snapshot_location": "local/research/official-research-20261207/skill-format-pcb-pad_via-81f6deaa2cfa.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-format-pcb-rule",
+      "area": "official-live-research",
+      "title": "skill-format-pcb-rule",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/pcb/rule.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/pcb/rule.md",
+      "retrieved_at": "2026-12-07T10:47:45.082292+00:00",
+      "sha256": "8a8f7ed33b117fc3196d9da9bf41e13617f097a104ede6c5d401db54ef45b8fd",
+      "bytes": 2334,
+      "snapshot_location": "local/research/official-research-20261207/skill-format-pcb-rule-8a8f7ed33b11.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-format-schematic-index",
+      "area": "official-live-research",
+      "title": "skill-format-schematic-index",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/schematic/index.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/schematic/index.md",
+      "retrieved_at": "2026-12-07T10:47:45.853559+00:00",
+      "sha256": "5b31557676a6eab1f5db4cf72489ee518f84b00d5f8b6508dbd28660c809c0ef",
+      "bytes": 920,
+      "snapshot_location": "local/research/official-research-20261207/skill-format-schematic-index-5b31557676a6.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-format-schematic-pin",
+      "area": "official-live-research",
+      "title": "skill-format-schematic-pin",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/schematic/pin.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/schematic/pin.md",
+      "retrieved_at": "2026-12-07T10:47:45.940081+00:00",
+      "sha256": "da057715b7bbe7eca7058219e628e52bb428d33256d1d95f22d7354197fb59e9",
+      "bytes": 2308,
+      "snapshot_location": "local/research/official-research-20261207/skill-format-schematic-pin-da057715b7bb.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-format-schematic-attr",
+      "area": "official-live-research",
+      "title": "skill-format-schematic-attr",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/schematic/attr.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/format/schematic/attr.md",
+      "retrieved_at": "2026-12-07T10:47:47.489749+00:00",
+      "sha256": "25be147cc907198e2d368937d3206a68cee42552c81104f5d144911fbf45a29f",
+      "bytes": 2105,
+      "snapshot_location": "local/research/official-research-20261207/skill-format-schematic-attr-25be147cc907.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-README.zh-Hans",
+      "area": "official-live-research",
+      "title": "skill-README.zh-Hans",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/README.zh-Hans.md",
+      "resolved_url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/README.zh-Hans.md",
+      "retrieved_at": "2026-12-07T10:47:49.362319+00:00",
+      "sha256": "4269fc1d2283fcb0285a1fa76365f36926e7cc359abfaa5aed448dbcbd66de3d",
+      "bytes": 4454,
+      "snapshot_location": "local/research/official-research-20261207/skill-README.zh-Hans-4269fc1d2283.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Official skill repository LICENSE URL returned 404; do not vendor/re-distribute its files."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-LICENSE",
+      "area": "official-live-research",
+      "title": "skill-LICENSE",
+      "url": "https://raw.githubusercontent.com/easyeda/easyeda-api-skill/main/LICENSE",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Retrieval failed with HTTPError; no content claim is made. HTTP Error 404: Not Found"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "HTTPError"
+    },
+    {
+      "id": "lceda-cli-international",
+      "area": "official-live-research",
+      "title": "lceda-cli-international",
+      "url": "https://prodocs.easyeda.com/docs/cli-for-ai.md",
+      "resolved_url": "https://prodocs.easyeda.com/docs/cli-for-ai.md",
+      "retrieved_at": "2026-12-07T10:47:50.600968+00:00",
+      "sha256": "44ca79d1ea597812cec6d2ec8b2a19c15225d793a6b4a696e26f39d1008e1a83",
+      "bytes": 80626,
+      "snapshot_location": "local/research/official-research-20261207/lceda-cli-international-44ca79d1ea59.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "AI CLI source APIs, timeout, MCP, project format, routing and manufacturing export workflows."
+      ],
+      "limitations": [
+        "Official international edition; domestic runtime is gated by installed Pro 4.1.126 queries."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "kicad-license",
+      "area": "official-live-research",
+      "title": "kicad-license",
+      "url": "https://raw.githubusercontent.com/KiCad/kicad-source-mirror/master/LICENSE.txt",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with HTTPError; no content claim is made. HTTP Error 404: Not Found"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "HTTPError"
+    },
+    {
+      "id": "kicad-cli",
+      "area": "official-live-research",
+      "title": "kicad-cli",
+      "url": "https://docs.kicad.org/10.0/en/cli/cli.html",
+      "resolved_url": "https://docs.kicad.org/10.0/en/cli/cli.html",
+      "retrieved_at": "2026-12-07T10:47:49.267956+00:00",
+      "sha256": "182c3384f75fbfaed2ff7a49f94e93ca58733fbf735007bc87493361ea38dd77",
+      "bytes": 316383,
+      "snapshot_location": "local/research/official-research-20261207/kicad-cli-182c3384f75f.html",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "kicad-ipc",
+      "area": "official-live-research",
+      "title": "kicad-ipc",
+      "url": "https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/",
+      "resolved_url": "https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/",
+      "retrieved_at": "2026-12-07T10:47:49.417810+00:00",
+      "sha256": "b6a88a09b822ba8464178f7d8bfc34b59788c88087d719c95e7e0598b165138d",
+      "bytes": 55941,
+      "snapshot_location": "local/research/official-research-20261207/kicad-ipc-b6a88a09b822.html",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "deep-pcb-terms",
+      "area": "official-live-research",
+      "title": "deep-pcb-terms",
+      "url": "https://deeppcb.ai/terms-of-use",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Commercial DeepPCB vendor page."
+      ],
+      "limitations": [
+        "Retrieval failed with HTTPError; no content claim is made. HTTP Error 404: Not Found"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "HTTPError"
+    },
+    {
+      "id": "deep-pcb-privacy",
+      "area": "official-live-research",
+      "title": "deep-pcb-privacy",
+      "url": "https://deeppcb.ai/privacy-policy",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Commercial DeepPCB vendor page."
+      ],
+      "limitations": [
+        "Retrieval failed with HTTPError; no content claim is made. HTTP Error 404: Not Found"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "HTTPError"
+    },
+    {
+      "id": "competition-www",
+      "area": "official-live-research",
+      "title": "competition-www",
+      "url": "https://www.oshwhub.com/activities/ai-hardware-tool-ecosystem",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Retrieval failed with URLError; no content claim is made. <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010)>"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "URLError"
+    },
+    {
+      "id": "competition-en",
+      "area": "official-live-research",
+      "title": "competition-en",
+      "url": "https://oshwlab.com/activities/ai-hardware-tool-ecosystem",
+      "resolved_url": "https://oshwlab.com/activities/ai-hardware-tool-ecosystem",
+      "retrieved_at": "2026-12-07T10:58:51.310704+00:00",
+      "sha256": "cc7c69a8d9303b740e042ba9b450873ab6be1871206fed3aba5c648ec6403a23",
+      "bytes": 276512,
+      "snapshot_location": "local/research/official-research-20261207/competition-en-cc7c69a8d930.html",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [
+        "Returned generic activity shell with no target competition terms. Chinese host TLS failed. Do not cite as requirements."
+      ],
+      "status": "unusable-shell-not-rule-text",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "deep-pcb-pricing",
+      "area": "official-live-research",
+      "title": "deep-pcb-pricing",
+      "url": "https://deeppcb.com/pricing/",
+      "resolved_url": "https://deeppcb.com/pricing/",
+      "retrieved_at": "2026-12-07T10:58:49.888937+00:00",
+      "sha256": "ff723991a005139c6fc0767f6d9859ec1bc301c7b36ba2e3a684d83dce5131a4",
+      "bytes": 56477,
+      "snapshot_location": "local/research/official-research-20261207/deep-pcb-pricing-ff723991a005.html",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Page lists USD $30/1 hour, $280/10 hours, $800/30 hours; trial 30 min and one board up to stated limits."
+      ],
+      "limitations": [
+        "Scrape is a time-specific offer, not authorization to buy or consume; enterprise terms not checked."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "deep-pcb-bench",
+      "area": "official-live-research",
+      "title": "deep-pcb-bench",
+      "url": "https://deeppcb.com/benchmark/pcbworld-bench-deeppcb-results/",
+      "resolved_url": "https://deeppcb.com/benchmark/pcbworld-bench-deeppcb-results/",
+      "retrieved_at": "2026-12-07T10:58:51.345507+00:00",
+      "sha256": "d8b2d582d6f0a4641a867e517a629d073085484ae9f5be02f395b5369e9e14a0",
+      "bytes": 96372,
+      "snapshot_location": "local/research/official-research-20261207/deep-pcb-bench-d8b2d582d6f0.html",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Vendor report states D3-A 92/99 and D3-B 24/30 attempts on PCBWorld-Bench."
+      ],
+      "limitations": [
+        "Vendor-authored report; D3-B is 10 boards x 3 attempts, nearly all tested boards are 2-layer; no local reproduction."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "deep-pcb-help",
+      "area": "official-live-research",
+      "title": "deep-pcb-help",
+      "url": "https://deeppcb.com/help/",
+      "resolved_url": "https://deeppcb.com/help/",
+      "retrieved_at": "2026-12-07T10:58:51.860163+00:00",
+      "sha256": "22f094463fefe5bedf8e9cb2ff3da0d64b6029612c5a2c7cf7cfa5ed08ea4cef",
+      "bytes": 96925,
+      "snapshot_location": "local/research/official-research-20261207/deep-pcb-help-22f094463fef.html",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Supported input formats, customer workflow, locked route behavior, and AI assistant data flow statements."
+      ],
+      "limitations": [
+        "Vendor help page; no local service call or data upload was performed."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "kicad-license-main",
+      "area": "official-live-research",
+      "title": "kicad-license-main",
+      "url": "https://raw.githubusercontent.com/KiCad/kicad-source-mirror/master/LICENSE",
+      "resolved_url": "https://raw.githubusercontent.com/KiCad/kicad-source-mirror/master/LICENSE",
+      "retrieved_at": "2026-12-07T10:58:48.619066+00:00",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "bytes": 35149,
+      "snapshot_location": "local/research/official-research-20261207/kicad-license-main-3972dc9744f6.txt",
+      "license_or_terms": "GPL-3.0 license text; exact per-file license expressions and third-party notices must be checked.",
+      "claims": [
+        "Official KiCad source mirror root LICENSE contains GNU GPL version 3 license text."
+      ],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "skill-commit",
+      "area": "official-live-research",
+      "title": "skill-commit",
+      "url": "https://api.github.com/repos/easyeda/easyeda-api-skill/commits/main",
+      "resolved_url": null,
+      "retrieved_at": null,
+      "sha256": null,
+      "bytes": null,
+      "snapshot_location": null,
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "Official EasyEDA Pro extension developer guide or format reference."
+      ],
+      "limitations": [
+        "Retrieval failed with HTTPError; no content claim is made. HTTP Error 403: rate limit exceeded"
+      ],
+      "status": "unavailable",
+      "http_status": null,
+      "retrieval_error_type": "HTTPError"
+    },
+    {
+      "id": "ai-sdk-initialize",
+      "area": "official-live-research",
+      "title": "ai-sdk-initialize",
+      "url": "https://prodocs.easyeda.com/docs/how-to-start-for-ai.md",
+      "resolved_url": "https://prodocs.easyeda.com/docs/how-to-start-for-ai.md",
+      "retrieved_at": "2026-12-07T10:58:51.092837+00:00",
+      "sha256": "dbf0718fb36f1e71bd23c329ed2c1ebed0ae403f78bbbd5905bbfb1b5a8919be",
+      "bytes": 18639,
+      "snapshot_location": "local/research/official-research-20261207/ai-sdk-initialize-dbf0718fb36f.txt",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [],
+      "limitations": [],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "deep-pcb-policy",
+      "area": "official-live-research",
+      "title": "deep-pcb-policy",
+      "url": "https://deeppcb.com/privacy/",
+      "resolved_url": "https://deeppcb.com/privacy/",
+      "retrieved_at": "2026-12-07T11:06:44.962666+00:00",
+      "sha256": "51ed9693c86615400bc364eba59cfecc4a1a0bf6f15b8e73c302c229cf50909f",
+      "bytes": 221635,
+      "snapshot_location": "local/research/official-research-20261207/deep-pcb-policy-51ed9693c866.html",
+      "license_or_terms": "Official publisher material; public access does not grant republication rights.",
+      "claims": [
+        "InstaDeep privacy policy and website terms, including PCB-Assistant prompt/history/board context sent to external LLM processors."
+      ],
+      "limitations": [
+        "Policy covers public service website as stated; enterprise contract may differ and must be reviewed."
+      ],
+      "status": "read",
+      "http_status": 200,
+      "retrieval_error_type": null
+    },
+    {
+      "id": "lceda-runtime-version",
+      "area": "installation-runtime-observation",
+      "title": "local CLI 4.1.126.e878aa07",
+      "observed_version": "JLCEDA Pro 4.1.126 / lceda-pro 4.1.126.e878aa07",
+      "snapshot_location": "runtime",
+      "status": "queried-only-no-project-business-operation",
+      "claims": [
+        "Installed CLI/doc API queries; no design invocation this research pass."
+      ],
+      "limitations": [
+        "Class/method documentation and CLI help do not prove successful project operation, save, DRC, routing or reopen."
+      ]
+    },
+    {
+      "id": "lceda-api-class-query",
+      "area": "installation-runtime-observation",
+      "title": "28 Pro API class doc queries",
+      "observed_version": "JLCEDA Pro 4.1.126 / lceda-pro 4.1.126.e878aa07",
+      "snapshot_location": "local/research/official-research-20261207/api-4.1.126/class-query-manifest.json",
+      "status": "queried-only-no-project-business-operation",
+      "claims": [
+        "24 top-level ok=true, 4 Source/DMT Source query failures; docs only."
+      ],
+      "limitations": [
+        "Class/method documentation and CLI help do not prove successful project operation, save, DRC, routing or reopen."
+      ],
+      "sha256": "53453bf073ea11647c51b269e7e9434b6aa5bf95a4721614033e16857ae41be9",
+      "bytes": 12834
+    },
+    {
+      "id": "lceda-api-method-query",
+      "area": "installation-runtime-observation",
+      "title": "Key Pro API method doc queries",
+      "observed_version": "JLCEDA Pro 4.1.126 / lceda-pro 4.1.126.e878aa07",
+      "snapshot_location": "local/research/official-research-20261207/api-4.1.126/method-query-manifest.json",
+      "status": "queried-only-no-project-business-operation",
+      "claims": [
+        "16 top-level ok=true exact signatures; no design method invoked."
+      ],
+      "limitations": [
+        "Class/method documentation and CLI help do not prove successful project operation, save, DRC, routing or reopen."
+      ],
+      "sha256": "7cc61f4c8f8caa2a76ed5df24835334e908bc68ff5a3743781ff8403e061d7fb",
+      "bytes": 8858
+    },
+    {
+      "id": "lceda-file-access-docs",
+      "area": "installation-runtime-observation",
+      "title": "FileSystem path and permission docs",
+      "observed_version": "JLCEDA Pro 4.1.126 / lceda-pro 4.1.126.e878aa07",
+      "snapshot_location": "local/research/official-research-20261207/api-4.1.126/filesystem-query-manifest.json",
+      "status": "queried-only-no-project-business-operation",
+      "claims": [
+        "getProjectsPaths limited to offline/half-offline and extension external-interaction permission; readFileFromFileSystem accepts absolute full filename path and returns undefined on failure; no URI scheme prescribed."
+      ],
+      "limitations": [
+        "Class/method documentation and CLI help do not prove successful project operation, save, DRC, routing or reopen."
+      ],
+      "sha256": "6705f9c50c320f760c83ead0bac3567abc0b50212702680e5705f4f92990c9f3",
+      "bytes": 2828
+    },
+    {
+      "id": "lceda-cli-help",
+      "area": "installation-runtime-observation",
+      "title": "Current CLI and format validation help",
+      "observed_version": "JLCEDA Pro 4.1.126 / lceda-pro 4.1.126.e878aa07",
+      "snapshot_location": "local/research/official-research-20261207/api-4.1.126/help-manifest.json",
+      "status": "queried-only-no-project-business-operation",
+      "claims": [
+        "Raw text help output, exit codes 0; --args supports JSON object, --code-file supported, no args-file."
+      ],
+      "limitations": [
+        "Class/method documentation and CLI help do not prove successful project operation, save, DRC, routing or reopen."
+      ],
+      "sha256": "dc717ab017ef61b43932b5f6d0317d164504374e90d79bc928f6ab2f0ef110dc",
+      "bytes": 1167
+    },
+    {
+      "id": "lceda-api-query-legacy",
+      "area": "installation-runtime-observation",
+      "title": "Pro 4.1.126 initial API surface and format query",
+      "observed_version": "JLCEDA Pro 4.1.126 / lceda-pro 4.1.126.e878aa07",
+      "snapshot_location": "local/research/cli-4.1.126/query-manifest.json",
+      "status": "queried-only-no-project-business-operation",
+      "claims": [
+        "Historical snapshot from earlier G0 work; detailed method manifest adjacent."
+      ],
+      "limitations": [
+        "Class/method documentation and CLI help do not prove successful project operation, save, DRC, routing or reopen."
+      ],
+      "sha256": "1529410f4ccc04c5442c930ecedb7a7be482dff925561048289fc080a57060e2",
+      "bytes": 6378
+    },
+    {
+      "id": "g0-codefile-size-limit",
+      "area": "main-agent-runtime-observation",
+      "title": "CLI rejects large code-file before design import",
+      "observed_version": "JLCEDA Pro 4.1.126",
+      "snapshot_location": "local/g0-runtime/native-file-import/",
+      "sha256": "4507da5302376cb016e54725c2136fda245f1c22ab1ff049d04b8ee60e8367e5",
+      "status": "pre-dispatch-failure",
+      "claims": [
+        "Main executor observed CODE_TOO_LARGE with maximum code 1048576 bytes. Native File construction and import were not dispatched."
+      ],
+      "limitations": [
+        "Does not prove globalThis cross-invoke state, chunk staging, import, or saved native project."
+      ]
+    },
+    {
+      "id": "g0-file-reader-diagnostic",
+      "area": "main-agent-runtime-observation",
+      "title": "Read-only FileSystem path diagnostics",
+      "observed_version": "JLCEDA Pro 4.1.126 HALF_OFFLINE",
+      "snapshot_location": "local/g0-runtime/file-reader-diagnostic-r2/file-reader-result.json",
+      "sha256": "367f557b93b033142976f60fad065acc3e6754520fa8de46b9e4c62e3911c865",
+      "status": "observed-undefined-read",
+      "claims": [
+        "Three file-read variants returned undefined; exists was true for two, false for one; getProjectsPaths returned two roots and getEdaPath returned successfully."
+      ],
+      "limitations": [
+        "Does not isolate the cause of read failure. Exact local paths and session identity are private and not published."
+      ]
+    }
+  ]
+}

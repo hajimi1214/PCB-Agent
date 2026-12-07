@@ -2,26 +2,46 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 
 from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
-from pcb_agent.adapters.lceda.connectivity import compare_native_connectivity
+from pcb_agent.adapters.lceda.g0_capture import (
+    CaptureError, cli_audit_receipt, compare_capture, read_json_artifact,
+    read_replay_reference, validate_comparison_input,
+)
+
+
+def _linked_path(path: Path) -> bool:
+    try:
+        attributes = path.lstat().st_file_attributes if os.name == "nt" else 0
+    except FileNotFoundError:
+        return False
+    # is_junction was added in Python 3.12; reparse attributes also protect the
+    # supported Python 3.11 Windows runtime from redirected output directories.
+    return path.is_symlink() or bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
 
 
 def _write_new_local(path: Path, value: dict) -> str:
     # Installed packages may be elsewhere; the invoking workspace owns evidence.
-    local = (Path.cwd() / "local").resolve()
-    target = path.resolve()
-    if not target.is_relative_to(local) or path.is_symlink():
+    workspace = Path.cwd().resolve(strict=True)
+    local_lexical = workspace / "local"
+    local = local_lexical.resolve()
+    candidate = Path(os.path.abspath(path if path.is_absolute() else workspace / path))
+    if _linked_path(local_lexical) or not candidate.is_relative_to(local_lexical):
         raise ValueError("evidence_must_remain_under_local")
-    for parent in (local, *target.parents):
-        if parent.is_symlink() or (hasattr(parent, "is_junction") and parent.is_junction()):
+    for parent in (candidate, *candidate.parents):
+        if _linked_path(parent):
             raise ValueError("linked_evidence_path")
-        if parent == Path.cwd().resolve():
+        if parent == workspace:
             break
+    target = candidate.resolve()
+    if not target.is_relative_to(local):
+        raise ValueError("evidence_resolved_outside_local")
     target.parent.mkdir(parents=True, exist_ok=True)
     encoded = (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False) + "\n").encode()
     with target.open("xb") as stream:
@@ -29,6 +49,14 @@ def _write_new_local(path: Path, value: dict) -> str:
         stream.flush()
         os.fsync(stream.fileno())
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _read_comparison_input(path: Path) -> dict:
+    return validate_comparison_input(read_json_artifact(path).value)
+
+
+def _read_reference_receipt(path: Path) -> dict:
+    return read_replay_reference(path).value
 
 
 def main(argv=None) -> int:
@@ -52,48 +80,80 @@ def main(argv=None) -> int:
     compare = sub.add_parser("compare", help="Compare an offline SCH/PCB/live-pad declaration capture")
     compare.add_argument("--input", type=Path, required=True)
     compare.add_argument("--receipt", type=Path, required=True)
+    compare.add_argument("--input-sha256")
+    compare.add_argument("--expected-replay", type=Path,
+                         help="A local source receipt with input_sha256 and expected_result_sha256 fields")
+    compare.add_argument("--capture-manifest", type=Path,
+                         help="Optional hash-bound source artifact manifest (not proof of live execution)")
+    compare.add_argument("--source-root", type=Path, action="append", default=[],
+                         help="Explicit additional authorized source directory; requires --capture-manifest")
     args = parser.parse_args(argv)
+    started_at = datetime.now(timezone.utc).isoformat()
+    response, client, input_artifact = None, None, None
+    query = ({"kind": args.kind, "class_name": args.class_name, "method_name": args.method_name}
+             if args.command == "doc" else {})
     try:
         if args.command == "compare":
-            if not 0 < args.input.stat().st_size <= 8 * 1024 * 1024:
-                raise ValueError("comparison_input_size_invalid")
-            payload = json.loads(args.input.read_bytes())
-            names = ("schematic_netlist", "pcb_netlist", "physical_components", "physical_pads", "schematic_pins", "library_bindings")
-            if (not isinstance(payload, dict) or any(key not in payload for key in names)
-                    or any(not isinstance(payload[key], dict) for key in names[:2])
-                    or any(not isinstance(payload[key], list) for key in names[2:])):
-                raise ValueError("comparison_input_shape_invalid")
-            result = compare_native_connectivity(*(payload[key] for key in names))
-            digest = _write_new_local(args.receipt, result)
-            print(json.dumps({"status": result["status"], "counts": result["counts"],
+            input_artifact = read_json_artifact(args.input)
+            if args.input_sha256 is not None and args.input_sha256 != input_artifact.sha256:
+                raise CaptureError("comparison_input_sha256_mismatch")
+            if args.source_root and args.capture_manifest is None:
+                raise CaptureError("capture_manifest_required_for_source_roots")
+            artifact = compare_capture(
+                input_artifact,
+                reference=read_replay_reference(args.expected_replay) if args.expected_replay else None,
+                manifest=read_json_artifact(args.capture_manifest) if args.capture_manifest else None,
+                source_roots=tuple(args.source_root),
+            )
+            digest = _write_new_local(args.receipt, artifact)
+            print(json.dumps({"status": artifact["status"], "counts": artifact["counts"],
+                              "input_sha256": artifact["input_sha256"], "result_sha256": artifact["result_sha256"],
+                              "expected_replay_matched": artifact["expected_replay_matched"],
+                              "source_chain_verified": artifact["source_chain"] is not None,
+                              "identity_verified": artifact["identity_checks"]["identity_verified"],
                               "receipt_sha256": digest, "design_writes": 0}, sort_keys=True))
-            return 0 if result["status"] == "pass" else 1
+            return 0 if artifact["status"] == "pass" else 1
         client = OfficialCli(args.executable)
         response = (client.doctor() if args.command == "doctor" else client.help() if args.command == "help" else
                     client.sessions() if args.command == "sessions" else
                     client.documentation(args.kind, args.class_name, args.method_name))
-        digest = _write_new_local(args.receipt, response)
-        summary = {"status": "observed", "cli_ok": True, "receipt_sha256": digest, "design_writes": 0}
+        summary = {"status": "observed", "cli_ok": True, "design_writes": 0}
         if args.command == "doctor":
             value = response["value"]
-            if not isinstance(value, dict):
+            if (not isinstance(value, dict)
+                    or any(type(value.get(key)) is not bool for key in ("connected", "versionMatch", "resultChannel"))
+                    or (value.get("bridgeVersion") is not None and not isinstance(value["bridgeVersion"], str))):
                 raise CliError("invalid_doctor_business_value")
             summary.update({key: value.get(key) for key in ("connected", "versionMatch", "resultChannel", "bridgeVersion")})
         elif args.command == "sessions":
             value = response["value"]
-            if not isinstance(value, list):
+            if not isinstance(value, list) or any(not isinstance(row, dict) for row in value):
                 raise CliError("invalid_session_business_value")
             summary["session_count"] = len(value)
             summary["sessions_left_unchanged"] = True
+        audit = cli_audit_receipt(operation=args.command, query=query, executable=client.executable,
+                                  started_at=started_at, response=response, exit_code=0)
+        summary["receipt_sha256"] = _write_new_local(args.receipt, audit)
         print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
         return 0
     except (CliError, OSError, ValueError) as exc:
-        summary = {"status": "unknown", "reason_code": exc.code if isinstance(exc, CliError) else "evidence_io_failed", "design_writes": 0}
+        code = exc.code if isinstance(exc, (CliError, CaptureError)) else "evidence_io_failed"
+        summary = {"status": "unknown", "reason_code": code, "design_writes": 0}
         if isinstance(exc, CliError):
-            failure = {"status": "unknown", "operation": args.command, "reason_code": exc.code,
-                       "exit_code": exc.exit_code, "envelope": exc.response, "design_writes": 0}
-            if args.command == "doc":
-                failure["query"] = {"kind": args.kind, "class_name": args.class_name, "method_name": args.method_name}
+            failure = cli_audit_receipt(
+                operation=args.command, query=query, executable=client.executable if client else "unresolved",
+                started_at=started_at, response=exc.response if exc.response is not None else response,
+                reason_code=exc.code, exit_code=exc.exit_code,
+            )
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+        elif isinstance(exc, CaptureError):
+            failure = {"schema_version": "pcb-agent-g0-comparison-failure/1", "status": "unknown",
+                       "reason_code": exc.code, "input_sha256": input_artifact.sha256 if input_artifact else None,
+                       "input_size": input_artifact.size if input_artifact else None,
+                       "recorded_at": datetime.now(timezone.utc).isoformat(), "design_writes": 0}
             try:
                 summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
             except (OSError, ValueError):

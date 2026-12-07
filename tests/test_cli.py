@@ -1,9 +1,16 @@
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from decimal import Decimal
+from unittest.mock import patch
 
 from pcb_agent.adapters.lceda.cli import CliError, OfficialCli, parse_envelope
 from pcb_agent.core.model import Coordinate2D, EvidenceStatus, Quantity
+from pcb_agent.__main__ import _read_comparison_input, _write_new_local, main
+from pcb_agent.adapters.lceda.g0_capture import canonical_sha256
+import contextlib
+import io
 
 
 class CliContractTests(unittest.TestCase):
@@ -39,6 +46,78 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(converted.status, EvidenceStatus.UNKNOWN)
         with self.assertRaises(ValueError):
             point.x.to("V")
+
+    def test_comparison_input_rejects_duplicate_nonfinite_deep_and_wrong_shapes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for raw in (b'{"schematic_netlist":{},"schematic_netlist":{}}',
+                        b'{"x":NaN}', b'{"x":' + b'[' * 70 + b'0' + b']' * 70 + b'}', b'{"x":[]}'):
+                path.write_bytes(raw)
+                with self.subTest(raw=raw[:16]), self.assertRaises(ValueError):
+                    _read_comparison_input(path)
+
+    def test_evidence_writer_rejects_symlinked_output_parent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "local").mkdir()
+            outside = root / "outside"
+            outside.mkdir()
+            try:
+                (root / "local" / "linked").symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlink creation is unavailable to this test account.")
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root):
+                with self.assertRaises(ValueError):
+                    _write_new_local(Path("local/linked/escape.json"), {"ok": True})
+            self.assertEqual(list(outside.iterdir()), [])
+
+    def test_cli_audit_binds_exact_query_to_parsed_envelope_and_validation_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            response = {"ok": True, "value": {"connected": True, "versionMatch": True, "resultChannel": True}}
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch.object(OfficialCli, "doctor", return_value=response), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                status = main(["doctor", "--executable", "synthetic-cli.exe", "--receipt", "local/doctor.json"])
+            self.assertEqual(status, 0)
+            audit = json.loads((root / "local/doctor.json").read_bytes())
+            self.assertEqual(audit["envelope"], response)
+            self.assertEqual(audit["envelope_canonical_sha256"], canonical_sha256(response))
+            self.assertFalse(audit["raw_transport_bytes_preserved"])
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch.object(OfficialCli, "doctor", return_value={"ok": True, "value": []}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                status = main(["doctor", "--executable", "synthetic-cli.exe", "--receipt", "local/invalid.json"])
+            self.assertEqual(status, 2)
+            audit = json.loads((root / "local/invalid.json").read_bytes())
+            self.assertEqual(audit["reason_code"], "invalid_doctor_business_value")
+            self.assertEqual(audit["envelope"]["value"], [])
+
+    def test_cli_documentation_audit_records_query_without_printing_raw_value(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            response = {"ok": True, "value": {"private_response_field": "local-only-test"}}
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch.object(OfficialCli, "documentation", return_value=response) as documented, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["doc", "api", "--class-name", "PCB_Document", "--method-name", "save",
+                               "--executable", "synthetic-cli.exe", "--receipt", "local/doc.json"])
+            self.assertEqual(status, 0)
+            documented.assert_called_once_with("api", "PCB_Document", "save")
+            self.assertNotIn("local-only-test", output.getvalue())
+            audit = json.loads((root / "local/doc.json").read_bytes())
+            self.assertEqual(audit["query"], {"kind": "api", "class_name": "PCB_Document", "method_name": "save"})
+
+    def test_evidence_writer_rejects_overwrite_and_nonlocal_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root):
+                _write_new_local(Path("local/evidence.json"), {"first": True})
+                with self.assertRaises(FileExistsError):
+                    _write_new_local(Path("local/evidence.json"), {"first": False})
+                with self.assertRaises(ValueError):
+                    _write_new_local(Path("public.json"), {"first": False})
+            self.assertEqual(json.loads((root / "local/evidence.json").read_bytes()), {"first": True})
 
 
 if __name__ == "__main__":

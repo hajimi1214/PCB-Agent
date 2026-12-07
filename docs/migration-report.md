@@ -1,44 +1,95 @@
 # 迁移报告
 
-迁移开始时间：2026-12-07（本仓库创建后第一轮）。
+报告更新日期：2026-12-08。报告区分源项目历史、已迁移软件、当前 EDA 观察和待完成真实验收。源码行号与模块分类来自固定的旧项目审查基线。
 
 ## 来源与历史
 
-- 来源：[`hajimi1214/PCB`](https://github.com/hajimi1214/PCB)，原路径 `D:\Github项目\PCB`。
-- 已取证源提交：`3f7712a78d2478a82b8379d508c33fb77213727b`，分支 `codex/g1-pad-frame-hardening`。
-- 迁移方式：安全扫描后从精确源提交提取经过审查的三个代码/测试文件；工程模型原样迁移，比对器仅提取九个比较函数，测试只替换模块 import。每项源/目标字节数、SHA、变换和许可见 [`migration-manifest.json`](migration-manifest.json)。
-- 历史方式：原仓库没有改写。没有把旧 commit 图复制到新仓库，因为可达历史含本地 CAD/第三方工程及运行资料、一个非 noreply 作者邮箱和凭据样式文本。迁移仓库以真实新提交记录安全筛选和具体迁移时间，不伪造旧日期；原始 Git bundle 仅在被忽略的 `local/` 留存以便核对。
-- 许可证：原项目没有 `LICENSE`，`THIRD_PARTY.md` 也说明自有代码未选许可证。当前代码迁移只由同一项目负责人明确要求执行；新仓库未擅自声明代码许可，也未将第三方 CAD、SDK 或文档正文复制进来。
+- 来源仓库：[hajimi1214/PCB](https://github.com/hajimi1214/PCB)，本机原路径 `D:\Github项目\PCB`。
+- 迁移审查提交：`3f7712a78d2478a82b8379d508c33fb77213727b`，来源分支 `codex/g1-pad-frame-hardening`。
+- 首次迁移清单记录时间：`2026-12-07T07:15:20.783688+00:00`。继续审查和实现按实际日期记录；不重写旧提交作者或时间。
+- 迁移方式：原仓库保持只读；从固定提交按文件筛选，不复制完整旧 Git 对象图。原 Git 历史和本地工程继续留在旧仓库。本仓库初始迁移清单见 [migration-manifest.json](migration-manifest.json)，完整模块 disposition 见[旧项目代码审查](legacy-code-audit.md)。
+- 源仓库 dirty 工作区不属于固定提交，未拿来构造源版本或伪造开发历史。源端 Git 历史完整保留。被忽略的源 bundle 仅作为本机审计材料，不随新仓库分发。
 
-## 公开发布前检查
+## 远端隐私与公开内容
 
-新增的 `tools/audit_publication.py` 扫描 Git refs 可达对象（含删除文件历史）及工作树；只保存规则名、文件相对路径、行号、对象/字节哈希，不将匹配的敏感值写入报告或终端。
+新仓库 `hajimi1214/PCB-Agent` 现按用户于 2026-12-07 提供的替换指令保持公开。可见性时间线完整保留：远端最初为 public，2026-12-07 曾按当时“初始私有”的目标改为 private 并回读确认，旧审计记录位于 `local/runtime/remote-visibility-20261207.json`；该旧回执未记录精确变更时刻。随后在最新指令授权下，先重新扫描当前 72 个可发布文件、36 个可达历史 blob 及 290 个本地 G0 标识候选，均无扫描命中，再于北京时间 2026-12-07 20:29 通过 GitHub API 将 private 改为 public，并于 20:29:12 回读确认 `private=false`、`visibility=public`。本次脱敏回执与扫描记录位于 `local/devops-preflight/public-transition-e75ca140573b494284a0ab20dd9a9197/`。此次可见性更新未删除或重写 Git 历史；私有 CAD、网表、会话和本地证据继续由忽略规则排除。
 
-扫描旧仓库所有本地 refs 发现：
+源仓库历史包含不适合公开迁移的本地工程、截图、运行材料、邮箱元数据及凭据样式文本。因此新仓库只保留经过文件和历史扫描的代码/文档；不会迁入原始 CAD、会话、账号凭据、完整网表、坐标、原始网络清单或未经许可的第三方工程。`local/`、工程样本和原始网页快照在 `.gitignore` 中排除。每次里程碑提交仍须检查工作树与 Git 历史。
 
-- 多处 `local/` CAD 与运行记录，以及二进制源档案/截图，不适合重新迁入新公开仓库。
-- 有凭据样式的测试 URL/字符串命中规则。可见的当前用例位于客户端验证测试里，形态是 `127.0.0.1`、`site.invalid` 和显式 `leak` 测试字样；历史版本仍不复制。
-- 作者/提交者元数据含一个非 GitHub noreply 邮箱。完整旧历史不复制，报告不记录邮箱值。
-- 另有公开第三方 CAD 内容本身带作者/版权信息；尽管输入案例原文标为公开，仍受各自权利约束，故不迁移原工程文件。
+## 许可证与来源
 
-源提交、分支及 dirty 工作树都检查过；完整清单和摘要仅位于 ignored `local/publication-screening-*/`。公开发布前对新目标再扫一次，人工复核所有命中。
+旧项目没有 `LICENSE`；其 `THIRD_PARTY.md` 记录自有代码未选择开源许可证。此次迁移获得项目负责人的迁移授权，保留来源、哈希和未选许可证状态；授权本身不是一般性的代码再分发授权。本仓库不自行添加许可证，也不将第三方 CAD、SDK、网页正文或研究数据与自有代码视为同一许可。
 
-本仓库第一批目标文件有 0 个筛查命中。`local/`、EDA 工程/文档/封装数据库、秘密文件、原始网页 snapshots 均在目标 `.gitignore` 中。启发式扫描不能证明没有任何秘密，逐次提交前仍须复查 diff 和扫描回执。
+迁移清单给每项原始文件保留源仓库、固定提交、源/目标 SHA-256、字节数、转换说明和许可状态。最初清单内三项是 `tools/pcb_ir.py`、`tools/schematic_pcb_compare.py` 中的比较函数、以及对应的合成测试。后续添加的固定动作与回归文件应在提交前同步核对清单与最新文件 SHA；清单是来源追踪记录，不意味着未列入的功能不存在或已经验收。
 
-## 已迁移与未迁移
+## 模块取舍
 
-已迁移：单位及证据状态数据结构、PCB/原理图声明比较器函数和同一比较器的合成测试。新建了只读 Pro CLI 层，保护 `ok` 检查和有限 command allowlist。
+以下分类与旧代码审查报告一致；它描述 G0 迁移策略，不代表所有行都已迁入。
 
-未迁移：EPRJ/EPRU/ELIB 私有工程与离线样例，旧账户运行回执、API token 或个人路径，历史项目完整 snapshots，自动布局/G1 实验实现与失败证据，任何原始第三方 PCB 设计。旧报告中的真实 G0 4.1.100 验收只作为来源事实摘要保留，不计作新仓库的 Pro4.1.126 回归。
+| 旧项目资产 | 分类 | 当前处理 |
+|---|---|---|
+| `pcb_ir.py` 的单位、身份、Pin/Pad 分离和证据状态模型 | 可以直接迁移 | 已按源字节迁至 `src/pcb_agent/core/model.py`；证据类型不会自动生成真实观测值 |
+| `schematic_pcb_compare.py` 的九个比较函数 | 需要重构后迁移 | 已抽取到 LCEDA adapter；增加项目身份、Unique ID、重复位号、Pad 父项和输入结构检查；比较器 PASS 仍仅限声明/捕获字段 |
+| `pcb_rules.py`、`epro2.py`、`pcb_ir_adapters.py`、`pcb_ir_cli.py` | 需要重构后迁移 | 已研究其三态规则、安全归档/原生日志解析、native oracle、内容寻址；没有将原实现整体复制为新核心 |
+| `eda_client.py`、`drawing.py`、`pcb_mcp.py` | 需要重构后迁移 | 固定动作、身份校验、隔离副本、未知结果恢复和证据写入合同可复用；拆开职责并逐动作哈希固定，不开放任意脚本 |
+| `manufacturing.py`、DRC/ratline/capture 与 save/reopen 动作 | 需要重构后迁移 | 保留独立证据链与本地结构检查思路；当前实际 EDA 业务能力尚待重验 |
+| `eprj3_schematic_bindings.py`、库 owner/crosswalk 探针 | 需要进一步研究 | 优先确认官方 Source/API 和安装版本 owner 语义；格式重写或只按名称匹配不能作为通用认证 |
+| `create_*`、`import_*`、官方自动路由/自动布局执行 | 应由官方能力替代 | 新 adapter 调用官方固定业务动作，并保留前后身份、输入、终态和恢复验证；不重写 EDA 底层算法 |
+| G1 placement/annealing、全局候选、经验晋升/学习 | 本阶段不使用 | 不进入 G0 可执行路径；真实工程验收全部通过前不推进 G1 |
+| KiCad/EAGLE/其他格式输入、PCBWorld 等外部研究 | 需要进一步研究 | 作为未来适配/评测来源；未把其安装或兼容性声称为当前能力 |
 
-迁移比较器继续保留它的窄范围：声明级组件/Pin/Net 与全部实时 Pad/net 比较；它不证明铜图形连通、DRC、制造、功能或通用库 pin/pad 绑定。
+**明确不迁移**：原始 `.epro2` / `.eprj*` CAD、第三方参考板、私人回执/网表、个人路径和 token、旧知识库原文全集、参考布局坐标以及旧 G1 生产执行路径。
 
-## 当前验收
+## 已建新项目资产
 
-`pcb-agent doctor` 在 Pro 4.1.126 返回 `connected/versionMatch/resultChannel = true`，并有完整 ignored 回执。当前 `session list` 返回两个会话，均未由迁移工具关闭。安装版本下 13 项 API/format 类查询和 19 项 API 方法查询顶层 `ok=true`；原始 JSON 仅保存本地。另有一个错误大小写类名查询正确记录为 unknown，不把查询失败伪报成功。
+- 厂商无关核心数据类型与带哈希的离线比较器；离线输入有大小、JSON 深度、重复键和身份完整性限制。
+- 只读 Pro CLI 包装器，用于 `doctor`、会话列表和单项 API/format 文档查询；未向用户开放任意 `invoke`。
+- 哈希固定的文件动作、回执保存、分块导入、登记副本、原生保存/独立打开和只读 Source/Device 文件捕获均已有实现。最近运行层 Python78/78、六份Node合同235/235通过；26固定动作、25运行层action、19项迁移记录和wheel独立安装哈希核验通过。较早全量Python134项（133通过1skip）属于先前批次，不将其视为最新变更后的全量复测；所有软件合同与真实EDA验收分开。
+- `local/` 下记录旧 G0 捕获回放、当前 Pro 4.1.126 的 CLI/GUI 观察、失败尝试和工具验证。公有文档只写必要计数、版本、哈希与证据类别。
 
-将旧项目 G0 运行 `279202533dba40eebc6d4f3d3d9a8bbd` 的本地原始数据作为离线回放输入：逐份核对 source receipt、原生 SCH/PCB 网表、实时 PCB 模型、实时 SCH Pin 和绑定清单哈希，再用迁移后的比较器重算；选定结果字段与旧比较器回执相同。结果为14组件、84逻辑 Pin、96物理 Pad、19个非空 Net、8个显式 NC，状态 pass；摘要仅写入 ignored `local/replay/legacy-g0/summary.json`。这是 Pro 4.1.100 已捕获数据的离线算法一致性，不是 Pro 4.1.126 新运行、保存或独立重开验收。
+## 旧项目审查测试结果
 
-三个合成比较案例输出分别为 pass、fail（错误 Pad 网络）、fail（缺少显式 NC），共21项定向单元检查通过。脱敏结果在[里程碑验证记录](verification/m0-migration-foundation.json)。这些结果验证迁移逻辑，不将旧版实测冒充新仓库的真实 EDA G0。
+审查固定提交下的核心工具与历史报告，并在 PCB-Agent 忽略目录中的隔离源码快照运行定向旧测试：
 
-截至本报告日期，G0 迁移验收状态为 **未完成**。尚未在 Pro 4.1.126 重采真实 SCH/PCB/实时 Pad，也未完成迁移工程 save 和独立新会话 reopen。目标板测试证据通过前不能宣布 PASS，也不能进入 G1。
+| 范围 | 结果 |
+|---|---|
+| 269 个 Python 定向用例 | 263 通过、6 个报错。报错由未随 Git 提交的本地参考 ZIP/SCH 缺失导致；未改成 skip |
+| 三份旧固定 JavaScript 动作测试 | 184 项通过 |
+| 完整旧 G1 测试套件 | 未运行，不声称全项目通过 |
+| 旧源工程真实 EDA 操作 | 本次审查未执行 |
+
+旧项目审查回执和逐文件快照在 ignored `local/legacy-audit/`；公开审查报告不包含原始私有 CAD 或完整网络清单。
+
+## G0 历史证据与当前 Pro 4.1.126
+
+旧项目 `docs/g0-report.md` 记录 Pro **4.1.100** 上的窄范围真实 G0：14 个真实器件、84 个逻辑 Pin、96 个物理 Pad、19 个网络和 8 个显式 NC；原生保存后由独立 GUI 会话重开并通过同范围比较。该历史结果没有声称铜连通、DRC、制造或功能测试全部通过，通用库 Pin/Pad crosswalk 也仍有未知项。它是旧版已完成工作的证据，不继承为当前迁移验收。
+
+在 Pro **4.1.126 / CLI `4.1.126.e878aa07`** 上已完成只读官方文档查询、会话/环境诊断以及真实 GUI 观察。现有在线 GUI 会话可以打开旧 G0 云工程，工程树含三个 Board，且只读身份核对唯一匹配到目标板；没有修改板几何、保存或上传。新建 CLI headless 会话则处于半离线模式，不能打开同一云工程。
+
+早期隔离 headless 尝试中，归档存在检查成功但 `readFileFromFileSystem` 返回 `undefined`；把整个归档作为脚本字节传递，在代码分派前因客户端 `--code-file` 1 MiB 上限返回 `CODE_TOO_LARGE`，该次导入动作没有运行。这些失败回执保留，不能据此概括所有后续导入路径。
+
+后续通过在线 GUI 原生导出精确云目标，取得 6,482,920 字节归档；分块传输核对每块和完整归档哈希，再导入登记的隔离本地原生副本。导入业务返回 `local_project_imported`、`local_only=true`、`cloud_upload=false`，副本清单共 19 个文件。原始源工程没有改几何，私有归档、工程标识和回执仅在 ignored `local/g0-runtime/` 与 `local/g0/`。
+
+两批较早的导入后/独立重开捕获均取得目标板 14/84/96/19/8，但在 `g0_exact_library_item_not_resolved` 停止：8 组 Device getter 合计 24 次抛出 `Error`，未取得条目，而 Symbol 和所选 Footprint 分别 8/8 精确命中。静态原生源中存在这些 Device 文档，不等于 getter 成功，也不能自动补出库 Pin→Pad 认证。通用 Pin→Pad crosswalk 仍为 unknown，不能按同号或器件名自行推断。初次来源库 owner 与查询入口混用、导入后 getter 本身抛错是两个不同问题，见[库身份兼容核查](research/library-identity-compatibility.md)。
+
+原生保存固定动作已有成功业务回执，且运行层独立确认保存前后 19 个磁盘文件清单、大小及 SHA-256 完全相同。保存确认回执 SHA-256 为 `ea9b349d46c72ef0d84b830a2c8463cd3ce87576006b808cf8586501db8aa6a6`。当前保存后独立重开以确认回执 `local/g0-runtime/native-save-reopen-20261207/independent-reopen-confirmed.json` 为准：精确路径、manifest、project ready、旧会话关闭、pending-open 恢复及19个文件均已核验；SHA-256 为 `3c52a7bc4021ac22d7837aab2ad0e9de11615443169a63826319c92d6d9c931f`。较早的 `reopened-owned-session.json` 是阶段性回执，不能替代本次确认；独立重开通过不等于完整比较通过。
+
+只读 Source 捕获已接入并对实时焦点 PCB/page 作字节捕获。与本地原生磁盘 section 的对照回执 `local/g0-runtime/native-save-reopen-20261207/source-disk-difference.json` SHA-256 为 `471a0c7983a078c8a50b9314d430ba2e84a70199d156d457c64d4894647131b4`，报告 Source 与磁盘记录段不等价：PCB 磁盘侧有 1 个 `META`、60 个 `LAYER`，live 侧有 89 个 `LAYER`、20 个 `RULE_SELECTOR`；page 磁盘侧有 1 个 `META`、121 个 `ELE_PLACEHOLDER`。PCB 行数 live/disk 为365/320，page 为568/690。此差异是只读投影观察，不证明一侧损坏或允许忽略记录冒充等价。
+
+最新一次保存后独立重开捕获使用修复后的 Pad 读取动作，所有读取动作成功返回，runner 仍在精确 Device 门槛失败。保留真实失败库结果的诊断比较为 `fail`，身份门槛通过，计数为 14 个器件、84 个逻辑 Pin、96 个物理 Pad、19 个网络、8 个显式 NC；所列缺失/额外器件、缺失/额外 Pad、网络差异、原生网表与物理 Pad 网络差异、无法解释的 NC 均为零，但库绑定异常为 14 条。汇总在 ignored `local/g0-runtime/saved-reopened-g0-capture-20261207/diagnostic-summary.json`，SHA-256 为 `0dcb063bf41ea422458b7ef1ddcb903fb3006b875ed4f6497bbee44d93f686c3`。它证明重新采集和声明分项计数，不能把完整比较 FAIL 改写为 G0 PASS。
+
+随后经固定只读动作调用官方 `getDeviceFileByDeviceUuid`，8组精确 Device 文件读取全部成功。首份6,359字节 ZIP 的唯一 JSON 经独立静态核对，`devices` 仅一项且键/条目UUID等于请求，Symbol属性精确匹配；同档 `.elibu` 没有 `DEVICE` 段。首份传输汇总 SHA-256 为 `3419652ab865969f033e73dfabf247493c8c3beb7bba7529a819d4c306b73c5d`；其余7份只读返回汇总 SHA-256 为 `f5556c973ae0f36b8d3b8880cb4c9f36284e0f5f5e6619d801d8513072b38b0b`。原件分别在 ignored `local/g0-runtime/device-file-probe-20261207-r2/` 与 `remaining-device-files-20261207/`。完整归档语义解析和新比较尚未实现，文件返回不代表 getter 恢复，也不覆盖既有 FAIL。
+
+本批将8/8官方返回 `.elibz2` 汇入统一 inventory，文件大小6,287–10,670字节，前后19个原生文件manifest不变。inventory位于 ignored `local/g0-runtime/device-file-eight-0db8394c9a2a493fbe738a98e9a2a5da/inventory.json`，SHA-256 `4e97fd14f55c5ae812e002b98f66098e9f8010e09e688d56780db36e95e65daa`。首份ZIP两entry，Device元数据在 `device2.json.devices`，`.elibu` 包含Symbol/Footprint而没有DEVICE DOCHEAD。inventory生成时身份验证为pending；其后独立诊断已检查全部8份的精确UUID、路径和Symbol引用匹配，Symbol/Footprint均为single精确默认引用，docType2/4路径与当前工程匹配，保留3组默认/5组显式覆盖。版本化验证器与新证据路线集成仍待完成，owner/generic Pin→Pad unknown和原getter失败不变。
+
+新版比较器从旧本地 G0 捕获逐字节链回放，重新计算为 14/84/96/19/8，身份门槛通过，结果摘要 SHA-256 为 `e3c6228601df2eb775df00144d2bb0d6804eaa40440a5d40e4fca79b93112e69`。回放 `new_eda_execution=false`：它验证旧捕获与新算法可复算，不验证新版 EDA、保存或重开。
+
+## 当前判定和后续门槛
+
+迁移和研究基础为 **CONDITIONAL PASS**，G0 真实工程完整比较为 **FAIL**，G0 迁移验收**未通过**。保存、独立打开和声明计数已有上述分项证据；Source/disk 投影差异尚待解释，Device 库绑定仍阻断完整比较；剩余工作与持续门槛如下：
+
+1. 下一里程碑实现并验证已读取8份 Device 归档的类型化解析器和新比较链；保留已发生的 getter 失败，不用文件返回、名称回退或静态存在冒充完整语义通过；通用 Pin→Pad crosswalk 继续保持 unknown。
+2. 在保存后独立会话中，以最终固定动作和完整库证据重新比较；保持 14/84/96/19/8、逐物理 Pad 和目标身份门槛，不删除网络、伪造焊盘或放宽规则。
+3. 将完整比较绑定到原生保存前后清单及新独立会话读回链；已有 save 返回 true、磁盘哈希相同和 ready 通过不能单独替代完整数据比较。
+4. 若修复过程中发生任何设计写入或文件变化，为该新状态建立相应原生保存和独立重开证据；不得借用之前状态的回执。
+5. 解释 Source 与原生磁盘 section 的记录投影差异，并保留失败和不确定回执；只有完整门槛通过才能将 G0 改为 PASS。DRC、铜连通、制造、功能等证据另行标明，不把单次比较扩大为这些保证。

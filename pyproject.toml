@@ -15,3 +15,6 @@ pcb-agent = "pcb_agent.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"pcb_agent.adapters.lceda" = ["actions/*.js", "actions/manifest.json"]

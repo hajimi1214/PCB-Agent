@@ -1,0 +1,254 @@
+{
+  "inspect_environment": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/inspect_environment.js",
+    "sha256": "e077aef78b123c15ad5e3345d40d2a6669fa690f90c2e5bc84c21df43b0257df",
+    "size": 5615,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "inspect_project": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/inspect_project.js",
+    "sha256": "7c88e0bd40231b5058c67daf3e4e87b2060eb125c199cb5c72b365d2dc7b32d0",
+    "size": 4307,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "open_project_by_uuid": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/open_project_by_uuid.js",
+    "sha256": "889b07c03e7576731a46d5d7f352efb5edd3b235e15751525a76c1570ec7abe3",
+    "size": 1682,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "open_project_pcb": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/open_project_pcb.js",
+    "sha256": "dd1a1f3faa80bddab1c5f390ebb1ca4e7446b2ecbc22fe696981dcdfeb4b766e",
+    "size": 2497,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "open_project_schematic_page": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/open_project_schematic_page.js",
+    "sha256": "86823a732f2e4482a4765704b66234cf842912d6ce1188dcd48f6570bf6f7491",
+    "size": 2186,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "capture_native_netlist": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/capture_native_netlist.js",
+    "sha256": "ffd12a2f2123787e3aa242b850a982be5438df7acbb3818cdcf36a9d09098850",
+    "size": 5585,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "capture_pcb_live_model": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/capture_pcb_live_model.js",
+    "sha256": "ea84fe90f74e32af30490a06768a784330c3b251d43357a89d82fa24888b8271",
+    "size": 10444,
+    "transform": "Retain source action; reject omitted or contradictory global physical Pad observations and repeated global IDs; compare normalized getter values while retaining distinct same-number physical Pads.",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "capture_schematic_live_pins": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/capture_schematic_live_pins.js",
+    "sha256": "f2d97d004f22558c4376e08a65d682185ebdcd8dc1be62f4f3d8c9dfa3697420",
+    "size": 7412,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "verify_component_library_bindings": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/verify_component_library_bindings.js",
+    "sha256": "6ae4697d6c9fa31f2fabf9e181e8da5ee9ab2ebd547d51d817df7a386d7c94ee",
+    "size": 8531,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "verify_imported_board": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/verify_imported_board.js",
+    "sha256": "a3d8eae5e1af61503fe2ad6c55a2bc719d1d2081b0d84a4d27052cfee74b95e8",
+    "size": 12621,
+    "transform": "Retain source action; bracket native save with exact local mode, focused PCB, complete Board identity tree and source checks; post-dispatch failures are unknown and retry is forbidden. Disk persistence remains independently verified.",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "schematic_import_validation": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/schematic_import_validation.js",
+    "sha256": "2e14a6c5bb97ab735a9014add9d869a44bf78af53805fe6cab403e56fbb299d9",
+    "size": 47711,
+    "transform": "Retain source helper; reject incomplete, duplicated or contradictory global Pad observations; preserve same-number physical Pads; compare raw PCB source except scalar DOCHEAD client/updateTime/version values.",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "inspect_drc": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/inspect_drc.js",
+    "sha256": "7dacb27b9c98c0d2136ac2fce2ffde0dfa71097744cabf0d38a055ae4abec793",
+    "size": 3045,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "inspect_ratlines": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/inspect_ratlines.js",
+    "sha256": "f8ed0e910224909082888cb710558446d2bbab72fa089e41e446415af3f05113",
+    "size": 2525,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "inspect_source_stability": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/inspect_source_stability.js",
+    "sha256": "c267b79815c5d4a82574437b4dde1b40df78477ee5c411a6df5d34a73d23639d",
+    "size": 5983,
+    "transform": "unchanged",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "import_local_epro2": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/import_local_epro2.js",
+    "sha256": "0ff2999473c5fd8c1397986753d993bc04d58d3142c283b911a96576580f0e13",
+    "size": 6701,
+    "transform": "Retain source action; persist unknown import outcomes, project-may-exist and no-replay flags after dispatched native calls.",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "create_board_from_schematic": {
+    "source_repository": "https://github.com/hajimi1214/PCB",
+    "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+    "source_path": "tools/eda_actions/create_board_from_schematic.js",
+    "sha256": "90058051632680e346f73976eed66ee967e05a2bd915c10481086f6384891f0c",
+    "size": 19323,
+    "transform": "Retain source action; report mutation stages, known created IDs and unknown outcomes without claiming no project or Board was created.",
+    "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
+  },
+  "inspect_local_file": {
+    "source_repository": "https://github.com/hajimi1214/PCB-Agent",
+    "source_path": "src/pcb_agent/adapters/lceda/actions/inspect_local_file.js",
+    "sha256": "7f83cbbfdf116bcfc142865f7995b99f816122bfa8fbdfa7467650edde24d336",
+    "size": 1991,
+    "transform": "New read-only diagnostic; no design mutation",
+    "license": "project-no-license-selected"
+  },
+  "import_archive_bytes": {
+    "source_repository": "https://github.com/hajimi1214/PCB-Agent",
+    "source_path": "src/pcb_agent/adapters/lceda/actions/import_archive_bytes.js",
+    "sha256": "e83388457c3980d8cdd53278fdfb060d656b2ac22e3b21450068bddcd99487b1",
+    "size": 5253,
+    "transform": "New hash-bound native File import using the official saveTo local contract",
+    "license": "project-no-license-selected"
+  },
+  "export_project_archive": {
+    "source_repository": "https://github.com/hajimi1214/PCB-Agent",
+    "source_path": "src/pcb_agent/adapters/lceda/actions/export_project_archive.js",
+    "sha256": "236bf0d55fc98ca1247c5779e33b3cc187e91efef3dbec2b669bd8e7f8bdbff5",
+    "size": 3413,
+    "transform": "New exact-project read-only native epro2 download, isolated no-overwrite destination, explicit optional save dialog.",
+    "license": "project-no-license-selected"
+  },
+  "download_project_archive": {
+    "source_repository": "https://github.com/hajimi1214/PCB-Agent",
+    "source_path": "src/pcb_agent/adapters/lceda/actions/download_project_archive.js",
+    "sha256": "d22470f33982ea536ad8232c1e7fa7694c428ca21a546964c2b3f89454e26621",
+    "size": 3538,
+    "transform": "New bounded read-only native archive transfer; exact cached project/nonce/full SHA, chunk hashes and explicit memory release.",
+    "license": "project-no-license-selected"
+  },
+  "stage_archive_upload": {
+    "source_repository": "https://github.com/hajimi1214/PCB-Agent",
+    "source_path": "src/pcb_agent/adapters/lceda/actions/stage_archive_upload.js",
+    "sha256": "450080e1d943d6aa59fa9e7915bdace61e7d290e15a03db2c6f8a9a74bd223d1",
+    "size": 3886,
+    "transform": "New bounded hash-bound native archive import transport with local-mode gates, monotonic staging, tombstone and unknown-result no-replay.",
+    "license": "project-no-license-selected"
+  },
+  "import_staged_archive": {
+    "source_repository": "https://github.com/hajimi1214/PCB-Agent",
+    "source_path": "src/pcb_agent/adapters/lceda/actions/import_staged_archive.js",
+    "sha256": "81c82e4bf90a5288b2893eef739eefcc94b8bfcae2de456d368a61bb02339e02",
+    "size": 4814,
+    "transform": "New bounded hash-bound native archive import transport with local-mode gates, monotonic staging, tombstone and unknown-result no-replay.",
+    "license": "project-no-license-selected"
+  },
+  "save_native_project": {
+    "source_repository": null,
+    "source_path": "src/pcb_agent/adapters/lceda/actions/save_native_project.js",
+    "sha256": "8fbd2212e1d37fbbd08d50f7c635d7c14c852a2e0ecdb5af3215153e0ce10ab8",
+    "size": 12036,
+    "transform": "Original bounded fixed action for exact-target PCB_Document.save; only scalar client/updateTime/version value tokens may differ in DOCHEAD, all other header and record bytes must match; records hashes and treats post-dispatch ambiguity as unknown. Disk/reopen verification remains independent.",
+    "license": "project-no-license-selected",
+    "official_reference": {
+      "client": "JLCEDA Pro 4.1.126 / CLI 4.1.126.e878aa07",
+      "query": "doc api --class-name PCB_Document --method-name save",
+      "local_capture": "local/research/cli-4.1.126/PCB_Document-save.json",
+      "capture_sha256": "23f01588772d97b3d94c8fd05905359acde292843d4d91eb1a4c988b03f21bd5",
+      "declared_limit": "A true return confirms only that the save chain reported no error; disk persistence must be checked independently."
+    }
+  },
+  "capture_document_source_bytes": {
+    "source_repository": null,
+    "source_path": "src/pcb_agent/adapters/lceda/actions/capture_document_source_bytes.js",
+    "sha256": "eb9372490538005c2cfebe61699c6d1e25c30d65d77b7c8895338b9b56e69734",
+    "size": 6915,
+    "transform": "Original exact-project/PCB/schematic/page read-only source diagnostic; preserve raw UTF-8 before/after bytes and existing stable hash, losslessly encode changed DOCHEAD prefixes, reject nonvolatile change, bound total decoded transfer to 900 KiB. Does not assert live/disk equivalence or Device resolution.",
+    "license": "project-no-license-selected",
+    "official_reference": {
+      "client": "JLCEDA Pro 4.1.126 / CLI 4.1.126.e878aa07",
+      "query": "doc api --class-name SYS_FileManager --method-name getDocumentSource",
+      "local_capture": "local/research/native-source-api-20261207/SYS_FileManager-getDocumentSource.json",
+      "capture_sha256": "4f675e090c0d7cdf3f2539d005629cd08f3c03854d929f73a9d6a9537ab612ad",
+      "declared_limit": "No arguments; returns source of the currently open document or undefined. No Device UUID overload is declared."
+    }
+  },
+  "wait_project_ready": {
+    "source_repository": null,
+    "source_path": "src/pcb_agent/adapters/lceda/actions/wait_project_ready.js",
+    "sha256": "8be1dba78d5ccf3ff7225a4b92df745edc59ef40ffbf92ceb25f3eaf49eaaedd",
+    "size": 3607,
+    "transform": "Original read-only exact-project readiness barrier with a fixed 30000 ms timeout; requires literal true then verifies current project and focused document ownership, and hashes effective wait parameters. Never opens, saves or closes a project.",
+    "license": "project-no-license-selected",
+    "official_reference": {
+      "client": "JLCEDA Pro 4.1.126 / CLI 4.1.126.e878aa07",
+      "query": "doc api --class-name DMT_Project --method-name waitForReady",
+      "local_capture": "local/g0-runtime/native-open-ready-probe-20261207/DMT_Project-waitForReady.json",
+      "capture_sha256": "dc76a6c12e4a52899d0ab22c773975a7e48c4bf610f3fad7e41ee694fd93830b",
+      "declared_limit": "Waits for project data and the project tree, excluding UI rendering; timeout or an explicit project that is no longer current returns false."
+    }
+  },
+  "inspect_device_file": {
+    "source_repository": null,
+    "source_path": "src/pcb_agent/adapters/lceda/actions/inspect_device_file.js",
+    "sha256": "b331724e68d96132f60f4f9dd71107da8948cd394053e8e1599a05d4da68e45f",
+    "size": 8231,
+    "transform": "Original read-only exact-project/PCB Device-file probe; prove component membership using getState_Component, use only the actual project-library entry, verify context before/after, and return at most 512 KiB of hash-bound elibz2 bytes. No lib_Device.get call or DEVICE identity/owner claim.",
+    "license": "project-no-license-selected",
+    "official_reference": {
+      "client": "JLCEDA Pro 4.1.126 / CLI 4.1.126.e878aa07",
+      "query": "doc api --class-name SYS_FileManager --method-name getDeviceFileByDeviceUuid",
+      "local_capture": "local/research/device-source-path-20261207/SYS_FileManager-getDeviceFileByDeviceUuid.json",
+      "capture_sha256": "4efa0f09b01daed72373238cd7ccc5009fc05056677126ffd3eb6d9e45fd80cb",
+      "declared_limit": "Returns File or undefined; requires team-library download permission. Project-library and HALF_OFFLINE availability remain unverified until actual invocation. File reading does not prove LIB_Device.get success or parsed DEVICE identity."
+    }
+  }
+}

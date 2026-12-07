@@ -1,29 +1,82 @@
-# 嘉立创 EDA 扩展 API 与文件格式研究
+# 嘉立创 EDA Pro 官方 API 深度研究
 
-主来源：[嘉立创 EDA 扩展 API 指南](https://prodocs.lceda.cn/cn/api/guide/)、[官方 API 参考](https://prodocs.lceda.cn/cn/api/reference/pro-api.html)、[Pro CLI AI 指南](https://prodocs.lceda.cn/docs/cli-for-ai.md)、[Pro 文件格式](https://prodocs.lceda.cn/cn/format/index/)。
+研究批次：2026-12-07。目标客户端：嘉立创 EDA Pro 4.1.126，CLI `4.1.126.e878aa07`。本页把三类证据分开：**官方声明**（文档/官方仓库写明）、**本机实测**（当前安装端的只读 CLI 查询或既有隔离回执）、**未验证**（没有对目标工程调用，不能从类型名推断实现）。官方网页、SDK 与快照只保存在被 Git 忽略的 `local/research/official-research-20261207/`；tracked 文档只保留 URL、摘要和哈希定位。
 
-## 查询规则
+## 结论
 
-本机 Pro 4.1.126/CLI `4.1.126.e878aa07` 为本批观察版本。每个 `doc api` 与 `doc format` JSON 单独检查布尔顶层 `ok`，再检查 `value` 类型；原始响应只写在忽略的 `local/research/`。API 文档、运行时类型、method existence、一次实际 invocation 和工程业务通过分开记录。
+第一适配入口应是本机 Pro 客户端内置 CLI/MCP；它可管理会话、查询当前 API/格式并在指定 session 中执行扩展 API。工程核心仍必须保持 EDA 无关，所有设计写入都要经过隔离副本、目标身份核对、异步屏障、保存和独立重开。Pro 的 schematic Source API 是官方明确推荐的批量建模入口；PCB/DMT Source API 在当前客户端帮助空间中没有可调用签名，必须视为 unknown/alpha，不能把在线文档或类型包当作实现保证。
 
-## 首批 API 面
+## 官方来源与版本
 
-本机 API 文档已查询 PCB_Document、PCB_PrimitiveComponent、PCB_PrimitivePad、PCB_ManufactureData、SCH_Document、SCH_SourceDocument、SCH_SourcePin、LIB_Device 与 SYS_FileManager。以下重点方法签名已取得：
+|来源|官方事实|适用性与证据|
+|---|---|---|
+|[Pro API Guide](https://prodocs.lceda.cn/cn/api/guide/)|扩展 API、SDK、CLI、格式和发布指南；版本可能滞后于客户端|中文站本批 TLS 无法重新抓取；旧项目 2026-11-21 快照 `research/eda/snapshots/`，仅作已读来源|
+|[For AI CLI guide](https://prodocs.lceda.cn/docs/cli-for-ai.md)|AI 客户端的硬约束、Source 工作流、四类 readiness barrier、格式写入与验证|官方内容可由旧项目快照 `eda-ai-cli-guide-2026-12-06` 和本批国际版交叉读取；不是本机运行结果|
+|[国际 API Guide](https://prodocs.easyeda.com/en/api/guide/)|同一官方站的英文版；本批 2026-12-07 通过 HTTPS 抓取|本地快照记录于 `local/research/official-research-20261207/skill-guide-*.txt`，SHA/字节见 `fetch-03.json`|
+|[官方 SDK](https://github.com/easyeda/easyeda-api-sdk)|README、package、LICENSE 明确扩展构建链；package 1.6.31、Node >=20.17.0、Apache-2.0|官方仓库 commit `53b8e442452a064418e84ed0abf91f789e3160e2`；本批抓取 `fetch-02.json`|
+|[@jlceda/pro-api-types](https://www.npmjs.com/package/@jlceda/pro-api-types)|类型包声明 Apache-2.0；类型不是运行时承诺|旧项目固定 0.4.30 包 SHA `28f9b903...fcb0ce3e`；本机文档查询另行取证|
+|[官方格式参考](https://prodocs.easyeda.com/en/format/index/)|V3 是日志/键值格式，V2.2 与 V3 不同|官方 Skill 仓库 `format/*` 快照；原始全文不再分发|
+|[Extensions Marketplace](https://prodocs.easyeda.com/en/api/guide/extensions-marketplace.html)|上传校验、审核、版本分组和下架管理|官方 Skill 快照 `skill-guide-extensions-marketplace`；未上传本项目扩展|
 
-- `PCB_Document`：`save`、`importChanges`、`getRatlines`、`startAutoRouting`/`getAutoJobStatus`/`cancelAutoJob`、`begin/commit/rollbackCommandGroup`。
-- `PCB_PrimitiveComponent`：`getAll`、`get`、`modify`；`PCB_PrimitivePad.getAll`。
-- `PCB_ManufactureData`：`getNetlistFile`、`getGerberFile`、`getPickAndPlaceFile`。
-- `SCH_Document.waitForAllDocsConsistent`；`SCH_SourceDocument.getPersistState/waitForPersistReady`。
-- `SCH_SourcePin.getGeometry`、`LIB_Device.get`、`SYS_FileManager.importProjectByProjectFile`。
+官方 API 页面多数声明公开访问，不等于允许复制全文；本项目只引用原创总结，复用 SDK/代码仍需按对应 LICENSE/NOTICE。官方 Skill 仓库 README 未提供统一可确认的独立许可证，不能原样 vendor 其脚本。
 
-这些结果是 4.1.126 查询文档证据；上表中任何设计方法均未在新仓库运行。
+## 已查询的 4.1.126 类别
 
-## 首批格式观察
+本机用 `doc api` 查询 28 个类/命名空间，逐个检查顶层 `ok` 布尔值、`value` 形状并保存脱敏外层回执。manifest 位于 ignored `local/research/official-research-20261207/api-4.1.126/class-query-manifest.json`；成功类的文件 SHA 在同目录。24 个常用类返回 `ok=true`，4 个 Source/PCB Source 类查询返回客户端错误，保留为 unknown，而非“没有该能力”的证明。
 
-`TSchAttr` 说明 `Device`/`Symbol`/`Footprint` 的 value 是关联工程文档的 header UUID，`DeviceName`/`SymbolName`/`FootprintName` 是 JSON 值对象；`parentId` 的解释取决于宿主类型。`TSchPin` 的图页 Pin 运行时派生，符号模板 Pin 属性通过 Pin primitive 身份关联。`TMSchComponent.attrs` 保存 JSON 字符串类属性。`TMDevice.source` 和工程库选择器不是同一身份域。
+|领域|4.1.126 查询到的入口|证据状态|工程含义|
+|---|---|---|---|
+|工程树|`DMT_Project`、`DMT_Board`、`DMT_Schematic`、`DMT_Pcb`|实测查询通过；含 create/copy/get/delete 与 `waitForReady` 等 beta/public 方法|可作为工程/Board/SCH/PCB 身份层；必须用返回 UUID 和 ready barrier|
+|文档标签|`DMT_EditorControl`|实测查询通过；含 `openDocument`、`waitForDocumentReady`、渲染图像、缩放|页签就绪和画布图像是独立证据，不替代数据读回|
+|原理图 Source|`SCH_SourcePrimitiveComponent`、`SCH_SourcePrimitiveWire`、`SCH_SourcePin`|实测查询通过；add/update/replace/remove、wire add/remove、pin geometry/no-connect|适合批量原理图构建；写入后必须等待持久化和画布一致|
+|原理图导出|`SCH_Netlist`、`SCH_ManufactureData`|实测查询通过；网表、BOM、PNG/SVG、Altium 等方法多为 beta|文档存在不等于目标工程导出成功|
+|PCB文档/几何|`PCB_Layer`、`PCB_Net`、`PCB_PrimitiveLine/Polyline/Via/Pour`|实测查询通过；线/折线/过孔 create，网络、层、叠层、铺铜重建|几何写入仍需规则、网络和制造检查；Pour 重建不能从对象存在推断填充|
+|PCB检查/规则|`PCB_Drc`|实测查询通过；check、checkDetailed、规则/网类/差分对/等长组/焊盘对组|需要 fresh detailed 结果；旧缓存或不完整状态不能通过|
+|库|`LIB_Device`、`LIB_Symbol`、`LIB_Footprint`、`LIB_LibrariesList`|实测查询通过；大部分为 beta，支持 get/search/source/geometry|库 UUID、owner namespace、Device-Pin/Footprint-Pad 交叉映射仍须按目标工程取证|
+|文件/环境|`SYS_FileSystem`、`SYS_Environment`、`SYS_ExternalApi`|实测查询通过；路径白名单、模式、版本、外部接口注册|文件写入必须在项目根；模式和版本写进回执|
+|PCB Source|`PCB_SourceDocument`、`PCB_SourcePrimitiveComponent`|当前 `doc api` 返回 `ok=false`，无可用回执|按 unknown/alpha 处理；不得绕过 EDA 原生 PCB 文档验证|
+|DMT Source|`DMT_SourceProject`、`DMT_SourcePcb`|当前查询失败|在线类型或旧示例不能证明本版本实现|
 
-坐标、Y 轴、单位、angle convention、Pin/Pad id、重复物理焊盘、ticket/client/tombstone 都需逐类解析。完整工程格式语义未研究完，不直接用手写 EPRJ3 作为第一条工作流。
+### 关键 API 的官方声明与使用边界
 
-## 官方 SDK、网关和插件
+- **工程创建/读取/保存**：`DMT_Project.createProject/openProject/getCurrentProjectInfo/waitForReady`、`DMT_Board.createBoard/getAllBoardsInfo`、`DMT_Schematic`/`DMT_Pcb` 的 create/get/copy 方法均在 4.1.126 文档查询中可见。`PCB_Document.save()` 是文档级保存；查询成功只表示签名可读。真实 save、磁盘产物和独立 session reopen 仍由 G0 回归单独验收。
+- **原理图 Source**：官方 AI 指南推荐 `SCH_SourcePrimitiveComponent.add/update/replace`、`SCH_SourcePrimitiveWire.add`、`SCH_SourcePin.getGeometry/setNoConnect`。Source 写入是异步持久化队列，不等于磁盘或画布已更新；组件/导线端点必须使用 `getGeometry()` 读回的精确坐标。
+- **PCB 器件/焊盘**：官方文档与本机 `PCB_PrimitiveComponent`/`PCB_PrimitivePad` 查询支持 get/getAll/modify（本批类清单对 component/pad 另有旧本机 manifest）；不能把 `modify` 返回对象视为画布已保存。应重新 get、读取所有物理 Pad（含同号重复实例）并比较 net。
+- **网络**：`PCB_Net.getAllNets/getNet/getAllPrimitivesByNet/getNetlist` 与 `SCH_Netlist.getNetlist` 是声明/图元读接口。网表相同不证明铜几何连通、阻抗、回流或制造可行；仍需 ratline、fresh DRC、规则和 CAM 证据。
+- **走线/过孔/铺铜**：`PCB_PrimitiveLine.create`、`PCB_PrimitivePolyline.create`、`PCB_PrimitiveVia.create` 和 `PCB_PrimitivePour.rebuild*` 均在当前文档中可查。尺寸单位和层/网络必须显式；四层板优先从已签核叠层和工艺生成参数，不从默认值猜测。
+- **原生自动布线**：官方 AI CLI 示例用 `PCB_Document.startAutoRouting` 返回 jobId，再轮询 `getAutoJobStatus/getAutoJobLog`，仅 `completed` 且 `partial=false` 才提交结果；`failed/canceled/timeout` 不应重放未知作业。4.1.126 当前安装端方法签名应以精确 method query 为准，旧作业证据不可跨版本继承。
+- **DRC**：`PCB_Drc.check`/`checkDetailed` 与 `getDrcResult` 可查规则和明细；fresh 运行、终态 `passed`、完整结果、零违规才是 DRC 证据。旧缓存、`notChecked/checking/incomplete`、缺时间戳或失败明细均不能解释为通过。
+- **制造输出**：`PCB_ManufactureData.getGerberFile/getBomFile/getPickAndPlaceFile/getNetlistFile` 等方法属于文档声明；返回 Blob 后还必须检查每个 `saveFileToFileSystem` 布尔值、文件存在/大小/SHA、Gerber/钻孔结构和独立 CAM。
+- **Source/文件格式**：V3 文档采用日志记录，每行由外层一致性对象、`||`、内层原子对象组成；`DOCHEAD` 标识 document，`ticket` 与 `client` 处理最终一致性，删除由 tombstone/DELETE_DOC 记录而非直接删行。`.eprj3` 是文件夹工程，`.esch2/.epcb2` 需要保留文档头、唯一 ID、ticket、引用完整性和 LF 结尾。直写只在使用当前 `doc format` 查询、`format validate`、编辑器重新载入和独立读回之后才可考虑。
 
-当前先采用已安装 Pro 客户端内置 CLI；它覆盖运行时签名查询和现有编辑器会话。扩展 SDK 及官方 HTTP/WebSocket gateway 适合需要可安装扩展或兼容浏览器场景，但其运行时、engine constraint、许可证和与4.1.126兼容性需要分别查证。新仓库本轮没有安装或发布扩展，也没有将第三方源码纳入包。
+### FileSystem 本地路径权限合同
+
+本机 `SYS_FileSystem.getProjectsPaths()` 的精确文档声明它只在半/全离线客户端有效，调用扩展须启用外部交互权限，返回 `Array<string>`。官方 CLI/AI 指南进一步说明半/全离线配置的 `APP_PROJECT_DIR` 是文件读写根，`SYS_FileSystem` 只能访问该根及子目录；`getProjectsPaths()` 返回同一白名单。`getEdaPath()` 返回客户端文档根，但不等于对该根拥有任意文件访问权。`readFileFromFileSystem(uri)` 要求含完整文件名的绝对路径，返回 `File | undefined`；失败时是 `undefined`。方法文档没有规定 `file:///` URI，也没有发现“扩展根目录以外任意磁盘文件”的权限声明。`getExtensionFile()` 只能读取安装扩展自己的资源，不能替代任意用户文件读取。
+
+以上是可调用条件和接口合同，不代表一次本地路径实际读取成功。G0 的本地 `.epro2` 文件若不在 `getProjectsPaths()` 返回的某个项目根之下，即使文件存在且 CLI 提供 `--ext-uuid eda`，也不能据现有合同保证 `readFileFromFileSystem` 能读。未经确认不要修改用户 config 或声称 `file:///` 可绕过此白名单。
+
+## SDK、Source、CLI 与发布生命周期
+
+官方 SDK README/代码（1.6.31，Apache-2.0）提供 `npm install`、`npm run build`、`build/dist/<name>_v<version>.eext` 产物；`extension.json` 需 name/uuid/displayName/description/version/license 等字段。`build/dev.ts` 的开发模式在本机 `ws://localhost:59394` 监听构建后 `.eext`，仅用于开发热推送，不能作为生产发布证据。官方 Marketplace 指南要求自定义图标（PNG/JPEG、推荐 1:1，上传上限 5 MiB）、entry 有效、name 不与其他 UUID 重复、README（可选 CHANGELOG）、不含私人信息；上传后进入审核，通过后才列出，历史版本可管理/下架。它没有给出稳定的自动发布 API，本项目不假设存在。
+
+API 稳定性文档规定扩展 API 有独立的 major/minor/patch 版本，不等同于 EDA 产品版本。major 可能删除弃用 API或改变行为，扩展不会自动升级；minor 新接口随最新 EDA 可用；patch 可改文档或修复，也可能调整 TypeScript 类型。开发阶段 API 会明确标记，不能当生产合同。4.1.126 的运行时探测必须与 API 类型包版本分开登记。
+
+## 当前 G0 适配决策
+
+1. `pcb_agent` 的 core 只存单位、几何、器件、Pin/Pad/Net、约束和 evidence 状态；LCEDA adapter 负责 CLI/session/API 转换。
+2. 默认只读探测：`doctor -> session list -> exact project/Board/SCH/PCB identity -> API/format query`。本仓库当前 CLI wrapper 只允许 `--help`、`doctor`、`session list`、`doc api`、`doc format`，因此不把静态文档查询当设计执行。
+3. 真实写入仅登记隔离副本，使用固定 action 或受审查 code-file；禁止 raw JS/eval、任意路径写入、未确认 timeout 后重放。
+4. 所有迁移验收分成声明网表、物理 Pad、铜几何/ratline、DRC、制造、save/reopen 六条证据链；任一链未知，G0 只能 `CONDITIONAL PASS` 或 `FAIL`。
+
+## 覆盖深度与未验证项
+
+本批读取了官方SDK/构建/调试/发布/稳定性/错误处理指南、CLI AI指南关键流程及所列格式页面，并用当前客户端逐类/逐方法查询。API参考有数百类，本批没有逐页阅读所有类型和方法；未查询的接口、未执行的实际工程行为仍明确unknown，不能将本报告称为官方API全量验证。
+
+- 当前 4.1.126 真实迁移工程的 PCB Source、DMT Source、Device association owner、通用 Pin-to-Pad crosswalk、坐标框架和非同号焊盘映射。
+- 当前版本中 create/modify/import/save/DRC/route/export 的目标工程业务结果、失败回执和独立会话重开。
+- 官方 SDK 构建和 `.eext` 安装/发布；本仓库没有安装 Node 依赖或接触账号。
+- 真实四层叠层、阻抗、热/PI/SI、制造 CAM 和功能测试；API 可用不等于工程可制造。
+
+## 置信度
+
+对官方指南、SDK 版本/许可、V3 格式和本机只读类查询：**高**，因有一手来源和哈希回执。本研究批次的文档查询本身不证明设计 API 的业务成功；该批次没有执行工程调用。后续已分别取得本地原生导入、保存确认和独立会话重新打开证据，但完整 G0 比较仍因库绑定解析失败；当前分项状态以 [G0 验收报告](../g0-acceptance-report.md) 为准。对中文站 2026-12-07 在线内容：**中**，本次 TLS 失败，使用同源国际站与旧项目快照交叉核验。

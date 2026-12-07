@@ -319,7 +319,7 @@ def compare_native_connectivity(
     for reference, component in pcb_rows:
         for number, net in _pin_rows(component):
             native_pcb_net[(reference, number)].add(net)
-    for key in set(native_pcb_net) | set(physical_by_key):
+    for key in sorted(set(native_pcb_net) | set(physical_by_key)):
         declared = native_pcb_net.get(key, set())
         physical_rows = physical_by_key.get(key, [])
         physical_nets = {pad.get("net") if isinstance(pad.get("net"), str) and pad.get("net") else None

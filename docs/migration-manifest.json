@@ -21,12 +21,13 @@
       "source_sha256": "18dbb0c8a51e5736c95076d71e4b98a87add826a4dca55769aeddaee1e9dc0b9",
       "source_bytes": 24152,
       "target_path": "src/pcb_agent/adapters/lceda/connectivity.py",
-      "target_sha256": "af146a61c821832453a51d2803532f953331cbcc7cec7efda001d2ca285b4ebc",
-      "target_bytes": 19130,
+      "target_sha256": "600b3725d95b5833a096ad273b32344dfdc0aadc2beb16c2a6b1507f2811c87b",
+      "target_bytes": 19138,
       "transforms": [
-        "Retained exactly the nine native comparator functions; bodies unchanged.",
-        "Removed archive probing and legacy file CLI; package parsing requires a separately reviewed implementation.",
-        "Separated vendor adapter from the engineering model."
+        "Retained nine comparator functions and separated the vendor adapter from the engineering model.",
+        "Removed archive probing and legacy file CLI.",
+        "Added complete identity preflight for project, Unique ID, designator and physical-Pad parents; reject conflicting NC and binding evidence.",
+        "Sort compared net names to make full failure-result hashes deterministic."
       ],
       "license": "source-project-no-open-source-license-selected-owner-authorized"
     },
@@ -39,6 +40,179 @@
       "target_bytes": 7528,
       "transforms": [
         "Replaced legacy sys.path/import with installed pcb_agent adapter import; synthetic cases unchanged."
+      ],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/inspect_environment.js",
+      "source_sha256": "e077aef78b123c15ad5e3345d40d2a6669fa690f90c2e5bc84c21df43b0257df",
+      "source_bytes": 5615,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/inspect_environment.js",
+      "target_sha256": "e077aef78b123c15ad5e3345d40d2a6669fa690f90c2e5bc84c21df43b0257df",
+      "target_bytes": 5615,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/inspect_project.js",
+      "source_sha256": "7c88e0bd40231b5058c67daf3e4e87b2060eb125c199cb5c72b365d2dc7b32d0",
+      "source_bytes": 4307,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/inspect_project.js",
+      "target_sha256": "7c88e0bd40231b5058c67daf3e4e87b2060eb125c199cb5c72b365d2dc7b32d0",
+      "target_bytes": 4307,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/open_project_by_uuid.js",
+      "source_sha256": "889b07c03e7576731a46d5d7f352efb5edd3b235e15751525a76c1570ec7abe3",
+      "source_bytes": 1682,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/open_project_by_uuid.js",
+      "target_sha256": "889b07c03e7576731a46d5d7f352efb5edd3b235e15751525a76c1570ec7abe3",
+      "target_bytes": 1682,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/open_project_pcb.js",
+      "source_sha256": "dd1a1f3faa80bddab1c5f390ebb1ca4e7446b2ecbc22fe696981dcdfeb4b766e",
+      "source_bytes": 2497,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/open_project_pcb.js",
+      "target_sha256": "dd1a1f3faa80bddab1c5f390ebb1ca4e7446b2ecbc22fe696981dcdfeb4b766e",
+      "target_bytes": 2497,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/open_project_schematic_page.js",
+      "source_sha256": "86823a732f2e4482a4765704b66234cf842912d6ce1188dcd48f6570bf6f7491",
+      "source_bytes": 2186,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/open_project_schematic_page.js",
+      "target_sha256": "86823a732f2e4482a4765704b66234cf842912d6ce1188dcd48f6570bf6f7491",
+      "target_bytes": 2186,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/capture_native_netlist.js",
+      "source_sha256": "ffd12a2f2123787e3aa242b850a982be5438df7acbb3818cdcf36a9d09098850",
+      "source_bytes": 5585,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/capture_native_netlist.js",
+      "target_sha256": "ffd12a2f2123787e3aa242b850a982be5438df7acbb3818cdcf36a9d09098850",
+      "target_bytes": 5585,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/capture_pcb_live_model.js",
+      "source_sha256": "040b81f74b44678f1fe2ae9cb9d0982ac9fb0e1d1361bc6e08aad2fc57ee8974",
+      "source_bytes": 8594,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/capture_pcb_live_model.js",
+      "target_sha256": "ea84fe90f74e32af30490a06768a784330c3b251d43357a89d82fa24888b8271",
+      "target_bytes": 10444,
+      "transforms": [
+        "Retain source action; reject omitted or contradictory global physical Pad observations and repeated global IDs; compare normalized getter values while retaining distinct same-number physical Pads.",
+        "2026-12-08: reject omitted/contradictory/duplicate global physical Pad identities and retain each physical instance."
+      ],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/capture_schematic_live_pins.js",
+      "source_sha256": "f2d97d004f22558c4376e08a65d682185ebdcd8dc1be62f4f3d8c9dfa3697420",
+      "source_bytes": 7412,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/capture_schematic_live_pins.js",
+      "target_sha256": "f2d97d004f22558c4376e08a65d682185ebdcd8dc1be62f4f3d8c9dfa3697420",
+      "target_bytes": 7412,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/verify_component_library_bindings.js",
+      "source_sha256": "6ae4697d6c9fa31f2fabf9e181e8da5ee9ab2ebd547d51d817df7a386d7c94ee",
+      "source_bytes": 8531,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/verify_component_library_bindings.js",
+      "target_sha256": "6ae4697d6c9fa31f2fabf9e181e8da5ee9ab2ebd547d51d817df7a386d7c94ee",
+      "target_bytes": 8531,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/verify_imported_board.js",
+      "source_sha256": "e3f898c199a173c6d9e9554d10cd4622ce0e6bb914bb7af46e1ef10ffdff81a0",
+      "source_bytes": 8948,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/verify_imported_board.js",
+      "target_sha256": "a3d8eae5e1af61503fe2ad6c55a2bc719d1d2081b0d84a4d27052cfee74b95e8",
+      "target_bytes": 12621,
+      "transforms": [
+        "Retain source action; bracket native save with exact local mode, focused PCB, complete Board identity tree and source checks; post-dispatch failures are unknown and retry is forbidden. Disk persistence remains independently verified.",
+        "2026-12-08: validate native save outcome, source/identity stability and unknown post-dispatch states; prohibit replay."
+      ],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/schematic_import_validation.js",
+      "source_sha256": "4f25a31dac1998a6b0e36d0973a4678469d9fbf0fb201042ab54c9c524f1ec93",
+      "source_bytes": 43779,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/schematic_import_validation.js",
+      "target_sha256": "2e14a6c5bb97ab735a9014add9d869a44bf78af53805fe6cab403e56fbb299d9",
+      "target_bytes": 47711,
+      "transforms": [
+        "Retain source helper; reject incomplete, duplicated or contradictory global Pad observations; preserve same-number physical Pads; compare raw PCB source except scalar DOCHEAD client/updateTime/version values.",
+        "2026-12-08: require complete physical Pad association evidence and preserve duplicate-number physical Pad instances."
+      ],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/inspect_drc.js",
+      "source_sha256": "7dacb27b9c98c0d2136ac2fce2ffde0dfa71097744cabf0d38a055ae4abec793",
+      "source_bytes": 3045,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/inspect_drc.js",
+      "target_sha256": "7dacb27b9c98c0d2136ac2fce2ffde0dfa71097744cabf0d38a055ae4abec793",
+      "target_bytes": 3045,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/inspect_ratlines.js",
+      "source_sha256": "f8ed0e910224909082888cb710558446d2bbab72fa089e41e446415af3f05113",
+      "source_bytes": 2525,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/inspect_ratlines.js",
+      "target_sha256": "f8ed0e910224909082888cb710558446d2bbab72fa089e41e446415af3f05113",
+      "target_bytes": 2525,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/inspect_source_stability.js",
+      "source_sha256": "c267b79815c5d4a82574437b4dde1b40df78477ee5c411a6df5d34a73d23639d",
+      "source_bytes": 5983,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/inspect_source_stability.js",
+      "target_sha256": "c267b79815c5d4a82574437b4dde1b40df78477ee5c411a6df5d34a73d23639d",
+      "target_bytes": 5983,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/import_local_epro2.js",
+      "source_sha256": "10a067bb30b662e77fd5af4671dfeaaa815baee2a5b3a1d99c5db14b64afd405",
+      "source_bytes": 6303,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/import_local_epro2.js",
+      "target_sha256": "0ff2999473c5fd8c1397986753d993bc04d58d3142c283b911a96576580f0e13",
+      "target_bytes": 6701,
+      "transforms": [
+        "Retain source action; persist unknown import outcomes, project-may-exist and no-replay flags after dispatched native calls."
+      ],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/eda_actions/create_board_from_schematic.js",
+      "source_sha256": "13a2c79f30c0a8038cd12804386d9eaaa10238b9c78c46373d3292fcefa9c06f",
+      "source_bytes": 18012,
+      "target_path": "src/pcb_agent/adapters/lceda/actions/create_board_from_schematic.js",
+      "target_sha256": "90058051632680e346f73976eed66ee967e05a2bd915c10481086f6384891f0c",
+      "target_bytes": 19323,
+      "transforms": [
+        "Retain source action; report mutation stages, known created IDs and unknown outcomes without claiming no project or Board was created."
       ],
       "license": "source-project-no-open-source-license-selected-owner-authorized"
     }
