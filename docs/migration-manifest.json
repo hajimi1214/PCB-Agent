@@ -21,13 +21,14 @@
       "source_sha256": "18dbb0c8a51e5736c95076d71e4b98a87add826a4dca55769aeddaee1e9dc0b9",
       "source_bytes": 24152,
       "target_path": "src/pcb_agent/adapters/lceda/connectivity.py",
-      "target_sha256": "600b3725d95b5833a096ad273b32344dfdc0aadc2beb16c2a6b1507f2811c87b",
-      "target_bytes": 19138,
+      "target_sha256": "8da6250c139ea3a408978bee2b929a701590681f01937adfea06dbd70fa8da6a",
+      "target_bytes": 20451,
       "transforms": [
         "Retained nine comparator functions and separated the vendor adapter from the engineering model.",
         "Removed archive probing and legacy file CLI.",
         "Added complete identity preflight for project, Unique ID, designator and physical-Pad parents; reject conflicting NC and binding evidence.",
-        "Sort compared net names to make full failure-result hashes deterministic."
+        "Sort compared net names to make full failure-result hashes deterministic.",
+        "Added explicit capture/2 Device file-index proof produced by independent bounded raw-action/archive verification, bound to all six comparison inputs; preserved legacy getter failures and capture/1 behavior."
       ],
       "license": "source-project-no-open-source-license-selected-owner-authorized"
     },

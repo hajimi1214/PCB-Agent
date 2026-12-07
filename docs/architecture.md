@@ -1,8 +1,8 @@
 # PCB-Agent 架构
 
-设计基线：2026-12-07，G0 迁移与重建阶段。来源提交、逐文件变换和许可由 [迁移清单](migration-manifest.json) 记录；旧实现与技术债见 [原项目审查](legacy-code-audit.md)。本文件同时描述当前代码和后续接口，标为“设计合同”的模块尚未实现，不能据架构图认定功能完成。
+设计基线：2026-12-07，更新日期：2026-12-08，G0 迁移与重建阶段。来源提交、逐文件变换和许可由 [迁移清单](migration-manifest.json) 记录；旧实现与技术债见 [原项目审查](legacy-code-audit.md)。本文件同时描述当前代码和后续接口，标为“设计合同”的模块尚未实现，不能据架构图认定功能完成。
 
-当前已有可运行的 Python 包、工程数据类型、离线声明比较器、受限官方 CLI 包装和固定动作运行层。完整任务规划、约束编译、布局求解、布线求解、自主修复及经验学习仍是设计边界。Pro 4.1.126 的新工程完整采集、原生保存与独立会话重开须由 [G0 验收报告](g0-acceptance-report.md) 提供证据；本文不授予 G0 PASS，也不启动 G1。
+当前已有可运行的 Python 包、工程数据类型、离线声明比较器、受限官方 CLI 包装和固定动作运行层。完整任务规划、约束编译、布局求解、布线求解、自主修复及经验学习仍是设计边界。Pro 4.1.126 的 Device 文件索引路线已完成集成与新一轮真实采集，联合原生保存、独立会话重开及完整19文件核验，G0工程验收为 **PASS**。原 getter 失败和后续文件路线分别记录；软件跨平台 CI 以各提交的实际终态为准，不启动 G1。证据与范围见 [G0 验收报告](g0-acceptance-report.md)。
 
 ## 一、架构总览
 
@@ -54,7 +54,7 @@ flowchart TB
 | 自主修复与优化 | 将已定位问题转为受限修复计划、回归和停止条件 | 合同设计；无任意 JS、无限重试或自主放宽规则入口 |
 | 设计经验学习 | 保存已核验成功/失败的条件、策略、成本和来源，检索软建议 | 合同设计；没有从原私有工程批量吸收数据或训练模型 |
 | EDA 统一适配层 | 能力探测、身份转换、原生读取、受限执行、保存与重开 | 嘉立创已有部分实现；KiCad 尚未接入 |
-| 独立工程验证 | 从新采集证据核对身份、声明、全部 Pad、NC、保存/重开和适用规则 | 离线比较可运行；全链路真实 G0 仍须另行完成 |
+| 独立工程验证 | 从新采集证据核对身份、声明、全部 Pad、NC、保存/重开和适用规则 | 离线比较可运行；当前目标的真实声明、实例及保存/重开/完整性联合G0已PASS，通用几何与规则验证未实现 |
 | 测试与评测 | 合成合同、历史回放、包安装、真实 EDA 和后续留出板评测分层 | Python/Node 定向测试存在；结果不能互相替代 |
 
 ### 当前目录与迁移边界
@@ -65,6 +65,7 @@ flowchart TB
 | `src/pcb_agent/adapters/lceda/cli.py` | 有界、无 shell 的 `doctor`、会话列表及精确文档查询；严格 JSON 封套检查 |
 | `src/pcb_agent/adapters/lceda/connectivity.py` | 旧比较器的声明级核心；不单独承担完整实例身份认证 |
 | `src/pcb_agent/adapters/lceda/g0_capture.py` | 有界读取、独立身份预检、六类采集输入的哈希绑定与离线比较 |
+| `src/pcb_agent/adapters/lceda/device_file_evidence.py` | 已集成并实测的 Device 文件证据验证器；从原始动作与归档重算精确索引关联，不重放 `.elibu` |
 | `src/pcb_agent/adapters/lceda/runtime.py` | 固定动作哈希检查、参数白名单、私有不可覆盖回执、任务会话及隔离副本登记、写入围栏 |
 | `src/pcb_agent/adapters/lceda/actions/` | 经审查的嘉立创固定动作与 manifest；包含只读设计观察、焦点切换和需额外门槛的写动作 |
 | `src/pcb_agent/__main__.py` | 面向使用者的诊断与离线比较入口，只输出安全摘要 |
@@ -109,15 +110,35 @@ G0 的最低退出证据为真实目标的 **14 器件、84 逻辑 Pin、96 物�
 | `OfficialCli.doctor/sessions/documentation` | 可执行程序、超时、精确 class/method -> CLI 封套 | 无 shell、只读命令白名单；外层 `ok` 必须为布尔 true，仍需业务字段检查 | `cli_timeout`、`cli_reported_failure`、`invalid_json_envelope` 等；帮助纯文本目前不符合此 JSON 包装合同 |
 | `read_json_artifact(path)` | 本地 JSON 路径 -> `JsonArtifact(value, sha256, size)` | 单次有界读取后同字节解析/哈希；默认每份不超过 8 MiB；拒绝重复键、非有限数、过深结构 | `capture_artifact_size_invalid`、`capture_duplicate_json_key` 等；无设计写入 |
 | `compare_capture(input_artifact, reference?, manifest?, workspace?, source_roots?)` | 六类输入及可选来源/回放清单 -> `pcb-agent-g0-comparison/1` | 先验证非空共同工程、唯一实例与父关系，再比较声明多重集；非合成 manifest 要求完整实例身份 | 不匹配输出 `status=fail`；坏输入抛 `CaptureError`；始终不自认 fresh EDA、save 或 reopen |
-| `verify_capture_manifest(...)` | `pcb-agent-g0-capture/1` 与规范化输入 -> 来源链摘要 | 六来源的 path/size/SHA/可选 JSON pointer 逐项匹配；默认仅 `local/`，额外根须明确授权 | `capture_source_digest_mismatch`、`capture_source_outside_authorized_roots` 等；`live_execution_authenticated=false` |
+| `verify_capture_manifest(...)` | `pcb-agent-g0-capture/1`或显式`/2`与规范化输入 -> 来源链摘要 | 六来源的 path/size/SHA/可选 JSON pointer 逐项匹配；默认仅 `local/`，额外根须明确授权 | `capture_source_digest_mismatch`、`capture_source_outside_authorized_roots` 等；`live_execution_authenticated=false` |
 | `FixedRuntime.invoke(name, session, arguments, allow_save=False, allow_write=False, allow_drc=False)` | 固定动作名、精确 session、白名单参数 -> 业务对象 | action manifest 字节校验；必需字段及身份校验；额外参数拒绝；save/create/fresh DRC 还需副本、ownership 和围栏 | `fixed_action_hash_mismatch`、`runtime_action_required_arguments_missing`、`native_write_requires_registered_owned_copy`；读或写由具体动作声明 |
 | `FixedRuntime.open_blank / close_owned` | 无参数 / 任务 session -> 新 session / 关闭回执 | 新身份不得出现在调用前清单；只认有回执的 CLI headless 任务会话；关闭后复查 | `fresh_session_identity_not_confirmed`、`refuse_close_unowned_session`；不关闭用户窗口 |
 | `FixedRuntime.import_pinned_archive(...)` | 任务空会话、精确本地归档及 SHA、目标目录、显式写标志 -> 导入结果 | 只允许 G0 指定归档和新目标；构造脚本先受 1 MiB 上限检查，再登记派发；不自动拆包或重试 | `pinned_archive_exceeds_cli_code_limit`、`pinned_import_target_not_fresh`；该入口不保证大归档可导入 |
-| `FixedRuntime.open_native_copy(registration_reference)` | 本地不可变副本登记引用 -> 独立新 session | 精确 `local/g0/native-project`、唯一原生索引和文件树 SHA；旧任务会话须关闭且路径不在其他活动会话；重开后核对 projectPath 与工程身份 | `registered_native_copy_changed`、`native_reopen_requires_old_session_closed` 等；仅重开受登记副本，不授权导入任意外部工程 |
+| `FixedRuntime.open_native_copy(registration_reference)` | 本地不可变副本登记引用 -> 独立新 session | 精确 `local/g0/native-project`、唯一原生索引和文件树 SHA；旧任务会话须关闭且路径不在其他活动会话；重开后核对CLI返回的`path`与工程身份 | `registered_native_copy_changed`、`native_reopen_requires_old_session_closed` 等；仅重开受登记副本，不授权导入任意外部工程 |
 
 受限 Runtime 与固定动作的实现正在随 G0 回归加固；某接口存在及合成测试通过不等于它已在目标工程通过。具体动作参数以代码的 `ACTION_FIELDS`、`OPTIONAL_FIELDS` 和动作 manifest 为准，避免在通用核心复制一份漂移的厂商参数表。
 
 当前六类比较输入固定为 `schematic_netlist`、`pcb_netlist`、`physical_components`、`physical_pads`、`schematic_pins`、`library_bindings`。缺项、冲突、重复身份和不能解释的额外 Pad 不得用默认空集合掩盖。旧无 Unique ID 的合成例子可作为声明例子，但必须报告 `identity_verified=false`。
+
+### Device 文件证据合同（第二里程碑已验证）
+
+官方 `SYS_FileManager.getDeviceFileByDeviceUuid` 已在登记目标上返回全部 8 份 `.elibz2`，读取前后 19 文件原生清单一致。生产验证器在独立重开的会话重新采集并验证各归档 `device2.json` 的 Device、Symbol、默认 Footprint 和工程路径，完整比较取得 PASS。原始 `LIB_Device.get` 的 8 组、24 次 Error 调用与零成功结果继续保留。详情见 [库身份兼容性研究](research/library-identity-compatibility.md)。
+
+新路线使用 `pcb-agent-g0-capture/2`，保留六类输入，增加 `library_observation_reference`，绑定未改写的原始库观察动作。每个 `library_bindings` 行只新增以下证据引用；路径均相对于受控本地工作区，真实值不进入公开示例：
+
+```text
+device_file_evidence.schema_version = "pcb-agent-device-file-index/1"
+device_file_evidence.action_reference = {path, size, sha256}
+device_file_evidence.archive_reference = {path, size, sha256}
+```
+
+`verify_device_file_evidence(*, payload, target, library_observation_reference, workspace) -> VerifiedDeviceFileBindings` 从本地引用重新读取原始动作和归档，独立重算目标的 14 器件、8 个精确 Device/选定 Footprint 组合及全板关联摘要。删除新增证据字段后的库行必须逐项等于原观察；Symbol 与选定 Footprint 的成功 getter attempt 必须返回请求的精确 UUID。文件动作还须匹配目标、工程库 selector、全板绑定摘要，原始 Base64 与归档字节、大小和 SHA 必须一致；不能信任预先填写的索引或 `verified=true`。
+
+验证器有界解析 ZIP 和 `device2.json`，核对唯一 Device、工程路径、Symbol、默认 Footprint，以及单一默认 Symbol/Footprint 条目的精确身份、路径和文档类型。`.elibu` 仅保留字节与摘要并视为 opaque，不解析或重放其库日志，也不要求其中出现 DEVICE DOCHEAD。器件默认 Footprint 和原理图实例选定 Footprint 分别保存；目标中 3 个默认选择与 5 个显式覆盖属于本次观察，不能把默认值改写成选定值，也不能推导为其他工程的通用比例。覆盖必须保留原理图实例来源并通过比较门槛。
+
+新比较路线显式报告 `device_resolution_route="device-file-index/1"`。比较器仅接受验证器生成且绑定全部六类比较输入摘要的 `VerifiedDeviceFileBindings`，输入改变后旧证明失效；普通字典或调用者成功标志不能取得同等权限。旧 `capture/1` 保持其语义和原结果哈希，不自动回退到文件路线，不改写失败的 getter。此路线只证明所述索引关联：库 owner 与通用 Pin→Pad 映射仍为 unknown，离线输出的 live、save、reopen 认证仍为 false；实际保存和重开须引用各自的真实运行证据。
+
+软件验收已覆盖错 UUID/工程/目标、原观察改写、摘要或归档变更、危险或重复 ZIP 路径、重复 JSON 键、超限输入、多索引、缺失覆盖来源、CRC损坏和跨六项输入挪用证明等失败情况。新封套的真实目标完整比较结果 SHA-256 为 `cfa89d7c1e62708e71fe65d34fe899bab7b40453f573ad9d074a6bf8dfddcc5d`；保存/重开/完整性联合回执为 `0ee977eb13467004e16226ac90558392045ee0ff334b7e6d6e2c00854c43d13e`，独立审查复核全部55项引用大小与哈希。
 
 ### 后续通用合同（尚未实现）
 
@@ -149,6 +170,7 @@ G0 的最低退出证据为真实目标的 **14 器件、84 逻辑 Pin、96 物�
 - **持久化：** 私有回执写入新文件并同步磁盘；符号链接、junction/reparse 路径不得绕过 `local/` 边界。操作围栏需可跨进程识别；当前本地哈希链并非抗恶意本机管理员篡改的数字签名。
 - **发布：** wheel 包须包含所有动作与 manifest，在隔离安装环境重新验证字节；CI 合成测试不连接账号或私有 EDA 工程。Git 只保存代码、公开可授权例子、总结与证据摘要。
 - **测试：** 合成验证数据形状、身份冲突、丢 Pad、NC、未知写入与错误传播；历史回放验证迁移算法一致性；真实 EDA 验证当前版本行为、保存和独立重开；三层结果单列。
+- **当前 CI：** 首里程碑提交 `046f6fa` 的 Ubuntu CI 通过，Windows因测试夹具8.3短路径未规范化而失败；生产路径隔离规则未放宽。修正夹具并新增真实短路径回归后，本机Python172项中171通过、1因账户无法创建符号链接而跳过，六组Node235项通过。第二提交的跨平台CI须以推送后终态为准，CI与真实G0工程验收分别记录。
 - **可迁移：** KiCad 后端以后通过官方 CLI/IPC 的已核验版本接入。DSN/SES、厂商 archive、native directory 不共享“通用文件”语义；任何转换都须记录损失并做往返比较。
 
 ## 三、技术选型表
@@ -169,6 +191,8 @@ SDK、CLI、文件格式和外部算法的版本/许可依据见 [API 研究](re
 
 ## 四、ADR 列表与待决问题
 
-完整背景、备选、代价与验证要求见 [技术决策记录](technical-decisions.md)。稳定编号包括 TD-001 核心与适配器、TD-002 官方 CLI 与固定动作、TD-003 真实迁移来源、TD-004 实例身份和多重集、TD-005 许可证、TD-006 证据等级、TD-007 硬约束、TD-008 操作围栏、TD-009 异步与保存重开、TD-010 会话能力配置、TD-011 原生引擎与算法边界、TD-012 最小运行栈、TD-013 测试分层、TD-014 私有数据与发布、TD-015 经验与修复、TD-016 schema 演进。
+完整背景、备选、代价与验证要求见 [技术决策记录](technical-decisions.md)。稳定编号包括 TD-001 核心与适配器、TD-002 官方 CLI 与固定动作、TD-003 真实迁移来源、TD-004 实例身份和多重集、TD-005 许可证、TD-006 证据等级、TD-007 硬约束、TD-008 操作围栏、TD-009 异步与保存重开、TD-010 会话能力配置、TD-011 原生引擎与算法边界、TD-012 最小运行栈、TD-013 测试分层、TD-014 私有数据与发布、TD-015 经验与修复、TD-016 schema 演进、TD-017 Device 文件独立证据路线。
 
-当前实施前仍须解决：当前版本目标 G0 的完整采集/保存/独立重开；精确库 owner、Device/Footprint 和非同号映射合同；大归档在受限 CLI/文件权限下的可靠本地导入；IR 原生 sidecar 与厂商身份的进一步隔离；规则表达、坐标变换和几何容差的可执行模型。每项用真实回执或专门合同关闭，不能通过修改验收门槛消除。
+当前 6,482,920 字节目标归档已通过分块传输导入登记本地原生工程；原生保存与独立会话重开的精确路径、19 文件清单及就绪观察已有回执，不再将这三项笼统列为未获得能力。直接文件系统读取失败、单脚本 1 MiB 限制及窄 `import_pinned_archive` 入口限制仍如实保留，成功的分块路线不扩展为任意文件导入承诺。
+
+Device 文件路线的完整比较与保存重开后的完整性验收已在本目标通过；库 owner、通用 Pin→Pad 映射继续明确为 unknown。实时 Source 是焦点文档投影，原生磁盘文件含多个文档、META及派生/占位记录，两者不作整流等价结论；本次完整性依据逐Pin/物理Pad声明比较和保存前后、重开后全部19文件字节一致，未删除记录以构造等价。IR sidecar、规则表达、坐标变换和几何容差等通用能力仍属于后续设计，不能从当前G0窄验收推导实现完成。

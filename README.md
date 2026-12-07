@@ -2,7 +2,7 @@
 
 PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工程核心。嘉立创 EDA 专业版是第一个适配目标；当前阶段是 **G0：迁移审查、官方技术研究、基础架构和真实工程回归**。
 
-当前软件已经包含工程事实模型、声明级 SCH/PCB/物理 Pad 比较器、带本地回执的比较命令、只读官方 CLI 查询、一组哈希固定的 EDA 动作，以及受限的原生 Source 捕获。Pro 4.1.126 上，目标副本已保存并在独立新会话中重新打开；重开后观测到 14/84/96/19/8 的目标计数。官方文件 API 已对 8 组精确 Device 返回文件，但完整归档语义解析与新比较尚未实现；原 Device getter 失败和完整比较 FAIL 继续保留。实时 Source 与原生磁盘文档段也存在记录类型和数量差异。项目**尚未实现经过真实工程验收的自主布局或布线系统**，G0 仍为 CONDITIONAL PASS。详情见 [G0 验收报告](docs/g0-acceptance-report.md)。
+当前软件已经包含工程事实模型、声明级 SCH/PCB/物理 Pad 比较器、带本地回执的比较命令、只读官方 CLI 查询、一组哈希固定的 EDA 动作，以及受限的原生 Source 捕获。**Pro 4.1.126 的工程 G0 验收为 PASS**：新的 `/2` 真实采集完整比较通过，联合核验确认 14 个器件、84 个逻辑 Pin、96 个物理 Pad、19 个网络、8 个显式 NC，以及原生保存、独立新会话重开和 19 文件完整性。项目**尚未实现经过真实工程验收的自主布局或布线系统**；本结论不包含 DRC、铜连通、制造、功能或赛事资格，也不启动 G1。最终提交推送及新提交 CI 仍待完成，长期目标尚未结束。详情见 [G0 验收报告](docs/g0-acceptance-report.md)。
 
 本仓库 `hajimi1214/PCB-Agent` 按项目负责人于 2026-12-07 提供的最新要求保持 **公开**。远端曾由 public 改为 private，随后于北京时间 2026-12-07 20:29 按最新指令恢复 public 并回读确认；完整状态变化和公开前扫描记录见[迁移报告](docs/migration-report.md)。每个实质研发里程碑均须提交、推送并核对远端提交，私有工程和运行证据继续留在 Git 忽略目录。
 
@@ -39,7 +39,7 @@ python -m venv .venv
 
 ## 当前命令
 
-`pcb-agent compare` 对一个离线捕获进行受限读取、哈希记录、身份预检和声明比较。可用 `--capture-manifest` 绑定输入来源文件的路径、大小、SHA-256 和可选 JSON pointer；manifest 只证明这些字节之间的对应关系，调用者填写的“来源”标签不证明文件由 EDA 实时产生。`--expected-replay` 用于对比一个已经登记的历史结果回执。
+`pcb-agent compare` 对一个离线捕获进行受限读取、哈希记录、身份预检和声明比较。可用 `--capture-manifest` 绑定输入来源文件的路径、大小、SHA-256 和可选 JSON pointer；`pcb-agent-g0-capture/2` 显式增加 Device 文件证据路线，验证器重读原始库观察、文件动作与归档并重算关联。manifest 只证明这些字节之间的对应关系，调用者填写的“来源”标签不证明文件由 EDA 实时产生；离线比较也不自行认证保存或独立重开。`--expected-replay` 用于对比一个已经登记的历史结果回执。
 
 只读 CLI 命令可查询本机安装端的连接、会话和 API/工程格式说明。仅在已安装嘉立创 EDA 专业版时使用：
 
@@ -60,7 +60,25 @@ python -m venv .venv
 
 查询文档只说明安装端能够返回对应参考条目。必须继续检查 API 的业务返回、异步终态、工程文件和独立会话读回，才能判断实际设计操作是否成功。当前用户界面会话和 CLI 新建 headless 会话在运行模式上有差异；运行细节和能力状态见 [CLI/API 研究](docs/research/lceda-cli-research.md) 与[能力矩阵](docs/api-capability-matrix.md)。
 
-真实工程操作尚处于受限执行与验证链开发阶段。不要将私有工程、网表、真实 UUID、会话标识、账号信息或原始回执放入 tracked 文件；现场证据保存在 Git 忽略的 `local/`。
+真实工程操作经内部 `FixedRuntime` 的固定动作、精确目标、副本登记、任务会话和持久化围栏执行；当前 G0 成功仅适用于本次核验的目标与参数，不承诺任意工程兼容。不要将私有工程、网表、真实 UUID、会话标识、账号信息或原始回执放入 tracked 文件；现场证据保存在 Git 忽略的 `local/`。
+
+## 真实 G0 采集与旧格式兼容
+
+在已确认的目标会话中，使用 `tools/run_g0_regression.py --device-file-index` 显式选择 `/2` 文件索引路线。该开关属于真实采集runner，公共 `pcb-agent compare` 通过 `--capture-manifest` 读取已生成的 `/2` 证据。运行前须准备 ignored `local/` 下的私有目标JSON，包含当前工程的 `project_uuid`、`board_name`、`pcb_uuid`、`schematic_uuid`、`page_uuid`；值来自精确工程身份观察，不能按名称猜测。输出目录必须尚不存在且其父目录已在 `local/` 下，目标/输出不得通过链接跳出工作区。以下PowerShell命令在仓库根目录执行，私有值由本地输入提供：
+
+```powershell
+$g0Session = Read-Host "已确认目标的EDA会话ID"
+$g0Target = Read-Host "local下私有目标JSON路径"
+$g0Output = Read-Host "local下尚不存在的证据目录路径"
+.\.venv\Scripts\python.exe tools/run_g0_regression.py `
+  --executable "D:\嘉立创EDA\lceda-pro\lceda-pro.exe" `
+  --session $g0Session --target $g0Target --output $g0Output `
+  --prefix capture --device-file-index
+```
+
+runner会切换精确文档焦点并重新读取声明、实例和库文件，不修改设计几何，也不执行保存或重开。比较通过时退出0并输出计数和摘要；比较失败退出1，输入或执行异常退出2。它自身的 `native_save_verified` 与 `independent_reopen_verified` 保持false，保存及独立重开仍须另外联合核验。上述完整业务路线已在本次授权目标实测通过，命令参数另经本地 `--help` 核对；公开仓库不包含可用于任意板子的私有目标样例。
+
+不传 `--device-file-index` 保留旧 `pcb-agent-g0-capture/1` getter路线，离线比较继续兼容 `/1`；不会自动回退、静默升级或改写旧结果哈希。本目标旧Device getter的8组、24次Error仍然失败，显式 `/2` 只通过独立文件索引证明精确关联，owner与通用Pin→Pad仍为unknown，`.elibu`保持opaque。新旧路线的证据范围见[架构合同](docs/architecture.md)和[G0验收](docs/g0-acceptance-report.md)。
 
 ## 验证和发布状态
 
@@ -72,11 +90,13 @@ python -m venv .venv
 
 GitHub Actions 当前配置在 Windows 和 Ubuntu 上运行 Python 单元测试、六份 Node 合同测试（含 Device 文件读取）、编译检查、wheel 内固定动作哈希核验、三个文档案例及工作树/历史发布扫描。CI 只验证软件合同和仓库内容，不会启动嘉立创 EDA，也不能给真实板子签核。
 
-迁移基础的离线回放已匹配历史 G0 结果。当前 Pro 4.1.126 的真实云目标已导出并分块导入为登记的本地原生副本；原生保存返回成功，保存前后 19 个文件哈希一致，保存后独立新会话的路径、工程身份和 ready 屏障已核验。最新独立重开捕获使用修复后的 Pad 动作，取得目标板 14 个器件、84 个逻辑 Pin、96 个物理 Pad、19 个网络和 8 个显式 NC；身份门槛通过，所列器件、Pad、网络和 NC 差异均为零。**完整比较仍因 14 条库绑定异常返回 FAIL**：该次 getter 未解析8组精确 Device。此前两次捕获的库失败也继续保留，不能把这些分项观察合并为 G0 PASS。
+当前 Pro 4.1.126 的精确云目标已导出为 6,482,920 字节归档并分块导入登记原生副本。新的 `pcb-agent-g0-capture/2` 真实采集和完整比较为 PASS；联合核验重新计算来源链、14/84/96/19/8 与实例身份，复核原始 save、旧任务会话关闭、新独立会话打开、readiness 以及当前 19 文件清单/大小/SHA，确认保存、独立重开与磁盘完整性。采集 runner 自身的 save/reopen 标志保持 false，只有联合验收回执确认这两项为 true。
 
-后续固定只读文件动作经官方 `getDeviceFileByDeviceUuid` 对这 8 组精确 Device 均取得 `.elibz2` 文件，大小为 6,287–10,670 字节，读取前后19个原生文件 manifest 不变。首份 ZIP 只有两个 entry，Device 位于 `device2.json.devices`，另一 `.elibu` 包含 Symbol/Footprint 且没有 `DEVICE` 文档头。随后独立诊断对全部8份的精确UUID、路径和Symbol引用检查均匹配；版本化归档验证器与新比较链仍待集成，8/8 文件取得不代表 getter 恢复、库归属认证或 G0 通过。
+Device 文件路线核验 8 个精确组合，分别保留 3 个默认 Footprint 与 5 个原理图显式覆盖。此前 getter 的 24 次 Error、旧完整比较 FAIL 和早期导入路径失败原样保留；文件路线通过不表示 getter 恢复。库 owner 与通用 Pin→Pad 映射仍为 unknown，`.elibu` 保持 opaque。实时 Source 与原生磁盘记录不等价仍如实报告；当前 G0 验证的是声明一致和全部原生文件未变，不宣称两种序列化表示等价。
 
-最近的定向软件检查为运行层 Python 78/78、六份 Node 合同235/235；26个固定动作的打包清单、25个运行层 action、19项迁移记录及 wheel 独立安装哈希校验均已通过。更早的全量 Python 批次运行134项，133通过、1项skip；该数字不代表包含最新变更的全量复测。软件合同不等于真实 EDA 全验收。G0 仍是 **CONDITIONAL PASS（保存和独立重开分项已确认，真实工程完整比较未通过）**，不得进入 G1。各批次证据与限制见 [G0 验收报告](docs/g0-acceptance-report.md)。
+最终本地软件预检运行 Python 172 项，171 通过、1 项环境限制 skip；六份 Node 合同235/235，26个固定动作、25个运行层 action、19项迁移记录及 wheel 隔离安装哈希核验均通过，三个文档案例退出码符合预期。预检回执 SHA-256 为 `ed6f464e1778cf7e9f0be29a84471a3e3f3dc491862e263afb887faa71c7096d`。首提交 `046f6fa` 的 Ubuntu CI 通过，Windows unit 因 8.3 路径夹具失败；夹具已修复，但第二里程碑尚未提交，新提交 CI 待验证，不能声称跨平台 CI 全通过。
+
+最终真实采集回执 SHA-256 为 `702c2c6913a161d7e694053ca4df76c0ee27daeaa91e443d9481e8dc5d4119ac`，联合 G0 验收回执 SHA-256 为 `0ee977eb13467004e16226ac90558392045ee0ff334b7e6d6e2c00854c43d13e`。工程验收 PASS、软件预检和远端交付状态分别报告；历史批次结果与具体限制见 [G0 验收报告](docs/g0-acceptance-report.md)。
 
 ## 来源、许可证和赛事
 

@@ -16,6 +16,9 @@ import re
 from typing import Any
 
 from pcb_agent.adapters.lceda.connectivity import compare_native_connectivity
+from pcb_agent.adapters.lceda.device_file_evidence import (
+    DeviceFileEvidenceError, verify_device_file_evidence,
+)
 
 
 COMPARISON_FIELDS = (
@@ -23,6 +26,7 @@ COMPARISON_FIELDS = (
     "schematic_pins", "library_bindings",
 )
 CAPTURE_SCHEMA = "pcb-agent-g0-capture/1"
+CAPTURE_FILE_SCHEMA = "pcb-agent-g0-capture/2"
 COMPARISON_SCHEMA = "pcb-agent-g0-comparison/1"
 MAX_INPUT_BYTES = 8 * 1024 * 1024
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -314,7 +318,7 @@ def verify_capture_manifest(
     """
     validate_comparison_input(input_artifact.value)
     value = manifest.value
-    if not isinstance(value, dict) or value.get("schema_version") != CAPTURE_SCHEMA:
+    if not isinstance(value, dict) or value.get("schema_version") not in {CAPTURE_SCHEMA, CAPTURE_FILE_SCHEMA}:
         raise CaptureError("capture_manifest_schema_invalid")
     if _hash(value.get("input_sha256")) != input_artifact.sha256:
         raise CaptureError("capture_manifest_input_mismatch")
@@ -401,7 +405,21 @@ def compare_capture(
     if manifest is not None:
         source_chain = verify_capture_manifest(manifest, input_artifact,
                                                workspace=workspace or Path.cwd(), source_roots=source_roots)
-    result = compare_native_connectivity(*(payload[name] for name in COMPARISON_FIELDS))
+    file_mode = manifest is not None and manifest.value.get("schema_version") == CAPTURE_FILE_SCHEMA
+    has_files = any("device_file_evidence" in row for row in payload["library_bindings"])
+    if has_files and not file_mode:
+        raise CaptureError("device_file_capture_schema_required")
+    proof = None
+    if file_mode:
+        try:
+            proof = verify_device_file_evidence(payload=payload, target=manifest.value["target"],
+                library_observation_reference=manifest.value.get("library_observation_reference"),
+                workspace=workspace or Path.cwd())
+        except DeviceFileEvidenceError as exc:
+            raise CaptureError(exc.code) from None
+        source_chain["device_file_evidence"] = proof.summary()
+    result = compare_native_connectivity(*(payload[name] for name in COMPARISON_FIELDS),
+                                         verified_device_files=proof)
     result_hash = canonical_sha256(result)
     reference_match = None
     if reference is not None:

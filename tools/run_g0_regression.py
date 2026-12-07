@@ -75,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Evidence filename prefix; no identities are printed")
     parser.add_argument("--timeout", type=float, default=55,
                         help="Per-action CLI timeout in seconds (default: 55)")
+    parser.add_argument("--device-file-index", action="store_true",
+                        help="Explicit capture/2 Device file index evidence route; preserves getter failures")
     args = parser.parse_args(argv)
 
     workspace = _workspace()
@@ -96,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         os.chdir(workspace)
         runtime = FixedRuntime(executable, output, timeout=args.timeout)
         runtime.persist("target-identity.json", target)
-        receipt = capture_g0(runtime, args.session, target, args.prefix)
+        receipt = capture_g0(runtime, args.session, target, args.prefix, device_file_index=args.device_file_index)
         print(json.dumps(receipt, ensure_ascii=False, sort_keys=True))
         return 0 if receipt["status"] == "pass" else 1
     except Exception as exc:

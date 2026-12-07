@@ -2,6 +2,8 @@
 
 核查日期：2026-12-07。执行范围是旧回执、新回执、安装端已保存文档和固定源代码的只读分析；本核查没有调用 EDA，也没有改变工程、比较输入或绑定回执。
 
+当前结论：第二里程碑显式Device文件索引路线已完成真实G0联合验收 **PASS**，详情见末节。以下按批次保留getter故障、诊断和早期失败；getter本身仍失败，owner与通用Pin→Pad仍unknown。
+
 ## 问题现象
 
 Pro 4.1.126 的一次真实采集中，8 组 Device/Footprint 查询记录均标记未解析，最终影响14个实例。完整比较返回 `fail`，原因都是 `Exact Device or Footprint library item did not resolve`。同批声明比较得到14个PCB器件、84个原理图逻辑Pin、96个物理Pad和8个显式NC；缺失/额外器件、缺失/额外Pad、网络差异、无法解释的NC及原生物理Pad网表差异均为0。
@@ -116,7 +118,7 @@ getDeviceFileByDeviceUuid(
 
 固定只读动作 `inspect_device_file` 已实现项目/焦点/Board 前后检查，从当前 PCB 实际组件确认 Device 归属，显式使用工程库查询入口，限制文件大小并记录实际字节数和 SHA，不自动回退系统库。文件动作只认证这次字节传输；仍须按实际归档结构验证元数据和关联，不能预设每个返回文件含有裸 `DEVICE` 源段。它与 `device_api_resolution=failed` 分列，不能改写为 `LIB_Device.get` 成功、owner 已认证或通用 Pin→Pad crosswalk 已知。
 
-### 文件读取实测：8/8成功，完整语义仍未验证
+### 历史文件读取批次：8/8成功，当时完整语义未验证
 
 首轮因焦点不符在 `focus_before` 拒绝，文件 API 未分派；之后通过固定 `open_project_pcb` 聚焦精确目标，再执行只读文件动作成功，未进行设计写入。首份汇总为 ignored `local/g0-runtime/device-file-probe-20261207-r2/probe-summary.json`，SHA-256 为 `3419652ab865969f033e73dfabf247493c8c3beb7bba7529a819d4c306b73c5d`。文件为6,359字节 ZIP，传输回执明确身份尚未解析、`lib_device_get_succeeded=false`。
 
@@ -128,12 +130,22 @@ getDeviceFileByDeviceUuid(
 
 2026-12-08补齐统一 inventory：ignored `local/g0-runtime/device-file-eight-0db8394c9a2a493fbe738a98e9a2a5da/inventory.json`，SHA-256 `4e97fd14f55c5ae812e002b98f66098e9f8010e09e688d56780db36e95e65daa`。该清单绑定8个固定动作回执与实际 `.elibz2` 字节，文件大小范围6,287–10,670字节，并记录读取前后19个原生文件manifest不变。
 
-首份归档只有两个entry：`device2.json` 的 `devices` 保存Device元数据，另一个 `.elibu` 保存Symbol/Footprint记录而没有DEVICE DOCHEAD。因此后续解析器需要按归档元数据合同读取Device，不得只扫描 `.elibu` 的DEVICE段后将其误判为缺失。inventory生成时仍标 `file_identity_validation=pending`，owner与generic Pin→Pad map为unknown，原 `LIB_Device.get` 失败保持原样。随后全8份 `device2.json.devices` 的精确UUID/路径/Symbol检查均匹配，symbols/footprints各single精确默认引用、docType2/4路径等于当前工程，3默认/5override保持原样；独立诊断回执 `index-diagnostic.json` SHA-256为 `64d209615c34181b51020be79b1a1d793da3d326317783681ac9f3d5d488eb50`，这属于独立诊断观察，版本化生产验证器与新比较证据路线仍待集成，G0保持CONDITIONAL PASS。
+首份归档只有两个entry：`device2.json` 的 `devices` 保存Device元数据，另一个 `.elibu` 保存Symbol/Footprint记录而没有DEVICE DOCHEAD。因此后续解析器需要按归档元数据合同读取Device，不得只扫描 `.elibu` 的DEVICE段后将其误判为缺失。inventory生成时仍标 `file_identity_validation=pending`，owner与generic Pin→Pad map为unknown，原 `LIB_Device.get` 失败保持原样。随后全8份 `device2.json.devices` 的精确UUID/路径/Symbol检查均匹配，symbols/footprints各single精确默认引用、docType2/4路径等于当前工程，3默认/5override保持原样；独立诊断回执 `index-diagnostic.json` SHA-256为 `64d209615c34181b51020be79b1a1d793da3d326317783681ac9f3d5d488eb50`，这属于独立诊断观察，在该诊断时点，版本化生产验证器与新比较路线待集成，G0为CONDITIONAL PASS；第二里程碑的后续PASS见末节。
 
-### 保存后独立会话的真实复验
+### 保存后独立会话的早期 getter 复验
 
 主执行链已另外取得原生保存成功、保存前后19个文件哈希相同，以及保存后独立新会话的精确路径、项目 ready、身份和文件清单核验；这些实际操作不属于前述无 `invoke` 的研究子任务。它们补齐了保存/打开链的分项证据，没有改变 Device getter 失败。
 
-最新只读捕获在保存后独立会话执行，使用修复矛盾 Pad 观测后的固定动作；读取动作均成功，完整 capture 在 `g0_exact_library_item_not_resolved` 停止。直接保留原失败库结果的诊断比较为 `fail`，身份门槛通过，计数14/84/96/19/8；缺失/额外器件、缺失/额外Pad、网络差异、原生网表与物理Pad网络差异和无法解释的NC均为0，但库绑定异常为14条。8组Device成功数仍为0，合计24次Error；没有删除失败或使用静态文档代填成功。
+该次早期只读捕获在保存后独立会话执行，使用修复矛盾 Pad 观测后的固定动作；读取动作均成功，完整 capture 在 `g0_exact_library_item_not_resolved` 停止。直接保留原失败库结果的诊断比较为 `fail`，身份门槛通过，计数14/84/96/19/8；缺失/额外器件、缺失/额外Pad、网络差异、原生网表与物理Pad网络差异和无法解释的NC均为0，但库绑定异常为14条。8组Device成功数仍为0，合计24次Error；没有删除失败或使用静态文档代填成功。
 
-该次汇总位于 ignored `local/g0-runtime/saved-reopened-g0-capture-20261207/diagnostic-summary.json`，SHA-256 为 `0dcb063bf41ea422458b7ef1ddcb903fb3006b875ed4f6497bbee44d93f686c3`。保存及独立会话的各自证据和适用限制见 [G0 验收报告](../g0-acceptance-report.md)。后续文件读取8/8成功没有改写该比较结果；当前剩余核心缺口包括完整 Device 归档语义、新比较链、通用 Pin→Pad 映射及 Source/disk 投影解释，G0仍未通过。
+该次汇总位于 ignored `local/g0-runtime/saved-reopened-g0-capture-20261207/diagnostic-summary.json`，SHA-256 为 `0dcb063bf41ea422458b7ef1ddcb903fb3006b875ed4f6497bbee44d93f686c3`。保存及独立会话的各自证据和适用限制见 [G0 验收报告](../g0-acceptance-report.md)。文件读取8/8成功没有改写该比较结果；在此历史批次，文件索引验证器和新比较链尚未完成，G0未通过。第二里程碑随后补齐的是当前目标的窄索引关联、声明及联合完整性；通用Pin→Pad仍unknown，Source/disk不作全流等价结论，最终状态见下节。
+
+## 第二里程碑：文件索引路线的真实完整回归
+
+生产验证器`device_file_evidence.py`与显式`capture/2`已集成，重新采集发生在已登记的保存后独立会话。验证器从SCH/PCB和live实例推导精确身份、重读原始getter回执和8份新返回归档，验证原始Base64/ZIP字节、工程路径、Symbol及默认Footprint，保留5组有原理图来源的实例封装覆盖。库行移除新增证据后须与原getter行相同；typed proof绑定全部六类输入。
+
+新完整比较为 **PASS**，14器件/84逻辑Pin/96物理Pad/19网络/8显式NC均重算符合，结果SHA-256 `cfa89d7c1e62708e71fe65d34fe899bab7b40453f573ad9d074a6bf8dfddcc5d`。新采集回执SHA-256 `702c2c6913a161d7e694053ca4df76c0ee27daeaa91e443d9481e8dc5d4119ac`；原getter仍为8组失败、24条错误，未改写历史FAIL。
+
+联合回执SHA-256 `0ee977eb13467004e16226ac90558392045ee0ff334b7e6d6e2c00854c43d13e`，绑定原始native save、关闭旧任务会话、创建独立新会话、ready、完整新采集和所有19文件不变；独立审查核对55项引用。原件仅保存在ignored `local/g0-runtime/device-file-final-6462b4bb2ee1458eb5c7f4500a71aa02/`。这补齐当前G0核心条件，没有降低原数量、身份或逐Pad验收标准。
+
+该替代路线是当前目标的工程索引关联证据。owner、通用Device Pin→Pad映射继续unknown，`.elibu`不重放，getter内部Error根因仍未确定。Source/磁盘投影差异保留；磁盘完整性以全部文件字节一致验证。DRC、铜连通、制造、功能和赛事资格另行验收。软件负测覆盖包括外层全部重新计算哈希后的CRC损坏、加密/非约定压缩、跨输入proof挪用和历史`capture/1` PASS/FAIL结果哈希保持；这些软件测试不替代上述真实工程证据。

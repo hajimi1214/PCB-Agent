@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import base64
+import copy
 import hashlib
 import json
 import os
@@ -12,10 +13,15 @@ from typing import Any
 
 from pcb_agent.adapters.lceda.g0_capture import (
     CAPTURE_SCHEMA,
+    CAPTURE_FILE_SCHEMA,
     COMPARISON_FIELDS,
     CaptureError,
     compare_capture,
     read_json_artifact,
+)
+from pcb_agent.adapters.lceda.device_file_evidence import (
+    DeviceFileEvidenceError, INDEX_SCHEMA, MAX_ARCHIVE_BYTES,
+    VerifiedDeviceFileBindings, verify_device_file_evidence,
 )
 
 
@@ -88,7 +94,8 @@ def _invoke(runtime: Any, prefix: str, name: str, session: str, arguments: dict,
     except Exception as exc:
         code = getattr(exc, "code", None)
         raise G0RunnerError(code if isinstance(code, str) else "g0_fixed_action_failed") from None
-    if not isinstance(value, dict) or value.get("ok") is not True or value.get("status") not in {"observed", "ok"}:
+    statuses = {"device_file_observed"} if name == "inspect_device_file" else {"observed", "ok"}
+    if not isinstance(value, dict) or value.get("ok") is not True or value.get("status") not in statuses:
         raise G0RunnerError("g0_fixed_action_business_result_unconfirmed")
     ref = _persist_action(runtime, prefix, evidence_name, value)
     return value, ref
@@ -232,7 +239,10 @@ def _exact_library_pairs(target: dict[str, str], pcb_model: dict, sch_pins: dict
     return pairs, provenance
 
 
-def _binding_provenance(base: list[dict], resolved: dict) -> list[dict]:
+def _binding_provenance(base: list[dict], resolved: dict,
+                        verified_device_files: VerifiedDeviceFileBindings | None = None) -> list[dict]:
+    if verified_device_files is not None and type(verified_device_files) is not VerifiedDeviceFileBindings:
+        raise G0RunnerError("device_file_unverified_proof")
     rows = resolved.get("resolved_pairs")
     if not isinstance(rows, list):
         raise G0RunnerError("g0_library_resolution_result_invalid")
@@ -252,7 +262,9 @@ def _binding_provenance(base: list[dict], resolved: dict) -> list[dict]:
     result = []
     for row in base:
         resolved_row = by_pair.get((row["device_uuid"], row["footprint_uuid"]))
-        if not resolved_row or resolved_row.get("device_found") is not True or resolved_row.get("footprint_found") is not True:
+        file_default = (verified_device_files.default_footprint(row["device_uuid"], row["footprint_uuid"])
+                        if verified_device_files else None)
+        if not resolved_row or (resolved_row.get("device_found") is not True and not file_default) or resolved_row.get("footprint_found") is not True:
             raise G0RunnerError("g0_exact_library_item_not_resolved")
         if row["symbol_uuid"] and resolved_row.get("symbol_found") is not True:
             raise G0RunnerError("g0_exact_symbol_item_not_resolved")
@@ -267,6 +279,12 @@ def _binding_provenance(base: list[dict], resolved: dict) -> list[dict]:
             "symbol_uuid_matches": (not row["symbol_uuid"] or resolved_row.get("symbol_uuid") == row["symbol_uuid"]),
             "library_record_authentication": "exact-uuid-resolved-in-project-namespace",
             "owner_authentication": "unknown"})
+        if file_default:
+            result[-1].update(device_resolution_route="device-file-index/1",
+                device_getter_resolution="resolved" if resolved_row.get("device_found") is True else "failed",
+                device_file_index_resolution="verified", device_default_footprint_uuid=file_default,
+                library_record_authentication="exact-device-file-index-and-symbol-footprint-getters",
+                generic_pin_pad_map_status="unknown")
     return result
 
 
@@ -338,7 +356,7 @@ def _acceptance_status(counts: dict, net_count: int, no_connect_count: int,
 
 
 def capture_g0(runtime: Any, session: str, target: dict[str, str],
-               evidence_name_prefix: str = "capture") -> dict[str, Any]:
+               evidence_name_prefix: str = "capture", *, device_file_index: bool = False) -> dict[str, Any]:
     """Capture the linked native project and compare all six exact G0 inputs.
 
     The caller supplies a task-owned, already-open session and a target loaded
@@ -346,6 +364,8 @@ def capture_g0(runtime: Any, session: str, target: dict[str, str],
     although opening linked documents changes editor focus.
     """
     target = _target(target)
+    if type(device_file_index) is not bool:
+        raise G0RunnerError("g0_device_file_mode_invalid")
     if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", session):
         raise G0RunnerError("g0_session_identity_invalid")
     if not isinstance(getattr(runtime, "directory", None), Path):
@@ -419,7 +439,43 @@ def capture_g0(runtime: Any, session: str, target: dict[str, str],
     if (resolved.get("project_uuid") != project or resolved.get("pcb_uuid") != pcb
             or resolved.get("editor_version") != pcb_model["editor_version"]):
         raise G0RunnerError("g0_library_capture_identity_unconfirmed")
-    provenance = _binding_provenance(provenance, resolved)
+    if device_file_index:
+        # Keep the failed getter action intact. Only the derived comparison rows
+        # acquire explicit byte references to the separate file evidence route.
+        resolved = copy.deepcopy(resolved)
+        for index, row in enumerate(resolved.get("resolved_pairs", []), 1):
+            observed = action("inspect_device_file", {"expected_project_uuid": project,
+                "expected_document_uuid": pcb, "pcb_uuid": pcb, "device_uuid": row.get("device_uuid")},
+                f"device-file-{index}")
+            file = observed.get("device_file")
+            if (not isinstance(file, dict) or not isinstance(file.get("bytes_base64"), str)
+                    or len(file["bytes_base64"]) > ((MAX_ARCHIVE_BYTES + 2) // 3) * 4):
+                raise G0RunnerError("device_file_reference_changed")
+            try:
+                raw = base64.b64decode(file["bytes_base64"], validate=True)
+            except (ValueError, base64.binascii.Error):
+                raise G0RunnerError("device_file_reference_changed") from None
+            if (not 0 < len(raw) <= MAX_ARCHIVE_BYTES or type(file.get("bytes")) is not int
+                    or file["bytes"] != len(raw) or file.get("sha256") != hashlib.sha256(raw).hexdigest()):
+                raise G0RunnerError("device_file_reference_changed")
+            archive_ref = _write_once(runtime.directory / (_capture_name(prefix, f"device-file-{index}") + ".elibz2"), raw)
+            row["device_file_evidence"] = {"schema_version": INDEX_SCHEMA,
+                "action_reference": action_refs[f"device-file-{index}"], "archive_reference": archive_ref}
+
+    payload = {
+        "schematic_netlist": sch_native, "pcb_netlist": pcb_native,
+        "physical_components": pcb_model["snapshot"]["components"],
+        "physical_pads": pcb_model["snapshot"]["pads"], "schematic_pins": sch_pins["pins"],
+        "library_bindings": resolved["resolved_pairs"],
+    }
+    proof = None
+    if device_file_index:
+        try:
+            proof = verify_device_file_evidence(payload=payload, target=target,
+                library_observation_reference=action_refs["verify_component_library_bindings"], workspace=workspace)
+        except DeviceFileEvidenceError as exc:
+            raise G0RunnerError(exc.code) from None
+    provenance = _binding_provenance(provenance, resolved, proof)
 
     # Preserve complete action outputs in the private, immutable evidence area.
     pcb_model_path = runtime.directory / (_capture_name(prefix, "pcb-live-model") + ".json")
@@ -436,14 +492,6 @@ def capture_g0(runtime: Any, session: str, target: dict[str, str],
         "limitations": ["SCH source library UUID and PCB project instance namespace are preserved separately.",
                         "This result does not establish library ownership or a complete Device Pin-to-Footprint Pad crosswalk."]}))
 
-    payload = {
-        "schematic_netlist": sch_native,
-        "pcb_netlist": pcb_native,
-        "physical_components": pcb_model["snapshot"]["components"],
-        "physical_pads": pcb_model["snapshot"]["pads"],
-        "schematic_pins": sch_pins["pins"],
-        "library_bindings": resolved["resolved_pairs"],
-    }
     input_path = runtime.directory / (_capture_name(prefix, "comparison-input") + ".json")
     input_ref = _write_once(input_path, _json_bytes(payload))
     source_paths = {
@@ -462,9 +510,11 @@ def capture_g0(runtime: Any, session: str, target: dict[str, str],
             "sha256": hashlib.sha256(raw).hexdigest(), "pointer": source_paths[field][1]}
     target_ref = {**target, "session_id": session, "editor_version": pcb_model["editor_version"]}
     observed_at = datetime.now(timezone.utc).isoformat()
-    manifest = {"schema_version": CAPTURE_SCHEMA, "input_sha256": input_ref["sha256"],
+    manifest = {"schema_version": CAPTURE_FILE_SCHEMA if device_file_index else CAPTURE_SCHEMA, "input_sha256": input_ref["sha256"],
         "origin": "live_capture", "observed_at": observed_at,
         "client_version": pcb_model["editor_version"], "target": target_ref, "sources": source_refs}
+    if device_file_index:
+        manifest["library_observation_reference"] = action_refs["verify_component_library_bindings"]
     manifest_path = runtime.directory / (_capture_name(prefix, "capture-manifest") + ".json")
     manifest_ref = _write_once(manifest_path, _json_bytes(manifest))
     try:
@@ -501,16 +551,22 @@ def capture_g0(runtime: Any, session: str, target: dict[str, str],
             "Exact project-namespace library item resolution does not authenticate source-library ownership.",
             "No native save or independent session reopen has been performed by this capture runner.",
             "Copper connectivity, DRC, manufacturing and functional behavior are outside this comparison."]}
+    if proof is not None:
+        receipt["device_file_evidence"] = proof.summary()
     comparison_path = runtime.directory / (_capture_name(prefix, "comparison") + ".json")
     comparison_ref = _write_once(comparison_path, _json_bytes(comparison))
     receipt["evidence"]["comparison_receipt"] = comparison_ref
     receipt_path = runtime.directory / (_capture_name(prefix, "receipt") + ".json")
     receipt_ref = _write_once(receipt_path, _json_bytes(receipt))
     # Return only a safe summary; target IDs and raw object lists stay in local/.
-    return {"status": acceptance, "comparison_status": comparison["status"],
+    summary = {"status": acceptance, "comparison_status": comparison["status"],
         "editor_version": receipt["editor_version"], "counts": observed,
         "identity_verified": receipt["identity_verified"],
         "library_owner_authenticated": False, "capture_result_sha256": comparison["result_sha256"],
         "input_sha256": comparison["input_sha256"], "source_chain_verified": True,
         "native_save_verified": False, "independent_reopen_verified": False,
         "receipt": receipt_ref, "design_writes": 0}
+    if proof is not None:
+        summary["device_resolution_route"] = "device-file-index/1"
+        summary["device_file_index_resolution"] = "verified"
+    return summary

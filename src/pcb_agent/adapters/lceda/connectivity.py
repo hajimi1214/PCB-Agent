@@ -8,6 +8,10 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
+from pcb_agent.adapters.lceda.device_file_evidence import (
+    DeviceFileEvidenceError, VerifiedDeviceFileBindings,
+)
+
 
 def _props(component: dict[str, Any]) -> dict[str, Any]:
     value = component.get("props")
@@ -100,8 +104,15 @@ def compare_native_connectivity(
     physical_pads: list[dict[str, Any]],
     schematic_pins: list[dict[str, Any]],
     library_bindings: list[dict[str, Any]],
+    *,
+    verified_device_files: VerifiedDeviceFileBindings | None = None,
 ) -> dict[str, Any]:
     """Compare native component, pin, pad, net, and exact library identity records."""
+    if verified_device_files is not None:
+        if (type(verified_device_files) is not VerifiedDeviceFileBindings
+                or not verified_device_files.matches((schematic_netlist, pcb_netlist,
+                    physical_components, physical_pads, schematic_pins, library_bindings))):
+            raise DeviceFileEvidenceError("device_file_unverified_proof")
     result = _empty_result()
     if schematic_netlist.get("projectId") != pcb_netlist.get("projectId"):
         result["diagnostics"].append("Schematic and PCB netlists belong to different projects")
@@ -182,11 +193,14 @@ def compare_native_connectivity(
             if actual_footprint != expected_component["footprint_uuid"] or netlist_footprint != expected_component["footprint_uuid"]:
                 reasons.append("Footprint UUID differs from the schematic")
             binding = bindings_by_pair.get((expected_component["device_uuid"], expected_component["footprint_uuid"]))
-            if not binding or binding.get("device_found") is not True or binding.get("footprint_found") is not True:
+            file_default = (verified_device_files.default_footprint(expected_component["device_uuid"],
+                            expected_component["footprint_uuid"]) if verified_device_files else None)
+            if not binding or (binding.get("device_found") is not True and not file_default) or binding.get("footprint_found") is not True:
                 reasons.append("Exact Device or Footprint library item did not resolve")
-            elif binding.get("requested_footprint_is_device_bound") is not True:
+            elif (file_default is not None and file_default != expected_component["footprint_uuid"]
+                  or file_default is None and binding.get("requested_footprint_is_device_bound") is not True):
                 associated = binding.get("associated_footprints")
-                primary = binding.get("device_primary_footprint_uuid")
+                primary = file_default or binding.get("device_primary_footprint_uuid")
                 if not primary and isinstance(associated, list):
                     primary_item = next((item for item in associated if isinstance(item, dict) and item.get("isPrimary") is True), None)
                     primary = primary_item.get("uuid") if primary_item else None
@@ -197,7 +211,8 @@ def compare_native_connectivity(
                     "selected_footprint_uuid": expected_component["footprint_uuid"],
                     "source_explicitly_selects_footprint": True,
                     "pcb_netlist_and_live_component_match_source": not reasons,
-                    "explanation": "The exact Footprint UUID is explicitly stored on the schematic component and matches the PCB-native and live component instances. It differs from the legacy Device primary-footprint association exposed by this Pro 4.1.100 API.",
+                    "explanation": ("The exact Footprint UUID is explicitly stored on the schematic component and matches the PCB-native and live component instances. It differs from the verified Device file index default association."
+                                    if file_default else "The exact Footprint UUID is explicitly stored on the schematic component and matches the PCB-native and live component instances. It differs from the legacy Device primary-footprint association exposed by this Pro 4.1.100 API."),
                 })
             if reasons:
                 result["footprint_binding_anomalies"].append({"designator": reference, "reasons": reasons})
@@ -361,4 +376,6 @@ def compare_native_connectivity(
         "Copper geometry connectivity, DRC, manufacturing, and functional behavior are outside this declaration comparison.",
         "The native footprint document source was unavailable in the tested Pro 4.1.100 project library. Physical pad rows are preserved from the live PCB API.",
     ]
+    if verified_device_files is not None:
+        result["device_file_evidence"] = verified_device_files.summary()
     return result

@@ -83,8 +83,10 @@ def synthetic_fixture():
 class SyntheticRuntime:
     """Minimal fixed-action return source for runner orchestration contracts."""
     def __init__(self, workspace: Path):
-        self.workspace = workspace
-        self.directory = workspace / "local" / "capture"
+        # Match the production runtime's canonical workspace on Windows too,
+        # where tempfile may return an 8.3 alias for the user profile path.
+        self.workspace = workspace.resolve(strict=True)
+        self.directory = self.workspace / "local" / "capture"
         self.directory.mkdir(parents=True)
         self.target, self.native, self.model, self.pins, self.libraries = synthetic_fixture()
         self.requests = []

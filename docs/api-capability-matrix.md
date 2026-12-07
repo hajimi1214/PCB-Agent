@@ -2,6 +2,8 @@
 
 目标安装：Windows 嘉立创 EDA 专业版 **4.1.126**；本机 CLI/bridge 版本 **4.1.126.e878aa07**。每项区分官方文档声明、安装端文档查询、真实环境观察和工程业务验收。API 文档能查询不代表当前工程可调用成功。
 
+当前工程G0为 **PASS**：最终 `/2` 真实完整比较通过，联合验收确认保存、独立重开及全部19文件完整性。此结果限于本目标和声明迁移范围；新提交与远端CI尚待完成，不启动G1，也不授予DRC、铜连通、制造、功能或赛事资格结论。
+
 本批官方研究索引包含159条来源记录，其中141份本机可用来源快照 SHA-256 核验一致。安装端研究批次进行了28类/类名查询（24成功、4个 Source/PCB Source 查询失败）、16项精确方法查询（全部顶层 `ok=true`）、8项文件系统方法查询（7成功、1个错误类别失败）和4项 CLI 帮助命令。早期基础批次另有32项查询；它们与新批次分别登记，不能把两批合并后冒充单一完整覆盖。详细记录见[CLI 研究](research/lceda-cli-research.md)、[API 研究](research/lceda-api-research.md)和[来源索引](research/source-index.json)。
 
 ## 当前能力状态
@@ -15,16 +17,16 @@
 | 云工程 CLI 打开 | `openProject` 文档/签名可查 | headless 半离线会话对旧云工程返回 false；未改工程 | 业务打开失败；不能据此认定 GUI 或所有导出路径都不可用 |
 | 本地归档读取 | `SYS_FileSystem.readFileFromFileSystem` 文档要求完整绝对路径，并返回 File 或 undefined；受项目根/外部交互权限约束 | 早期 headless 探针路径读回 undefined；两种路径存在检查为 true，第三种为 false。该观察不足以归因于单一原因 | 此 FileSystem 读取路线未通过；后续分块传输成功是另一条分别记录的路径 |
 | 大归档传递/导入 | `invoke --code-file` 支持固定脚本文件；没有 args-file 声明 | 早期整档嵌入脚本因 1 MiB 上限 `CODE_TOO_LARGE` 在分派前失败；后续 6,482,920 字节真实目标归档已通过块哈希/全档哈希分块传输 | 整档脚本路径失败；受限分块路径对本目标成功，不推广为任意归档兼容 |
-| 项目导入与原生工程创建 | `SYS_FileManager.importProjectByProjectFile` 签名文档可查；文件格式文档说明 V3 工程结构 | 分块导入返回 `local_project_imported`、`local_only=true`、`cloud_upload=false`，登记副本含19个文件 | 本目标隔离导入已观察；数据和库完整比较仍失败 |
-| SCH/PCB 数据与实时 Pin/Pad | `PCB_Document`、`SCH_Document`、实时 Component/Pad、netlist 方法可查询；Source API 部分类返回 unknown | 最新保存后独立重开读取使用修后 Pad 动作，目标板 14/84/96/19/8、身份通过，所列器件/Pad/网络/NC 差异为零；完整比较因库绑定失败 | 业务读取和声明分项已观察；完整 G0 未通过，不具有事务级跨文档快照保证 |
-| 元器件库和 Pin/Pad 交叉表 | Device、Footprint、library/source 方法文档可查询 | 导入副本8组 Device getter 共24次 `Error`，0组成功；Symbol/所选 Footprint各8/8精确命中，完整比较14条库绑定异常 | Device 解析失败；owner/通用 Pin-Pad crosswalk 仍 unknown；禁止按名称或静态文档存在冒充 getter 成功 |
-| 精确 Device 文件读取 | `SYS_FileManager.getDeviceFileByDeviceUuid` 签名、下载库权限要求已在安装端查询；`getDocumentSource` 无参，批量搜索排除工程库 | 固定只读动作取得8/8 `.elibz2`，大小6,287–10,670字节，前后19文件manifest不变并已登记统一inventory。首份ZIP两entry：Device在 `device2.json.devices`，`.elibu` 含Symbol/Footprint、无DEVICE DOCHEAD；随后全部8份的UUID/路径/Symbol引用经独立诊断匹配，生产验证器集成待完成 | 本目标文件取得8/8实测；类型化归档解析器和新比较链未完成，getter失败、owner认证unknown和generic Pin→Pad unknown保持原样 |
-| Source API 与格式 | Source 类/方法逐项查询；V3 格式包含日志、DOCHEAD、ticket/client 和删除记录 | 新固定动作 `capture_document_source_bytes` 已只读捕获目标焦点 PCB 与 page Source。与原生磁盘 section 的比较显示记录不等价：PCB live/disk 365/320 行，磁盘侧 `META` 1、`LAYER` 60，live侧 `LAYER` 89、`RULE_SELECTOR` 20；page live/disk 568/690 行，磁盘侧 `META` 1、`ELE_PLACEHOLDER` 121 | 实时 Source 获取已观察；与磁盘表示的差异尚未解释；不把任一侧当作完整等价记录流 |
-| PCB 保存与独立重开 | save/import/change 方法签名可查；持久化和 ready barrier 文档可查 | 原生 save 返回 true，保存前后19个落盘文件哈希相同；`independent-reopen-confirmed.json` 确认新会话的精确路径、manifest、ready、旧会话关闭、pending-open 恢复及19个文件。独立会话重新采集后的完整比较仍为 Device 库绑定 FAIL | 保存/独立重开分项已确认；数据完整比较与库解析尚未通过 |
+| 项目导入与原生工程创建 | `SYS_FileManager.importProjectByProjectFile` 签名文档可查；文件格式文档说明 V3 工程结构 | 分块导入返回 `local_project_imported`、`local_only=true`、`cloud_upload=false`，登记副本含19个文件；后续新 `/2` 与联合验收通过 | 本目标隔离导入与G0声明完整性通过；不推广为任意归档兼容 |
+| SCH/PCB 数据与实时 Pin/Pad | `PCB_Document`、`SCH_Document`、实时 Component/Pad、netlist 方法可查询；Source API 部分类返回 unknown | 最终保存后独立重开真实捕获取得14/84/96/19/8，实例身份与完整 `/2` 比较通过；联合验收重新计算payload和来源链 | 本目标声明读取及完整比较PASS；仍不承诺事务级跨文档快照 |
+| 元器件库和 Pin/Pad 交叉表 | Device、Footprint、library/source 方法文档可查询 | 原8组Device getter共24次Error、0组成功，Symbol/选定Footprint各8/8精确命中；旧完整比较14条库绑定异常FAIL保留。最终文件索引路线核验同一8精确组合通过 | getter仍失败，替代证据路线不改写它；owner/通用Pin→Pad crosswalk仍unknown，当前逐物理Pad声明核验通过 |
+| 精确 Device 文件与索引验证 | `SYS_FileManager.getDeviceFileByDeviceUuid` 签名、下载库权限要求已查询；`getDocumentSource`无参，批量搜索排除工程库 | 8/8 `.elibz2`取得后，集成验证器重读原始库观察、文件动作与归档，核验精确目标、摘要和 `device2.json` 关联；最终 `/2` 完整比较PASS，3默认/5原理图显式覆盖分别保留 | 本目标 `device-file-index/1` 路线通过；`.elibu`保留opaque，原getter失败、owner和generic Pin→Pad unknown不变 |
+| Source API 与格式 | Source 类/方法逐项查询；V3 格式包含日志、DOCHEAD、ticket/client 和删除记录 | 固定动作 `capture_document_source_bytes` 只读捕获目标PCB与page Source。与原生磁盘section记录不等价：PCB live/disk 365/320行，磁盘META1/LAYER60，live LAYER89/RULE_SELECTOR20；page live/disk 568/690行，磁盘META1/ELE_PLACEHOLDER121 | 获取已观察，完整序列化等价为false且差异解释待研究；不宣称任一侧损坏。G0另行核验声明一致及全部19磁盘文件未变，未把这两种表示等价作为门槛 |
+| PCB 保存与独立重开 | save/import/change 方法签名可查；持久化和ready barrier文档可查 | 原始save返回true、前后19文件清单/大小/SHA一致；联合验收复核旧会话close、新独立会话open、精确路径/ready和当前19文件，确认新旧会话不同及重开后完整 `/2` PASS | 联合验收的save/reopen均true；采集runner自身仍为false，不混用两类回执 |
 | 多层板与设计约束 | Layer、Stackup 和 Rule 对象方法有安装端文档；API/规则研究记录版本和适用条件 | 未在目标迁移板上读取/修改叠层或约束 | 文档级；工程值 unknown |
 | 自动布线与过孔 | 旧版和当前文档含 routing job/state/signature；新 engineConfig 语义需按本机版本核验 | 本次未启动真实 route job | 未验证；本轮 G0 不需要改变布线 |
-| DRC 与 ratline | DRC cached/fresh 方法、完整结果、ratline 分页与 job 状态可查询 | 本次未对迁移目标运行 fresh DRC，也未捕获当前 ratline | 未验证；零飞线、DRC、电气和制造是不同证据 |
-| 铺铜、制造导出 | 铜区和 Gerber/BOM/坐标/网表导出方法可查询；结构检查条件见 API 研究 | 本次未对目标运行操作或导出 | 文档级，业务结果 unknown |
+| DRC 与 ratline | DRC cached/fresh 方法、完整结果、ratline 分页与job状态可查询 | 本次未对迁移目标运行fresh DRC，也未捕获当前ratline | unknown，非本阶段G0声明迁移门槛；零飞线、DRC、铜连通和制造各自验收 |
+| 铺铜、制造导出 | 铜区和Gerber/BOM/坐标/网表导出方法可查询；结构检查条件见API研究 | 本次未对目标运行操作或导出 | unknown，非本阶段G0退出门槛；工程G0 PASS不证明制造或功能通过 |
 | 官方 SDK/扩展构建与发布 | 官方 SDK 1.6.31 指定 Node >=20.17.0，`.eext` 构建、调试和审核流程已研究 | 当前项目未安装 SDK 依赖、构建或发布扩展 | 研究完成；实际构建/上架未验证 |
 | CLI MCP | 安装端 `--mcp --help` 提供 stdio 和 stateless HTTP 帮助 | 本轮未启动服务或修改配置 | 文档/帮助级；未运行 |
 
@@ -35,13 +37,17 @@
 - `invoke` 的等待超时只停止 CLI 等待，并不保证编辑器代码停止。导入、保存或修改的 timeout/异常一律可能是未知结果，不可自动重放。
 - `--code-file` 避免 Windows 命令行长度限制，但客户端本身对脚本字节有 1 MiB 实际上限。本目标已通过固定动作分块传输；该次成功不取消每块、全档哈希、顺序及未知结果围栏，也不自动认证其他归档。
 - `.epro2` 是归档，不是 `.eprj3` 文件夹工程索引。原生 project read/write、导出、重开必须基于相应工程格式和当前 API 业务回执。
-- 当前 CLI 包装器仍只向用户开放只读查询/比较命令。固定设计动作处于内部受限执行层；登记副本、操作围栏和部分真实链已有证据，但本目标完整比较仍失败，不作为通用设计功能承诺。
+- 公共CLI仍向用户开放诊断、文档查询与离线比较命令。固定设计动作处于内部受限执行层；本目标的导入、保存、独立重开与最终完整比较已有实际通过证据，不作为任意工程或通用自主设计能力承诺。
 
-最新真实诊断摘要位于 ignored `local/g0-runtime/saved-reopened-g0-capture-20261207/diagnostic-summary.json`，SHA-256 为 `0dcb063bf41ea422458b7ef1ddcb903fb3006b875ed4f6497bbee44d93f686c3`。保存、独立会话核验、Device文件8/8读取和较早失败路径的分别证据见 [G0 验收报告](g0-acceptance-report.md)；文件读取与语义解析的区分见[库身份兼容核查](research/library-identity-compatibility.md)。
+最终真实采集回执位于 ignored `local/g0-runtime/device-file-final-6462b4bb2ee1458eb5c7f4500a71aa02/liveg0-receipt.json`，SHA-256 `702c2c6913a161d7e694053ca4df76c0ee27daeaa91e443d9481e8dc5d4119ac`；规范化输入SHA `b2535754056f74ca76cd00a1f41772454a68f95ef0e0b8d0250facaa299c3bd9`，完整比较结果SHA `cfa89d7c1e62708e71fe65d34fe899bab7b40453f573ad9d074a6bf8dfddcc5d`。同目录 `joint-verification/g0-final-acceptance.json` 为18,075字节，SHA `0ee977eb13467004e16226ac90558392045ee0ff334b7e6d6e2c00854c43d13e`，联合确认工程G0 PASS。真实执行有主执行链观察与原始回执支持，hash链不宣称密码学执行认证。
 
-Source/disk 对照摘要在 ignored `local/g0-runtime/native-save-reopen-20261207/source-disk-difference.json`，SHA-256 `471a0c7983a078c8a50b9314d430ba2e84a70199d156d457c64d4894647131b4`；独立重开确认在同目录 `independent-reopen-confirmed.json`，SHA-256 `3c52a7bc4021ac22d7837aab2ad0e9de11615443169a63826319c92d6d9c931f`。两者均属私有回执，仅文档中公开哈希与必要摘要。
+早期真实诊断摘要保留在 ignored `local/g0-runtime/saved-reopened-g0-capture-20261207/diagnostic-summary.json`，SHA-256 `0dcb063bf41ea422458b7ef1ddcb903fb3006b875ed4f6497bbee44d93f686c3`，其完整比较仍为FAIL。各批保存、独立会话核验、Device文件8/8及失败路径分别见[G0验收报告](g0-acceptance-report.md)；文件读取、索引解析和unknown边界见[库身份兼容核查](research/library-identity-compatibility.md)。
 
-Device 文件统一清单位于 ignored `local/g0-runtime/device-file-eight-0db8394c9a2a493fbe738a98e9a2a5da/inventory.json`，SHA-256 `4e97fd14f55c5ae812e002b98f66098e9f8010e09e688d56780db36e95e65daa`；该生成时点标记身份解析pending；后续独立诊断已检查全部8份身份与引用匹配，尚未集成版本化验证器。owner/generic Pin→Pad unknown与原getter失败保留，不能升级为完整能力通过。
+Source/disk 对照摘要在 ignored `local/g0-runtime/native-save-reopen-20261207/source-disk-difference.json`，SHA-256 `471a0c7983a078c8a50b9314d430ba2e84a70199d156d457c64d4894647131b4`；独立重开确认在同目录 `independent-reopen-confirmed.json`，SHA-256 `3c52a7bc4021ac22d7837aab2df0e9de11615443169a63826319c92d6d9c931f`。两者均属私有回执，仅文档中公开哈希与必要摘要。
+
+Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight-0db8394c9a2a493fbe738a98e9a2a5da/inventory.json`，SHA-256 `4e97fd14f55c5ae812e002b98f66098e9f8010e09e688d56780db36e95e65daa`；该生成时点的身份解析pending不改写。其后独立诊断检查8份身份与引用，再由最终 `/2` 验证器重新核验原始证据并取得本目标PASS；owner/generic Pin→Pad unknown、`.elibu` opaque和原getter失败保留。
+
+最终本地软件预检Python172项（171通过、1环境skip）、六Node235/235及wheel隔离安装通过，回执SHA `ed6f464e1778cf7e9f0be29a84471a3e3f3dc491862e263afb887faa71c7096d`。首提交046f6fa UbuntuCI通过、Windowsunit因8.3路径夹具失败；夹具已修，但第二里程碑尚未提交，新CI待验证，不能标为跨平台CI全通过或目标已结束。
 
 ## 如何升格为实测通过
 
