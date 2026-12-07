@@ -170,7 +170,7 @@ device_file_evidence.archive_reference = {path, size, sha256}
 - **持久化：** 私有回执写入新文件并同步磁盘；符号链接、junction/reparse 路径不得绕过 `local/` 边界。操作围栏需可跨进程识别；当前本地哈希链并非抗恶意本机管理员篡改的数字签名。
 - **发布：** wheel 包须包含所有动作与 manifest，在隔离安装环境重新验证字节；CI 合成测试不连接账号或私有 EDA 工程。Git 只保存代码、公开可授权例子、总结与证据摘要。
 - **测试：** 合成验证数据形状、身份冲突、丢 Pad、NC、未知写入与错误传播；历史回放验证迁移算法一致性；真实 EDA 验证当前版本行为、保存和独立重开；三层结果单列。
-- **当前 CI：** 首里程碑提交 `046f6fa` 的 Ubuntu CI 通过，Windows因测试夹具8.3短路径未规范化而失败；生产路径隔离规则未放宽。修正夹具并新增真实短路径回归后，本机Python172项中171通过、1因账户无法创建符号链接而跳过，六组Node235项通过。第二提交的跨平台CI须以推送后终态为准，CI与真实G0工程验收分别记录。
+- **当前 CI：** 首里程碑提交 `046f6fa` 的 Ubuntu CI 通过，Windows因测试夹具8.3短路径未规范化而失败；生产路径隔离规则未放宽，旧失败保留。第二里程碑 `f55fa9e25ece734f65928a91df53072936e2814e` 的 workflow_dispatch run `47902305146` attempt1已全SUCCESS：Windows Python172/172、Node235/235；Ubuntu Python172中169通过、3项Windows专属8.3测试skip，Node235/235；两平台migration19、wheel独立安装/动作哈希、3案例与公开/历史扫描均SUCCESS。此前run47900777368是GitHub startup_failure/jobs=[]，原rerun HTTP403且无attempt2；官方Actions事故按历史回执记录，不与测试结论混淆。
 - **可迁移：** KiCad 后端以后通过官方 CLI/IPC 的已核验版本接入。DSN/SES、厂商 archive、native directory 不共享“通用文件”语义；任何转换都须记录损失并做往返比较。
 
 ## 三、技术选型表

@@ -2,7 +2,7 @@
 
 目标安装：Windows 嘉立创 EDA 专业版 **4.1.126**；本机 CLI/bridge 版本 **4.1.126.e878aa07**。每项区分官方文档声明、安装端文档查询、真实环境观察和工程业务验收。API 文档能查询不代表当前工程可调用成功。
 
-当前工程G0为 **PASS**：最终 `/2` 真实完整比较通过，联合验收确认保存、独立重开及全部19文件完整性。此结果限于本目标和声明迁移范围；新提交与远端CI尚待完成，不启动G1，也不授予DRC、铜连通、制造、功能或赛事资格结论。
+当前工程G0为 **PASS**：最终 `/2` 真实完整比较通过，联合验收确认保存、独立重开及全部19文件完整性。第二里程碑已提交推送、远端一致且保持公开；workflow_dispatch CI run47902305146 attempt1全SUCCESS。此结果限于本目标和声明迁移范围，不启动G1，也不授予DRC、铜连通、制造、功能或赛事资格结论。
 
 本批官方研究索引包含159条来源记录，其中141份本机可用来源快照 SHA-256 核验一致。安装端研究批次进行了28类/类名查询（24成功、4个 Source/PCB Source 查询失败）、16项精确方法查询（全部顶层 `ok=true`）、8项文件系统方法查询（7成功、1个错误类别失败）和4项 CLI 帮助命令。早期基础批次另有32项查询；它们与新批次分别登记，不能把两批合并后冒充单一完整覆盖。详细记录见[CLI 研究](research/lceda-cli-research.md)、[API 研究](research/lceda-api-research.md)和[来源索引](research/source-index.json)。
 
@@ -47,7 +47,9 @@ Source/disk 对照摘要在 ignored `local/g0-runtime/native-save-reopen-2026120
 
 Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight-0db8394c9a2a493fbe738a98e9a2a5da/inventory.json`，SHA-256 `4e97fd14f55c5ae812e002b98f66098e9f8010e09e688d56780db36e95e65daa`；该生成时点的身份解析pending不改写。其后独立诊断检查8份身份与引用，再由最终 `/2` 验证器重新核验原始证据并取得本目标PASS；owner/generic Pin→Pad unknown、`.elibu` opaque和原getter失败保留。
 
-最终本地软件预检Python172项（171通过、1环境skip）、六Node235/235及wheel隔离安装通过，回执SHA `ed6f464e1778cf7e9f0be29a84471a3e3f3dc491862e263afb887faa71c7096d`。首提交046f6fa UbuntuCI通过、Windowsunit因8.3路径夹具失败；夹具已修，但第二里程碑尚未提交，新CI待验证，不能标为跨平台CI全通过或目标已结束。
+最终本地预检Python172项（171通过、1环境skip）、六Node235/235及wheel隔离安装通过，回执SHA `ed6f464e1778cf7e9f0be29a84471a3e3f3dc491862e263afb887faa71c7096d`。第二里程碑 `f55fa9e25ece734f65928a91df53072936e2814e` 的 workflow_dispatch run `47902305146` attempt1全SUCCESS：Windows Python172/172、Node235/235；Ubuntu Python172中169通过、3项Windows 8.3专属skip，Node235/235；两平台migration19、wheel独立安装/动作哈希、3案例和公开/历史扫描均SUCCESS，终端回执SHA `73c09c04a4bdbe7abfe366279a3e285f676479b2ad608a3cfd47236e140b0347`。同SHA旧run47900777368为startup_failure/jobs=[]，不能写成测试失败；原rerun HTTP403、无attempt2，Actions事故历史保留。
+
+任务headless清理已确认只关闭任务自有1个会话、0个用户会话，19文件manifest不变；清理回执SHA `5cefe29b90f443ceda6df54334afa11c033e95759cf46c83fc120077de83699e`。
 
 ## 如何升格为实测通过
 

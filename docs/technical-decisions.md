@@ -190,7 +190,7 @@
 
 **代价与验证：** 报告需要范围、版本、来源和限制，而非只列通过数。fresh DRC、全量飞线、声明比较、铜几何、制造 CAM 与功能分别记录；G0 声明迁移通过不冒称整板制造通过。最终 PASS 只在核心 G0 全满足时给出，CONDITIONAL PASS 不结束目标、不进入 G1。
 
-首里程碑提交`046f6fa`的Ubuntu CI通过，Windows因测试夹具8.3路径未规范化而失败。夹具已修正并新增3项真实短路径回归，本机最终Python172项（171通过、1环境skip）、Node235项通过；第二提交跨平台CI等待对应终态。软件测试、打包及真实EDA联合验收分别记录，不能反向改写首批失败。
+首里程碑提交`046f6fa`的Ubuntu CI通过，Windows因测试夹具8.3路径未规范化而失败。夹具已修正并新增3项真实短路径回归，首批失败保留。本机最终Python172项（171通过、1环境skip）、Node235项通过；第二里程碑`f55fa9e25ece734f65928a91df53072936e2814e`的workflow_dispatch run47902305146 attempt1已全SUCCESS：Windows Python172/172、Node235/235；Ubuntu Python172中169通过、3项Windows专属8.3测试skip，Node235/235；两平台migration19、wheel独立安装/动作哈希、3案例和公开/历史扫描均SUCCESS。旧run47900777368为startup_failure/jobs=[]，不是测试失败；rerun HTTP403且无attempt2，官方Actions事故历史另行保留。软件测试、打包、真实EDA联合验收和发布提交分别记录。
 
 ## TD-014：按最新指令保持公开，真实设计证据保存在本地
 

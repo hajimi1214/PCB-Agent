@@ -6,7 +6,7 @@
 
 **PASS — Pro 4.1.126 的工程 G0 核心验收通过。** 新 `/2` 真实采集的完整比较为 PASS，联合验收独立复核来源链、14/84/96/19/8、实例身份、原始保存、旧任务会话关闭、新独立会话打开/readiness，以及19个原生文件的清单、大小与SHA一致性。此前 getter 和完整比较失败作为历史证据保留。
 
-本判定限于本目标的声明一致、实例身份、保存、独立重开与磁盘完整性，不包含铜几何连通、fresh DRC、制造、硬件功能或赛事资格。最终提交推送与新提交CI尚待完成，长期目标尚未结束，本阶段不进入G1。
+本判定限于本目标的声明一致、实例身份、保存、独立重开与磁盘完整性，不包含铜几何连通、fresh DRC、制造、硬件功能或赛事资格。第二里程碑已提交推送、远端一致且保持公开；最终文档推送后的关闭动作仍待完成，长期目标尚未结束，本阶段不进入G1。
 
 ## 核心门槛
 
@@ -100,7 +100,9 @@ ignored `local/g0-runtime/native-save-reopen-20261207/native-save-confirmed.json
 - 旧项目隔离审查：269 个 Python 定向用例为263通过、6个缺失 ignored 输入报错；旧固定动作 JS 184 项通过。此项是审查证据，不是新仓库整套 CI 或 EDA 验收。
 - 较早四份 JavaScript 合同测试的163项通过结果保存在工具执行历史；原始 stdout/stderr 与执行时输入哈希链没有保留。后补审查汇总为 ignored `local/g0-actions-review/ee0620c743ae4c8d92085d63f79aa97e/review-summary.json`，SHA-256 为 `17a996cc4384458a1075a6584512ba538e546962bf23843841113ad50ce06038`；它明确不是原始测试日志，也没有为制作汇总而重跑。当前文件静态读回不能冒充当次执行时的文件绑定。
 
-首提交 `046f6fa` 的Ubuntu CI通过，Windows unit因8.3路径夹具失败；夹具已修复。第二里程碑尚未提交，新提交CI待验证，不能把本地预检通过写成跨平台CI全通过，也不反向改写首批失败。
+首提交 `046f6fa` 的Ubuntu CI通过，Windows unit因8.3路径夹具失败；夹具已修复，旧失败保留。第二里程碑 `f55fa9e25ece734f65928a91df53072936e2814e` 的 workflow_dispatch run `47902305146` attempt 1 已全 SUCCESS：Windows Python172/172、Node235/235；Ubuntu Python172中169通过、3项Windows专属8.3测试skip，Node235/235；两平台迁移19项、wheel独立安装/动作哈希、3案例及公开内容扫描均成功。终端回执 SHA-256 `73c09c04a4bdbe7abfe366279a3e285f676479b2ad608a3cfd47236e140b0347`。同SHA旧run `47900777368` 为 GitHub 内部 startup_failure（jobs=[]），不是测试失败；原run rerun HTTP403且不存在attempt 2。GitHub Actions事故 `https://stspg.io/cnznxb68y8n8` 于19:29:21Z创建、19:32:19Z更新为队列/执行延迟调查，历史回执保留。
+
+任务自有 headless 会话清理回执 `local/g0-runtime/g0-task-session-cleanup-28d1d790e8f84d5f8e8160090104964b/cleanup-confirmed.json`（SHA-256 `5cefe29b90f443ceda6df54334afa11c033e95759cf46c83fc120077de83699e`）确认只关闭1个任务会话、0个用户会话，设计几何未改变，19个原生文件manifest不变。
 
 ## 已知边界与交付下一步
 
@@ -113,4 +115,4 @@ ignored `local/g0-runtime/native-save-reopen-20261207/native-save-confirmed.json
 
 DRC、ratline、铜几何连通、制造输出、CAM/DFM、功能测试和赛事资格是独立范围，当前保持unknown。它们不是本阶段G0声明迁移的退出门槛；工程G0 PASS不能合并为“整板制造/功能验收通过”或“已具备赛事资格”。
 
-本报告当前工程判定为 **PASS**，范围和已知限制如上。最终提交推送、新提交CI与交付记录尚待完成，因此不据本报告结束长期目标，也不提前进入G1。
+本报告当前工程判定为 **PASS**，范围和已知限制如上。第二里程碑已完成提交、推送、远端一致性及CI验证；最终文档推送和关闭记录仍待完成，因此不据本报告结束长期目标，也不提前进入G1。
