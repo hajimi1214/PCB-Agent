@@ -1,0 +1,42 @@
+name: PCB-Agent G0 checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests-and-publication-screen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install package
+        run: python -m pip install --no-deps -e .
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Compile Python modules
+        run: python -m compileall -q src tools tests
+      - name: Run three documented cases
+        shell: bash
+        run: |
+          mkdir -p local/ci
+          pcb-agent compare --input examples/valid-duplicate-pads.json --receipt local/ci/valid.json
+          set +e
+          pcb-agent compare --input examples/wrong-pad-net.json --receipt local/ci/wrong-net.json
+          wrong_net=$?
+          pcb-agent compare --input examples/missing-explicit-nc.json --receipt local/ci/missing-nc.json
+          missing_nc=$?
+          set -e
+          test "$wrong_net" -eq 1
+          test "$missing_nc" -eq 1
+      - name: Screen publishable files and current Git history
+        run: |
+          python tools/audit_publication.py --report local/publication-worktree.json
+          python tools/audit_publication.py --history --report local/publication-history.json

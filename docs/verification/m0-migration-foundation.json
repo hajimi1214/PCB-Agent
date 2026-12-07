@@ -1,0 +1,65 @@
+{
+  "schema_version": "pcb-agent-milestone-verification/1",
+  "milestone": "M0 sanitized migration foundation",
+  "recorded_at": "2026-12-07",
+  "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+  "repository_commit": "14941ffdbe83beddc70108b54c2f1d74d3d00dc5",
+  "repository_branch": "codex/g0-migration-foundation",
+  "remote_readback_verified": true,
+  "validation": {
+    "command": "python -m unittest tests.test_publication_audit tests.test_cli tests.test_connectivity -v",
+    "tests_run": 21,
+    "failures": 0,
+    "errors": 0,
+    "result": "OK"
+  },
+  "examples": [
+    {"path": "examples/valid-duplicate-pads.json", "expected": "pass", "observed": "pass", "exit_code": 0},
+    {"path": "examples/wrong-pad-net.json", "expected": "fail", "observed": "fail", "exit_code": 1},
+    {"path": "examples/missing-explicit-nc.json", "expected": "fail", "observed": "fail", "exit_code": 1}
+  ],
+  "runtime_observations": {
+    "product": "嘉立创 EDA 专业版",
+    "editor_version": "4.1.126",
+    "bridge_version": "4.1.126.e878aa07",
+    "doctor_connected": true,
+    "version_match": true,
+    "result_channel": true,
+    "session_list_ok": true,
+    "session_count": 2,
+    "session_open_close_or_switch": false,
+    "api_and_format_reference_queries": 32,
+    "queries_with_top_level_ok_true": 32,
+    "design_methods_invoked": 0,
+    "cli_help_json_envelope": false,
+    "g0_design_write": false
+  },
+  "legacy_g0_capture_replay": {
+    "source_capture_eda_version": "4.1.100",
+    "result": "pass",
+    "components": 14,
+    "logical_pins": 84,
+    "physical_pads": 96,
+    "nets": 19,
+    "explicit_no_connects": 8,
+    "selected_result_fields_equal_legacy_comparator": true,
+    "local_replay_summary_sha256": "6183ffd94df918cfa8975786edb385e94f869a6c2b12cca2085132875aab062a",
+    "input_data_copied_to_public_repository": false,
+    "migrated_comparator_replay_is_fresh_eda_g0": false,
+    "design_writes": 0
+  },
+  "publication_screen": {
+    "source_local_history_mirrored": false,
+    "target_publishable_file_count": 31,
+    "note": "This file count and scan describe the first migration commit; the following verification/workflow commit reruns the scan.",
+    "target_findings": 0,
+    "full_source_screening_report": "ignored local/publication-screening-*/",
+    "finding_values_or_raw_secrets_persisted": false
+  },
+  "limitations": [
+    "Fresh Pro 4.1.126 G0 capture/save/independent reopen is incomplete.",
+    "Legacy 4.1.100 evidence is not silently upgraded to 4.1.126 evidence.",
+    "No G1 placement, routing, DRC, manufacturing or functional acceptance is claimed.",
+    "Competition eligibility is not established because this repository migrates prior work; official rules require a project newly started during the event period."
+  ]
+}

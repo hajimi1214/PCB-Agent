@@ -37,6 +37,8 @@
 
 `pcb-agent doctor` 在 Pro 4.1.126 返回 `connected/versionMatch/resultChannel = true`，并有完整 ignored 回执。当前 `session list` 返回两个会话，均未由迁移工具关闭。安装版本下 13 项 API/format 类查询和 19 项 API 方法查询顶层 `ok=true`；原始 JSON 仅保存本地。另有一个错误大小写类名查询正确记录为 unknown，不把查询失败伪报成功。
 
-三个合成比较案例输出分别为 pass、fail（错误 Pad 网络）、fail（缺少显式 NC），共17项定向单元检查通过。它们验证迁移逻辑，不验证新仓库中的真实 EDA G0。
+将旧项目 G0 运行 `279202533dba40eebc6d4f3d3d9a8bbd` 的本地原始数据作为离线回放输入：逐份核对 source receipt、原生 SCH/PCB 网表、实时 PCB 模型、实时 SCH Pin 和绑定清单哈希，再用迁移后的比较器重算；选定结果字段与旧比较器回执相同。结果为14组件、84逻辑 Pin、96物理 Pad、19个非空 Net、8个显式 NC，状态 pass；摘要仅写入 ignored `local/replay/legacy-g0/summary.json`。这是 Pro 4.1.100 已捕获数据的离线算法一致性，不是 Pro 4.1.126 新运行、保存或独立重开验收。
+
+三个合成比较案例输出分别为 pass、fail（错误 Pad 网络）、fail（缺少显式 NC），共21项定向单元检查通过。脱敏结果在[里程碑验证记录](verification/m0-migration-foundation.json)。这些结果验证迁移逻辑，不将旧版实测冒充新仓库的真实 EDA G0。
 
 截至本报告日期，G0 迁移验收状态为 **未完成**。尚未在 Pro 4.1.126 重采真实 SCH/PCB/实时 Pad，也未完成迁移工程 save 和独立新会话 reopen。目标板测试证据通过前不能宣布 PASS，也不能进入 G1。

@@ -21,6 +21,8 @@
 
 旧报告定位于源仓库 `docs/g0-report.md`，未把其中 UUID、网表或 raw capture 迁入公共仓库。新客户端 `doctor`、API 文档查询及三份合成 JSON 测试不充当上表真实数据。
 
+2026-12-07 已对旧 Pro 4.1.100 本机 capture 做离线 replay。迁移比较器重新核对原始 SCH/PCB 网表、实时 Pad、SCH Pin/NC 和设备绑定 artifact，重新计算结果与历史比较器选定结果字段相同；回放计数为14器件、84 Pin、96物理Pad、19 Net、8 NC。摘要哈希为 `6183ffd94df918cfa8975786edb385e94f869a6c2b12cca2085132875aab062a`，原始输入仍只保存在旧项目 Git 忽略目录。该 replay 证明所迁移比较器仍能复算旧捕获，不证明当前 Pro 4.1.126 重新读取、调用、保存或重开成功。
+
 ## 本仓库实际验证
 
 - Pro 4.1.126 `doctor`：外层 ok true，连接、版本匹配、结果通道 true。
