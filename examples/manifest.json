@@ -1,0 +1,20 @@
+[
+  {
+    "case": "examples\\valid-duplicate-pads.json",
+    "expected_status": "pass",
+    "kind": "synthetic-declaration-comparison",
+    "does_not_prove": "real EDA G0 acceptance"
+  },
+  {
+    "case": "examples\\wrong-pad-net.json",
+    "expected_status": "fail",
+    "kind": "synthetic-declaration-comparison",
+    "does_not_prove": "real EDA G0 acceptance"
+  },
+  {
+    "case": "examples\\missing-explicit-nc.json",
+    "expected_status": "fail",
+    "kind": "synthetic-declaration-comparison",
+    "does_not_prove": "real EDA G0 acceptance"
+  }
+]

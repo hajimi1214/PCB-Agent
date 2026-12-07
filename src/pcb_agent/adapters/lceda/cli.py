@@ -1,0 +1,168 @@
+"""Bounded, shell-free access to official read-only CLI commands.
+
+No arbitrary command, JavaScript, account setting or design write is exposed.
+Returned values may contain private identities and belong in local evidence.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import threading
+from typing import Any
+
+
+MAX_OUTPUT_BYTES = 2 * 1024 * 1024
+IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+
+
+class CliError(RuntimeError):
+    """Stable error category without copying raw CLI output into exceptions."""
+
+    def __init__(self, code: str, *, response: dict | None = None, exit_code: int | None = None):
+        self.code = code
+        self.response = response
+        self.exit_code = exit_code
+        super().__init__(code)
+
+
+def _unique_object(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise CliError("duplicate_json_key")
+        value[key] = item
+    return value
+
+
+def _reject_constant(_value):
+    raise CliError("nonfinite_json_constant")
+
+
+def parse_envelope(raw: bytes) -> dict[str, Any]:
+    if not raw or len(raw) > MAX_OUTPUT_BYTES:
+        raise CliError("invalid_output_size")
+    try:
+        value = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+    except (UnicodeError, ValueError, RecursionError):
+        raise CliError("invalid_json_envelope") from None
+    if not isinstance(value, dict) or type(value.get("ok")) is not bool:
+        raise CliError("missing_boolean_ok")
+    stack = [(value, 0)]
+    count = 0
+    while stack:
+        item, depth = stack.pop()
+        count += 1
+        if depth > 64 or count > 100_000:
+            raise CliError("json_structure_limit_exceeded")
+        if isinstance(item, float) and not math.isfinite(item):
+            raise CliError("nonfinite_json_number")
+        if isinstance(item, dict):
+            stack.extend((child, depth + 1) for child in item.values())
+        elif isinstance(item, list):
+            stack.extend((child, depth + 1) for child in item)
+    if value["ok"] is not True:
+        raise CliError("cli_reported_failure", response=value)
+    if "value" not in value:
+        raise CliError("missing_business_value")
+    return value
+
+
+class OfficialCli:
+    def __init__(self, executable: str | Path | None = None, timeout: float = 30):
+        resolved = str(executable) if executable else (shutil.which("lceda-pro") or shutil.which("easyeda-pro"))
+        if not resolved or any(char in resolved for char in "\x00\r\n"):
+            raise CliError("official_executable_required")
+        if Path(resolved).suffix.casefold() in {".cmd", ".bat", ".ps1", ".sh"}:
+            raise CliError("shell_wrapper_not_supported")
+        if type(timeout) not in {int, float} or not math.isfinite(timeout) or not 0 < timeout <= 120:
+            raise CliError("invalid_timeout")
+        self.executable = resolved
+        self.timeout = float(timeout)
+
+    def _run_readonly(self, arguments: list[str]) -> dict[str, Any]:
+        if arguments not in (["--help"], ["doctor"], ["session", "list"]) and arguments[:2] not in (
+                ["doc", "api"], ["doc", "format"]):
+            raise CliError("command_not_allowlisted")
+        try:
+            process = subprocess.Popen([self.executable, *arguments], shell=False, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        except (OSError, ValueError):
+            raise CliError("executable_unavailable") from None
+        buffers = {"stdout": bytearray(), "stderr": bytearray()}
+        size, lock, overflow = [0], threading.Lock(), threading.Event()
+
+        def consume(name, pipe):
+            try:
+                while True:
+                    chunk = pipe.read(65536)
+                    if not chunk:
+                        break
+                    with lock:
+                        size[0] += len(chunk)
+                        if size[0] > MAX_OUTPUT_BYTES:
+                            overflow.set()
+                        else:
+                            buffers[name].extend(chunk)
+                    if overflow.is_set():
+                        process.kill()
+                        break
+            except (OSError, ValueError):
+                pass
+
+        readers = [threading.Thread(target=consume, args=(name, pipe), daemon=True)
+                   for name, pipe in (("stdout", process.stdout), ("stderr", process.stderr))]
+        for reader in readers:
+            reader.start()
+        try:
+            status = process.wait(timeout=self.timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
+            raise CliError("cli_timeout") from None
+        finally:
+            for reader in readers:
+                reader.join(timeout=1)
+            if not any(reader.is_alive() for reader in readers):
+                process.stdout.close()
+                process.stderr.close()
+        if any(reader.is_alive() for reader in readers):
+            raise CliError("output_stream_incomplete")
+        if overflow.is_set():
+            raise CliError("output_limit_exceeded")
+        try:
+            response = parse_envelope(bytes(buffers["stdout"]))
+        except CliError as exc:
+            exc.exit_code = status
+            raise
+        if status != 0:
+            raise CliError("nonzero_cli_exit", response=response, exit_code=status)
+        return response
+
+    def doctor(self) -> dict[str, Any]:
+        return self._run_readonly(["doctor"])
+
+    def help(self) -> dict[str, Any]:
+        return self._run_readonly(["--help"])
+
+    def sessions(self) -> dict[str, Any]:
+        return self._run_readonly(["session", "list"])
+
+    def read_only_sessions_value(self) -> list[dict[str, Any]]:
+        value = self.sessions()["value"]
+        if not isinstance(value, list) or any(not isinstance(row, dict) for row in value):
+            raise CliError("invalid_session_business_value")
+        return value
+
+    def documentation(self, kind: str, class_name: str, method_name: str | None = None) -> dict[str, Any]:
+        if kind not in {"api", "format"} or not IDENTIFIER.fullmatch(class_name):
+            raise CliError("invalid_documentation_query")
+        args = ["doc", kind, "--class-name", class_name]
+        if method_name is not None:
+            if kind != "api" or not IDENTIFIER.fullmatch(method_name):
+                raise CliError("invalid_documentation_method")
+            args += ["--method-name", method_name]
+        return self._run_readonly(args)

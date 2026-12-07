@@ -1,0 +1,185 @@
+{
+  "schematic_netlist": {
+    "projectId": "PROJECT-1",
+    "components": {
+      "R1": {
+        "props": {
+          "Designator": "R1",
+          "Convert to PCB": "yes",
+          "Device": "DEVICE-1",
+          "Footprint": "FOOTPRINT-1"
+        },
+        "pinInfoMap": {
+          "1": {
+            "number": "1",
+            "net": "N1"
+          },
+          "2": {
+            "number": "2",
+            "net": "N2"
+          },
+          "3": {
+            "number": "3",
+            "net": ""
+          }
+        }
+      }
+    }
+  },
+  "pcb_netlist": {
+    "projectId": "PROJECT-1",
+    "components": {
+      "R1": {
+        "props": {
+          "Designator": "R1",
+          "Convert to PCB": "yes",
+          "Device": "DEVICE-1",
+          "Footprint": "FOOTPRINT-1"
+        },
+        "pinInfoMap": {
+          "1": {
+            "number": "1",
+            "net": "N1"
+          },
+          "2": {
+            "number": "2",
+            "net": "N2"
+          },
+          "3": {
+            "number": "3",
+            "net": ""
+          }
+        }
+      }
+    }
+  },
+  "physical_components": [
+    {
+      "primitive_id": "COMPONENT-1",
+      "designator": "R1",
+      "device": {
+        "uuid": {
+          "uuid": "DEVICE-1",
+          "name": "R_TEST"
+        },
+        "libraryUuid": "LIB-1"
+      },
+      "footprint": {
+        "uuid": "FOOTPRINT-1",
+        "libraryUuid": "LIB-1"
+      },
+      "physical_pad_count": 5
+    }
+  ],
+  "physical_pads": [
+    {
+      "component_id": "COMPONENT-1",
+      "parent_component_id": "COMPONENT-1",
+      "primitive_id": "PAD-1A",
+      "pad_number": "1",
+      "net": "N1",
+      "pad_type": 0,
+      "pad_shape": [
+        "RECT",
+        20,
+        20
+      ],
+      "hole": null,
+      "metallization": false,
+      "special_pad": null
+    },
+    {
+      "component_id": "COMPONENT-1",
+      "parent_component_id": "COMPONENT-1",
+      "primitive_id": "PAD-1B",
+      "pad_number": "1",
+      "net": "N1",
+      "pad_type": 0,
+      "pad_shape": [
+        "RECT",
+        20,
+        20
+      ],
+      "hole": null,
+      "metallization": false,
+      "special_pad": null
+    },
+    {
+      "component_id": "COMPONENT-1",
+      "parent_component_id": "COMPONENT-1",
+      "primitive_id": "PAD-2",
+      "pad_number": "2",
+      "net": "N2",
+      "pad_type": 0,
+      "pad_shape": [
+        "RECT",
+        20,
+        20
+      ],
+      "hole": null,
+      "metallization": false,
+      "special_pad": null
+    },
+    {
+      "component_id": "COMPONENT-1",
+      "parent_component_id": "COMPONENT-1",
+      "primitive_id": "PAD-3",
+      "pad_number": "3",
+      "net": null,
+      "pad_type": 0,
+      "pad_shape": [
+        "RECT",
+        20,
+        20
+      ],
+      "hole": null,
+      "metallization": false,
+      "special_pad": null
+    },
+    {
+      "component_id": "COMPONENT-1",
+      "parent_component_id": "COMPONENT-1",
+      "primitive_id": "PAD-MH",
+      "pad_number": "MH",
+      "net": null,
+      "pad_type": 0,
+      "pad_shape": [
+        "RECT",
+        20,
+        20
+      ],
+      "hole": {
+        "type": "ROUND",
+        "diameter": 80
+      },
+      "metallization": false,
+      "special_pad": null
+    }
+  ],
+  "schematic_pins": [
+    {
+      "designator": "R1",
+      "number": "1",
+      "no_connected": false
+    },
+    {
+      "designator": "R1",
+      "number": "2",
+      "no_connected": false
+    },
+    {
+      "designator": "R1",
+      "number": "3",
+      "no_connected": true
+    }
+  ],
+  "library_bindings": [
+    {
+      "device_uuid": "DEVICE-1",
+      "footprint_uuid": "FOOTPRINT-1",
+      "device_found": true,
+      "footprint_found": true,
+      "requested_footprint_is_device_bound": true
+    }
+  ]
+}

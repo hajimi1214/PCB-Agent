@@ -1,0 +1,46 @@
+{
+  "schema_version": "pcb-agent-migration/1",
+  "source_repository": "https://github.com/hajimi1214/PCB",
+  "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+  "migrated_at": "2026-12-07T07:15:20.783688+00:00",
+  "history_policy": "Original repository/history preserved unchanged; no old Git objects are published in this repository. Full local Git bundle is ignored.",
+  "license_policy": "No open-source license was selected by the source owner; owner-authorized migration preserves that status and attribution.",
+  "files": [
+    {
+      "source_path": "tools/pcb_ir.py",
+      "source_sha256": "39c2378714cb8a603f648bfcfaa084c56dbe0da1fb0a126f9c47bf77e67935ac",
+      "source_bytes": 26735,
+      "target_path": "src/pcb_agent/core/model.py",
+      "target_sha256": "39c2378714cb8a603f648bfcfaa084c56dbe0da1fb0a126f9c47bf77e67935ac",
+      "target_bytes": 26735,
+      "transforms": [],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tools/schematic_pcb_compare.py",
+      "source_sha256": "18dbb0c8a51e5736c95076d71e4b98a87add826a4dca55769aeddaee1e9dc0b9",
+      "source_bytes": 24152,
+      "target_path": "src/pcb_agent/adapters/lceda/connectivity.py",
+      "target_sha256": "af146a61c821832453a51d2803532f953331cbcc7cec7efda001d2ca285b4ebc",
+      "target_bytes": 19130,
+      "transforms": [
+        "Retained exactly the nine native comparator functions; bodies unchanged.",
+        "Removed archive probing and legacy file CLI; package parsing requires a separately reviewed implementation.",
+        "Separated vendor adapter from the engineering model."
+      ],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    },
+    {
+      "source_path": "tests/test_schematic_pcb_compare.py",
+      "source_sha256": "150833e321b90f4ad8e228025ba80d9eddb5e685e6f9e43c8aae357f2feba0d8",
+      "source_bytes": 7583,
+      "target_path": "tests/test_connectivity.py",
+      "target_sha256": "72c70154742bcb9401e8cede65dd26fc77f6312cff20a0366888fb7d7e360d6c",
+      "target_bytes": 7528,
+      "transforms": [
+        "Replaced legacy sys.path/import with installed pcb_agent adapter import; synthetic cases unchanged."
+      ],
+      "license": "source-project-no-open-source-license-selected-owner-authorized"
+    }
+  ]
+}
