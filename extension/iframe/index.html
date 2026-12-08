@@ -90,6 +90,12 @@
         <pre id="task-result" class="task-result" aria-live="polite">尚无任务结果。</pre>
       </section>
 
+      <section class="card edit-card" aria-labelledby="edit-heading">
+        <div class="eyebrow">NATIVE EDA EDITS</div>
+        <h2 id="edit-heading">隔离工程编辑</h2>
+        <div class="status-row"><span>编辑状态</span><span id="edit-state" class="pill neutral">尚未连接可信工程登记</span></div>
+        <p class="message">当前版本只具备受限的器件位置修改与既有网络走线创建合同。需要宿主提供已验证的隔离副本登记和当前工程约束；条件未满足前不会启用写操作。</p>
+      </section>
       <footer>目标摘要绑定本次插件 API 捕获，不是工程原生文件 SHA；原始文件摘要保持 unknown。Pin→Pad、坐标/层规则、铜几何连通、DRC 和制造结果不由本任务推断。</footer>
     </main>
     <script type="module" src="./panel.js"></script>

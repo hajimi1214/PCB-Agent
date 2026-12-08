@@ -1,0 +1,336 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { NativeEditExecutor } from './edit.js';
+
+const region = { shape: 'axis_aligned_rectangle', minX: 0, minY: 0, maxX: 1000, maxY: 1000 };
+const pose = { type: 'component.pose', primitiveId: 'component-fixture', x: 120.5, y: 80.25, rotation: 90 };
+const line = { type: 'copper.line.create', net: 'FIXTURE_NET', layer: 1,
+  startX: 200.5, startY: 400.25, endX: 800.5, endY: 400.25, lineWidth: 10.5 };
+
+function nativeComponent(state) {
+  const saved = { ...state };
+  return {
+    getState_PrimitiveId: () => saved.primitiveId,
+    getState_Designator: () => 'U_FIXTURE',
+    getState_Name: () => 'Synthetic fixture',
+    getState_UniqueId: () => 'synthetic-instance',
+    getState_X: () => saved.x,
+    getState_Y: () => saved.y,
+    getState_Rotation: () => saved.rotation,
+    getState_Layer: () => 1,
+    getState_PrimitiveLock: () => saved.primitiveLock,
+    getAllPins: async () => [],
+  };
+}
+
+function nativeLine(state) {
+  const saved = { ...state };
+  return {
+    getState_PrimitiveId: () => saved.primitiveId,
+    getState_Net: () => saved.net,
+    getState_Layer: () => saved.layer,
+    getState_StartX: () => saved.startX,
+    getState_StartY: () => saved.startY,
+    getState_EndX: () => saved.endX,
+    getState_EndY: () => saved.endY,
+    getState_LineWidth: () => saved.lineWidth,
+  };
+}
+
+function fixture() {
+  const state = {
+    project: 'project-fixture', document: 'pcb-fixture', documentType: 3,
+    component: { primitiveId: 'component-fixture', x: 10.5, y: 20.25, rotation: 0, primitiveLock: false },
+    layers: [{ id: 1, type: 'SIGNAL', layerStatus: 1, locked: false }],
+    lines: [], calls: [], nextAttempt: 1,
+  };
+  const registration = {
+    schema_version: 'pcb-agent-native-copy/1', verified: true, session_id: 'synthetic-session',
+    project_uuid: 'project-fixture', document_uuid: 'pcb-fixture', pcb_uuid: 'pcb-fixture',
+    board_identity: 'project-fixture/schematic-fixture/pcb-fixture', component_region: { ...region },
+  };
+  const api = {
+    dmt_Project: { async getCurrentProjectInfo() {
+      state.onIdentity?.();
+      return { uuid: state.project, friendlyName: 'Synthetic project', name: 'fixture' };
+    } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() {
+      return { uuid: state.document, documentType: state.documentType, parentProjectUuid: state.project };
+    } },
+    dmt_Board: { async getAllBoardsInfo() {
+      return [{ parentProjectUuid: 'project-fixture', name: 'Synthetic board',
+        schematic: { uuid: 'schematic-fixture', page: [] }, pcb: { uuid: 'pcb-fixture' } }];
+    } },
+    pcb_PrimitiveComponent: {
+      async getAll() {
+        state.calls.push('component.getAll');
+        return [nativeComponent(state.component)];
+      },
+      async get(id) {
+        state.calls.push('component.get');
+        return state.onGetComponent ? state.onGetComponent(id) : nativeComponent(state.component);
+      },
+      async modify(id, properties) {
+        state.calls.push('component.modify');
+        state.onDispatch?.();
+        if (state.onModify) return state.onModify(id, properties);
+        const stale = nativeComponent(state.component);
+        Object.assign(state.component, properties);
+        return stale;
+      },
+    },
+    pcb_PrimitivePad: { async getAll() { return []; } },
+    pcb_Net: { async getAllNets() { return [{ net: 'FIXTURE_NET', length: 0 }]; } },
+    pcb_Layer: { async getAllLayers() { return state.layers; } },
+    pcb_PrimitiveLine: {
+      async getAll() {
+        state.calls.push('line.getAll');
+        state.onGetAllLines?.();
+        return state.lines.map(nativeLine);
+      },
+      async get(id) {
+        state.calls.push('line.get');
+        const found = state.lines.find(item => item.primitiveId === id);
+        return state.onGetLine ? state.onGetLine(id) : found && nativeLine(found);
+      },
+      async create(net, layer, startX, startY, endX, endY, lineWidth, primitiveLock) {
+        state.calls.push('line.create');
+        state.onDispatch?.();
+        const requested = { primitiveId: 'created-line', net, layer, startX, startY, endX, endY, lineWidth };
+        assert.equal(primitiveLock, false);
+        if (state.onCreate) return state.onCreate(requested);
+        state.lines.push(requested);
+        return nativeLine(requested);
+      },
+    },
+  };
+  const registrations = { isolated: registration };
+  const executor = new NativeEditExecutor({ api, registeredTargets: registrations,
+    createAttemptId: () => `synthetic-attempt-${state.nextAttempt++}`,
+    async captureLineConstraints({ target }) {
+      return { status: 'observed', target_sha256: target.target_sha256, region: { ...region },
+        minimum_width: 8, maximum_width: 20, signal_layer_ids: [1] };
+    },
+  });
+  const confirm = prepared => ({ targetId: prepared.targetId, attemptId: prepared.attemptId,
+    confirmed: true, confirmationSha256: prepared.confirmationSha256 });
+  return { api, state, registration, registrations, executor, confirm };
+}
+
+test('pose dispatch uses only x/y/rotation, records attempt first, and rereads native get/getAll', async () => {
+  const { state, executor, confirm } = fixture();
+  const prepared = await executor.prepare('isolated', pose);
+  assert.equal(prepared.status, 'prepared');
+  assert.match(prepared.baselineSha256, /^[0-9a-f]{64}$/);
+  assert.match(prepared.confirmationSha256, /^[0-9a-f]{64}$/);
+  state.onDispatch = () => assert.equal(executor.attempts.get(prepared.attemptId).status, 'dispatching');
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'succeeded');
+  assert.deepEqual(receipt.persistence, { save: 'not_requested', independentReopen: 'not_verified' });
+  const dispatchIndex = state.calls.indexOf('component.modify');
+  assert.ok(state.calls.indexOf('component.get', dispatchIndex) > dispatchIndex);
+  assert.ok(state.calls.indexOf('component.getAll', dispatchIndex) > dispatchIndex);
+  assert.equal(receipt.postcondition.after.x, pose.x);
+  assert.equal(receipt.postcondition.after.rotation, pose.rotation);
+  await assert.rejects(executor.apply(confirm(prepared)), /attempt_already_consumed/);
+  assert.equal(state.calls.filter(call => call === 'component.modify').length, 1);
+});
+
+test('registration, current PCB scope, and user confirmation are mandatory', async () => {
+  const { executor, registrations, registration, state, confirm } = fixture();
+  await assert.rejects(executor.prepare('unregistered', pose), /registered_copy_required/);
+  registrations.isolated = { ...registration, verified: false };
+  await assert.rejects(executor.prepare('isolated', pose), /not_registered/);
+  registrations.isolated = registration;
+  const prepared = await executor.prepare('isolated', pose);
+  await assert.rejects(executor.apply({ ...confirm(prepared), confirmed: false }), /authorization_required/);
+  await assert.rejects(executor.apply({ ...confirm(prepared), confirmationSha256: 'wrong-summary' }), /authorization_required/);
+  state.documentType = 1;
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'failed');
+  assert.equal(state.calls.includes('component.modify'), false);
+});
+
+test('closed typed operations reject foreign fields, scripts, nonfinite coordinates and protected network changes', async () => {
+  const { executor, state } = fixture();
+  for (const operation of [
+    { type: 'eval', code: 'synthetic' }, { ...pose, net: 'OTHER_NET' }, { ...pose, layer: 2 },
+    { ...pose, primitiveLock: false }, { ...pose, x: Infinity }, { ...pose, y: NaN },
+    { ...pose, x: 2000 }, { ...pose, rotation: 360 }, { ...line, net: '' },
+    { ...line, net: 'NEW_NET' }, { ...line, layer: 11 }, { ...line, lineWidth: 0 },
+    { ...line, lineWidth: 5 }, { ...line, lineWidth: 25 }, { ...line, endX: 1500 },
+    { ...line, startX: 1 },
+    { ...line, endX: line.startX, endY: line.startY },
+  ]) await assert.rejects(executor.prepare('isolated', operation));
+  assert.equal(state.calls.includes('component.modify'), false);
+  assert.equal(state.calls.includes('line.create'), false);
+});
+
+test('project, document, registration and captured baseline drift refuse dispatch', async () => {
+  for (const change of [
+    fixtureState => { fixtureState.state.project = 'different-project'; },
+    fixtureState => { fixtureState.state.document = 'different-document'; },
+    fixtureState => { fixtureState.registration.session_id = 'different-session'; },
+    fixtureState => { fixtureState.state.component.x += 1; },
+  ]) {
+    const fixtureState = fixture();
+    const prepared = await fixtureState.executor.prepare('isolated', pose);
+    change(fixtureState);
+    const receipt = await fixtureState.executor.apply(fixtureState.confirm(prepared));
+    assert.equal(receipt.status, 'failed');
+    assert.equal(fixtureState.state.calls.includes('component.modify'), false);
+  }
+});
+
+test('target change during the last native reads prevents the fixed write call', async () => {
+  const { executor, state, confirm } = fixture();
+  const prepared = await executor.prepare('isolated', line);
+  state.onGetAllLines = () => { state.document = 'different-document'; };
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'failed');
+  assert.equal(state.calls.includes('line.create'), false);
+});
+
+test('a write exception remains outcome_unknown and blocks both the attempt and a new target attempt', async () => {
+  const { executor, state, confirm } = fixture();
+  const prepared = await executor.prepare('isolated', pose);
+  state.onModify = () => { throw new Error('simulated lost native result'); };
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'outcome_unknown');
+  await assert.rejects(executor.apply(confirm(prepared)), /outcome_unknown_no_replay/);
+  await assert.rejects(executor.prepare('isolated', pose), /outcome_unknown_no_replay/);
+  assert.equal(state.calls.filter(call => call === 'component.modify').length, 1);
+});
+
+test('business result failure is retained, fresh state is still read, and the attempt stays consumed', async () => {
+  for (const type of ['component.pose', 'copper.line.create']) {
+    const { executor, state, confirm } = fixture();
+    state.onModify = () => undefined;
+    state.onCreate = () => undefined;
+    const prepared = await executor.prepare('isolated', type === 'component.pose' ? pose : line);
+    const receipt = await executor.apply(confirm(prepared));
+    assert.equal(receipt.status, 'failed');
+    assert.equal(receipt.error, 'native_business_result_failed');
+    const dispatchIndex = state.calls.findIndex(call => call === 'component.modify' || call === 'line.create');
+    assert.ok(state.calls.slice(dispatchIndex + 1).some(call => call === 'component.get' || call === 'line.getAll'));
+    await assert.rejects(executor.apply(confirm(prepared)), /attempt_already_consumed/);
+  }
+});
+
+test('a native success object with an unchanged pose fails its postcondition', async () => {
+  const { executor, state, confirm } = fixture();
+  state.onModify = () => nativeComponent(state.component);
+  const prepared = await executor.prepare('isolated', pose);
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'failed');
+  assert.equal(receipt.error, 'postcondition_failed');
+});
+
+test('readback unavailable or active target drift after dispatch is unknown, never retried', async () => {
+  for (const drift of [false, true]) {
+    const { executor, state, confirm } = fixture();
+    const prepared = await executor.prepare('isolated', pose);
+    state.onModify = () => {
+      Object.assign(state.component, pose);
+      if (drift) state.document = 'different-document';
+      else state.onGetComponent = () => { throw new Error('simulated read failure'); };
+      return nativeComponent(state.component);
+    };
+    const receipt = await executor.apply(confirm(prepared));
+    assert.equal(receipt.status, 'outcome_unknown');
+    assert.equal(state.calls.filter(call => call === 'component.modify').length, 1);
+  }
+});
+
+test('same attempt cannot run concurrently while an EDA call remains unresolved', async () => {
+  const { executor, state, confirm } = fixture();
+  const prepared = await executor.prepare('isolated', pose);
+  let release;
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  state.onModify = async () => {
+    entered();
+    await new Promise(resolve => { release = resolve; });
+    Object.assign(state.component, pose);
+    return nativeComponent(state.component);
+  };
+  const applying = executor.apply(confirm(prepared));
+  await started;
+  await assert.rejects(executor.apply(confirm(prepared)), /attempt_already_consumed/);
+  release();
+  assert.equal((await applying).status, 'succeeded');
+  assert.equal(state.calls.filter(call => call === 'component.modify').length, 1);
+});
+
+test('existing-net copper line verifies geometry through fresh native get/getAll and leaves save unverified', async () => {
+  const { executor, state, confirm } = fixture();
+  const prepared = await executor.prepare('isolated', line);
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'succeeded');
+  assert.equal(receipt.postcondition.coverageVerified, true);
+  assert.equal(receipt.persistence.independentReopen, 'not_verified');
+  const dispatchIndex = state.calls.indexOf('line.create');
+  assert.ok(state.calls.indexOf('line.get', dispatchIndex) > dispatchIndex);
+  assert.ok(state.calls.indexOf('line.getAll', dispatchIndex) > dispatchIndex);
+});
+
+test('native split creates two segments and passes continuous geometry coverage without a plus-one count rule', async () => {
+  const { executor, state, confirm } = fixture();
+  state.onCreate = requested => {
+    const midpoint = (requested.startX + requested.endX) / 2;
+    state.lines.push({ ...requested, endX: midpoint }, { ...requested, primitiveId: 'split-line', startX: midpoint });
+    return nativeLine(state.lines[0]);
+  };
+  const prepared = await executor.prepare('isolated', line);
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'succeeded');
+  assert.equal(receipt.postcondition.baselineLineCount, 0);
+  assert.equal(receipt.postcondition.readbackLineCount, 2);
+});
+
+test('a count increase cannot hide wrong net, layer, width, or a gap in the requested line', async () => {
+  for (const change of [
+    requested => ({ ...requested, net: 'OTHER_NET' }),
+    requested => ({ ...requested, layer: 2 }),
+    requested => ({ ...requested, lineWidth: 11 }),
+    requested => ({ ...requested, endX: requested.endX - 1 }),
+  ]) {
+    const { executor, state, confirm } = fixture();
+    state.onCreate = requested => {
+      state.lines.push(change(requested));
+      return nativeLine(state.lines[0]);
+    };
+    const prepared = await executor.prepare('isolated', line);
+    const receipt = await executor.apply(confirm(prepared));
+    assert.equal(receipt.status, 'failed');
+    assert.equal(receipt.error, 'postcondition_failed');
+  }
+});
+
+test('line get and getAll must agree, and native signal layer availability is rechecked before dispatch', async () => {
+  const { executor, state, confirm } = fixture();
+  let prepared = await executor.prepare('isolated', line);
+  state.layers[0].type = 'PLANE';
+  assert.equal((await executor.apply(confirm(prepared))).status, 'failed');
+  assert.equal(state.calls.includes('line.create'), false);
+  state.layers[0].type = 'SIGNAL';
+  prepared = await executor.prepare('isolated', line);
+  state.onGetLine = () => nativeLine({ ...state.lines[0], endX: line.endX - 1 });
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'failed');
+  assert.equal(receipt.error, 'postcondition_failed');
+});
+
+test('preexisting geometry, missing line constraints, and duplicate generated attempts refuse preparation', async () => {
+  const { executor, state } = fixture();
+  state.lines.push({ ...line, primitiveId: 'preexisting-line' });
+  await assert.rejects(executor.prepare('isolated', line), /line_geometry_already_present/);
+  state.lines = [];
+  const captureConstraints = executor.captureLineConstraints;
+  executor.captureLineConstraints = null;
+  await assert.rejects(executor.prepare('isolated', line), /line_constraints_unavailable/);
+  executor.captureLineConstraints = captureConstraints;
+  executor.createAttemptId = () => 'one-attempt';
+  await executor.prepare('isolated', pose);
+  await assert.rejects(executor.prepare('isolated', line), /attempt_id_not_unique/);
+});

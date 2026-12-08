@@ -27,7 +27,7 @@
 
 目标插件 bundle 先由项目脚本生成，随后在隔离于 `local/` 的临时 SDK 1.6.31 staging tree 中运行固定提交 `53b8e442452a064418e84ed0abf91f789e3160e2` 自带的 `build/packaged.ts`。所用源输入为 `extension/extension.json`、`extension/iframe/*` 与项目生成的 `extension/dist/index.js`；临时 `.edaignore` 排除 SDK 源码、工具链、测试与元数据。SDK packager 返回成功，生成 28,424-byte `.eext`，SHA-256 `b490c1f1edb87bb398e01af540ff567fcbb7150a5d83849e5e9ee7bf3fbfa8bb`，ZIP 中恰有预期的 9 项资源，Manifest UUID 与项目源文件相同，且 9 项成员的字节均与 staging 输入一致。完整本机回执位于忽略目录 `local/g1-sdk-build-test/`。
 
-这项实测只覆盖 SDK 原生归档函数，bundle 仍使用项目 esbuild 0.28.2 产物。尝试按官方 SDK 锁文件执行完整 `npm ci` 时注册表连接返回 `ECONNRESET`；离线重试因缺少缓存包 `vue-eslint-parser@10.2.0` 返回 `ENOTCACHED`，因此完整 SDK `npm run build` 尚未通过。当前包也没有由 Pro 导入器实际安装；不要把 SDK packager 成功写成完整官方构建工具链兼容或真实客户端通过。
+初次 SDK packager 实测覆盖固定 bundle；后续在隔离目录按官方 SDK 锁文件完成完整 `npm ci --offline` 与 `npm run build`，由官方 SDK esbuild 0.24.2 重新编译冻结项目提交 `dff484579f5c4966e5a47f810f4180d2efae67d8` 的源码，并由官方 packager 生成 28,427-byte `.eext`。忽略目录 `local/g1-sdk-build-retry-20261208-r1-evidence/project-sdk-artifact-verification.json` 记录 9 项包成员与输入字节核对，回执 SHA-256 `993130f5b6a21ead95f1cfb945e2888d1eb56e478a2132366e72ca70a3171470`；产物 SHA-256 `4b0cba1b6f4ace8cbb77a3b0de7eb12416119bad53e6fbdf239506b5c28f1600`。该成功包不包含本次新增的 `iframe/edit.js`，也没有由 Pro 导入器安装；本次 10 项资源包构建另通过项目脚本验证。不能将完整 SDK 构建写成真实客户端兼容或插件运行通过。
 
 4.1.126 安装端窄范围 `doc api` 查询的顶层 `ok` 均为 `true`。这证明安装端帮助包含这些签名，不代表扩展包已经加载或对应调用已在真实运行时成功。
 

@@ -20,13 +20,13 @@
 
 | # | 强制验收门槛 | 状态 | 当前证据 / 尚缺证据 |
 |---:|---|---|---|
-| 1 | 可构建真实 `.eext` 安装包 | **PASS（本地 bundle + SDK packager 函数/结构范围）** | 固定 Manifest 的项目 bundle 经 SDK 1.6.31 原生 `build/packaged.ts` 生成 `.eext`，9 个资源成员及全部成员字节比对通过，哈希 `b490c1f1edb87bb398e01af540ff567fcbb7150a5d83849e5e9ee7bf3fbfa8bb`；bundle 使用项目 esbuild 0.28.2，完整 SDK `npm run build` 受网络依赖安装失败未通过。尚未由 Pro 4.1.126 官方导入器验证兼容；真实安装属于门槛 2 |
+| 1 | 可构建真实 `.eext` 安装包 | **PASS（本地构建/包结构范围）** | 冻结项目提交 `dff484579f5c4966e5a47f810f4180d2efae67d8` 已经 SDK 1.6.31 官方锁文件、esbuild 0.24.2 及完整 `npm run build` 生成 9 项资源包，全部成员字节比对通过，产物哈希 `4b0cba1b6f4ace8cbb77a3b0de7eb12416119bad53e6fbdf239506b5c28f1600`，详见[SDK 研究](research/g1-extension-sdk.md)。本次新增 `iframe/edit.js` 的 10 项资源包仅经项目脚本构建，尚未完整 SDK 重建。尚未由 Pro 4.1.126 官方导入器验证兼容；真实安装属于门槛 2 |
 | 2 | 在嘉立创 EDA 专业版中实际安装并启动 | 未完成 | CLI 已连接到 4.1.126 客户端，但未安装扩展、未看到扩展载入/菜单/入口的运行证据 |
 | 3 | 插件界面读取当前真实工程 | 未完成 | 尚无扩展 UI 的当前工程身份、模式或文档状态读数；CLI/既有 G0 回执不等同于插件执行 |
 | 4 | 插件展示真实工程数据 | 未完成 | 尚无由插件产生并可核对的真实器件、Pin、Pad、Net 统计及 unknown 状态界面 |
 | 5 | 插件与工程计算内核实际通信 | 未完成 | 尚无真实端到端协议收发；需 schema、task ID、目标身份、认证/授权、超时、取消、错误/断连、结构化日志及回执测试 |
 | 6 | PCB 统一数据模型 V1 建立并校验 | **PASS（Schema/软件语义范围）** | PCB-IR V1 dataclass 与 93,682-byte JSON Schema、严格 decoder、unknown/coverage/evidence 与输入目标声明匹配已实现；原模型/IPC 定向测试 71/71；本轮 Python 全套 269 项中 268 通过、1 项因账户不能创建符号链接而跳过。测试含多板/对象关系、合法 Pin 1→Pad A1 显式绑定、未知/几何边界和重复键拒绝。当前 EDA 捕获只覆盖部分字段；没有任何 real EDA 工程的 V1 全对象捕获声明。目标 `identity_sha256` 未重新认证，洞环类型仍未在 PCB-IR 建模；详见架构与适用范围 |
-| 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成 | 尚无本阶段隔离副本的两类写入、写前状态、唯一 attempt、业务结果、写后读回和恢复记录 |
+| 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成（软件合同新增） | 新增 `NativeEditExecutor`，只允许登记目标上的器件 pose 修改及已有网络导线创建；目标、用户确认、写前基线、唯一 attempt 与原生 get/getAll 写后读回均有软件合同测试。当前 UI 未接可信副本登记/约束，所有测试使用模拟 API，没有真实 EDA 写入，不能计门槛通过 |
 | 8 | 修改后保存并独立会话重新打开验证 | 未完成 | G0 原项目保存/重开证据不能证明本次 G1 修改闭环；需对 G1 写后隔离工程重新保存、重开和比较 |
 | 9 | G0 回归核心门槛保持通过 | **PASS（冻结证据 + 本地软件回归）** | 精确基线 CI run 47910697464 两平台成功；G1 分支当前 Windows Python 268 通过、1 合理 skip 和 Node 固定动作 235/235。G0 真实工程 14/84/96/19/8、原生保存、独立重开和 19 文件完整性仍见[G0 报告](g0-acceptance-report.md)，本轮未写原板。G1 双平台 CI run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 已 SUCCESS（Windows、Ubuntu）；G0 真实工程门槛仍按冻结报告证据 |
 | 10 | 至少两个新增、特征不同的真实工程读取与范围验收 | 未完成 | 尚未确认案例来源、许可、使用授权、真实读取回执、适用范围和差异/unknown；不得用示例 JSON 代替 |
@@ -35,7 +35,7 @@
 
 ## 当前 G1 开发状态
 
-G1 软件里程碑已形成：项目 bundle 与官方 SDK 1.6.31 packager 函数验证通过的 `.eext` 归档、中文面板/捕获/模型校验任务客户端；只允许 `model.validate` 的认证 IPC 服务；PCB-IR V1 schema、输入目标声明匹配和确定性几何模块；双平台 CI workflow 及公开扫描。门槛 1 与 6 在各自注明的本地软件范围内通过，门槛 9 延续冻结真实证据并通过本地回归。真实插件客户端安装、工程捕获展示、跨宿主实际 IPC、隔离 PCB 写入/保存重开、两个新增真实工程、双平台远端 CI 与演示仍未通过；整体仍 **IN PROGRESS**。
+G1 软件里程碑已形成：项目 bundle 与官方 SDK 1.6.31 packager 函数验证通过的 `.eext` 归档、中文面板/捕获/模型校验任务客户端；只允许 `model.validate` 的认证 IPC 服务；PCB-IR V1 schema、输入目标声明匹配和确定性几何模块；双平台 CI workflow 及公开扫描。门槛 1 与 6 在各自注明的本地软件范围内通过，门槛 9 延续冻结真实证据并通过本地回归。真实插件客户端安装、工程捕获展示、跨宿主实际 IPC、隔离 PCB 写入/保存重开、两个新增真实工程、双平台远端 CI 与演示仍未通过。受限编辑器合同现有软件测试，但尚未从插件 UI 启用；整体仍 **IN PROGRESS**。
 
 G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unknown、`.elibu` opaque、Source/disk 不等价、DRC/铜连通/制造/功能未知等历史限制继续保留，见[G0 报告](g0-acceptance-report.md)和[G0 能力矩阵](api-capability-matrix.md)。项目许可证尚未选择；选项见[许可证方案比较](license-options.md)。
 

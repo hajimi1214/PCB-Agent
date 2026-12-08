@@ -46,6 +46,7 @@ async function main() {
     'iframe/ipc.js',
     'iframe/pcb-ir.js',
     'iframe/tasks.js',
+    'iframe/edit.js',
     'dist/index.js',
   ];
   for (const relativePath of packageFiles) {

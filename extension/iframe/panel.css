@@ -37,7 +37,7 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; font-weight: 600; }
 .pill.bad { color: #9d3030; background: #fae6e4; }
 .message { min-height: 20px; margin: 10px 0 0; color: #52616b; line-height: 1.55; }
 footer { margin: 14px 2px 0; color: #7a8790; font-size: 11px; line-height: 1.5; }
-.inventory-card, .kernel-card, .task-card { margin-top: 12px; }
+.inventory-card, .kernel-card, .task-card, .edit-card { margin-top: 12px; }
 .inventory { margin-top: 14px; }
 .component-row { border-top: 1px solid #edf1f4; padding: 12px 0; }
 .component-row h3 { display: inline; margin: 0 10px 0 0; font-size: 13px; }
