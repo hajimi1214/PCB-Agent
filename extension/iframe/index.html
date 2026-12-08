@@ -67,6 +67,10 @@
         <div class="eyebrow">READ-ONLY PCB POSITION PREVIEW</div>
         <h2 id="preview-heading">PCB 位置与朝向示意</h2>
         <p id="pcb-preview-status" class="message" role="status">尚未读取 PCB。</p>
+        <div class="preview-search">
+          <label for="pcb-preview-search">按位号定位</label>
+          <input id="pcb-preview-search" type="search" autocomplete="off" spellcheck="false" placeholder="输入位号，例如 U3">
+        </div>
         <div class="preview-canvas">
           <svg id="pcb-preview" role="group" aria-label="当前 PCB 器件位置示意"></svg>
         </div>

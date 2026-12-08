@@ -99,3 +99,33 @@ test('preview selection shows observed details and clears when the focus leaves 
   assert.equal(svg.children.length, 0);
   assert.doesNotMatch(details.textContent, /R1/);
 });
+
+test('designator search highlights matches without hiding devices and clears on focus change', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const details = new Element('details');
+  const search = new Element('search');
+  const preview = createPcbPreview({ svg, status, details, search, documentRef });
+
+  preview.render(snapshot(3, 'pcb-1', [component('U1', 1, 2), component('J2', 8, 9), component('R1', 4, 5)]));
+  search.value = 'j2';
+  search.listeners.get('input')();
+  assert.equal(svg.children.length, 3);
+  assert.match(svg.children[0].getAttribute('class'), /dimmed/);
+  assert.match(svg.children[1].getAttribute('class'), /match/);
+  assert.match(status.textContent, /匹配 1 个器件/);
+  assert.match(details.textContent, /J2/);
+
+  search.value = 'missing';
+  search.listeners.get('input')();
+  assert.equal(svg.children.length, 3);
+  assert.ok(svg.children.every(marker => marker.getAttribute('class').includes('dimmed')));
+  assert.match(status.textContent, /未找到匹配位号；仍显示全部器件/);
+  assert.match(details.textContent, /没有匹配的已观测器件位号/);
+
+  preview.render(snapshot(1, 'schematic-1', [component('OLD', 99, 99)]));
+  assert.match(status.textContent, /当前焦点不是 PCB/);
+  assert.doesNotMatch(status.textContent, /未找到匹配位号/);
+  assert.equal(search.value, '');
+  assert.equal(svg.children.length, 0);
+});

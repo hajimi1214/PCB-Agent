@@ -83,11 +83,18 @@ function svgElement(documentRef, name, attributes = {}) {
   return element;
 }
 
-export function createPcbPreview({ svg, status, details, documentRef = globalThis.document }) {
+export function createPcbPreview({ svg, status, details, search, documentRef = globalThis.document }) {
+  const searchInput = search || documentRef?.getElementById?.('pcb-preview-search');
   let model = { kind: 'empty', total: 0, components: [] };
   let activeTarget = null;
   let selectedIndex = -1;
   let markers = [];
+  let baseStatus = '尚未读取 PCB。';
+  let filterValue = '';
+
+  function filterMatches(component) {
+    return !filterValue || (component.designator || '').toLowerCase().includes(filterValue);
+  }
 
   function renderDetails() {
     details.replaceChildren();
@@ -95,7 +102,9 @@ export function createPcbPreview({ svg, status, details, documentRef = globalThi
     if (model.kind !== 'positions' || !selected) {
       const empty = documentRef.createElement('p');
       empty.className = 'empty';
-      empty.textContent = '没有可选择的已观测器件位置与朝向。';
+      empty.textContent = model.kind === 'positions' && filterValue
+        ? '没有匹配的已观测器件位号；预览仍显示全部器件。'
+        : '没有可选择的已观测器件位置与朝向。';
       details.append(empty);
       return;
     }
@@ -112,10 +121,38 @@ export function createPcbPreview({ svg, status, details, documentRef = globalThi
   function select(index) {
     if (!Number.isInteger(index) || !model.components[index]) return;
     selectedIndex = index;
+    updateMarkerState();
+    renderDetails();
+  }
+
+  function updateMarkerState() {
+    const matchingCount = model.components.filter(filterMatches).length;
     markers.forEach((marker, markerIndex) => {
+      const matches = filterMatches(model.components[markerIndex]);
+      const classes = ['preview-marker'];
+      if (filterValue && matches) classes.push('match');
+      if (filterValue && !matches) classes.push('dimmed');
+      if (markerIndex === selectedIndex) classes.push('selected');
       marker.setAttribute('aria-pressed', String(markerIndex === selectedIndex));
-      marker.setAttribute('class', markerIndex === selectedIndex ? 'preview-marker selected' : 'preview-marker');
+      marker.setAttribute('class', classes.join(' '));
     });
+    if (model.kind !== 'positions') {
+      status.textContent = baseStatus;
+      return;
+    }
+    status.textContent = filterValue
+      ? matchingCount
+        ? `${baseStatus} 位号筛选匹配 ${matchingCount} 个器件。`
+        : `${baseStatus} 未找到匹配位号；仍显示全部器件。`
+      : baseStatus;
+  }
+
+  function updateSearch() {
+    filterValue = typeof searchInput?.value === 'string' ? searchInput.value.trim().toLowerCase() : '';
+    const matches = model.components.map(filterMatches);
+    if (filterValue && !matches[selectedIndex]) selectedIndex = matches.findIndex(Boolean);
+    else if (!filterValue && selectedIndex < 0 && model.components.length) selectedIndex = 0;
+    updateMarkerState();
     renderDetails();
   }
 
@@ -141,6 +178,7 @@ export function createPcbPreview({ svg, status, details, documentRef = globalThi
     svg.replaceChildren();
     markers = [];
     if (model.kind !== 'positions') {
+      status.textContent = baseStatus;
       renderDetails();
       return;
     }
@@ -182,7 +220,7 @@ export function createPcbPreview({ svg, status, details, documentRef = globalThi
       markers.push(marker);
     }
     selectedIndex = model.components.length ? 0 : -1;
-    select(selectedIndex);
+    updateSearch();
   }
 
   function clear(message = '尚未读取 PCB。') {
@@ -190,33 +228,46 @@ export function createPcbPreview({ svg, status, details, documentRef = globalThi
     activeTarget = null;
     selectedIndex = -1;
     markers = [];
+    filterValue = '';
+    baseStatus = message;
+    if (searchInput) searchInput.value = '';
     svg.replaceChildren();
-    status.textContent = message;
+    updateMarkerState();
     renderDetails();
   }
 
   function render(nextSnapshot) {
     const nextTarget = targetKey(nextSnapshot);
-    if (nextTarget !== activeTarget) selectedIndex = -1;
+    if (nextTarget !== activeTarget) {
+      selectedIndex = -1;
+      filterValue = '';
+      if (searchInput) searchInput.value = '';
+    }
     activeTarget = nextTarget;
     model = collectPcbPositions(nextSnapshot);
+    if (model.kind !== 'positions') {
+      filterValue = '';
+      if (searchInput) searchInput.value = '';
+    }
 
     if (model.kind === 'unavailable') {
-      status.textContent = '当前文档身份不可用；无 PCB 预览。';
+      baseStatus = '当前文档身份不可用；无 PCB 预览。';
     } else if (model.kind === 'not-pcb') {
-      status.textContent = '当前焦点不是 PCB；无当前 PCB 预览。';
+      baseStatus = '当前焦点不是 PCB；无当前 PCB 预览。';
     } else if (model.kind === 'empty') {
-      status.textContent = model.reason === 'coordinate_range_not_renderable'
+      baseStatus = model.reason === 'coordinate_range_not_renderable'
         ? '坐标范围超出可显示数值范围；无预览。'
         : model.total === 0
           ? '当前 PCB 没有可供预览的器件位置。'
           : `当前 PCB 没有可观测的有限器件中心和旋转角度；未绘制 ${model.total} 个器件。`;
     } else {
       const skipped = model.skipped ? `；另有 ${model.skipped} 个器件因坐标或角度未知/无效而跳过` : '';
-      status.textContent = `仅显示 ${model.components.length} 个已观测的器件中心与旋转方向${skipped}。`;
+      baseStatus = `仅显示 ${model.components.length} 个已观测的器件中心与旋转方向${skipped}。`;
     }
     draw();
   }
+
+  searchInput?.addEventListener('input', updateSearch);
 
   return { render, clear };
 }
