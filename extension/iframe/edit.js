@@ -161,24 +161,114 @@ function newAttemptId() {
   return globalThis.crypto.randomUUID();
 }
 
+const ATTEMPT_JOURNAL_SCHEMA = 'pcb-agent-edit-attempt-journal/1';
+const TERMINAL_ATTEMPT_STATUSES = new Set(['succeeded', 'failed', 'outcome_unknown']);
+const DEFAULT_ATTEMPT_JOURNAL_KEY = ['pcb-agent', 'native-edit-attempts', '1'].join('/');
+
+function validateAttemptJournal(value) {
+  if (value === undefined) return { schema_version: ATTEMPT_JOURNAL_SCHEMA, attempts: [] };
+  if (!value || value.schema_version !== ATTEMPT_JOURNAL_SCHEMA || !Array.isArray(value.attempts)) {
+    throw new Error('attempt_store_history_invalid');
+  }
+  const ids = new Set();
+  for (const record of value.attempts) {
+    if (!record || typeof record.attemptId !== 'string' || !record.attemptId ||
+      !/^[0-9a-f]{64}$/.test(record.targetKey) || !/^[0-9a-f]{64}$/.test(record.targetSha256) ||
+      !/^[0-9a-f]{64}$/.test(record.baselineSha256) || record.consumed !== true ||
+      !['starting', ...TERMINAL_ATTEMPT_STATUSES].includes(record.status) || ids.has(record.attemptId)) {
+      throw new Error('attempt_store_history_invalid');
+    }
+    ids.add(record.attemptId);
+  }
+  return JSON.parse(JSON.stringify(value));
+}
+
+export function createStorageAttemptStore(storage, key = DEFAULT_ATTEMPT_JOURNAL_KEY) {
+  if (typeof storage?.getExtensionUserConfig !== 'function' ||
+    typeof storage?.setExtensionUserConfig !== 'function') throw new Error('attempt_store_storage_api_unavailable');
+  let queue = Promise.resolve();
+  const serialize = action => {
+    const next = queue.then(action, action);
+    queue = next.then(() => undefined, () => undefined);
+    return next;
+  };
+  const read = async () => validateAttemptJournal(await storage.getExtensionUserConfig(key));
+  const write = async journal => {
+    if (await storage.setExtensionUserConfig(key, journal) !== true) throw new Error('attempt_store_write_failed');
+    if (stateJson(await read()) !== stateJson(journal)) throw new Error('attempt_store_readback_failed');
+  };
+  return {
+    load: () => serialize(async () => (await read()).attempts),
+    reserve: record => serialize(async () => {
+      const journal = await read();
+      if (journal.attempts.some(item => item.attemptId === record.attemptId)) throw new Error('attempt_id_already_persisted');
+      if (journal.attempts.some(item => item.targetKey === record.targetKey &&
+        ['starting', 'outcome_unknown'].includes(item.status))) throw new Error('attempt_target_locked');
+      const next = { ...journal, attempts: [...journal.attempts, { ...record, status: 'starting', consumed: true }] };
+      await write(next);
+    }),
+    finish: (attemptId, status) => serialize(async () => {
+      if (!TERMINAL_ATTEMPT_STATUSES.has(status)) throw new Error('attempt_status_invalid');
+      const journal = await read();
+      const index = journal.attempts.findIndex(item => item.attemptId === attemptId);
+      if (index < 0 || (journal.attempts[index].status !== 'starting' && status !== 'outcome_unknown')) {
+        throw new Error('attempt_not_reserved');
+      }
+      const attempts = journal.attempts.map((item, itemIndex) => itemIndex === index ? { ...item, status } : item);
+      await write({ ...journal, attempts });
+    }),
+  };
+}
+
 /**
  * registeredTargets maps targetId to a trusted, verified pcb-agent-native-copy/1
  * registration plus document_uuid, pcb_uuid, board_identity and component_region.
  * prepare(targetId, { type: 'component.pose', primitiveId, x, y, rotation }) or
  * prepare(targetId, { type: 'copper.line.create', net, layer, startX, startY, endX, endY, lineWidth }).
  * apply({ targetId, attemptId, confirmed: true, confirmationSha256 }) consumes it once.
- * Registration verification and persistent attempts belong to the host; this
- * in-memory contract alone must not enable real EDA writes across restarts.
+ * attemptStore is the trusted host's durable journal; a missing store disables
+ * edits. Storage persistence and iframe bridging still require client testing.
  */
 export class NativeEditExecutor {
   constructor({ api, capture = () => captureCurrentScope(api), registeredTargets,
-    captureLineConstraints, createAttemptId = newAttemptId }) {
+    captureLineConstraints, createAttemptId = newAttemptId, attemptStore }) {
+    if (typeof attemptStore?.load !== 'function' || typeof attemptStore?.reserve !== 'function' ||
+      typeof attemptStore?.finish !== 'function') throw new Error('durable_attempt_store_required');
     this.api = api;
     this.capture = capture;
     this.registeredTargets = registeredTargets;
     this.captureLineConstraints = captureLineConstraints;
     this.createAttemptId = createAttemptId;
+    this.attemptStore = attemptStore;
     this.attempts = new Map();
+    this.targetLocks = new Set();
+    this.attemptsLoaded = false;
+    this.attemptsLoading = null;
+  }
+
+  async loadAttemptHistory() {
+    if (this.attemptsLoaded) return;
+    if (!this.attemptsLoading) {
+      this.attemptsLoading = (async () => {
+        const records = await this.attemptStore.load();
+        if (!Array.isArray(records)) throw new Error('attempt_store_history_invalid');
+        const ids = new Set();
+        for (const record of records) {
+          const journal = validateAttemptJournal({ schema_version: ATTEMPT_JOURNAL_SCHEMA, attempts: [record] });
+          const saved = journal.attempts[0];
+          if (ids.has(saved.attemptId)) throw new Error('attempt_store_history_invalid');
+          ids.add(saved.attemptId);
+          // A verified terminal status can survive a previous run's failed storage readback; its attempt stays consumed.
+          this.attempts.set(saved.attemptId, { attemptId: saved.attemptId, targetKey: saved.targetKey,
+            status: saved.status === 'starting' ? 'outcome_unknown' : saved.status, persisted: true });
+        }
+        this.attemptsLoaded = true;
+      })().catch(error => {
+        this.attemptsLoading = null;
+        throw error;
+      });
+    }
+    await this.attemptsLoading;
   }
 
   getRegistration(targetId) {
@@ -198,9 +288,13 @@ export class NativeEditExecutor {
     return { registration, snapshot, target };
   }
 
-  requireNoUnknownAttempt(targetId) {
-    if ([...this.attempts.values()].some(attempt => attempt.targetId === targetId && attempt.status === 'outcome_unknown')) {
+  requireTargetAvailable(targetKey) {
+    if ([...this.attempts.values()].some(attempt => attempt.targetKey === targetKey && attempt.status === 'outcome_unknown')) {
       throw new Error('outcome_unknown_no_replay');
+    }
+    if (this.targetLocks.has(targetKey) || [...this.attempts.values()].some(attempt =>
+      attempt.targetKey === targetKey && ['preflight', 'starting', 'dispatching'].includes(attempt.status))) {
+      throw new Error('another_edit_in_progress');
     }
   }
 
@@ -290,8 +384,11 @@ export class NativeEditExecutor {
   }
 
   async prepare(targetId, operation) {
-    this.requireNoUnknownAttempt(targetId);
+    await this.loadAttemptHistory();
     const { registration, snapshot, target } = await this.readTarget(targetId);
+    const targetKey = await sha256Hex(stateJson({ project_uuid: registration.project_uuid,
+      pcb_uuid: registration.pcb_uuid }));
+    this.requireTargetAvailable(targetKey);
     const validated = this.validateOperation(operation, snapshot, registration);
     operation = validated.operation;
     let constraints = null;
@@ -318,7 +415,8 @@ export class NativeEditExecutor {
     const confirmationSha256 = await sha256Hex(stateJson({
       targetId, targetSha256: target.target_sha256, baselineSha256, operation: validated.operation, constraints,
     }));
-    const attempt = { status: 'prepared', targetId, registration: JSON.parse(JSON.stringify(registration)), target,
+    const attempt = { status: 'prepared', targetId, targetKey,
+      registration: JSON.parse(JSON.stringify(registration)), target,
       snapshotSha256: target.target_sha256, operation: validated.operation, baseline,
       baselineSha256, constraints, attemptId, confirmationSha256 };
     this.attempts.set(attemptId, attempt);
@@ -327,17 +425,24 @@ export class NativeEditExecutor {
   }
 
   async apply({ targetId, attemptId, confirmed, confirmationSha256 }) {
+    await this.loadAttemptHistory();
     const attempt = this.attempts.get(attemptId);
+    if (attempt?.persisted) throw new Error(attempt.status === 'outcome_unknown' ? 'outcome_unknown_no_replay' : 'attempt_already_consumed');
     if (!attempt || attempt.targetId !== targetId) throw new Error('attempt_not_found_for_target');
     if (attempt.status !== 'prepared') throw new Error(attempt.status === 'outcome_unknown' ? 'outcome_unknown_no_replay' : 'attempt_already_consumed');
     if (confirmed !== true || confirmationSha256 !== attempt.confirmationSha256) throw new Error('authorization_required');
-    this.requireNoUnknownAttempt(targetId);
-    if ([...this.attempts.values()].some(other => other !== attempt && ['preflight', 'dispatching'].includes(other.status))) {
-      throw new Error('another_edit_in_progress');
-    }
+    this.requireTargetAvailable(attempt.targetKey);
+    this.targetLocks.add(attempt.targetKey);
     attempt.status = 'preflight';
+    attempt.reservationAttempted = false;
+    attempt.reservationConfirmed = false;
     let dispatched = false;
     try {
+      attempt.reservationAttempted = true;
+      await this.attemptStore.reserve({ attemptId, targetKey: attempt.targetKey,
+        targetSha256: attempt.snapshotSha256, baselineSha256: attempt.baselineSha256 });
+      attempt.reservationConfirmed = true;
+      attempt.status = 'starting';
       const { snapshot, target } = await this.readTarget(targetId);
       if (target.target_sha256 !== attempt.snapshotSha256 || stateJson(this.getRegistration(targetId)) !== stateJson(attempt.registration)) {
         throw new Error('target_or_registration_changed');
@@ -359,15 +464,15 @@ export class NativeEditExecutor {
         const readback = await this.readComponent(attempt.operation.primitiveId);
         await this.requireNativeTarget(attempt.registration);
         if (!result || typeof result.getState_PrimitiveId !== 'function' || result.getState_PrimitiveId() !== attempt.operation.primitiveId) {
-          return this.finish(attempt, 'failed', 'native_business_result_failed', { before: attempt.baseline, after: readback });
+          return await this.finish(attempt, 'failed', 'native_business_result_failed', { before: attempt.baseline, after: readback });
         }
         const operation = attempt.operation;
         const before = attempt.baseline;
         if (readback.x !== operation.x || readback.y !== operation.y || readback.rotation !== operation.rotation ||
           readback.layer !== before.layer || readback.designator !== before.designator || readback.primitiveLock !== false) {
-          return this.finish(attempt, 'failed', 'postcondition_failed');
+          return await this.finish(attempt, 'failed', 'postcondition_failed');
         }
-        return this.finish(attempt, 'succeeded', null, { before, after: readback });
+        return await this.finish(attempt, 'succeeded', null, { before, after: readback });
       }
 
       const constraints = validateLineConstraints(
@@ -388,11 +493,11 @@ export class NativeEditExecutor {
       if (!created || typeof created.getState_PrimitiveId !== 'function') {
         const afterLines = await this.readLines();
         await this.requireNativeTarget(attempt.registration);
-        return this.finish(attempt, 'failed', 'native_business_result_failed', { afterLines });
+        return await this.finish(attempt, 'failed', 'native_business_result_failed', { afterLines });
       }
       const createdId = apiValue(created, 'getState_PrimitiveId');
       const getResult = await this.api.pcb_PrimitiveLine.get(createdId);
-      if (!getResult) return this.finish(attempt, 'failed', 'postcondition_failed');
+      if (!getResult) return await this.finish(attempt, 'failed', 'postcondition_failed');
       const readback = lineState(getResult);
       const afterLines = await this.readLines();
       await this.requireNativeTarget(attempt.registration);
@@ -400,21 +505,37 @@ export class NativeEditExecutor {
       if (lines.some(line => line.primitiveId === createdId) || readback.primitiveId !== createdId || !listed ||
         stateJson(readback) !== stateJson(listed) || !segmentCoversOperation(readback, operation) ||
         !coveredByLines(afterLines, operation)) {
-        return this.finish(attempt, 'failed', 'postcondition_failed', { lineId: createdId, readback });
+        return await this.finish(attempt, 'failed', 'postcondition_failed', { lineId: createdId, readback });
       }
-      return this.finish(attempt, 'succeeded', null, { lineId: createdId, readback, baselineLineCount: lines.length,
+      return await this.finish(attempt, 'succeeded', null, { lineId: createdId, readback, baselineLineCount: lines.length,
         readbackLineCount: afterLines.length, coverageVerified: true });
     } catch (error) {
-      return this.finish(attempt, dispatched ? 'outcome_unknown' : 'failed',
-        dispatched ? 'outcome_unknown' : error.message || 'preflight_failed');
+      return await this.finish(attempt, dispatched || !attempt.reservationConfirmed ? 'outcome_unknown' : 'failed',
+        dispatched || !attempt.reservationConfirmed ? 'outcome_unknown' : error.message || 'preflight_failed');
+    } finally {
+      this.targetLocks.delete(attempt.targetKey);
     }
   }
 
-  finish(attempt, status, error, postcondition = null) {
-    attempt.status = status;
-    attempt.receipt = { status, attemptId: attempt.attemptId, targetId: attempt.targetId,
+  async finish(attempt, status, error, postcondition = null) {
+    let finalStatus = status;
+    let finalError = error;
+    if (attempt.reservationAttempted) {
+      try {
+        await this.attemptStore.finish(attempt.attemptId, status);
+      } catch {
+        finalStatus = 'outcome_unknown';
+        finalError = 'attempt_store_finish_failed';
+        if (status !== 'outcome_unknown') {
+          try { await this.attemptStore.finish(attempt.attemptId, 'outcome_unknown'); } catch { /* remain locked in memory */ }
+        }
+      }
+    }
+    attempt.status = finalStatus;
+    attempt.receipt = { status: finalStatus, attemptId: attempt.attemptId, targetId: attempt.targetId,
       targetSha256: attempt.snapshotSha256, baselineSha256: attempt.baselineSha256, error, postcondition,
       persistence: { save: 'not_requested', independentReopen: 'not_verified' } };
+    attempt.receipt.error = finalError;
     return { ...attempt.receipt };
   }
 }
