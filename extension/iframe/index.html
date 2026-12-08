@@ -63,6 +63,19 @@
         </div>
       </section>
 
+      <section class="card preview-card" aria-labelledby="preview-heading">
+        <div class="eyebrow">READ-ONLY PCB POSITION PREVIEW</div>
+        <h2 id="preview-heading">PCB 位置与朝向示意</h2>
+        <p id="pcb-preview-status" class="message" role="status">尚未读取 PCB。</p>
+        <div class="preview-canvas">
+          <svg id="pcb-preview" role="group" aria-label="当前 PCB 器件位置示意"></svg>
+        </div>
+        <div id="pcb-preview-details" class="preview-details" aria-live="polite">
+          <p class="empty">选择器件后显示已观测字段。</p>
+        </div>
+        <p class="preview-note">示意只绘制已观测的器件中心和旋转方向；不代表板框、封装、Pad、走线、层信息或准确比例。坐标和角度使用 API 原值。</p>
+      </section>
+
       <section class="card kernel-card" aria-labelledby="kernel-heading">
         <div class="eyebrow">LOCAL COMPUTATION KERNEL</div>
         <h2 id="kernel-heading">本地计算内核</h2>

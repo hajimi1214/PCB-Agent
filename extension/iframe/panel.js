@@ -1,10 +1,16 @@
 import { captureCurrentScope } from './capture.js';
 import { KernelConnection } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
+import { createPcbPreview } from './preview.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
 const inventory = byId('inventory');
+const pcbPreview = createPcbPreview({
+  svg: byId('pcb-preview'),
+  status: byId('pcb-preview-status'),
+  details: byId('pcb-preview-details'),
+});
 let lastSnapshot = null;
 let kernel = null;
 let modelTasks = null;
@@ -274,6 +280,7 @@ function renderSnapshot(snapshot) {
   const scope = docType === 3 ? 'PCB' : docType === 1 ? '当前原理图页' : '当前文档';
   showMessage(`已读取${scope}可观测字段。该统计只覆盖当前焦点文档；未知值不作推断。`, 'good');
   renderInventory(snapshot);
+  pcbPreview.render(snapshot);
 }
 
 const taskStatusText = Object.freeze({
@@ -353,6 +360,7 @@ async function runTaskAction(action) {
 async function readCurrentDocument() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   refreshButton.setAttribute('aria-busy', 'true');
+  pcbPreview.clear('正在重新读取当前文档…');
   showMessage('读取当前 EDA 工程、焦点文档和支持的数据对象…');
   try {
     const api = globalThis.eda;
@@ -366,6 +374,7 @@ async function readCurrentDocument() {
     }
   } catch (error) {
     lastSnapshot = null;
+    pcbPreview.clear('读取失败；当前 PCB 预览已清除。');
     const message = error instanceof Error ? error.message : '读取失败，错误详情未知。';
     showMessage(message, 'bad');
   } finally {

@@ -43,6 +43,7 @@ async function main() {
     'iframe/panel.css',
     'iframe/panel.js',
     'iframe/capture.js',
+    'iframe/preview.js',
     'iframe/ipc.js',
     'iframe/pcb-ir.js',
     'iframe/tasks.js',

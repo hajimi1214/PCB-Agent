@@ -15,7 +15,7 @@ body { margin: 0; min-width: 480px; }
 h1 { margin: 4px 0 0; font-size: 24px; }
 h2 { margin: 4px 0 0; font-size: 16px; }
 .card { border: 1px solid #dfe6eb; border-radius: 9px; background: #fff; box-shadow: 0 2px 7px #10203008; }
-.project-card, .status-card, .inventory-card, .kernel-card, .task-card { padding: 17px 18px; }
+.project-card, .status-card, .inventory-card, .preview-card, .kernel-card, .task-card { padding: 17px 18px; }
 button { border: 0; border-radius: 6px; padding: 9px 14px; background: #146b8c; color: white; font-weight: 650; cursor: pointer; }
 button:hover { background: #0c5876; }
 button[aria-busy="true"] { cursor: wait; opacity: .65; }
@@ -37,8 +37,19 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; font-weight: 600; }
 .pill.bad { color: #9d3030; background: #fae6e4; }
 .message { min-height: 20px; margin: 10px 0 0; color: #52616b; line-height: 1.55; }
 footer { margin: 14px 2px 0; color: #7a8790; font-size: 11px; line-height: 1.5; }
-.inventory-card, .kernel-card, .task-card, .edit-card { margin-top: 12px; }
+.inventory-card, .preview-card, .kernel-card, .task-card, .edit-card { margin-top: 12px; }
 .inventory { margin-top: 14px; }
+.preview-canvas { margin-top: 12px; overflow: hidden; border: 1px solid #e3e9ed; border-radius: 6px; background: #f8fafb; }
+.preview-canvas svg { display: block; width: 100%; min-height: 250px; max-height: 420px; }
+.preview-marker { cursor: pointer; outline: none; }
+.preview-marker:focus .preview-centre, .preview-marker.selected .preview-centre { stroke: #0c5876; stroke-width: 3; }
+.preview-direction { stroke: #146b8c; stroke-width: 2; }
+.preview-arrow { fill: #146b8c; }
+.preview-centre { fill: #fff; stroke: #146b8c; stroke-width: 2; }
+.preview-label { fill: #273844; font-size: 11px; paint-order: stroke; stroke: #f8fafb; stroke-width: 3px; stroke-linejoin: round; }
+.preview-details { min-height: 38px; margin-top: 9px; color: #2f3d47; font-size: 12px; }
+.preview-facts { margin: 4px 0 0; color: #586771; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.preview-note { margin: 8px 0 0; color: #7a8790; font-size: 11px; line-height: 1.5; }
 .component-row { border-top: 1px solid #edf1f4; padding: 12px 0; }
 .component-row h3 { display: inline; margin: 0 10px 0 0; font-size: 13px; }
 .component-row > small { color: #75818a; }

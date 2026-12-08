@@ -1,0 +1,222 @@
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const WIDTH = 640;
+const HEIGHT = 360;
+const MARGIN = 42;
+
+function observedNumber(fact) {
+  return fact?.status === 'observed' && Number.isFinite(fact.value);
+}
+
+function observedText(fact) {
+  return fact?.status === 'observed' && typeof fact.value === 'string' ? fact.value : null;
+}
+
+function targetKey(snapshot) {
+  const project = snapshot?.project;
+  const document = snapshot?.currentDocument;
+  if (project?.status !== 'observed' || document?.status !== 'observed') return null;
+  return `${project.value.uuid}/${document.value.uuid}/${document.value.documentType}`;
+}
+
+/** Keep this preview to finite, observed component centres and rotations. */
+export function collectPcbPositions(snapshot) {
+  if (snapshot?.status !== 'observed' || snapshot.currentDocument?.status !== 'observed') {
+    return { kind: 'unavailable', components: [] };
+  }
+  if (snapshot.currentDocument.value.documentType !== 3) {
+    return { kind: 'not-pcb', components: [] };
+  }
+
+  const rows = Array.isArray(snapshot.details?.components) ? snapshot.details.components : [];
+  const components = [];
+  for (const [sourceIndex, component] of rows.entries()) {
+    if (!observedNumber(component?.x) || !observedNumber(component?.y) || !observedNumber(component?.rotation)) continue;
+    components.push({
+      sourceIndex,
+      row: component,
+      designator: observedText(component.designator),
+      x: component.x.value,
+      y: component.y.value,
+      rotation: component.rotation.value,
+    });
+  }
+
+  if (components.length === 0) return { kind: 'empty', total: rows.length, components };
+
+  const xs = components.map(component => component.x);
+  const ys = components.map(component => component.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  if (!Number.isFinite(spanX) || !Number.isFinite(spanY)) {
+    return { kind: 'empty', total: rows.length, components: [], reason: 'coordinate_range_not_renderable' };
+  }
+
+  const scale = Math.min((WIDTH - 2 * MARGIN) / (spanX || 1), (HEIGHT - 2 * MARGIN) / (spanY || 1));
+  const centreX = minX + spanX / 2;
+  const centreY = minY + spanY / 2;
+  return {
+    kind: 'positions',
+    total: rows.length,
+    skipped: rows.length - components.length,
+    components: components.map(component => ({
+      ...component,
+      screenX: WIDTH / 2 + (component.x - centreX) * scale,
+      screenY: HEIGHT / 2 - (component.y - centreY) * scale,
+    })),
+  };
+}
+
+function factText(fact, suffix = '') {
+  if (fact?.status === 'observed' && (typeof fact.value === 'string' || typeof fact.value === 'number' || typeof fact.value === 'boolean')) {
+    return `${fact.value}${suffix}`;
+  }
+  return `未知${fact?.reason ? `（${fact.reason}）` : ''}`;
+}
+
+function svgElement(documentRef, name, attributes = {}) {
+  const element = documentRef.createElementNS(SVG_NS, name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
+  return element;
+}
+
+export function createPcbPreview({ svg, status, details, documentRef = globalThis.document }) {
+  let model = { kind: 'empty', total: 0, components: [] };
+  let activeTarget = null;
+  let selectedIndex = -1;
+  let markers = [];
+
+  function renderDetails() {
+    details.replaceChildren();
+    const selected = model.components[selectedIndex];
+    if (model.kind !== 'positions' || !selected) {
+      const empty = documentRef.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = '没有可选择的已观测器件位置与朝向。';
+      details.append(empty);
+      return;
+    }
+
+    const heading = documentRef.createElement('strong');
+    heading.textContent = selected.designator || `器件 ${selected.sourceIndex + 1}（位号未知）`;
+    details.append(heading);
+    const facts = documentRef.createElement('p');
+    facts.className = 'preview-facts';
+    facts.textContent = `X ${factText(selected.row.x)} · Y ${factText(selected.row.y)} · 旋转 ${factText(selected.row.rotation, '°')} · 镜像 ${factText(selected.row.mirror)} · 层 ${factText(selected.row.layer)}`;
+    details.append(facts);
+  }
+
+  function select(index) {
+    if (!Number.isInteger(index) || !model.components[index]) return;
+    selectedIndex = index;
+    markers.forEach((marker, markerIndex) => {
+      marker.setAttribute('aria-pressed', String(markerIndex === selectedIndex));
+      marker.setAttribute('class', markerIndex === selectedIndex ? 'preview-marker selected' : 'preview-marker');
+    });
+    renderDetails();
+  }
+
+  function markerIndexFrom(target) {
+    while (target && target !== svg) {
+      const value = target.getAttribute?.('data-preview-index');
+      if (value !== null && value !== undefined) return Number(value);
+      target = target.parentNode;
+    }
+    return -1;
+  }
+
+  svg.addEventListener('click', event => select(markerIndexFrom(event.target)));
+  svg.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const index = markerIndexFrom(event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    select(index);
+  });
+
+  function draw() {
+    svg.replaceChildren();
+    markers = [];
+    if (model.kind !== 'positions') {
+      renderDetails();
+      return;
+    }
+
+    svg.setAttribute('viewBox', `0 0 ${WIDTH} ${HEIGHT}`);
+    svg.setAttribute('aria-label', '可观测器件中心和旋转方向的位置示意');
+    for (const [index, component] of model.components.entries()) {
+      const radians = component.rotation * Math.PI / 180;
+      const dx = Math.cos(radians);
+      const dy = -Math.sin(radians);
+      const tipX = component.screenX + dx * 17;
+      const tipY = component.screenY + dy * 17;
+      const baseX = tipX - dx * 5;
+      const baseY = tipY - dy * 5;
+      const sideX = -dy * 3;
+      const sideY = dx * 3;
+      const label = component.designator || `器件 ${component.sourceIndex + 1}`;
+      const accessibleName = `${label}，X ${component.x}，Y ${component.y}，旋转 ${component.rotation} 度`;
+      const marker = svgElement(documentRef, 'g', {
+        class: 'preview-marker',
+        role: 'button',
+        tabindex: '0',
+        'aria-label': accessibleName,
+        'aria-pressed': 'false',
+        'data-preview-index': index,
+      });
+      const title = svgElement(documentRef, 'title');
+      title.textContent = accessibleName;
+      marker.append(title,
+        svgElement(documentRef, 'line', { x1: component.screenX, y1: component.screenY, x2: tipX, y2: tipY, class: 'preview-direction' }),
+        svgElement(documentRef, 'polygon', {
+          points: `${tipX},${tipY} ${baseX + sideX},${baseY + sideY} ${baseX - sideX},${baseY - sideY}`,
+          class: 'preview-arrow',
+        }),
+        svgElement(documentRef, 'circle', { cx: component.screenX, cy: component.screenY, r: 6, class: 'preview-centre' }),
+        svgElement(documentRef, 'text', { x: component.screenX + 10, y: component.screenY - 9, class: 'preview-label' }));
+      marker.lastChild.textContent = label;
+      svg.append(marker);
+      markers.push(marker);
+    }
+    selectedIndex = model.components.length ? 0 : -1;
+    select(selectedIndex);
+  }
+
+  function clear(message = '尚未读取 PCB。') {
+    model = { kind: 'empty', total: 0, components: [] };
+    activeTarget = null;
+    selectedIndex = -1;
+    markers = [];
+    svg.replaceChildren();
+    status.textContent = message;
+    renderDetails();
+  }
+
+  function render(nextSnapshot) {
+    const nextTarget = targetKey(nextSnapshot);
+    if (nextTarget !== activeTarget) selectedIndex = -1;
+    activeTarget = nextTarget;
+    model = collectPcbPositions(nextSnapshot);
+
+    if (model.kind === 'unavailable') {
+      status.textContent = '当前文档身份不可用；无 PCB 预览。';
+    } else if (model.kind === 'not-pcb') {
+      status.textContent = '当前焦点不是 PCB；无当前 PCB 预览。';
+    } else if (model.kind === 'empty') {
+      status.textContent = model.reason === 'coordinate_range_not_renderable'
+        ? '坐标范围超出可显示数值范围；无预览。'
+        : model.total === 0
+          ? '当前 PCB 没有可供预览的器件位置。'
+          : `当前 PCB 没有可观测的有限器件中心和旋转角度；未绘制 ${model.total} 个器件。`;
+    } else {
+      const skipped = model.skipped ? `；另有 ${model.skipped} 个器件因坐标或角度未知/无效而跳过` : '';
+      status.textContent = `仅显示 ${model.components.length} 个已观测的器件中心与旋转方向${skipped}。`;
+    }
+    draw();
+  }
+
+  return { render, clear };
+}

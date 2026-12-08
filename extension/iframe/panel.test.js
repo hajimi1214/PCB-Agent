@@ -19,9 +19,21 @@ class Element {
   getAttribute(key) { return this.attributes.get(key) ?? null; }
   setAttribute(key, value) { this.attributes.set(key, value); }
   removeAttribute(key) { this.attributes.delete(key); }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
+  get lastChild() { return this.children.at(-1) ?? null; }
+  append(...children) {
+    for (const child of children) {
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...children) { this.children = []; this.append(...children); }
 }
+
+const panelDocument = nodes => ({
+  getElementById: id => nodes.get(id),
+  createElement: () => new Element(),
+  createElementNS: () => new Element(),
+});
 
 let importedPanel;
 let panelNodes;
@@ -99,7 +111,7 @@ test('authentication failure state callback immediately disables the real task c
     },
   };
 
-  globalThis.document = { getElementById: id => nodes.get(id), createElement: () => new Element() };
+  globalThis.document = panelDocument(nodes);
   globalThis.eda = api;
   try {
     const panel = await import('./panel.js');
@@ -133,7 +145,7 @@ test('panel keeps read-only capture available and disables task submission witho
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
-  globalThis.document = { getElementById: id => nodes.get(id), createElement: () => new Element() };
+  globalThis.document = panelDocument(nodes);
   globalThis.eda = {
     dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
     dmt_SelectControl: { async getCurrentDocumentInfo() { return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' }; } },
@@ -161,7 +173,7 @@ test('panel surfaces task history read errors and disables task submission', asy
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
-  globalThis.document = { getElementById: id => nodes.get(id), createElement: () => new Element() };
+  globalThis.document = panelDocument(nodes);
   globalThis.eda = {
     dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
     dmt_SelectControl: { async getCurrentDocumentInfo() { return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' }; } },
@@ -193,6 +205,7 @@ test('panel exposes read-only capture and disables native writes without host at
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
   let writeCount = 0;
+  let focusedDocumentType = 3;
   const component = {
     getState_PrimitiveId: () => 'component-1',
     getState_Designator: () => 'U1',
@@ -208,11 +221,14 @@ test('panel exposes read-only capture and disables native writes without host at
   };
   const api = {
     dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
-    dmt_SelectControl: { async getCurrentDocumentInfo() { return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' }; } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() {
+      return { uuid: focusedDocumentType === 3 ? 'panel-pcb' : 'panel-page', documentType: focusedDocumentType, parentProjectUuid: 'panel-project' };
+    } },
     dmt_Board: { async getAllBoardsInfo() {
       return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
-        schematic: { uuid: 'panel-schematic', page: [] }, pcb: { uuid: 'panel-pcb' } }];
+        schematic: { uuid: 'panel-schematic', page: [{ uuid: 'panel-page' }] }, pcb: { uuid: 'panel-pcb' } }];
     } },
+    sch_PrimitiveComponent: { async getAll() { return []; } },
     pcb_PrimitiveComponent: {
       async getAll() { return [component]; },
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
@@ -224,11 +240,13 @@ test('panel exposes read-only capture and disables native writes without host at
       async setExtensionUserConfig() { throw new Error('write_must_not_run'); },
     },
   };
-  globalThis.document = { getElementById: id => nodes.get(id), createElement: () => new Element() };
+  globalThis.document = panelDocument(nodes);
   globalThis.eda = api;
   try {
     await import('./panel.js?readonly-panel');
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    assert.equal(nodes.get('pcb-preview').children.length, 1);
+    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     assert.match(html, /id="edit-state"[^>]*>已禁用</);
     assert.match(html, /官方 API 未提供可验证的宿主 session 与工程路径绑定/);
     assert.ok(nodes.has('edit-message'));
@@ -240,6 +258,14 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.has('edit-apply'), false);
     assert.doesNotMatch(html, /native-copy\.get/);
     assert.equal(writeCount, 0);
+
+    focusedDocumentType = 1;
+    await nodes.get('refresh').click();
+    assert.match(nodes.get('pcb-preview-status').textContent, /当前焦点不是 PCB/);
+    assert.equal(nodes.get('pcb-preview').children.length, 0);
+    const clearedDetails = nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' ');
+    assert.match(clearedDetails, /没有可选择/);
+    assert.doesNotMatch(clearedDetails, /U1/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
@@ -250,7 +276,7 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
-  globalThis.document = { getElementById: id => panelNodes.get(id), createElement: () => new Element() };
+  globalThis.document = panelDocument(panelNodes);
   globalThis.eda = undefined;
   try {
     const observed = value => ({ status: 'observed', value });
