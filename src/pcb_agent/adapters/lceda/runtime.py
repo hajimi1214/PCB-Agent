@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import threading
 from uuid import uuid4
@@ -245,89 +246,6 @@ class FixedRuntime:
         if not self._session_matches_index(row, registration["index"]):
             raise CliError("native_copy_session_path_changed")
         self.invoke("inspect_project", session, {"expected_project_uuid": project})
-
-    def native_edit_target(self, registration_reference: dict, *, host_session_id: str, native_index: str,
-                           target: dict, component_region: dict):
-        """Read an existing copy registration for the exact live plugin host.
-
-        This does not claim ownership or grant CLI writes to a user window.
-        The plugin remains the dispatcher after its own target preflight.
-        """
-        if not isinstance(host_session_id, str) or not SESSION.fullmatch(host_session_id):
-            raise CliError("native_edit_host_session_required")
-        registration, _root, index, project = self._read_registered_copy(registration_reference)
-        if not isinstance(native_index, str) or not self._same_resolved_path(native_index, index):
-            raise CliError("native_edit_host_index_mismatch")
-        documents = target.get("documents") if isinstance(target, dict) else None
-        if (target.get("adapter_id") != "lceda" or target.get("project", {}).get("native_id") != project or
-                not isinstance(documents, list) or len(documents) != 1 or documents[0].get("kind") != "pcb"):
-            raise CliError("native_edit_target_mismatch")
-        pcb = documents[0].get("native_id")
-        if not isinstance(pcb, str) or not IDENTITY.fullmatch(pcb):
-            raise CliError("native_edit_target_mismatch")
-        if registration["import_business_result"].get("ok") is not True:
-            raise CliError("native_edit_import_not_confirmed")
-        if (not isinstance(component_region, dict) or
-                set(component_region) != {"shape", "minX", "minY", "maxX", "maxY"} or
-                component_region["shape"] != "axis_aligned_rectangle"):
-            raise CliError("native_edit_component_region_required")
-        region = {"shape": "axis_aligned_rectangle"}
-        dimensions = {}
-        try:
-            for key in ("minX", "minY", "maxX", "maxY"):
-                value = component_region[key]
-                if isinstance(value, bool) or not isinstance(value, (str, int, float)):
-                    raise ValueError
-                decimal = Decimal(str(value))
-                if not decimal.is_finite() or abs(decimal) > 1_000_000:
-                    raise ValueError
-                dimensions[key] = decimal
-                region[key] = format(decimal, "f")
-            if dimensions["minX"] >= dimensions["maxX"] or dimensions["minY"] >= dimensions["maxY"]:
-                raise ValueError
-        except (InvalidOperation, ValueError, TypeError):
-            raise CliError("native_edit_component_region_invalid") from None
-
-        def require_host_index():
-            owned = self._require_owned_session(host_session_id)
-            if not self._session_matches_index(owned, index):
-                raise CliError("native_edit_host_session_index_mismatch")
-            rows = self.sessions()
-            live = [row for row in rows if row.get("status") != "closed" and row.get("closed") is not True]
-            host = [row for row in live if row.get("sessionId") == host_session_id]
-            if (len(host) != 1 or host[0].get("origin") != "cli" or
-                    host[0].get("headless") is not self.headless_sessions or
-                    not self._session_matches_index(host[0], index)):
-                raise CliError("native_edit_host_session_index_mismatch")
-            if any(row.get("sessionId") != host_session_id and self._session_matches_index(row, index) for row in live):
-                raise CliError("native_edit_copy_open_in_multiple_sessions")
-
-        require_host_index()
-        observed = self.invoke("inspect_project", host_session_id, {
-            "expected_project_uuid": project, "expected_document_uuid": pcb})
-        current = observed.get("current_document") if isinstance(observed, dict) else None
-        boards = observed.get("boards") if isinstance(observed, dict) else None
-        if (not isinstance(observed, dict) or observed.get("ok") is not True or
-                observed.get("read_only") is not True or observed.get("status") != "observed" or
-                observed.get("project", {}).get("uuid") != project or not isinstance(current, dict) or
-                current.get("uuid") != pcb or current.get("project_uuid") != project or
-                current.get("document_type") != 3 or not isinstance(boards, list)):
-            raise CliError("native_edit_target_mismatch")
-        matching = [board for board in boards if board.get("project_uuid") == project and
-                    isinstance(board.get("pcb"), dict) and board["pcb"].get("uuid") == pcb and
-                    isinstance(board.get("schematic"), dict) and
-                    f'{project}/{board["schematic"].get("uuid")}/{pcb}' == target.get("board", {}).get("native_id")]
-        if len(matching) != 1:
-            raise CliError("native_edit_target_mismatch")
-        require_host_index()
-        self._read_registered_copy(registration_reference)
-        return {
-            "schema_version": "pcb-agent-native-copy/1", "verified": True,
-            "session_id": host_session_id, "native_index": native_index,
-            "project_uuid": project, "document_uuid": pcb, "pcb_uuid": pcb,
-            "board_identity": target["board"]["native_id"], "target_sha256": target["target_sha256"],
-            "component_region": region, "component_region_source": "user_configuration",
-        }
 
     @staticmethod
     def _same_resolved_path(left: str | Path, right: str | Path):
@@ -625,6 +543,120 @@ class FixedRuntime:
         self.ownership_receipts[session] = reference
         self.owned_sessions.add(session)
         return session
+
+    def create_visible_native_copy(self, source_index: str | Path):
+        """Copy one selected native project under local/g1 and register its visible CLI session."""
+        if self.headless_sessions or not self.native_root.is_relative_to(self.workspace / "local/g1"):
+            raise CliError("visible_session_requires_g1_copy")
+        try:
+            source_index = Path(source_index).absolute()
+            _not_linked(source_index)
+            source_index = source_index.resolve(strict=True)
+            source_root = source_index.parent
+            _not_linked(source_root)
+            if source_index.suffix.casefold() != ".eprj3" or not source_index.is_file():
+                raise CliError("native_copy_source_index_invalid")
+            if self.native_root.exists() or source_root == self.native_root or source_root.is_relative_to(self.native_root):
+                raise CliError("native_copy_target_not_fresh")
+            source_manifest = self._external_manifest(source_root)
+            index_relative = source_index.relative_to(source_root).as_posix()
+            if (index_relative not in {row["path"] for row in source_manifest} or
+                    sum(row["path"].casefold().endswith(".eprj3") for row in source_manifest) != 1):
+                raise CliError("native_copy_source_index_invalid")
+        except (OSError, ValueError, RecursionError):
+            raise CliError("native_copy_source_invalid") from None
+
+        before = self.sessions()
+        if any(self._session_matches_index(row, source_index) for row in before
+               if row.get("status") != "closed" and row.get("closed") is not True):
+            raise CliError("native_copy_source_open_in_session")
+        copy_id = uuid4().hex
+        copy_attempt = self.persist(copy_id + ".native-copy.attempt.json", {
+            "schema_version": "pcb-agent-native-copy-attempt/1", "source_index": str(source_index),
+            "destination": str(self.native_root), "source_files": source_manifest,
+            "overwrite": False, "started_at": _now()})
+        try:
+            shutil.copytree(source_root, self.native_root, copy_function=shutil.copy2)
+            copied_manifest = self._native_manifest(self.native_root)
+            source_after = self._external_manifest(source_root)
+            indices = list(self.native_root.rglob("*.eprj3"))
+            copied_index = self.native_root / index_relative
+            if source_after != source_manifest or copied_manifest != source_manifest or len(indices) != 1 or indices[0] != copied_index:
+                raise CliError("native_copy_clone_mismatch")
+        except Exception as exc:
+            self.persist(copy_id + ".native-copy.failure.json", {
+                "schema_version": "pcb-agent-native-copy-failure/1", "attempt": copy_attempt,
+                "error_code": exc.code if isinstance(exc, CliError) else "native_copy_clone_failed",
+                "finished_at": _now()})
+            if isinstance(exc, CliError):
+                raise
+            raise CliError("native_copy_clone_failed") from None
+        clone_receipt = self.persist(copy_id + ".native-copy.result.json", {
+            "schema_version": "pcb-agent-native-copy-result/1", "attempt": copy_attempt,
+            "source_files": source_manifest, "copied_files": copied_manifest,
+            "source_unchanged": True, "finished_at": _now()})
+
+        known_sessions = {row.get("sessionId") for row in before}
+        envelope = self._execute(["open", "--path", str(copied_index)], "open_registered_native_copy",
+                                 evidence={"source_index": str(source_index), "copied_index": str(copied_index),
+                                           "source_files": source_manifest, "clone_receipt": clone_receipt})
+        value = envelope["value"]
+        session = value.get("sessionId") if isinstance(value, dict) else None
+        if not isinstance(session, str) or not SESSION.fullmatch(session) or session in known_sessions:
+            raise CliError("fresh_session_identity_not_confirmed")
+        rows = [row for row in self.sessions() if row.get("sessionId") == session]
+        if (len(rows) != 1 or rows[0].get("origin") != "cli" or rows[0].get("headless") is not False or
+                rows[0].get("status") == "closed" or rows[0].get("closed") is True or
+                not self._session_matches_index(rows[0], copied_index)):
+            raise CliError("native_reopen_session_path_not_confirmed")
+        ownership = self.persist(uuid4().hex + ".session-ownership.json", {
+            "schema_version": "pcb-agent-session-ownership/1", "session_id": session,
+            "origin": "cli", "headless": False, "opened_blank": False,
+            "index": str(copied_index), "claimed_at": _now(),
+            **({"creation_receipts": self._last_dispatch_receipts} if self._last_dispatch_receipts else {})})
+        self.ownership_receipts[session] = ownership
+        self.owned_sessions.add(session)
+        first_observation = self.invoke("inspect_project", session, {})
+        project = first_observation.get("project") if isinstance(first_observation, dict) else None
+        if (not isinstance(first_observation, dict) or first_observation.get("ok") is not True or
+                first_observation.get("read_only") is not True or first_observation.get("status") != "observed" or
+                not isinstance(project, dict) or not isinstance(project.get("uuid"), str) or
+                not IDENTITY.fullmatch(project["uuid"])):
+            raise CliError("native_copy_project_identity_not_confirmed")
+        self._wait_for_project(session, project["uuid"])
+        observed = self.invoke("inspect_project", session, {})
+        project = observed.get("project") if isinstance(observed, dict) else None
+        current = observed.get("current_document") if isinstance(observed, dict) else None
+        boards = observed.get("boards") if isinstance(observed, dict) else None
+        if (not isinstance(observed, dict) or observed.get("ok") is not True or
+                observed.get("read_only") is not True or observed.get("status") != "observed" or
+                not isinstance(project, dict) or not isinstance(project.get("uuid"), str) or
+                not IDENTITY.fullmatch(project["uuid"]) or not isinstance(boards, list)):
+            raise CliError("native_copy_project_identity_not_confirmed")
+        if current is not None and (not isinstance(current, dict) or
+                                    current.get("project_uuid") != project["uuid"]):
+            raise CliError("native_copy_project_identity_not_confirmed")
+        source_sha256 = hashlib.sha256(_encoded({"files": source_manifest})).hexdigest()
+        import_result = {"ok": True, "project_uuid": project["uuid"], "project_directory": str(self.native_root),
+                         "source_sha256": source_sha256, "source_kind": "native_project_copy",
+                         "local_only": True, "cloud_upload": False, "clone_receipt": clone_receipt}
+        self._register_import(import_result, session, source_sha256, self.native_root)
+        return {"session_id": session, "native_root": str(self.native_root), "native_index": str(copied_index),
+                "project_uuid": project["uuid"], "registration_receipt": self.native_copies[project["uuid"]][
+                    "registration_receipt"], "observed_project": observed}
+
+    @staticmethod
+    def _external_manifest(directory: Path):
+        rows = []
+        for path in sorted(directory.rglob("*")):
+            _not_linked(path)
+            if path.is_file():
+                raw = path.read_bytes()
+                rows.append({"path": path.relative_to(directory).as_posix(), "size": len(raw),
+                             "sha256": hashlib.sha256(raw).hexdigest()})
+        if not rows:
+            raise CliError("native_copy_source_empty")
+        return rows
 
     def _read_registered_copy(self, registration_reference: dict):
         try:

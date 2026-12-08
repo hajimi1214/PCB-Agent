@@ -661,46 +661,62 @@ class RuntimeContractTests(unittest.TestCase):
             receipt = _read_reference(client.ownership_receipts[SYNTHETIC_SESSION])
             self.assertIs(receipt["headless"], False)
 
-    def test_native_edit_target_verifies_only_the_owned_g1_visible_session_and_pcb(self):
+    def test_visible_copy_clones_selected_native_directory_and_registers_the_opened_path(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            native_root = root / "local" / "g1" / "native-project"
+            source = root / "source-project"
+            source.mkdir()
+            index = source / "native.eprj3"
+            index.write_bytes(b"native project index")
+            (source / "pcb").mkdir()
+            (source / "pcb" / "board.epcb2").write_bytes(b"native board document")
+            native_root = root / "local" / "g1" / "native-copy-test"
             with patch(RUNTIME + ".Path.cwd", return_value=root):
                 client = FixedRuntime("synthetic-cli.exe", root / "local" / "g1-runtime",
                                       native_root=native_root, headless_sessions=False)
             session = SYNTHETIC_SESSION
-            native_root.mkdir(parents=True)
-            index = native_root / "native.eprj3"
-            index.write_bytes(b"synthetic G1 native index")
-            ownership = client.persist("visible.ownership.json", {
-                "schema_version": "pcb-agent-session-ownership/1", "session_id": session,
-                "origin": "cli", "headless": False, "opened_blank": False, "index": str(index)})
-            client.owned_sessions.add(session)
-            client.ownership_receipts[session] = ownership
-            client._register_import({"ok": True, "project_uuid": PROJECT}, session, "c" * 64, native_root)
-            registration = client.native_copies[PROJECT]
-            target = {"adapter_id": "lceda", "project": {"native_id": PROJECT},
-                      "board": {"native_id": f"{PROJECT}/{PCB}/{PCB}"},
-                      "documents": [{"kind": "pcb", "native_id": PCB}], "target_sha256": "d" * 64}
-            observed = {"ok": True, "read_only": True, "status": "observed",
-                        "project": {"uuid": PROJECT},
-                        "current_document": {"uuid": PCB, "project_uuid": PROJECT, "document_type": 3},
-                        "boards": [{"project_uuid": PROJECT, "pcb": {"uuid": PCB},
-                                    "schematic": {"uuid": PCB}}]}
             row = {"sessionId": session, "origin": "cli", "headless": False,
+                   "status": "ready", "path": str(native_root / "native.eprj3")}
+            observed = {"ok": True, "read_only": True, "status": "observed",
+                        "project": {"uuid": PROJECT}, "current_document": None,
+                        "boards": [{"project_uuid": PROJECT, "pcb": {"uuid": PCB},
+                                    "schematic": {"uuid": "c" * 16}}]}
+            def invoke(name, _session, _arguments):
+                return ({"ok": True, "read_only": True, "status": "ready", "project_uuid": PROJECT,
+                         "wait_timeout_ms": 30000, "project_ready_returned": True}
+                        if name == "wait_project_ready" else observed)
+
+            with patch.object(client, "sessions", side_effect=[[], [row]]), \
+                    patch.object(client, "_execute", return_value={"ok": True, "value": {
+                        "sessionId": session}}) as execute, patch.object(client, "invoke", side_effect=invoke):
+                result = client.create_visible_native_copy(index)
+            copied_index = native_root / "native.eprj3"
+            self.assertEqual(result["session_id"], session)
+            self.assertEqual(Path(result["native_index"]), copied_index)
+            self.assertEqual(copied_index.read_bytes(), index.read_bytes())
+            self.assertEqual((native_root / "pcb" / "board.epcb2").read_bytes(), b"native board document")
+            self.assertEqual(client.native_copies[PROJECT]["session_id"], session)
+            self.assertIn("--path", execute.call_args.args[0])
+            self.assertNotIn("--headless", execute.call_args.args[0])
+
+    def test_visible_copy_refuses_a_source_project_open_in_an_existing_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / "source-project"
+            source.mkdir()
+            index = source / "native.eprj3"
+            index.write_bytes(b"native project index")
+            with patch(RUNTIME + ".Path.cwd", return_value=root):
+                client = FixedRuntime("synthetic-cli.exe", root / "local" / "g1-runtime",
+                                      native_root=root / "local" / "g1" / "native-copy-test",
+                                      headless_sessions=False)
+            row = {"sessionId": "other-session-0001", "origin": "user", "headless": False,
                    "status": "ready", "path": str(index)}
-            with patch.object(client, "sessions", return_value=[row]), \
-                    patch.object(client, "invoke", return_value=observed) as invoke:
-                verified = client.native_edit_target(
-                    registration["registration_receipt"], host_session_id=session, native_index=str(index),
-                    target=target, component_region={"shape": "axis_aligned_rectangle", "minX": "0",
-                                                    "minY": 0, "maxX": "100", "maxY": 100})
-            self.assertIs(verified["verified"], True)
-            self.assertEqual(verified["target_sha256"], target["target_sha256"])
-            self.assertEqual(verified["component_region"]["maxX"], "100")
-            invoke.assert_called_once_with("inspect_project", session,
-                                           {"expected_project_uuid": PROJECT,
-                                            "expected_document_uuid": PCB})
+            with patch.object(client, "sessions", return_value=[row]), patch.object(client, "_execute") as execute:
+                self.assert_code("native_copy_source_open_in_session",
+                                 lambda: client.create_visible_native_copy(index))
+                execute.assert_not_called()
+            self.assertFalse(client.native_root.exists())
 
     def test_registered_write_requires_inventory_to_report_exact_native_index(self):
         for path_kind in ("absent", "different", "relative", "directory", "legacy_field", "null"):

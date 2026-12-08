@@ -5,9 +5,9 @@ const CONNECT_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 function uuid() {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  if (typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID();
   const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
+  globalThis.crypto.getRandomValues(bytes);
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
@@ -20,7 +20,7 @@ export function createTaskId() {
 
 function nonce() {
   const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
+  globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
 }
 
@@ -152,7 +152,7 @@ async function importHmacKey(rawBytes) {
   if (!globalThis.crypto?.subtle || typeof globalThis.crypto.getRandomValues !== 'function') {
     throw new Error('当前 EDA 扩展运行时不提供 Web Crypto，安全握手无法继续。');
   }
-  const key = await crypto.subtle.importKey(
+  const key = await globalThis.crypto.subtle.importKey(
     'raw',
     rawBytes,
     { name: 'HMAC', hash: 'SHA-256' },
@@ -163,7 +163,7 @@ async function importHmacKey(rawBytes) {
 }
 
 async function hmacSha256(key, messageBytes) {
-  return new Uint8Array(await crypto.subtle.sign('HMAC', key, messageBytes));
+  return new Uint8Array(await globalThis.crypto.subtle.sign('HMAC', key, messageBytes));
 }
 
 export async function hmacSha256Hex(rawKey, message) {
@@ -201,7 +201,7 @@ export async function responseAuthMac(sessionKey, envelope) {
 
 export async function sha256Hex(value) {
   const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
-  return encodeHex(await crypto.subtle.digest('SHA-256', bytes));
+  return encodeHex(await globalThis.crypto.subtle.digest('SHA-256', bytes));
 }
 
 function stableHashValue(value, seen = new WeakSet()) {
@@ -418,7 +418,7 @@ export class KernelConnection {
         core_version: identity.coreVersion,
         client_nonce: clientNonce,
         protocol_versions: [PROTOCOL],
-        capabilities: ['session.hello', 'session.prove', 'health.get', 'native-copy.get'],
+        capabilities: ['session.hello', 'session.prove', 'health.get'],
       });
       const challenge = hello.result;
       if (hello.status !== 'challenge' || challenge.protocol !== PROTOCOL ||
@@ -476,41 +476,6 @@ export class KernelConnection {
       throw new Error('内核没有接受该任务。');
     }
     return { taskId, status: response.result.status, requestSha256: response.result.request_sha256 };
-  }
-
-  async getNativeEditTarget(snapshot, { hostSessionId, nativeIndex }) {
-    if (!this.connected || !this.sessionKey) throw new Error('请先连接并认证本地计算内核。');
-    if (typeof hostSessionId !== 'string' || !hostSessionId ||
-      typeof nativeIndex !== 'string' || !nativeIndex) throw new Error('隔离副本会话和本地索引路径均为必填项。');
-    const target = await targetForSnapshot(snapshot);
-    if (target.documents.length !== 1 || target.documents[0].kind !== 'pcb') {
-      throw new Error('仅能核验当前 PCB 文档的已登记副本。');
-    }
-    const response = await this.sendRequest('native-copy.get', {
-      host_session_id: hostSessionId,
-      native_index: nativeIndex,
-    }, REQUEST_TIMEOUT_MS, { target });
-    const registration = response.result;
-    if (response.status !== 'succeeded' || registration?.schema_version !== 'pcb-agent-native-copy/1' ||
-      registration.verified !== true || registration.session_id !== hostSessionId ||
-      registration.native_index !== nativeIndex || registration.project_uuid !== target.project.native_id ||
-      registration.document_uuid !== target.documents[0].native_id || registration.pcb_uuid !== target.documents[0].native_id ||
-      registration.board_identity !== target.board.native_id || registration.target_sha256 !== target.target_sha256 ||
-      registration.component_region_source !== 'user_configuration') {
-      throw new Error('内核返回的副本登记与当前 PCB 目标不匹配。');
-    }
-    const region = registration.component_region;
-    if (!region || region.shape !== 'axis_aligned_rectangle' ||
-      !['minX', 'minY', 'maxX', 'maxY'].every(key => typeof region[key] === 'string' &&
-        /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(region[key]))) {
-      throw new Error('内核返回的器件编辑区域无效。');
-    }
-    const dimensions = Object.fromEntries(['minX', 'minY', 'maxX', 'maxY'].map(key => [key, Number(region[key])]));
-    if (Object.values(dimensions).some(value => !Number.isFinite(value) || Math.abs(value) > 1_000_000) ||
-      dimensions.minX >= dimensions.maxX || dimensions.minY >= dimensions.maxY) {
-      throw new Error('内核返回的器件编辑区域无效。');
-    }
-    return { ...registration, component_region: { shape: region.shape, ...dimensions } };
   }
 
   async getTaskStatus(taskId, target, afterSequence = 0) {

@@ -92,54 +92,9 @@
 
       <section class="card edit-card" aria-labelledby="edit-heading">
         <div class="eyebrow">NATIVE EDA EDITS</div>
-        <h2 id="edit-heading">隔离工程编辑</h2>
-        <div class="status-row"><span>编辑状态</span><span id="edit-state" class="pill neutral">尚未读取 PCB</span></div>
-        <p id="edit-message" class="message" role="status">先读取当前 PCB。这里只列出当前捕获中唯一且位置字段已观测的器件、已观测网络；操作仍须通过 NativeEditExecutor。</p>
-        <div class="edit-form">
-          <label for="edit-host-session">隔离副本 EDA 会话 ID</label>
-          <input id="edit-host-session" type="text" autocomplete="off" spellcheck="false">
-          <label for="edit-native-index">本地 .eprj3 索引绝对路径</label>
-          <input id="edit-native-index" type="text" autocomplete="off" spellcheck="false">
-          <label for="edit-operation">允许的操作</label>
-          <select id="edit-operation">
-            <option value="component.pose">修改器件位置和角度</option>
-            <option value="copper.line.create" disabled>创建既有网络走线（等待板框和布线约束）</option>
-          </select>
-          <fieldset id="edit-pose-fields" class="edit-fields">
-            <legend>器件位置</legend>
-            <label for="edit-component">当前 PCB 中的已观测器件</label>
-            <select id="edit-component"></select>
-            <label for="edit-x">X 坐标（EDA 原生单位）</label>
-            <input id="edit-x" type="number" step="any" autocomplete="off">
-            <label for="edit-y">Y 坐标（EDA 原生单位）</label>
-            <input id="edit-y" type="number" step="any" autocomplete="off">
-            <label for="edit-rotation">角度（度）</label>
-            <input id="edit-rotation" type="number" step="any" min="0" max="359.999999" autocomplete="off">
-          </fieldset>
-          <fieldset id="edit-line-fields" class="edit-fields" hidden>
-            <legend>既有网络走线</legend>
-            <label for="edit-net">当前 PCB 中唯一观测的网络</label>
-            <select id="edit-net"></select>
-            <label for="edit-layer">铜层 ID</label>
-            <input id="edit-layer" type="number" step="1" min="0" max="100" autocomplete="off">
-            <label for="edit-line-start-x">起点 X（EDA 原生单位）</label>
-            <input id="edit-line-start-x" type="number" step="any" autocomplete="off">
-            <label for="edit-line-start-y">起点 Y（EDA 原生单位）</label>
-            <input id="edit-line-start-y" type="number" step="any" autocomplete="off">
-            <label for="edit-line-end-x">终点 X（EDA 原生单位）</label>
-            <input id="edit-line-end-x" type="number" step="any" autocomplete="off">
-            <label for="edit-line-end-y">终点 Y（EDA 原生单位）</label>
-            <input id="edit-line-end-y" type="number" step="any" autocomplete="off">
-            <label for="edit-line-width">线宽（EDA 原生单位）</label>
-            <input id="edit-line-width" type="number" step="any" min="0" autocomplete="off">
-          </fieldset>
-        </div>
-        <div class="edit-actions">
-          <button id="edit-check" type="button" class="secondary" disabled>检查安全前置条件</button>
-          <label class="edit-confirm"><input id="edit-confirm" type="checkbox" disabled>确认执行已预览的这一次操作</label>
-          <button id="edit-apply" type="button" disabled>执行这一次操作</button>
-        </div>
-        <pre id="edit-result" class="task-result" aria-live="polite">尚未准备操作。</pre>
+        <h2 id="edit-heading">原生写入暂不可用</h2>
+        <div class="status-row"><span>编辑状态</span><span id="edit-state" class="pill neutral">已禁用</span></div>
+        <p id="edit-message" class="message" role="status">当前官方 API 未提供可验证的宿主 session 与工程路径绑定；手填值或 CLI session inventory 不能证明此 IFrame 对应的原生工程。因此本面板仅开放只读捕获、库存展示和 PCB-IR model.validate，原生写入保持关闭。</p>
       </section>
       <footer>目标摘要绑定本次插件 API 捕获，不是工程原生文件 SHA；原始文件摘要保持 unknown。Pin→Pad、坐标/层规则、铜几何连通、DRC 和制造结果不由本任务推断。</footer>
     </main>

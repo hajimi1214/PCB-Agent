@@ -127,50 +127,6 @@ test('the extension task allowlist exposes only target-bound PCB-IR validation',
   }
 });
 
-test('native edit binding uses authenticated target-scoped IPC and converts configured decimal bounds', async () => {
-  const proofMessage = authVectors.challenge_fields.join('\0');
-  const sessionKey = await deriveSessionKey(authVectors.pairing_token, proofMessage, authVectors.proof_hex);
-  const target = await targetForSnapshot(captureSnapshot('pcb'));
-  const result = {
-    schema_version: 'pcb-agent-native-copy/1', verified: true, session_id: 'synthetic-session',
-    native_index: 'C:/local/g1/native-project/native.eprj3', project_uuid: target.project.native_id,
-    document_uuid: target.documents[0].native_id, pcb_uuid: target.documents[0].native_id,
-    board_identity: target.board.native_id, target_sha256: target.target_sha256,
-    component_region: { shape: 'axis_aligned_rectangle', minX: '0', minY: '1.25', maxX: '100', maxY: '200' },
-    component_region_source: 'user_configuration',
-  };
-  let request;
-  let client;
-  const api = { sys_WebSocket: {
-    close() {},
-    send(_id, raw) {
-      request = JSON.parse(raw);
-      const response = {
-        protocol: 'pcb-agent-ipc/1', kind: 'response',
-        message_id: '00000000-0000-0000-0000-000000000091',
-        in_reply_to: request.message_id, task_id: null, status: 'succeeded', result, auth_mac: null,
-      };
-      void responseAuthMac(client.sessionKey, response).then(authMac => {
-        response.auth_mac = authMac;
-        client.receiveMessage({ data: JSON.stringify(response) });
-      });
-    },
-  } };
-  client = new KernelConnection(api);
-  client.connected = true;
-  client.sessionKey = sessionKey;
-  const registration = await client.getNativeEditTarget(captureSnapshot('pcb'), {
-    hostSessionId: 'synthetic-session', nativeIndex: result.native_index,
-  });
-  assert.equal(request.operation, 'native-copy.get');
-  assert.equal(request.task_id, null);
-  assert.equal(request.target.target_sha256, target.target_sha256);
-  assert.deepEqual(request.payload, { host_session_id: 'synthetic-session', native_index: result.native_index });
-  assert.deepEqual(registration.component_region, {
-    shape: 'axis_aligned_rectangle', minX: 0, minY: 1.25, maxX: 100, maxY: 200,
-  });
-});
-
 test('canonical JSON sorts non-BMP keys by ECMAScript UTF-16 code units', async () => {
   const supplementary = String.fromCodePoint(0x10000);
   const privateUse = String.fromCodePoint(0xe000);

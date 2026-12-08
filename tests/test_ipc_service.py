@@ -191,45 +191,15 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["result"]["result"], {"echo": data})
         self.assertGreaterEqual(response["result"]["last_sequence"], 3)
 
-    async def test_native_copy_get_is_authenticated_target_bound_and_only_available_with_provider(self) -> None:
-        unavailable_client = await self.open()
-        await self.authenticate(unavailable_client)
-        unavailable = await self.send(unavailable_client, envelope(
+    async def test_native_copy_registration_rpc_is_not_exposed(self) -> None:
+        client = await self.open()
+        authenticated = await self.authenticate(client)
+        capabilities = authenticated["result"]["capabilities"]
+        self.assertNotIn("native-copy.get", capabilities)
+        response = await self.send(client, envelope(
             "native-copy.get", task_id=None, target=self.target,
-            payload={"host_session_id": "synthetic-session", "native_index": "C:/local/g1/project.eprj3"}))
-        self.assertEqual(unavailable["error"]["code"], "capability_unavailable")
-
-        received = []
-        result = {"schema_version": "pcb-agent-native-copy/1", "verified": True,
-                  "session_id": "synthetic-session", "project_uuid": "opaque-project",
-                  "document_uuid": "opaque-pcb", "pcb_uuid": "opaque-pcb",
-                  "board_identity": "opaque-board", "target_sha256": self.target["target_sha256"],
-                  "component_region": {"shape": "axis_aligned_rectangle", "minX": "0", "minY": "0",
-                                       "maxX": "10", "maxY": "10"},
-                  "component_region_source": "user_configuration"}
-
-        def provide(target, request_payload):
-            received.append((target, request_payload))
-            return result
-
-        server = KernelServer(self.registry, allowed_origins=[ORIGIN], port=0, pairing_token=TOKEN,
-                              native_copy_provider=provide)
-        async with server:
-            async with connect(f"ws://127.0.0.1:{server.bound_port}/", origin=ORIGIN,
-                               compression=None) as client:
-                authenticated = await self.authenticate(client)
-                self.assertIn("native-copy.get", authenticated["result"]["capabilities"])
-                response = await self.send(client, envelope(
-                    "native-copy.get", task_id=None, target=self.target,
-                    payload={"host_session_id": "synthetic-session", "native_index": "C:/local/g1/project.eprj3"}))
-                self.assertEqual(response["status"], "succeeded")
-                self.assertEqual(response["result"], result)
-                self.assertEqual(received, [(self.target, {"host_session_id": "synthetic-session",
-                                                           "native_index": "C:/local/g1/project.eprj3"})])
-                malformed = await self.send(client, envelope(
-                    "native-copy.get", task_id=None, target=self.target, payload={"verified": True}))
-                self.assertEqual(malformed["error"]["code"], "invalid_request")
-                self.assertEqual(len(received), 1)
+            payload={"host_session_id": "typed-by-user", "native_index": "C:/not-an-attestation.eprj3"}))
+        self.assertEqual(response["error"]["code"], "invalid_request")
 
     async def test_exact_signed_message_retry_returns_cached_response(self) -> None:
         client = await self.open()

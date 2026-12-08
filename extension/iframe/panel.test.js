@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { deriveSessionKey, hmacSha256Hex, KernelConnection, responseAuthMac, targetForSnapshot } from './ipc.js';
+import { deriveSessionKey, hmacSha256Hex, responseAuthMac } from './ipc.js';
 
 class Element {
   constructor() {
@@ -187,20 +187,17 @@ test('panel surfaces task history read errors and disables task submission', asy
   }
 });
 
-test('edit form uses observed PCB inputs and disables edits without authenticated copy binding', async () => {
+test('panel exposes read-only capture and disables native writes without host attestation', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
-  assert.match(html, /<option value="copper\.line\.create" disabled>/);
-  const reads = { project: 0, document: 0, boards: 0, components: 0 };
   let writeCount = 0;
-  nodes.get('edit-operation').value = 'component.pose';
-  const component = (id, designator) => ({
-    getState_PrimitiveId: () => id,
-    getState_Designator: () => designator,
+  const component = {
+    getState_PrimitiveId: () => 'component-1',
+    getState_Designator: () => 'U1',
     getState_Name: () => 'Panel fixture',
-    getState_UniqueId: () => `${id}-unique`,
+    getState_UniqueId: () => 'component-1-unique',
     getState_X: () => 12.5,
     getState_Y: () => 20.25,
     getState_Rotation: () => 0,
@@ -208,23 +205,16 @@ test('edit form uses observed PCB inputs and disables edits without authenticate
     getState_Layer: () => 1,
     getState_ComponentType: () => 'IC',
     async getAllPins() { return []; },
-  });
+  };
   const api = {
-    dmt_Project: { async getCurrentProjectInfo() {
-      reads.project += 1;
-      return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' };
-    } },
-    dmt_SelectControl: { async getCurrentDocumentInfo() {
-      reads.document += 1;
-      return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' };
-    } },
+    dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() { return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' }; } },
     dmt_Board: { async getAllBoardsInfo() {
-      reads.boards += 1;
       return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
         schematic: { uuid: 'panel-schematic', page: [] }, pcb: { uuid: 'panel-pcb' } }];
     } },
     pcb_PrimitiveComponent: {
-      async getAll() { reads.components += 1; return [component('component-1', 'U1'), component('component-2', 'U2')]; },
+      async getAll() { return [component]; },
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
     },
     pcb_PrimitivePad: { async getAll() { return []; } },
@@ -237,158 +227,20 @@ test('edit form uses observed PCB inputs and disables edits without authenticate
   globalThis.document = { getElementById: id => nodes.get(id), createElement: () => new Element() };
   globalThis.eda = api;
   try {
-    await import('./panel.js?native-edit-form');
+    await import('./panel.js?readonly-panel');
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
-    assert.deepEqual(nodes.get('edit-component').children.map(option => option.value), ['component-1', 'component-2']);
-    assert.deepEqual(nodes.get('edit-net').children.map(option => option.value), ['GND', 'VCC']);
-    assert.equal(nodes.get('edit-x').value, '12.5');
-    assert.equal(nodes.get('edit-y').value, '20.25');
-    assert.equal(nodes.get('edit-check').disabled, true);
-    assert.equal(nodes.get('edit-apply').disabled, true);
-    assert.match(nodes.get('edit-message').textContent, /尚未从已认证内核取得/);
-
-    const beforeLinePreflight = { ...reads };
-    assert.equal(nodes.get('edit-check').disabled, true);
-    assert.equal(nodes.get('edit-apply').disabled, true);
-
-    nodes.get('edit-operation').value = 'copper.line.create';
-    nodes.get('edit-operation').listeners.get('change')();
-    assert.equal(nodes.get('edit-pose-fields').hidden, true);
-    assert.equal(nodes.get('edit-line-fields').hidden, false);
-    nodes.get('edit-layer').value = '1';
-    nodes.get('edit-line-start-x').value = '10';
-    nodes.get('edit-line-start-y').value = '20';
-    nodes.get('edit-line-end-x').value = '40';
-    nodes.get('edit-line-end-y').value = '20';
-    nodes.get('edit-line-width').value = '8';
-    for (const id of ['edit-layer', 'edit-line-start-x', 'edit-line-start-y', 'edit-line-end-x', 'edit-line-end-y', 'edit-line-width']) {
-      nodes.get(id).listeners.get('input')();
-    }
-    assert.equal(nodes.get('edit-check').disabled, true);
-    assert.deepEqual(reads, beforeLinePreflight);
+    assert.match(html, /id="edit-state"[^>]*>已禁用</);
+    assert.match(html, /官方 API 未提供可验证的宿主 session 与工程路径绑定/);
+    assert.ok(nodes.has('edit-message'));
+    assert.match(nodes.get('inventory').children[0].children[0].textContent, /U1/);
+    assert.equal(nodes.has('edit-host-session'), false);
+    assert.equal(nodes.has('edit-native-index'), false);
+    assert.equal(nodes.has('edit-check'), false);
+    assert.equal(nodes.has('edit-confirm'), false);
+    assert.equal(nodes.has('edit-apply'), false);
+    assert.doesNotMatch(html, /native-copy\.get/);
     assert.equal(writeCount, 0);
-    assert.equal(nodes.get('edit-apply').disabled, true);
   } finally {
-    globalThis.document = previousDocument;
-    globalThis.eda = previousEda;
-  }
-});
-
-test('panel binds an authenticated copy before pose edits and revokes confirmation after disconnect', async () => {
-  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
-  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
-  const previousDocument = globalThis.document;
-  const previousEda = globalThis.eda;
-  const previousConnect = KernelConnection.prototype.connect;
-  const previousBinding = KernelConnection.prototype.getNativeEditTarget;
-  const pose = { x: 12.5, y: 20.25, rotation: 0 };
-  const stored = new Map();
-  let rejectBinding = false;
-  let bindingCalls = 0;
-  let writeCount = 0;
-  const component = () => {
-    const saved = { ...pose };
-    return {
-      getState_PrimitiveId: () => 'component-1', getState_Designator: () => 'U1',
-      getState_Name: () => 'Panel fixture', getState_UniqueId: () => 'fixture-unique',
-      getState_X: () => saved.x, getState_Y: () => saved.y, getState_Rotation: () => saved.rotation,
-      getState_Layer: () => 1, getState_PrimitiveLock: () => false,
-      async getAllPins() { return []; },
-    };
-  };
-  const api = {
-    dmt_Project: { async getCurrentProjectInfo() {
-      return { uuid: 'panel-project', name: 'Panel Fixture', friendlyName: 'Panel Fixture' };
-    } },
-    dmt_SelectControl: { async getCurrentDocumentInfo() {
-      return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' };
-    } },
-    dmt_Board: { async getAllBoardsInfo() {
-      return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
-        schematic: { uuid: 'panel-schematic', page: [] }, pcb: { uuid: 'panel-pcb' } }];
-    } },
-    pcb_PrimitiveComponent: {
-      async getAll() { return [component()]; }, async get() { return component(); },
-      async modify(id, next) {
-        assert.equal(id, 'component-1');
-        writeCount += 1;
-        Object.assign(pose, next);
-        return component();
-      },
-    },
-    pcb_PrimitivePad: { async getAll() { return []; } },
-    pcb_Net: { async getAllNets() { return []; } },
-    sys_Storage: {
-      async getExtensionUserConfig(key) { return structuredClone(stored.get(key)); },
-      async setExtensionUserConfig(key, value) { stored.set(key, structuredClone(value)); return true; },
-    },
-  };
-  KernelConnection.prototype.connect = async function () {
-    this.connected = true;
-    this.onState('connected', 'Synthetic authenticated kernel');
-  };
-  KernelConnection.prototype.getNativeEditTarget = async function (snapshot, host) {
-    bindingCalls += 1;
-    assert.equal(host.hostSessionId, 'synthetic-host-session');
-    assert.equal(host.nativeIndex, 'C:/synthetic/native.eprj3');
-    if (rejectBinding) throw new Error('native_edit_host_index_mismatch');
-    const target = await targetForSnapshot(snapshot);
-    return {
-      schema_version: 'pcb-agent-native-copy/1', verified: true, session_id: host.hostSessionId,
-      native_index: host.nativeIndex, project_uuid: 'panel-project', document_uuid: 'panel-pcb', pcb_uuid: 'panel-pcb',
-      board_identity: 'panel-project/panel-schematic/panel-pcb', target_sha256: target.target_sha256,
-      component_region: { shape: 'axis_aligned_rectangle', minX: 0, minY: 0, maxX: 100, maxY: 100 },
-    };
-  };
-  nodes.get('edit-operation').value = 'component.pose';
-  globalThis.document = { getElementById: id => nodes.get(id), createElement: () => new Element() };
-  globalThis.eda = api;
-  try {
-    await import('./panel.js?bound-pose-edit');
-    await waitFor(() => ['已读取', '读取失败'].includes(nodes.get('runtime-state').textContent));
-    assert.equal(nodes.get('runtime-state').textContent, '已读取', nodes.get('message').textContent);
-    await nodes.get('connect-kernel').click();
-    assert.equal(nodes.get('edit-check').disabled, true);
-    for (const [id, value] of [['edit-host-session', 'synthetic-host-session'], ['edit-native-index', 'C:/synthetic/native.eprj3'],
-      ['edit-x', '17.5'], ['edit-rotation', '180']]) {
-      nodes.get(id).value = value;
-      nodes.get(id).listeners.get('input')();
-    }
-    assert.equal(nodes.get('edit-check').disabled, false);
-    await nodes.get('edit-check').click();
-    await waitFor(() => nodes.get('edit-confirm').disabled === false);
-    assert.equal(writeCount, 0);
-    assert.equal(nodes.get('edit-apply').disabled, true);
-
-    await nodes.get('disconnect-kernel').click();
-    assert.equal(nodes.get('edit-confirm').disabled, true);
-    assert.equal(nodes.get('edit-apply').disabled, true);
-    await nodes.get('connect-kernel').click();
-    rejectBinding = true;
-    await nodes.get('edit-check').click();
-    await waitFor(() => nodes.get('edit-result').textContent.includes('native_edit_host_index_mismatch'));
-    assert.equal(nodes.get('edit-apply').disabled, true);
-    assert.equal(writeCount, 0);
-
-    rejectBinding = false;
-    await nodes.get('edit-check').click();
-    await waitFor(() => nodes.get('edit-confirm').disabled === false);
-    nodes.get('edit-confirm').checked = true;
-    nodes.get('edit-confirm').listeners.get('change')();
-    assert.equal(nodes.get('edit-apply').disabled, false);
-    await nodes.get('edit-apply').click();
-    await waitFor(() => nodes.get('edit-result').textContent.includes('"status": "succeeded"'));
-    assert.deepEqual(pose, { x: 17.5, y: 20.25, rotation: 180 });
-    assert.equal(writeCount, 1);
-    assert.equal(bindingCalls, 4, 'Binding is checked again immediately before execution.');
-    assert.match(nodes.get('edit-state').textContent, /尚未保存/);
-    assert.equal(nodes.get('edit-apply').disabled, true);
-    await nodes.get('edit-apply').click();
-    assert.equal(writeCount, 1);
-  } finally {
-    KernelConnection.prototype.connect = previousConnect;
-    if (previousBinding) KernelConnection.prototype.getNativeEditTarget = previousBinding;
-    else delete KernelConnection.prototype.getNativeEditTarget;
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
   }
