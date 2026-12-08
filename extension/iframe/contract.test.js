@@ -363,6 +363,45 @@ test('lost submission response restores the same task and queries without resubm
   assert.equal(submitCount, 1);
 });
 
+test('authenticated kernel rejection is persisted as terminal failure and permits a new task', async () => {
+  const values = new Map();
+  const storage = {
+    async getExtensionUserConfig(key) { return structuredClone(values.get(key)); },
+    async setExtensionUserConfig(key, value) { values.set(key, structuredClone(value)); return true; },
+  };
+  const store = createStorageModelTaskStore(storage, 'model-task-definitive-rejection');
+  let submitCount = 0;
+  let statusQueryCount = 0;
+  const kernel = {
+    connected: true,
+    async submitTask(_type, _input, _target, _deadlineMs, taskId) {
+      submitCount += 1;
+      if (submitCount === 1) {
+        const error = new Error('内核请求失败：service_not_ready');
+        error.name = 'KernelResponseError';
+        error.code = 'service_not_ready';
+        throw error;
+      }
+      return { taskId, status: 'accepted', requestSha256: 'b'.repeat(64) };
+    },
+    async getTaskStatus() { statusQueryCount += 1; throw new Error('status_query_unexpected'); },
+  };
+  const controller = new ModelValidationTasks({ capture: async () => captureSnapshot('pcb'), getKernel: () => kernel, store });
+  await assert.rejects(controller.submit(captureSnapshot('pcb')), /service_not_ready/);
+  assert.equal(controller.active.status, 'failed');
+  assert.deepEqual(controller.active.error, { code: 'service_not_ready' });
+  const saved = await store.load();
+  assert.equal(saved.taskId, controller.active.taskId);
+  assert.equal(saved.status, 'failed');
+  assert.deepEqual(saved.error, { code: 'service_not_ready' });
+
+  const next = await controller.submit(captureSnapshot('pcb'));
+  assert.equal(next.status, 'accepted');
+  assert.notEqual(next.taskId, saved.taskId);
+  assert.equal(submitCount, 2);
+  assert.equal(statusQueryCount, 0);
+});
+
 test('task storage write failure prevents submission and malformed history is preserved', async () => {
   const values = new Map();
   const storage = {

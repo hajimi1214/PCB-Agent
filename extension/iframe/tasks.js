@@ -34,7 +34,8 @@ async function validateTarget(target) {
 async function validateTaskJournal(value) {
   if (value === undefined) return { schema_version: TASK_JOURNAL_SCHEMA, task: null };
   if (!hasOnlyKeys(value, ['schema_version', 'task']) || value.schema_version !== TASK_JOURNAL_SCHEMA ||
-    !(value.task === null || hasOnlyKeys(value.task, ['taskId', 'target', 'status']))) {
+    !(value.task === null || hasOnlyKeys(value.task, ['taskId', 'target', 'status']) ||
+      hasOnlyKeys(value.task, ['taskId', 'target', 'status', 'error']))) {
     throw new Error('task_store_history_invalid');
   }
   if (value.task === null) return { schema_version: TASK_JOURNAL_SCHEMA, task: null };
@@ -42,9 +43,17 @@ async function validateTaskJournal(value) {
   if (typeof taskId !== 'string' || !TASK_ID_PATTERN.test(taskId) || !TASK_STATES.has(status)) {
     throw new Error('task_store_history_invalid');
   }
+  if (Object.hasOwn(value.task, 'error') && (status !== 'failed' ||
+    !hasOnlyKeys(value.task.error, ['code']) || typeof value.task.error.code !== 'string' ||
+    value.task.error.code.length === 0 || value.task.error.code.length > 128 || /[\u0000-\u001f]/.test(value.task.error.code))) {
+    throw new Error('task_store_history_invalid');
+  }
   return {
     schema_version: TASK_JOURNAL_SCHEMA,
-    task: { taskId, target: await validateTarget(value.task.target), status },
+    task: {
+      taskId, target: await validateTarget(value.task.target), status,
+      ...(value.task.error ? { error: { code: value.task.error.code } } : {}),
+    },
   };
 }
 
@@ -122,7 +131,7 @@ export class ModelValidationTasks {
             this.active = {
               taskId: saved.taskId, target: saved.target, status, requestSha256: null,
               inputSha256: null, payloadSha256: null, lastSequence: 0, events: [], result: null,
-              resultSha256: null, error: null,
+              resultSha256: null, error: saved.error ?? null,
             };
           }
           this.storageAvailable = true;
@@ -139,7 +148,9 @@ export class ModelValidationTasks {
 
   async persist(task) {
     if (!this.storageAvailable) throw new Error(this.storageError || 'task_store_storage_api_unavailable');
-    await this.store.save({ taskId: task.taskId, target: task.target, status: task.status });
+    const record = { taskId: task.taskId, target: task.target, status: task.status };
+    if (task.status === 'failed' && typeof task.error?.code === 'string') record.error = { code: task.error.code };
+    await this.store.save(record);
   }
 
   requireKernel() {
@@ -207,7 +218,13 @@ export class ModelValidationTasks {
         this.active.requestSha256 = accepted.requestSha256;
         await this.persist(this.active);
       } catch (error) {
-        this.active.status = 'outcome_unknown';
+        if (error?.name === 'KernelResponseError' && typeof error.code === 'string' && error.code.length > 0) {
+          this.active.status = 'failed';
+          this.active.error = { code: error.code };
+        } else {
+          this.active.status = 'outcome_unknown';
+          this.active.error = null;
+        }
         await this.persist(this.active);
         throw error;
       }
