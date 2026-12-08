@@ -15,7 +15,7 @@
 - 后续台账更新提交 `b4a12fb22798a0336f00359b1d0e35e08ae0f6fc` 的专属 GitHub Actions run [48031374159](https://github.com/hajimi1214/PCB-Agent/actions/runs/48031374159) 已成功；页面确认整体成功，Windows/Ubuntu job 均完成。该小提交只更新 CI 证据台账，不代表扩展在 EDA 内安装运行。
 
 - 2026-12-08 只读复查发现：官方 CLI 运行时 API 枚举在隔离的空项目 half-offline 会话中返回元件 `modify`、导线/过孔/折线创建及 PCB `save` 方法存在（固定观察脚本回执 exit 0）；这仅证明方法可见，不证明调用成功。Bridge 端口不可用，用户发起的全在线 G0 GUI 项目不用于 G1 写入；该状态检查未切换会话、模式或 PCB。
-- 后续 IPC 审查确认当前版本没有可信 API 证明扩展面板 IFrame 所属 EDA 会话或工程路径；手填 session/path 与 CLI 会话清单不能建立该绑定。服务端 `native-copy.get` 和面板手填绑定已移除，真实设计写入保持禁用；此前 NativeEditExecutor 模拟测试不代表真实写入验收。门槛 7、8 仍未完成。
+- 后续 IPC 审查确认当前版本没有可信 API 证明扩展面板 IFrame 所属 EDA 会话或工程路径；手填 session/path 与 CLI 会话清单不能建立该绑定。服务端 `native-copy.get` 和面板手填绑定已移除；未打包的历史 NativeEditExecutor 模拟实现已从源码删除，真实设计写入保持禁用。门槛 7、8 仍未完成。
 
 2026-12-08 增量：提交 `e3767d9c3b5c8e2520531bb7e54117a6d62ac29c` 加入官方 Storage API 的模型校验任务日志，面板启动后恢复未决任务为 `outcome_unknown`，复用原 task ID 查询，不自动重提；提交前验证写入读回，Storage 不可用时只读捕获仍可用而提交禁用。随后 `3c44d59cd271875524a11e7e3174aa7891bb866d` 将经过 IPC 认证的 `KernelResponseError` 明确拒绝记录为终态失败，错误码持久化；传输/超时等不确定错误仍保持未知。定向测试：`edit.test.js` 25/25、`contract.test.js` 13/13、`panel.test.js` 4/4。以 `3c44d59` 为源码的完整官方 SDK 1.6.31 构建成功，10 项资源；`.eext` 为 37,642 bytes，SHA-256 `582f12b3cb5a3941247461c16b6c202c933b1dd346219c00647f3d258edc606b`，本地忽略目录回执已核对。该 SDK 构建和软件测试不证明 Pro 内 Storage 跨关闭持久性、真实插件安装/运行或端到端 IPC；代码提交 `3c44d59` 的 GitHub Actions run [48055589165](https://github.com/hajimi1214/PCB-Agent/actions/runs/48055589165) 已成功；本台账文档提交 `945c01f` 的 run [48057418882](https://github.com/hajimi1214/PCB-Agent/actions/runs/48057418882) 也已成功。
 
@@ -29,7 +29,7 @@
 | 4 | 插件展示真实工程数据 | 未完成 | 尚无由插件产生并可核对的真实器件、Pin、Pad、Net 统计及 unknown 状态界面 |
 | 5 | 插件与工程计算内核实际通信 | 未完成 | 尚无真实端到端协议收发；需 schema、task ID、目标身份、认证/授权、超时、取消、错误/断连、结构化日志及回执测试 |
 | 6 | PCB 统一数据模型 V1 建立并校验 | **PASS（Schema/软件语义范围）** | PCB-IR V1 dataclass 与 93,682-byte JSON Schema、严格 decoder、unknown/coverage/evidence 与输入目标声明匹配已实现；原模型/IPC 定向测试 71/71；本轮 Python 全套 269 项中 268 通过、1 项因账户不能创建符号链接而跳过。测试含多板/对象关系、合法 Pin 1→Pad A1 显式绑定、未知/几何边界和重复键拒绝。当前 EDA 捕获只覆盖部分字段；没有任何 real EDA 工程的 V1 全对象捕获声明。目标 `identity_sha256` 未重新认证，洞环类型仍未在 PCB-IR 建模；详见架构与适用范围 |
-| 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成 | `NativeEditExecutor` 的历史模拟合同不能证明 IFrame 与隔离副本绑定。当前官方 API 证据没有可信宿主 session/path attestation；面板绑定入口与服务端登记 RPC 已移除，真实写入保持 fail-closed。待可信官方绑定能力或负责人解决该限制后再验收 |
+| 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成 | 当前官方 API 证据没有可信宿主 session/path attestation；手填绑定入口、服务端登记 RPC 和未打包的历史模拟执行器均已移除。真实写入保持 fail-closed，待可信官方绑定能力或负责人解决该限制后再验收 |
 | 8 | 修改后保存并独立会话重新打开验证 | 未完成 | G0 原项目保存/重开证据不能证明本次 G1 修改闭环；需对 G1 写后隔离工程重新保存、重开和比较 |
 | 9 | G0 回归核心门槛保持通过 | **PASS（冻结证据 + 本地软件回归）** | 精确基线 CI run 47910697464 两平台成功；G1 分支当前 Windows Python 268 通过、1 合理 skip 和 Node 固定动作 235/235。G0 真实工程 14/84/96/19/8、原生保存、独立重开和 19 文件完整性仍见[G0 报告](g0-acceptance-report.md)，本轮未写原板。G1 双平台 CI run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 已 SUCCESS（Windows、Ubuntu）；G0 真实工程门槛仍按冻结报告证据 |
 | 10 | 至少两个新增、特征不同的真实工程读取与范围验收 | 未完成 | 尚未确认案例来源、许可、使用授权、真实读取回执、适用范围和差异/unknown；不得用示例 JSON 代替 |

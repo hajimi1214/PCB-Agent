@@ -23,7 +23,7 @@ flowchart LR
     VERIFY --> SERVICE
 ```
 
-扩展和计算内核有意分开：扩展是 UI、当前 EDA 身份读取器和唯一的原生操作 dispatcher；Python 内核执行数据校验、PCB-IR 规范化、确定性几何计算和任务追踪。内核返回类型化数据或受限 `OperationPlan`，绝不返回可 eval 的脚本。所有 PCB 写入仍由扩展内固定 API 函数执行，并在 EDA 中确认用户授权、工程目标和操作白名单。
+扩展和计算内核有意分开。当前打包版本只开放 EDA 只读捕获、身份与库存展示，以及发送给 Python 内核的 `model.validate` 任务；没有 PCB 写入 dispatcher。当前官方 API 缺少可信的宿主 session 与工程路径 attestation，因此相同 UUID、手填 session/path 或 CLI session inventory 都不能授权写入。未来若恢复写入，仍须通过可信目标绑定和隔离副本复核；Python 内核不得返回可执行脚本。
 
 当前安装端 Pro **4.1.126.e878aa07** 提供公开 `SYS_WebSocket.register/send/close`，示例 URI 使用 `ws://127.0.0.1`；扩展须获用户开启的“外部交互”权限，否则方法会抛错。安装端签名为 `register(id, serviceUri, receiveMessageCallFn?, connectedCallFn?, protocols?)`；它没有可依赖的返回字段，连接状态由回调判断；同 ID 连接活跃时，再以不同参数注册不会更新既有连接，URI 变化时应先 `close` 再按真实行为重连。Pro V3 官方使用指南指出在 **Advanced → Extension Manager → Installed → 选择该扩展 → enabled/permissions** 管理开关；V2 入口不同，不硬编码旧版路径。`SYS_MessageBus` 的 RPC/topic/service 是扩展内 RPC，不能作为 Python 服务传输；`SYS_IFrame` 当前参考没有 message callback 合同；SDK 的 `ws://localhost:59394` 仅为开发热推送，不能用于产品数据通道。故 G1 应以官方 `SYS_WebSocket` 作为 Extension → 本机 Python kernel 的正式传输入口，同时验证连接生命周期、权限 UI、三种 EDA 运行模式和断连恢复。扩展没有已证实的启动本机进程 API，服务必须由单独安装的用户态 kernel launcher/service 启动；不能假设 `fetch`、Node `child_process`、任意文件访问或私有宿主接口可用。
 
@@ -32,17 +32,17 @@ flowchart LR
 | 模块 | 职责与接口 | 依赖 / 当前状态 |
 |---|---|---|
 | 原生扩展 `extension/` | SDK 类型合同下的扩展入口、扩展 ID/版本、菜单、中文面板、当前范围捕获、PCB-IR 构造、模型校验任务状态/取消 | 冻结提交已通过完整官方 SDK 构建十项资源；面板、编辑器和代码合同测试通过，客户端导入/安装/启动尚未实测 |
-| EDA Facade | 读取当前 project/board/焦点 SCH 或 PCB 身份、组件/Pin/Pad/Net 部分统计；通过未来白名单方法执行受控修改 | 已有只读捕获子集和受限器件 pose/既有网络导线执行器；执行器要求可信登记、约束、持久 attempt 与原生读回，尚未接通 UI 或真实写入验收；多项工程事实仍为 unknown |
+| EDA Facade | 读取当前 project/board/焦点 SCH 或 PCB 身份、组件/Pin/Pad/Net 部分统计 | 当前只实现只读捕获子集；没有连接到面板的写入执行器；多项工程事实仍为 unknown |
 | Extension UI | 当前目标信息、统计与覆盖状态、模型校验任务、连接和错误状态 | 基础面板行为由 DOM 合同测试覆盖；真实宿主行为和可见工程统计尚未实测；没有已启用的写入控件 |
 | `KernelTransport` | TypeScript IPC 客户端实现官方 `SYS_WebSocket.register/send/close` 调用合同、配对/HMAC、任务请求/状态/取消 | `SYS_WebSocket` 方法声明和参数已在 Pro 4.1.126 安装端文档查询；客户端模拟合同测试通过；真实宿主 WebSocket 连接和 Origin/权限尚未实测 |
-| Python Kernel Service | 本机 loopback WebSocket、版本握手、认证、封套验证、单连接任务队列/事件/取消 | Python 单测覆盖服务和认证协议；进程安装/启动与来自真实 EDA 扩展的连接未实测；当前任务仅开放可绑定输入目标的 `model.validate` |
+| Python Kernel Service | 本机 WebSocket、版本握手、认证、封套验证、单连接任务队列/事件/取消 | Python 单测覆盖服务和认证协议；进程安装/启动与来自真实 EDA 扩展的连接未实测；当前只开放 `model.validate`，只检查 PCB-IR 与调用方提交的 target 声明是否一致，不认证当前 EDA session、焦点文档或工程路径 |
 | PCB Core | G0 事实类型、校验器、版本转换器；G1 PCB-IR V1 dataclass/JSON Schema、unknown/coverage/evidence 语义和输入目标绑定检查 | 软件模型与回归测试实现；各层 API 捕获完整度有限；这些测试不证明任意真实工程已完整建模 |
 | 几何基础 `core/geometry/` | 确定性 Decimal 基础 shape、frame graph、关系谓词和精度/容差诊断 | 纯软件确定性实现及单测；不实现 DRC、完整铜区布尔或布局/布线。`geometry.evaluate` 尚不通过 IPC 暴露，因当前捕获缺少目标 Frame 证据 |
-| JLCEDA Adapter | 将官方当前文档捕获转换为带 `observed/unknown/unsupported` 的 PCB-IR 子集；未来映射受控 typed operation | 扩展 `NativeEditExecutor` 已实现固定写操作合同；Python adapter 保留 G0 固定动作，不直接写工程文件 |
+| JLCEDA Adapter | 将官方当前文档捕获转换为带 `observed/unknown/unsupported` 的 PCB-IR 子集 | 当前插件适配器只读；独立 CLI runtime 的已有能力不构成插件 IPC 写入通道，也不证明 IFrame 的目标绑定 |
 | 独立验证器 | 检查原始目标、操作后几何、读回事实、保存与独立重开 | PCB-IR 结构/语义校验可在软件中运行；G1 写后独立验证尚未实现；不能用 handler 的 `valid` 代替 EDA 读回 |
 | 本地任务记录 | 任务状态、事件序号、输入摘要和目标摘要 | Python 服务当前为进程内内存记录，未建立持久化回执库；不含 EDA 写入 attempt |
 
-预期完整数据流顺序是：扩展核对 SDK 与目标身份 → 捕获事实并计算输入摘要 → Kernel Service 校验 IPC/schema 与输入/目标绑定 → Core 构造/校验 PCB-IR → UI 展示数据和 unknown → 用户授权一次 typed operation → 扩展复核目标仍匹配后调用固定官方 API → EDA 读回 → 独立 verifier 校验 → 保存并在新会话重新读取。当前软件闭环只实现捕获子集 → PCB-IR 构造 → 通过 IPC 执行 `model.validate` → 查询/取消纯计算任务；其余操作流尚未实现。目标摘要内的 `identity_sha256` 不会从 IR 重新认证；当前最多能报告 IR 原生 ID、版本及 evidence 捕获摘要与 IPC target 的**输入声明相匹配**，不代表 EDA 已认证身份。几何候选、执行结果、持久化结果是三个不同状态，不合并为一个 `done` 标志。
+预期完整数据流顺序是：扩展核对 SDK 与目标身份 → 捕获事实并计算输入摘要 → Kernel Service 校验 IPC/schema 与输入声明的一致性 → Core 构造/校验 PCB-IR → UI 展示数据和 unknown → （待可信目标绑定可用后）用户授权一次 typed operation → 扩展复核目标并调用固定官方 API → EDA 读回 → 独立 verifier 校验 → 保存并在新会话重新读取。当前软件闭环只实现捕获子集 → PCB-IR 构造 → 通过 IPC 执行 `model.validate` → 查询/取消纯计算任务；写入操作未暴露。目标摘要内的 `identity_sha256` 不会从 IR 重新认证；当前最多能报告 IR 原生 ID、版本及 evidence 捕获摘要与调用方 target 的**输入声明一致**，不代表 EDA 已认证身份、IFrame 所属 session 或工程路径。几何候选、执行结果、持久化结果是三个不同状态，不合并为一个 `done` 标志。
 
 ### 工程模型 V1 合同
 
@@ -84,7 +84,7 @@ transport 的安全合同：服务只 bind `127.0.0.1`，不开放 LAN；连上�
     "documents": [{"kind": "schematic|pcb", "native_id": "opaque", "source_sha256": "..."}],
     "target_sha256": "..."
   },
-  "operation": "project.read|task.submit|task.status|task.cancel|eda.apply",
+  "operation": "health.get|session.hello|session.prove|task.submit|task.status|task.cancel",
   "payload": {}
 }
 ```
@@ -98,14 +98,14 @@ transport 的安全合同：服务只 bind `127.0.0.1`，不开放 LAN；连上�
 | `task.submit` | 唯一 `task_id`、固定任务种类 `model.validate`、EDA target、输入 artifact digest、期限 → `TaskAccepted` | target 与 PCB-IR 的项目/Board/文档原生 ID、适配器/版本及 EvidenceRef 捕获声明必须一致；结果不认证 target 的 `identity_sha256`。相同 task ID + 请求摘要幂等返回原状态；同 ID 不同摘要冲突。通用几何评估目前不经 EDA target IPC 开放；离线 G0 比较仍使用原 CLI。 | `invalid_request`, `target_mismatch`, `capability_unavailable`, `idempotency_conflict` |
 | `task.status` | task ID 与事件游标 → 状态、事件、结果引用 | 结果只引用受控 workspace 中带 SHA 的 artifact；不返回绝对路径 | `task_not_found`, `event_cursor_invalid` |
 | `task.cancel` | task ID → `cancel_requested` / terminal receipt | 内核可取消纯计算；EDA API 调用一旦派发则不能声称 rollback。无法证明未派发时 terminal 状态必须是 `outcome_unknown` | `task_not_found`, `cancel_not_supported`, `outcome_unknown` |
-| `project.read` task | 当前目标及字段 mask → `ProjectSnapshot` / `pcb-agent-project-ir/1` | 扩展提供真实读取值与 coverage；目标捕获前后变化时拒绝快照 | `target_changed`, `capture_incomplete`, `api_unsupported` |
+| `project.read` task | 未来计划，当前未经 IPC 暴露 | 当前只读捕获由扩展面板本地执行；捕获数据随后作为 `model.validate` 输入 | — |
 | `model.validate` task | 带摘要的 PCB-IR V1 → 诊断及覆盖率 | 核心执行结构与语义验证；不判制造通过，也不补造 unknown | `schema_invalid`, `reference_invalid`, `frame_transform_missing` |
-| `eda.apply` | task ID、操作 allowlist、精确 target SHA、参数、写前事实 SHA、授权回执 → `OperationReceipt` | 初始只支持经过本机逐项核验的移动/旋转器件与一种铜图元；插件复核 focus/target/权限再派发、读回，必须在登记隔离副本 | `operation_not_allowed`, `authorization_required`, `registered_copy_required`, `target_changed`, `outcome_unknown`, `postcondition_failed` |
+| `eda.apply` | 未来计划，当前未实现或开放 | 可信宿主目标绑定未解决前保持关闭；调用方提供 UUID、session/path 或 CLI inventory 都不能证明 IFrame 指向隔离副本 | — |
 | `task.event` | task ID、单调递增 `sequence`、状态变更或结果引用 | WebSocket 消息按连接发出；客户端断连后使用 `task.status(after_sequence)` 补读事件。令牌、完整工程 UUID 和个人路径脱敏 | `task_not_found`, `event_cursor_invalid`, `deadline_exceeded` |
 
-任务状态为 `accepted → running → succeeded|failed|cancelled|outcome_unknown`；中途可以发出 `cancel_requested`。`succeeded` 必须同时表示业务成功和所有声明的后置条件成立。transport timeout、断连、EDA 调用超时或 IPC 结果丢失不能推导为失败、取消、回滚或可安全重放。
+任务状态为 `accepted → running → succeeded|failed|cancelled|outcome_unknown`；中途可以发出 `cancel_requested`。`model.validate` 的 `succeeded` 表示校验执行完成，模型结论由 `result.valid` 单独表达。返回的 `input_target_claims_matched: true` 仅表示输入声明一致，`identity_sha256_revalidated: false` 与 `identity_caveat` 明确指出没有认证当前 EDA session、焦点文档或工程路径；它们不提供写入授权。transport timeout、断连或 IPC 结果丢失不能推导为失败、取消、回滚或可安全重放。
 
-typed `Operation` 采用封闭联合，不接收 JavaScript、shell、CLI 参数、文件路径、任意 method name 或模型生成代码。每个写入包含 `operation_id`、唯一 `attempt_id`、精确目标身份、输入 SHA、操作前状态、固定 action ID、白名单参数、用户确认、写后读回条件。Core 只返回数据，Extension Host 负责最后的 EDA 身份复核和执行。日志记录协议版本、message/task/attempt ID、状态、摘要、耗时、target digest 和错误码；令牌、原生凭据、私有工程值均不进公开日志。
+后续写入设计中的 typed `Operation` 采用封闭联合，不接收 JavaScript、shell、CLI 参数、文件路径、任意 method name 或模型生成代码。Core 只返回数据，Extension Host 负责可信 EDA 身份复核、隔离副本授权、执行及写后读回；当前未暴露此接口。日志记录协议版本、message/task ID、状态、摘要、耗时和错误码；令牌、原生凭据、私有工程值均不进公开日志。
 
 ### PCB 几何基础
 

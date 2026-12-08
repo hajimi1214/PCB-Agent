@@ -128,9 +128,9 @@ def default_task_registry() -> TaskRegistry:
                 "valid": not has_errors,
                 "schema_id": model.schema_id,
                 "schema_version": model.schema_version,
-                "input_target_binding": "matched",
+                "input_target_claims_matched": True,
                 "identity_sha256_revalidated": False,
-                "identity_caveat": "Target identity hashes are input claims; the IR does not reconstruct or re-authenticate them against a live EDA session.",
+                "identity_caveat": "The PCB-IR identities and evidence match the caller-supplied target claims; this does not authenticate the current EDA session, focused document, or project path.",
                 "diagnostics": [
                     {"level": item.level.value, "code": item.code, "entity_type": item.entity_type}
                     for item in diagnostics

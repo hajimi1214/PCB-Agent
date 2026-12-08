@@ -374,7 +374,7 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     const render = active => renderTaskState({ ready: true, storageAvailable: true, busy: false, active, error: null });
 
     render(task('task-1', 'succeeded', { valid: false,
-      input_target_binding: { source_sha256: null, capture_sha256: 'c'.repeat(64) },
+      input_target_claims_matched: true,
       identity_sha256_revalidated: false,
       identity_caveat: 'current declaration is scoped to the observed API capture',
       diagnostics: [
@@ -392,7 +392,7 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     const failedModelJson = JSON.parse(nodes.get('task-result').textContent);
     assert.deepEqual(Object.keys(failedModelJson).sort(), ['result', 'result_sha256']);
     assert.equal(failedModelJson.result.valid, false);
-    assert.deepEqual(failedModelJson.result.input_target_binding, { source_sha256: null, capture_sha256: 'c'.repeat(64) });
+    assert.equal(failedModelJson.result.input_target_claims_matched, true);
     assert.equal(failedModelJson.result.identity_sha256_revalidated, false);
     assert.equal(failedModelJson.result.identity_caveat, 'current declaration is scoped to the observed API capture');
 

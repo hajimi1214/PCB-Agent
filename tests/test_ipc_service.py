@@ -195,7 +195,10 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         client = await self.open()
         authenticated = await self.authenticate(client)
         capabilities = authenticated["result"]["capabilities"]
+        self.assertIn("model.validate", capabilities)
         self.assertNotIn("native-copy.get", capabilities)
+        self.assertNotIn("project.read", capabilities)
+        self.assertNotIn("eda.apply", capabilities)
         response = await self.send(client, envelope(
             "native-copy.get", task_id=None, target=self.target,
             payload={"host_session_id": "typed-by-user", "native_index": "C:/not-an-attestation.eprj3"}))
@@ -489,9 +492,9 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         validated = await registry.run("model.validate", model, target)
         self.assertTrue(validated["valid"])
         self.assertEqual(validated["schema_id"], "pcb-agent-project-ir/1")
-        self.assertEqual(validated["input_target_binding"], "matched")
+        self.assertIs(validated["input_target_claims_matched"], True)
         self.assertFalse(validated["identity_sha256_revalidated"])
-        self.assertIn("not reconstruct or re-authenticate", validated["identity_caveat"])
+        self.assertIn("does not authenticate", validated["identity_caveat"])
         self.assertEqual(registry.supports("model.validate"), True)
         self.assertFalse(registry.supports("geometry.evaluate"))
         self.assertFalse(registry.supports("g0.compare"))
