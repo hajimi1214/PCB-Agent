@@ -194,6 +194,9 @@ function sameObservedPad(left, right) {
     const a = left[field];
     const b = right[field];
     if (a.status !== 'observed' || b.status !== 'observed') return true;
+    if (field === 'rotation' && Number.isFinite(a.value) && Number.isFinite(b.value)) {
+      return Math.abs(a.value - b.value) <= 1e-9;
+    }
     try { return JSON.stringify(canonical(a.value)) === JSON.stringify(canonical(b.value)); } catch { return false; }
   });
 }
