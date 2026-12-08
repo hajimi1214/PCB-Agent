@@ -596,7 +596,6 @@ class RuntimeContractTests(unittest.TestCase):
             with patch.object(client, "sessions", return_value=[session_row]):
                 self.assert_code("runtime_reference_changed", lambda: client._require_registered_copy(
                     SYNTHETIC_SESSION, PROJECT))
-
         with self.runtime() as client:
             root, index, registration = self.registered_copy(client)
             session_row["path"] = str(index)
@@ -609,6 +608,99 @@ class RuntimeContractTests(unittest.TestCase):
             with patch.object(client, "sessions", return_value=[session_row]):
                 self.assert_code("registered_native_copy_changed", lambda: client._require_registered_copy(
                     SYNTHETIC_SESSION, PROJECT))
+
+    def test_g1_runtime_uses_configured_local_copy_and_explicit_cli_visible_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            native_root = root / "local" / "g1" / "native-project"
+            with patch(RUNTIME + ".Path.cwd", return_value=root):
+                client = FixedRuntime("synthetic-cli.exe", root / "local" / "g1-runtime",
+                                      native_root=native_root, headless_sessions=False)
+            session = SYNTHETIC_SESSION
+            ownership = client.persist("visible.ownership.json", {
+                "schema_version": "pcb-agent-session-ownership/1", "session_id": session,
+                "origin": "cli", "headless": False, "opened_blank": False,
+                "index": str(native_root / "native.eprj3")})
+            client.owned_sessions.add(session)
+            client.ownership_receipts[session] = ownership
+            native_root.mkdir(parents=True)
+            index = native_root / "native.eprj3"
+            index.write_bytes(b"synthetic G1 native index")
+            client._register_import({"ok": True, "project_uuid": PROJECT}, session, "c" * 64, native_root)
+            registration = client.native_copies[PROJECT]
+            self.assertEqual(Path(registration["native_root"]), native_root)
+            self.assertEqual(client._read_registered_copy(registration["registration_receipt"])[1], native_root)
+            with patch.object(client, "sessions", return_value=[{
+                    "sessionId": session, "origin": "cli", "headless": False,
+                    "status": "ready", "path": str(index)}]):
+                self.assertEqual(client._require_owned_session(session)["headless"], False)
+
+    def test_runtime_native_root_must_stay_inside_ignored_local_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            with patch(RUNTIME + ".Path.cwd", return_value=root):
+                self.assert_code("native_copy_must_remain_under_local", lambda: FixedRuntime(
+                    "synthetic-cli.exe", root / "local" / "evidence", native_root=root / "source-project"))
+                self.assert_code("visible_session_requires_g1_copy", lambda: FixedRuntime(
+                    "synthetic-cli.exe", root / "local" / "evidence",
+                    native_root=root / "local" / "g0" / "native-project", headless_sessions=False))
+
+    def test_g1_runtime_opens_an_explicitly_owned_visible_cli_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            row = {"sessionId": SYNTHETIC_SESSION, "origin": "cli", "headless": False}
+            with patch(RUNTIME + ".Path.cwd", return_value=root):
+                client = FixedRuntime("synthetic-cli.exe", root / "local" / "g1-runtime",
+                                      native_root=root / "local" / "g1" / "native-project",
+                                      headless_sessions=False)
+            with patch.object(client, "sessions", side_effect=[[], [row]]), \
+                    patch.object(client, "_execute", return_value={"ok": True, "value": {
+                        "sessionId": SYNTHETIC_SESSION}}) as execute:
+                self.assertEqual(client.open_blank(), SYNTHETIC_SESSION)
+                execute.assert_called_once_with(["open"], "open_owned_blank_session")
+            receipt = _read_reference(client.ownership_receipts[SYNTHETIC_SESSION])
+            self.assertIs(receipt["headless"], False)
+
+    def test_native_edit_target_verifies_only_the_owned_g1_visible_session_and_pcb(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            native_root = root / "local" / "g1" / "native-project"
+            with patch(RUNTIME + ".Path.cwd", return_value=root):
+                client = FixedRuntime("synthetic-cli.exe", root / "local" / "g1-runtime",
+                                      native_root=native_root, headless_sessions=False)
+            session = SYNTHETIC_SESSION
+            native_root.mkdir(parents=True)
+            index = native_root / "native.eprj3"
+            index.write_bytes(b"synthetic G1 native index")
+            ownership = client.persist("visible.ownership.json", {
+                "schema_version": "pcb-agent-session-ownership/1", "session_id": session,
+                "origin": "cli", "headless": False, "opened_blank": False, "index": str(index)})
+            client.owned_sessions.add(session)
+            client.ownership_receipts[session] = ownership
+            client._register_import({"ok": True, "project_uuid": PROJECT}, session, "c" * 64, native_root)
+            registration = client.native_copies[PROJECT]
+            target = {"adapter_id": "lceda", "project": {"native_id": PROJECT},
+                      "board": {"native_id": f"{PROJECT}/{PCB}/{PCB}"},
+                      "documents": [{"kind": "pcb", "native_id": PCB}], "target_sha256": "d" * 64}
+            observed = {"ok": True, "read_only": True, "status": "observed",
+                        "project": {"uuid": PROJECT},
+                        "current_document": {"uuid": PCB, "project_uuid": PROJECT, "document_type": 3},
+                        "boards": [{"project_uuid": PROJECT, "pcb": {"uuid": PCB},
+                                    "schematic": {"uuid": PCB}}]}
+            row = {"sessionId": session, "origin": "cli", "headless": False,
+                   "status": "ready", "path": str(index)}
+            with patch.object(client, "sessions", return_value=[row]), \
+                    patch.object(client, "invoke", return_value=observed) as invoke:
+                verified = client.native_edit_target(
+                    registration["registration_receipt"], host_session_id=session, native_index=str(index),
+                    target=target, component_region={"shape": "axis_aligned_rectangle", "minX": "0",
+                                                    "minY": 0, "maxX": "100", "maxY": 100})
+            self.assertIs(verified["verified"], True)
+            self.assertEqual(verified["target_sha256"], target["target_sha256"])
+            self.assertEqual(verified["component_region"]["maxX"], "100")
+            invoke.assert_called_once_with("inspect_project", session,
+                                           {"expected_project_uuid": PROJECT,
+                                            "expected_document_uuid": PCB})
 
     def test_registered_write_requires_inventory_to_report_exact_native_index(self):
         for path_kind in ("absent", "different", "relative", "directory", "legacy_field", "null"):

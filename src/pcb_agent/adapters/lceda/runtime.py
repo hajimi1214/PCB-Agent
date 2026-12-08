@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import os
@@ -117,7 +118,10 @@ def _read_reference(reference: dict):
 
 
 class FixedRuntime:
-    def __init__(self, executable: str | Path, evidence_directory: Path, *, timeout: float = 55):
+    def __init__(self, executable: str | Path, evidence_directory: Path, *, timeout: float = 55,
+                 native_root: str | Path | None = None, headless_sessions: bool = True):
+        if type(headless_sessions) is not bool:
+            raise CliError("invalid_runtime_session_mode")
         client = OfficialCli(executable, timeout=timeout)
         self.executable, self.timeout = client.executable, client.timeout
         workspace = Path.cwd().resolve(strict=True)
@@ -130,6 +134,15 @@ class FixedRuntime:
         directory.mkdir(parents=True, exist_ok=True)
         self.directory = directory
         self.workspace = workspace
+        self.native_root = Path(os.path.abspath(
+            workspace / "local/g0/native-project" if native_root is None else native_root))
+        _not_linked(self.native_root)
+        if (not self.native_root.is_relative_to(workspace / "local") or
+                self.native_root == workspace / "local"):
+            raise CliError("native_copy_must_remain_under_local")
+        if not headless_sessions and not self.native_root.is_relative_to(workspace / "local/g1"):
+            raise CliError("visible_session_requires_g1_copy")
+        self.headless_sessions = headless_sessions
         self.owned_sessions: set[str] = set()
         self.ownership_receipts: dict[str, dict] = {}
         self.cleanup_only_sessions: set[str] = set()
@@ -139,8 +152,8 @@ class FixedRuntime:
 
     def _native_manifest(self, directory: Path):
         _not_linked(directory)
-        if not directory.resolve(strict=True).is_relative_to(self.workspace / "local/g0"):
-            raise CliError("native_copy_must_remain_under_local_g0")
+        if not directory.resolve(strict=True).is_relative_to(self.workspace / "local"):
+            raise CliError("native_copy_must_remain_under_local")
         rows = []
         for path in sorted(directory.rglob("*")):
             _not_linked(path)
@@ -161,7 +174,7 @@ class FixedRuntime:
         if not isinstance(source_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", source_sha256):
             raise CliError("native_import_source_hash_invalid")
         _not_linked(destination)
-        if destination.resolve() != (self.workspace / "local/g0/native-project").resolve():
+        if destination.resolve() != self.native_root.resolve():
             raise CliError("native_registration_target_not_isolated_copy")
         indices = list(destination.rglob("*.eprj3"))
         if len(indices) != 1 or not indices[0].is_file() or not indices[0].stat().st_size:
@@ -185,10 +198,12 @@ class FixedRuntime:
         if session not in self.owned_sessions or session not in self.ownership_receipts:
             raise CliError("native_operation_requires_owned_session")
         ownership = _read_reference(self.ownership_receipts[session])
-        if ownership.get("session_id") != session or ownership.get("origin") != "cli" or ownership.get("headless") is not True:
+        if (ownership.get("session_id") != session or ownership.get("origin") != "cli" or
+                ownership.get("headless") is not self.headless_sessions):
             raise CliError("native_session_ownership_receipt_changed")
         rows = [row for row in self.sessions() if row.get("sessionId") == session]
-        if (len(rows) != 1 or rows[0].get("origin") != "cli" or rows[0].get("headless") is not True
+        if (len(rows) != 1 or rows[0].get("origin") != "cli" or
+                rows[0].get("headless") is not self.headless_sessions
                 or rows[0].get("status") == "closed" or rows[0].get("closed") is True):
             raise CliError("native_session_ownership_changed")
         return rows[0]
@@ -230,6 +245,89 @@ class FixedRuntime:
         if not self._session_matches_index(row, registration["index"]):
             raise CliError("native_copy_session_path_changed")
         self.invoke("inspect_project", session, {"expected_project_uuid": project})
+
+    def native_edit_target(self, registration_reference: dict, *, host_session_id: str, native_index: str,
+                           target: dict, component_region: dict):
+        """Read an existing copy registration for the exact live plugin host.
+
+        This does not claim ownership or grant CLI writes to a user window.
+        The plugin remains the dispatcher after its own target preflight.
+        """
+        if not isinstance(host_session_id, str) or not SESSION.fullmatch(host_session_id):
+            raise CliError("native_edit_host_session_required")
+        registration, _root, index, project = self._read_registered_copy(registration_reference)
+        if not isinstance(native_index, str) or not self._same_resolved_path(native_index, index):
+            raise CliError("native_edit_host_index_mismatch")
+        documents = target.get("documents") if isinstance(target, dict) else None
+        if (target.get("adapter_id") != "lceda" or target.get("project", {}).get("native_id") != project or
+                not isinstance(documents, list) or len(documents) != 1 or documents[0].get("kind") != "pcb"):
+            raise CliError("native_edit_target_mismatch")
+        pcb = documents[0].get("native_id")
+        if not isinstance(pcb, str) or not IDENTITY.fullmatch(pcb):
+            raise CliError("native_edit_target_mismatch")
+        if registration["import_business_result"].get("ok") is not True:
+            raise CliError("native_edit_import_not_confirmed")
+        if (not isinstance(component_region, dict) or
+                set(component_region) != {"shape", "minX", "minY", "maxX", "maxY"} or
+                component_region["shape"] != "axis_aligned_rectangle"):
+            raise CliError("native_edit_component_region_required")
+        region = {"shape": "axis_aligned_rectangle"}
+        dimensions = {}
+        try:
+            for key in ("minX", "minY", "maxX", "maxY"):
+                value = component_region[key]
+                if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+                    raise ValueError
+                decimal = Decimal(str(value))
+                if not decimal.is_finite() or abs(decimal) > 1_000_000:
+                    raise ValueError
+                dimensions[key] = decimal
+                region[key] = format(decimal, "f")
+            if dimensions["minX"] >= dimensions["maxX"] or dimensions["minY"] >= dimensions["maxY"]:
+                raise ValueError
+        except (InvalidOperation, ValueError, TypeError):
+            raise CliError("native_edit_component_region_invalid") from None
+
+        def require_host_index():
+            owned = self._require_owned_session(host_session_id)
+            if not self._session_matches_index(owned, index):
+                raise CliError("native_edit_host_session_index_mismatch")
+            rows = self.sessions()
+            live = [row for row in rows if row.get("status") != "closed" and row.get("closed") is not True]
+            host = [row for row in live if row.get("sessionId") == host_session_id]
+            if (len(host) != 1 or host[0].get("origin") != "cli" or
+                    host[0].get("headless") is not self.headless_sessions or
+                    not self._session_matches_index(host[0], index)):
+                raise CliError("native_edit_host_session_index_mismatch")
+            if any(row.get("sessionId") != host_session_id and self._session_matches_index(row, index) for row in live):
+                raise CliError("native_edit_copy_open_in_multiple_sessions")
+
+        require_host_index()
+        observed = self.invoke("inspect_project", host_session_id, {
+            "expected_project_uuid": project, "expected_document_uuid": pcb})
+        current = observed.get("current_document") if isinstance(observed, dict) else None
+        boards = observed.get("boards") if isinstance(observed, dict) else None
+        if (not isinstance(observed, dict) or observed.get("ok") is not True or
+                observed.get("read_only") is not True or observed.get("status") != "observed" or
+                observed.get("project", {}).get("uuid") != project or not isinstance(current, dict) or
+                current.get("uuid") != pcb or current.get("project_uuid") != project or
+                current.get("document_type") != 3 or not isinstance(boards, list)):
+            raise CliError("native_edit_target_mismatch")
+        matching = [board for board in boards if board.get("project_uuid") == project and
+                    isinstance(board.get("pcb"), dict) and board["pcb"].get("uuid") == pcb and
+                    isinstance(board.get("schematic"), dict) and
+                    f'{project}/{board["schematic"].get("uuid")}/{pcb}' == target.get("board", {}).get("native_id")]
+        if len(matching) != 1:
+            raise CliError("native_edit_target_mismatch")
+        require_host_index()
+        self._read_registered_copy(registration_reference)
+        return {
+            "schema_version": "pcb-agent-native-copy/1", "verified": True,
+            "session_id": host_session_id, "native_index": native_index,
+            "project_uuid": project, "document_uuid": pcb, "pcb_uuid": pcb,
+            "board_identity": target["board"]["native_id"], "target_sha256": target["target_sha256"],
+            "component_region": region, "component_region_source": "user_configuration",
+        }
 
     @staticmethod
     def _same_resolved_path(left: str | Path, right: str | Path):
@@ -316,8 +414,9 @@ class FixedRuntime:
         try:
             dispatch = attempt["dispatch_id"]
             operation = "open_owned_blank_session" if ownership["opened_blank"] else "open_registered_native_copy"
-            arguments = (["open", "--headless"] if ownership["opened_blank"] else
-                         ["open", "--path", ownership["index"], "--headless"])
+            headless_args = ["--headless"] if self.headless_sessions else []
+            arguments = (["open", *headless_args] if ownership["opened_blank"] else
+                         ["open", "--path", ownership["index"], *headless_args])
             attempt_path, result_path = (Path(references[key]["path"]) for key in ("attempt", "result"))
             envelope = result["envelope"]
             value = envelope["value"]
@@ -334,7 +433,8 @@ class FixedRuntime:
                     any(result.get(key) != item for key, item in attempt.items()) or
                     type(result.get("process_exit_code")) is not int or result["process_exit_code"] != 0 or
                     not isinstance(envelope, dict) or envelope.get("ok") is not True or
-                    not isinstance(value, dict) or value.get("sessionId") != session or value.get("headless") is not True or
+                    not isinstance(value, dict) or value.get("sessionId") != session or
+                    value.get("headless") is not self.headless_sessions or
                     (ownership["opened_blank"] and value.get("path") != "") or
                     (not ownership["opened_blank"] and not self._session_matches_index(value, ownership["index"])) or
                     any(stamp.tzinfo is None for stamp in (started, finished, claimed)) or not started <= finished <= claimed):
@@ -353,10 +453,10 @@ class FixedRuntime:
         """
         _not_linked(native_root)
         root = native_root.resolve()
-        if not root.is_relative_to(self.workspace / "local/g0"):
-            raise CliError("native_write_target_outside_g0")
+        if not root.is_relative_to(self.workspace / "local"):
+            raise CliError("native_write_target_outside_local")
         resource_key = hashlib.sha256(os.path.normcase(str(root)).encode("utf-8")).hexdigest()
-        base = self.workspace / "local/g0-runtime/operation-locks" / resource_key
+        base = self.workspace / "local" / f"{self.native_root.parent.name}-runtime" / "operation-locks" / resource_key
         _not_linked(base)
         base.mkdir(parents=True, exist_ok=True)
         entries = list(base.iterdir())
@@ -505,7 +605,8 @@ class FixedRuntime:
     def open_blank(self):
         before = self.sessions()
         known = {row.get("sessionId") for row in before}
-        envelope = self._execute(["open", "--headless"], "open_owned_blank_session")
+        headless_args = ["--headless"] if self.headless_sessions else []
+        envelope = self._execute(["open", *headless_args], "open_owned_blank_session")
         creation = self._last_dispatch_receipts
         value = envelope["value"]
         session = value.get("sessionId") if isinstance(value, dict) else None
@@ -513,12 +614,13 @@ class FixedRuntime:
             raise CliError("fresh_session_identity_not_confirmed")
         after = self.sessions()
         rows = [row for row in after if row.get("sessionId") == session]
-        if (len(rows) != 1 or rows[0].get("origin") != "cli" or rows[0].get("headless") is not True
+        if (len(rows) != 1 or rows[0].get("origin") != "cli" or
+                rows[0].get("headless") is not self.headless_sessions
                 or rows[0].get("status") == "closed" or rows[0].get("closed") is True):
             raise CliError("owned_headless_session_not_confirmed")
         reference = self.persist(uuid4().hex + ".session-ownership.json", {
             "schema_version": "pcb-agent-session-ownership/1", "session_id": session,
-            "origin": "cli", "headless": True, "opened_blank": True, "claimed_at": _now(),
+            "origin": "cli", "headless": self.headless_sessions, "opened_blank": True, "claimed_at": _now(),
             **({"creation_receipts": creation} if creation else {})})
         self.ownership_receipts[session] = reference
         self.owned_sessions.add(session)
@@ -539,7 +641,7 @@ class FixedRuntime:
             root, index = Path(registration["native_root"]), Path(registration["index"])
             _not_linked(root)
             _not_linked(index)
-            if not root.is_absolute() or root.resolve(strict=True) != (self.workspace / "local/g0/native-project").resolve():
+            if not root.is_absolute() or root.resolve(strict=True) != self.native_root.resolve():
                 raise CliError("native_reopen_target_not_isolated_copy")
             if not isinstance(registration.get("session_id"), str) or not SESSION.fullmatch(registration["session_id"]):
                 raise CliError("native_copy_registration_session_invalid")
@@ -672,7 +774,8 @@ class FixedRuntime:
         ownership = self._local_reference(ownership_ref)
         if (ownership.get("schema_version") != "pcb-agent-session-ownership/1" or
                 ownership.get("session_id") != session or ownership.get("origin") != "cli" or
-                ownership.get("headless") is not True or type(ownership.get("opened_blank")) is not bool):
+                ownership.get("headless") is not self.headless_sessions or
+                type(ownership.get("opened_blank")) is not bool):
             raise CliError("owned_session_restore_identity_invalid")
         directory = Path(ownership_ref["path"]).parent
         if owned_session_path.parent.resolve() != directory.resolve():
@@ -697,7 +800,8 @@ class FixedRuntime:
 
         def current_inventory():
             rows = [row for row in self.sessions() if row.get("sessionId") == session]
-            if (len(rows) != 1 or rows[0].get("origin") != "cli" or rows[0].get("headless") is not True or
+            if (len(rows) != 1 or rows[0].get("origin") != "cli" or
+                    rows[0].get("headless") is not self.headless_sessions or
                     rows[0].get("status") == "closed" or rows[0].get("closed") is True):
                 raise CliError("owned_session_restore_inventory_mismatch")
             if cleanup_only:
@@ -754,7 +858,8 @@ class FixedRuntime:
         current = [row for row in rows if row.get("sessionId") == session]
         if any(row.get("sessionId") == previous_session for row in live):
             raise CliError("native_reopen_requires_old_session_closed")
-        if (len(current) != 1 or current[0].get("origin") != "cli" or current[0].get("headless") is not True or
+        if (len(current) != 1 or current[0].get("origin") != "cli" or
+                current[0].get("headless") is not self.headless_sessions or
                 current[0].get("status") == "closed" or current[0].get("closed") is True or
                 not self._session_matches_index(current[0], index)):
             raise CliError("native_reopen_session_path_not_confirmed")
@@ -774,7 +879,7 @@ class FixedRuntime:
         session = ownership.get("session_id")
         if (ownership.get("schema_version") != "pcb-agent-session-ownership/1" or
                 not isinstance(session, str) or not SESSION.fullmatch(session) or
-                ownership.get("origin") != "cli" or ownership.get("headless") is not True or
+                ownership.get("origin") != "cli" or ownership.get("headless") is not self.headless_sessions or
                 ownership.get("opened_blank") is not False):
             raise CliError("native_reopen_recovery_ownership_invalid")
         if session in self.owned_sessions or session in self.ownership_receipts:
@@ -838,7 +943,8 @@ class FixedRuntime:
             raise CliError("native_reopen_requires_old_session_closed")
         if any(self._session_matches_index(row, index) for row in live):
             raise CliError("native_reopen_path_already_live")
-        envelope = self._execute(["open", "--path", str(index), "--headless"], "open_registered_native_copy",
+        headless_args = ["--headless"] if self.headless_sessions else []
+        envelope = self._execute(["open", "--path", str(index), *headless_args], "open_registered_native_copy",
                                  evidence={"registration_receipt": registration_reference})
         creation = self._last_dispatch_receipts
         value = envelope["value"]
@@ -847,7 +953,8 @@ class FixedRuntime:
             raise CliError("fresh_session_identity_not_confirmed")
         after = self.sessions()
         rows = [row for row in after if row.get("sessionId") == session]
-        if (len(rows) != 1 or rows[0].get("origin") != "cli" or rows[0].get("headless") is not True
+        if (len(rows) != 1 or rows[0].get("origin") != "cli" or
+                rows[0].get("headless") is not self.headless_sessions
                 or rows[0].get("status") == "closed" or rows[0].get("closed") is True
                 or not self._session_matches_index(rows[0], index)):
             raise CliError("native_reopen_session_path_not_confirmed")
@@ -855,7 +962,7 @@ class FixedRuntime:
             raise CliError("native_copy_changed_during_reopen")
         ownership = self.persist(uuid4().hex + ".session-ownership.json", {
             "schema_version": "pcb-agent-session-ownership/1", "session_id": session,
-            "origin": "cli", "headless": True, "opened_blank": False,
+            "origin": "cli", "headless": self.headless_sessions, "opened_blank": False,
             "index": str(index), "previous_registration": registration_reference, "claimed_at": _now(),
             **({"creation_receipts": creation} if creation else {})})
         self.ownership_receipts[session] = ownership
@@ -879,7 +986,8 @@ class FixedRuntime:
         if session not in self.owned_sessions:
             raise CliError("refuse_close_unowned_session")
         rows = [row for row in self.sessions() if row.get("sessionId") == session]
-        if len(rows) != 1 or rows[0].get("origin") != "cli" or rows[0].get("headless") is not True:
+        if (len(rows) != 1 or rows[0].get("origin") != "cli" or
+                rows[0].get("headless") is not self.headless_sessions):
             raise CliError("refuse_close_changed_session")
         result = self._execute(["session", "close", "--session", session, "--destroy", "true"], "close_owned_session")
         if result.get("value") is False or result.get("value") is None:
@@ -927,8 +1035,7 @@ class FixedRuntime:
         _not_linked(source)
         _not_linked(destination)
         allowed_sources = {workspace / "local/g0/source-project.epro2", workspace / "local/g0/exported-cloud-g0.epro2"}
-        if (source not in allowed_sources or
-                destination != workspace / "local/g0/native-project" or destination.exists()):
+        if (source not in allowed_sources or destination != self.native_root or destination.exists()):
             raise CliError("pinned_import_target_not_fresh")
         with source.open("rb") as stream:
             data = stream.read(100 * 1024 * 1024 + 1)
@@ -980,7 +1087,7 @@ class FixedRuntime:
         _not_linked(destination)
         allowed_sources = {self.workspace / "local/g0/source-project.epro2",
                            self.workspace / "local/g0/exported-cloud-g0.epro2"}
-        if (source not in allowed_sources or destination != self.workspace / "local/g0/native-project" or
+        if (source not in allowed_sources or destination != self.native_root or
                 destination.exists()):
             raise CliError("chunked_import_target_not_fresh")
         try:

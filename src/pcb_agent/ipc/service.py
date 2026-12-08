@@ -54,6 +54,7 @@ _IDLE_TIMEOUT_SECONDS = 120.0
 _MESSAGE_CACHE_SIZE = 2_048
 
 TaskHandler = Callable[[dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
+NativeCopyProvider = Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]
 
 
 class KernelTaskError(Exception):
@@ -378,6 +379,7 @@ class KernelServer:
         allowed_origins: tuple[str, ...] | list[str],
         port: int = 49_621,
         pairing_token: str | None = None,
+        native_copy_provider: NativeCopyProvider | None = None,
         max_message_bytes: int = MAX_MESSAGE_BYTES,
         idle_timeout_seconds: float = _IDLE_TIMEOUT_SECONDS,
     ) -> None:
@@ -394,6 +396,9 @@ class KernelServer:
         ):
             raise ValueError("pairing_token_requires_256_bits")
         self.registry = registry if registry is not None else default_task_registry()
+        if native_copy_provider is not None and not callable(native_copy_provider):
+            raise TypeError("native_copy_provider_must_be_callable")
+        self.native_copy_provider = native_copy_provider
         self.allowed_origins = _valid_origin_allowlist(allowed_origins)
         self.port = port
         self.max_message_bytes = max_message_bytes
@@ -408,6 +413,12 @@ class KernelServer:
     def pairing_token(self) -> str:
         """Return the startup credential for a trusted launcher to display."""
         return self._pairing_token
+
+    def capabilities(self) -> list[str]:
+        names = [name for name in _ALLOWED_TASKS if self.registry.supports(name)]
+        if self.native_copy_provider is not None:
+            names.append("native-copy.get")
+        return sorted(names)
 
     @property
     def bound_port(self) -> int | None:
@@ -653,7 +664,7 @@ class KernelServer:
             "session_id": connection.session_id,
             "protocol": PROTOCOL_VERSION,
             "kernel_version": "0.1.0",
-            "capabilities": sorted(name for name in _ALLOWED_TASKS if self.registry.supports(name)),
+            "capabilities": self.capabilities(),
         })
 
     async def _authenticated_request(self, request: dict[str, Any], connection: _Connection) -> dict[str, Any]:
@@ -665,8 +676,32 @@ class KernelServer:
                 "ready": not self._closing,
                 "protocol": PROTOCOL_VERSION,
                 "kernel_version": "0.1.0",
-                "capabilities": sorted(name for name in _ALLOWED_TASKS if self.registry.supports(name)),
+                "capabilities": self.capabilities(),
             })
+        if operation == "native-copy.get":
+            if (request["task_id"] is not None or request["target"] is None or
+                    set(request["payload"]) != {"host_session_id", "native_index"} or
+                    not all(isinstance(request["payload"].get(key), str) and request["payload"][key]
+                            for key in ("host_session_id", "native_index"))):
+                raise ProtocolError("invalid_request")
+            if self.native_copy_provider is None:
+                return _json_response(request["message_id"], None, status="failed",
+                                      error=("capability_unavailable", False))
+            try:
+                result = await asyncio.to_thread(self.native_copy_provider, request["target"], request["payload"])
+                if not isinstance(result, dict) or result.get("verified") is not True:
+                    raise ValueError("unverified_native_copy")
+                canonical_json(result)
+            except Exception as exc:
+                from pcb_agent.adapters.lceda.cli import CliError
+
+                code = exc.code if isinstance(exc, CliError) else "native_copy_verification_failed"
+                if (not isinstance(code, str) or not 1 <= len(code) <= 64 or not code.isascii() or
+                        not code.replace("_", "").isalnum()):
+                    code = "native_copy_verification_failed"
+                return _json_response(request["message_id"], None, status="failed",
+                                      error=(code, False))
+            return _json_response(request["message_id"], None, status="succeeded", result=result)
         if operation not in {"task.submit", "task.status", "task.cancel"}:
             raise ProtocolError("invalid_request")
         if request["target"] is None:

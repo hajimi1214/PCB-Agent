@@ -418,7 +418,7 @@ export class KernelConnection {
         core_version: identity.coreVersion,
         client_nonce: clientNonce,
         protocol_versions: [PROTOCOL],
-        capabilities: ['session.hello', 'session.prove', 'health.get'],
+        capabilities: ['session.hello', 'session.prove', 'health.get', 'native-copy.get'],
       });
       const challenge = hello.result;
       if (hello.status !== 'challenge' || challenge.protocol !== PROTOCOL ||
@@ -476,6 +476,41 @@ export class KernelConnection {
       throw new Error('内核没有接受该任务。');
     }
     return { taskId, status: response.result.status, requestSha256: response.result.request_sha256 };
+  }
+
+  async getNativeEditTarget(snapshot, { hostSessionId, nativeIndex }) {
+    if (!this.connected || !this.sessionKey) throw new Error('请先连接并认证本地计算内核。');
+    if (typeof hostSessionId !== 'string' || !hostSessionId ||
+      typeof nativeIndex !== 'string' || !nativeIndex) throw new Error('隔离副本会话和本地索引路径均为必填项。');
+    const target = await targetForSnapshot(snapshot);
+    if (target.documents.length !== 1 || target.documents[0].kind !== 'pcb') {
+      throw new Error('仅能核验当前 PCB 文档的已登记副本。');
+    }
+    const response = await this.sendRequest('native-copy.get', {
+      host_session_id: hostSessionId,
+      native_index: nativeIndex,
+    }, REQUEST_TIMEOUT_MS, { target });
+    const registration = response.result;
+    if (response.status !== 'succeeded' || registration?.schema_version !== 'pcb-agent-native-copy/1' ||
+      registration.verified !== true || registration.session_id !== hostSessionId ||
+      registration.native_index !== nativeIndex || registration.project_uuid !== target.project.native_id ||
+      registration.document_uuid !== target.documents[0].native_id || registration.pcb_uuid !== target.documents[0].native_id ||
+      registration.board_identity !== target.board.native_id || registration.target_sha256 !== target.target_sha256 ||
+      registration.component_region_source !== 'user_configuration') {
+      throw new Error('内核返回的副本登记与当前 PCB 目标不匹配。');
+    }
+    const region = registration.component_region;
+    if (!region || region.shape !== 'axis_aligned_rectangle' ||
+      !['minX', 'minY', 'maxX', 'maxY'].every(key => typeof region[key] === 'string' &&
+        /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(region[key]))) {
+      throw new Error('内核返回的器件编辑区域无效。');
+    }
+    const dimensions = Object.fromEntries(['minX', 'minY', 'maxX', 'maxY'].map(key => [key, Number(region[key])]));
+    if (Object.values(dimensions).some(value => !Number.isFinite(value) || Math.abs(value) > 1_000_000) ||
+      dimensions.minX >= dimensions.maxX || dimensions.minY >= dimensions.maxY) {
+      throw new Error('内核返回的器件编辑区域无效。');
+    }
+    return { ...registration, component_region: { shape: region.shape, ...dimensions } };
   }
 
   async getTaskStatus(taskId, target, afterSequence = 0) {
