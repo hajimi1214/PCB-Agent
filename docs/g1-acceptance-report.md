@@ -16,7 +16,7 @@
 
 - 2026-12-08 只读复查发现：官方 CLI 运行时 API 枚举在隔离的空项目 half-offline 会话中返回元件 `modify`、导线/过孔/折线创建及 PCB `save` 方法存在（固定观察脚本回执 exit 0）；这仅证明方法可见，不证明调用成功。Bridge 端口不可用，用户发起的全在线 G0 GUI 项目不用于 G1 写入；该状态检查未切换会话、模式或 PCB。
 
-2026-12-08 增量：提交 `e3767d9c3b5c8e2520531bb7e54117a6d62ac29c` 加入官方 Storage API 的模型校验任务日志，面板启动后恢复未决任务为 `outcome_unknown`，复用原 task ID 查询，不自动重提；提交前验证写入读回，Storage 不可用时只读捕获仍可用而提交禁用。随后 `3c44d59cd271875524a11e7e3174aa7891bb866d` 将经过 IPC 认证的 `KernelResponseError` 明确拒绝记录为终态失败，错误码持久化；传输/超时等不确定错误仍保持未知。定向测试：`edit.test.js` 25/25、`contract.test.js` 13/13、`panel.test.js` 4/4。以 `3c44d59` 为源码的完整官方 SDK 1.6.31 构建成功，10 项资源；`.eext` 为 37,642 bytes，SHA-256 `582f12b3cb5a3941247461c16b6c202c933b1dd346219c00647f3d258edc606b`，本地忽略目录回执已核对。该 SDK 构建和软件测试不证明 Pro 内 Storage 跨关闭持久性、真实插件安装/运行或端到端 IPC；本提交 Actions 状态因 GitHub API 限流尚未确认。
+2026-12-08 增量：提交 `e3767d9c3b5c8e2520531bb7e54117a6d62ac29c` 加入官方 Storage API 的模型校验任务日志，面板启动后恢复未决任务为 `outcome_unknown`，复用原 task ID 查询，不自动重提；提交前验证写入读回，Storage 不可用时只读捕获仍可用而提交禁用。随后 `3c44d59cd271875524a11e7e3174aa7891bb866d` 将经过 IPC 认证的 `KernelResponseError` 明确拒绝记录为终态失败，错误码持久化；传输/超时等不确定错误仍保持未知。定向测试：`edit.test.js` 25/25、`contract.test.js` 13/13、`panel.test.js` 4/4。以 `3c44d59` 为源码的完整官方 SDK 1.6.31 构建成功，10 项资源；`.eext` 为 37,642 bytes，SHA-256 `582f12b3cb5a3941247461c16b6c202c933b1dd346219c00647f3d258edc606b`，本地忽略目录回执已核对。该 SDK 构建和软件测试不证明 Pro 内 Storage 跨关闭持久性、真实插件安装/运行或端到端 IPC；代码提交 `3c44d59` 的 GitHub Actions run [48055589165](https://github.com/hajimi1214/PCB-Agent/actions/runs/48055589165) 已成功；本台账文档提交 `945c01f` 的 run [48057418882](https://github.com/hajimi1214/PCB-Agent/actions/runs/48057418882) 也已成功。
 
 ## 十二项强制门槛
 
