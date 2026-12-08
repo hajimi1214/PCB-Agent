@@ -88,7 +88,7 @@ runner会切换精确文档焦点并重新读取声明、实例和库文件，�
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-GitHub Actions 当前配置在 Windows 和 Ubuntu 上运行 Python 单元测试、六份 Node 合同测试（含 Device 文件读取）、编译检查、wheel 内固定动作哈希核验、三个文档案例及工作树/历史发布扫描。CI 只验证软件合同和仓库内容，不会启动嘉立创 EDA，也不能给真实板子签核。
+GitHub Actions 在 Windows 和 Ubuntu 上运行 Python 单元测试、六份 Node 合同测试（含 Device 文件读取）、编译检查、wheel 内固定动作哈希核验、三个文档案例及工作树/历史发布扫描。仅修改 `AGENTS.md`、根目录 `README.md` 或 `docs/**/*.md` 的 push/PR 会跳过这套完整检查；代码、测试、Schema、构建/依赖配置和工作流变更仍会触发，手动 `workflow_dispatch` 始终运行。CI 只验证软件合同和仓库内容，不会启动嘉立创 EDA，也不能给真实板子签核。
 
 当前 Pro 4.1.126 的精确云目标已导出为 6,482,920 字节归档并分块导入登记原生副本。新的 `pcb-agent-g0-capture/2` 真实采集和完整比较为 PASS；联合核验重新计算来源链、14/84/96/19/8 与实例身份，复核原始 save、旧任务会话关闭、新独立会话打开、readiness 以及当前 19 文件清单/大小/SHA，确认保存、独立重开与磁盘完整性。采集 runner 自身的 save/reopen 标志保持 false，只有联合验收回执确认这两项为 true。
 

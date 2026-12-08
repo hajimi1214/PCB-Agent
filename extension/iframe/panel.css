@@ -54,5 +54,15 @@ footer { margin: 14px 2px 0; color: #7a8790; font-size: 11px; line-height: 1.5; 
 .secondary:hover { background: #d8e2e7; }
 .task-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 13px 0; }
 .task-result { max-height: 240px; overflow: auto; margin: 8px 0 0; padding: 10px; border: 1px solid #e3e9ed; border-radius: 5px; background: #f8fafb; color: #3c4a54; font: 11px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.edit-form { display: grid; grid-template-columns: minmax(150px, .65fr) minmax(0, 1fr); gap: 9px 12px; align-items: center; margin-top: 14px; }
+.edit-form > label, .edit-fields label { color: #596872; font-size: 12px; }
+.edit-form select, .edit-form input:not([type="checkbox"]) { min-width: 0; width: 100%; border: 1px solid #cad5dc; border-radius: 5px; padding: 8px 9px; background: #fff; color: inherit; font: inherit; }
+.edit-form select:focus, .edit-form input:focus { outline: 2px solid #76b6ca; border-color: #267c96; }
+.edit-fields { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(150px, .65fr) minmax(0, 1fr); gap: 9px 12px; align-items: center; min-width: 0; margin: 4px 0; padding: 12px; border: 1px solid #e3e9ed; border-radius: 6px; }
+.edit-fields[hidden] { display: none; }
+.edit-fields legend { padding: 0 5px; color: #52616b; font-size: 12px; font-weight: 650; }
+.edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.edit-confirm { display: inline-flex; align-items: center; gap: 6px; color: #52616b; font-size: 12px; }
+button:disabled, input:disabled, select:disabled { cursor: not-allowed; opacity: .55; }
 @media (max-width: 640px) { .shell { padding: 14px; } .stats { grid-template-columns: repeat(2, 1fr); } .facts { grid-template-columns: 1fr; } }
-@media (max-width: 700px) { .kernel-controls { grid-template-columns: 1fr 1fr; } .kernel-controls label { grid-column: 1 / -1; } .kernel-controls input { grid-column: 1 / -1; } .inventory-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 700px) { .kernel-controls { grid-template-columns: 1fr 1fr; } .kernel-controls label { grid-column: 1 / -1; } .kernel-controls input { grid-column: 1 / -1; } .inventory-grid { grid-template-columns: repeat(2, 1fr); } .edit-form, .edit-fields { grid-template-columns: 1fr; } }

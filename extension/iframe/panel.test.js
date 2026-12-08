@@ -187,6 +187,96 @@ test('panel surfaces task history read errors and disables task submission', asy
   }
 });
 
+test('edit form uses only observed PCB inputs and executor blocks writes without trusted registration', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  const reads = { project: 0, document: 0, boards: 0, components: 0 };
+  let writeCount = 0;
+  nodes.get('edit-operation').value = 'component.pose';
+  const component = (id, designator) => ({
+    getState_PrimitiveId: () => id,
+    getState_Designator: () => designator,
+    getState_Name: () => 'Panel fixture',
+    getState_UniqueId: () => `${id}-unique`,
+    getState_X: () => 12.5,
+    getState_Y: () => 20.25,
+    getState_Rotation: () => 0,
+    getState_Mirror: () => false,
+    getState_Layer: () => 1,
+    getState_ComponentType: () => 'IC',
+    async getAllPins() { return []; },
+  });
+  const api = {
+    dmt_Project: { async getCurrentProjectInfo() {
+      reads.project += 1;
+      return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' };
+    } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() {
+      reads.document += 1;
+      return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' };
+    } },
+    dmt_Board: { async getAllBoardsInfo() {
+      reads.boards += 1;
+      return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
+        schematic: { uuid: 'panel-schematic', page: [] }, pcb: { uuid: 'panel-pcb' } }];
+    } },
+    pcb_PrimitiveComponent: {
+      async getAll() { reads.components += 1; return [component('component-1', 'U1'), component('component-2', 'U2')]; },
+      async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
+    },
+    pcb_PrimitivePad: { async getAll() { return []; } },
+    pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
+    sys_Storage: {
+      async getExtensionUserConfig() { return undefined; },
+      async setExtensionUserConfig() { throw new Error('write_must_not_run'); },
+    },
+  };
+  globalThis.document = { getElementById: id => nodes.get(id), createElement: () => new Element() };
+  globalThis.eda = api;
+  try {
+    await import('./panel.js?native-edit-form');
+    await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    assert.deepEqual(nodes.get('edit-component').children.map(option => option.value), ['component-1', 'component-2']);
+    assert.deepEqual(nodes.get('edit-net').children.map(option => option.value), ['GND', 'VCC']);
+    assert.equal(nodes.get('edit-x').value, '12.5');
+    assert.equal(nodes.get('edit-y').value, '20.25');
+    assert.equal(nodes.get('edit-check').disabled, false);
+    assert.equal(nodes.get('edit-apply').disabled, true);
+
+    const beforePosePreflight = { ...reads };
+    await nodes.get('edit-check').click();
+    await waitFor(() => nodes.get('edit-result').textContent.includes('registered_copy_required'));
+    assert.deepEqual(reads, beforePosePreflight);
+    assert.equal(nodes.get('edit-apply').disabled, true);
+
+    nodes.get('edit-operation').value = 'copper.line.create';
+    nodes.get('edit-operation').listeners.get('change')();
+    assert.equal(nodes.get('edit-pose-fields').hidden, true);
+    assert.equal(nodes.get('edit-line-fields').hidden, false);
+    nodes.get('edit-layer').value = '1';
+    nodes.get('edit-line-start-x').value = '10';
+    nodes.get('edit-line-start-y').value = '20';
+    nodes.get('edit-line-end-x').value = '40';
+    nodes.get('edit-line-end-y').value = '20';
+    nodes.get('edit-line-width').value = '8';
+    for (const id of ['edit-layer', 'edit-line-start-x', 'edit-line-start-y', 'edit-line-end-x', 'edit-line-end-y', 'edit-line-width']) {
+      nodes.get(id).listeners.get('input')();
+    }
+    assert.equal(nodes.get('edit-check').disabled, false);
+    const beforeLinePreflight = { ...reads };
+    await nodes.get('edit-check').click();
+    await waitFor(() => nodes.get('edit-result').textContent.includes('registered_copy_required'));
+    assert.deepEqual(reads, beforeLinePreflight);
+    assert.equal(writeCount, 0);
+    assert.equal(nodes.get('edit-apply').disabled, true);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('panel renders ambiguous pins and Pads outside component rows', () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;

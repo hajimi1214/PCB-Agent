@@ -1,4 +1,5 @@
 import { captureCurrentScope } from './capture.js';
+import { createStorageAttemptStore, NativeEditExecutor } from './edit.js';
 import { KernelConnection } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
 
@@ -8,6 +9,11 @@ const inventory = byId('inventory');
 let lastSnapshot = null;
 let kernel = null;
 let modelTasks = null;
+let nativeEditExecutor = null;
+let nativeEditApi = null;
+let editInitializationError = null;
+let editComponents = [];
+let preparedEdit = null;
 
 function showMessage(text, tone = 'neutral') {
   byId('message').textContent = text;
@@ -274,6 +280,197 @@ function renderSnapshot(snapshot) {
   const scope = docType === 3 ? 'PCB' : docType === 1 ? '当前原理图页' : '当前文档';
   showMessage(`已读取${scope}可观测字段。该统计只覆盖当前焦点文档；未知值不作推断。`, 'good');
   renderInventory(snapshot);
+  renderEditForm(snapshot);
+}
+
+function observedEditComponents(snapshot) {
+  if (snapshot?.currentDocument?.status !== 'observed' || snapshot.currentDocument.value.documentType !== 3) return [];
+  const rows = Array.isArray(snapshot.details?.components) ? snapshot.details.components : [];
+  const counts = new Map();
+  for (const row of rows) {
+    const id = row?.primitiveId?.status === 'observed' ? row.primitiveId.value : null;
+    if (typeof id === 'string' && id.length > 0) counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  return rows.filter(row => {
+    const id = row?.primitiveId?.status === 'observed' ? row.primitiveId.value : null;
+    return typeof id === 'string' && id.length > 0 && counts.get(id) === 1 &&
+      ['designator', 'x', 'y', 'rotation', 'layer'].every(field => row[field]?.status === 'observed') &&
+      typeof row.designator.value === 'string' &&
+      ['x', 'y', 'rotation'].every(field => typeof row[field].value === 'number' && Number.isFinite(row[field].value));
+  });
+}
+
+function observedEditNets(snapshot) {
+  if (snapshot?.currentDocument?.status !== 'observed' || snapshot.currentDocument.value.documentType !== 3) return [];
+  const rows = Array.isArray(snapshot.details?.nets) ? snapshot.details.nets : [];
+  const counts = new Map();
+  for (const row of rows) {
+    const name = row?.name?.status === 'observed' ? row.name.value : null;
+    if (typeof name === 'string' && name.length > 0) counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return rows.filter(row => row?.name?.status === 'observed' &&
+    typeof row.name.value === 'string' && row.name.value.length > 0 && counts.get(row.name.value) === 1);
+}
+
+function populateSelect(select, entries, valueFor, labelFor, previousValue = '') {
+  const options = entries.map(entry => {
+    const option = document.createElement('option');
+    option.value = valueFor(entry);
+    option.textContent = labelFor(entry);
+    return option;
+  });
+  select.replaceChildren(...options);
+  const selected = options.some(option => option.value === previousValue) ? previousValue : options[0]?.value || '';
+  select.value = selected;
+}
+
+function currentEditOperation() {
+  const value = id => {
+    const raw = byId(id).value.trim();
+    if (!raw) throw new Error(`${id}_required`);
+    const number = Number(raw);
+    if (!Number.isFinite(number)) throw new Error(`${id}_invalid`);
+    return number;
+  };
+  if (byId('edit-operation').value === 'component.pose') {
+    const primitiveId = byId('edit-component').value;
+    if (!primitiveId) throw new Error('component_id_required');
+    return {
+      type: 'component.pose',
+      primitiveId,
+      x: value('edit-x'),
+      y: value('edit-y'),
+      rotation: value('edit-rotation'),
+    };
+  }
+  const net = byId('edit-net').value;
+  if (!net) throw new Error('existing_net_required');
+  return {
+    type: 'copper.line.create',
+    net,
+    layer: value('edit-layer'),
+    startX: value('edit-line-start-x'),
+    startY: value('edit-line-start-y'),
+    endX: value('edit-line-end-x'),
+    endY: value('edit-line-end-y'),
+    lineWidth: value('edit-line-width'),
+  };
+}
+
+function invalidatePreparedEdit() {
+  preparedEdit = null;
+  byId('edit-confirm').checked = false;
+  byId('edit-confirm').disabled = true;
+  byId('edit-apply').disabled = true;
+}
+
+function updateEditControls() {
+  let operationAvailable = false;
+  try {
+    currentEditOperation();
+    operationAvailable = true;
+  } catch {
+    operationAvailable = false;
+  }
+  const currentPcb = lastSnapshot?.currentDocument?.status === 'observed' &&
+    lastSnapshot.currentDocument.value.documentType === 3 && snapshotIdentityIsObserved(lastSnapshot);
+  byId('edit-check').disabled = !nativeEditExecutor || !currentPcb || !operationAvailable || Boolean(preparedEdit);
+  byId('edit-confirm').disabled = !preparedEdit;
+  byId('edit-apply').disabled = !preparedEdit || !byId('edit-confirm').checked;
+}
+
+function renderEditForm(snapshot) {
+  invalidatePreparedEdit();
+  const previousComponent = byId('edit-component').value;
+  const previousNet = byId('edit-net').value;
+  editComponents = observedEditComponents(snapshot);
+  const nets = observedEditNets(snapshot);
+  populateSelect(byId('edit-component'), editComponents,
+    row => row.primitiveId.value,
+    row => `${row.designator.value} · ${row.primitiveId.value}`,
+    previousComponent);
+  populateSelect(byId('edit-net'), nets, row => row.name.value, row => row.name.value, previousNet);
+  const component = editComponents.find(row => row.primitiveId.value === byId('edit-component').value);
+  byId('edit-x').value = component ? String(component.x.value) : '';
+  byId('edit-y').value = component ? String(component.y.value) : '';
+  byId('edit-rotation').value = component ? String(component.rotation.value) : '';
+  for (const id of ['edit-layer', 'edit-line-start-x', 'edit-line-start-y', 'edit-line-end-x', 'edit-line-end-y', 'edit-line-width']) {
+    byId(id).value = '';
+  }
+  byId('edit-pose-fields').hidden = byId('edit-operation').value !== 'component.pose';
+  byId('edit-line-fields').hidden = byId('edit-operation').value !== 'copper.line.create';
+
+  const isPcb = snapshot?.currentDocument?.status === 'observed' && snapshot.currentDocument.value.documentType === 3;
+  byId('edit-state').textContent = !isPcb ? '需要当前 PCB' : nativeEditExecutor ? '缺少可信副本登记' : '编辑持久存储不可用';
+  byId('edit-state').className = 'pill neutral';
+  const reasons = [];
+  if (!isPcb || !snapshotIdentityIsObserved(snapshot)) reasons.push('请先读取身份完整的当前 PCB');
+  if (editInitializationError) reasons.push(`持久编辑日志不可用（${editInitializationError}）`);
+  reasons.push('当前没有宿主提供的已验证隔离副本登记');
+  reasons.push('尚无绑定到当前目标的板框、线宽和可用信号层约束读取器');
+  byId('edit-message').textContent = `仅支持器件位置/角度修改与既有网络走线创建；不提供改线、删除或过孔操作。${reasons.join('；')}。检查前置条件只执行 executor 的无写入预检。`;
+  updateEditControls();
+}
+
+function initializeNativeEdit(api) {
+  if (nativeEditApi === api && nativeEditExecutor) {
+    renderEditForm(lastSnapshot);
+    return;
+  }
+  nativeEditApi = api;
+  nativeEditExecutor = null;
+  editInitializationError = null;
+  try {
+    const attemptStore = createStorageAttemptStore(api?.sys_Storage);
+    nativeEditExecutor = new NativeEditExecutor({
+      api,
+      capture: () => captureCurrentScope(api),
+      registeredTargets: new Map(),
+      attemptStore,
+    });
+  } catch (error) {
+    editInitializationError = error instanceof Error ? error.message : 'attempt_store_unavailable';
+  }
+  renderEditForm(lastSnapshot);
+}
+
+async function checkNativeEdit() {
+  invalidatePreparedEdit();
+  try {
+    const operation = currentEditOperation();
+    const prepared = await nativeEditExecutor.prepare('active', operation);
+    preparedEdit = prepared;
+    byId('edit-result').textContent = JSON.stringify({ status: prepared.status, operation: prepared.operation,
+      attemptId: prepared.attemptId, targetId: prepared.targetId, confirmationSha256: prepared.confirmationSha256,
+      persistence: prepared.persistence }, null, 2);
+    byId('edit-state').textContent = '已准备，等待用户确认';
+    byId('edit-state').className = 'pill neutral';
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'edit_preflight_failed';
+    byId('edit-result').textContent = JSON.stringify({ status: 'blocked', reason, write_dispatched: false }, null, 2);
+    byId('edit-state').textContent = reason === 'registered_copy_required' ? '缺少可信副本登记' : '前置条件未满足';
+    byId('edit-state').className = 'pill neutral';
+  }
+  updateEditControls();
+}
+
+async function applyNativeEdit() {
+  if (!preparedEdit || byId('edit-confirm').checked !== true) return;
+  try {
+    const receipt = await nativeEditExecutor.apply({ targetId: preparedEdit.targetId,
+      attemptId: preparedEdit.attemptId, confirmed: true, confirmationSha256: preparedEdit.confirmationSha256 });
+    byId('edit-result').textContent = JSON.stringify(receipt, null, 2);
+    byId('edit-state').textContent = receipt.status === 'succeeded' ? '写后读回通过' : '操作未通过';
+    byId('edit-state').className = `pill ${receipt.status === 'succeeded' ? 'good' : 'bad'}`;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'edit_apply_failed';
+    byId('edit-result').textContent = JSON.stringify({ status: 'blocked', reason, write_dispatched: false }, null, 2);
+    byId('edit-state').textContent = '执行未完成';
+    byId('edit-state').className = 'pill bad';
+  } finally {
+    invalidatePreparedEdit();
+    updateEditControls();
+  }
 }
 
 const taskStatusText = Object.freeze({
@@ -360,6 +557,7 @@ async function readCurrentDocument() {
     const snapshot = await captureCurrentScope(api);
     if (snapshot.status !== 'observed') throw new Error(snapshot.diagnostics[0] || '当前工程数据不可用。');
     renderSnapshot(snapshot);
+    initializeNativeEdit(api);
     if (!kernel) {
       kernel = new KernelConnection(api, kernelStateChanged);
       initializeModelTasks();
@@ -416,5 +614,28 @@ refreshButton.addEventListener('click', readCurrentDocument);
 byId('submit-ir').addEventListener('click', () => runTaskAction(() => modelTasks.submit(lastSnapshot)));
 byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTasks.refresh()));
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
+byId('edit-operation').addEventListener('change', () => {
+  byId('edit-pose-fields').hidden = byId('edit-operation').value !== 'component.pose';
+  byId('edit-line-fields').hidden = byId('edit-operation').value !== 'copper.line.create';
+  invalidatePreparedEdit();
+  updateEditControls();
+});
+byId('edit-component').addEventListener('change', () => {
+  const component = editComponents.find(row => row.primitiveId.value === byId('edit-component').value);
+  byId('edit-x').value = component ? String(component.x.value) : '';
+  byId('edit-y').value = component ? String(component.y.value) : '';
+  byId('edit-rotation').value = component ? String(component.rotation.value) : '';
+  invalidatePreparedEdit();
+  updateEditControls();
+});
+for (const id of ['edit-x', 'edit-y', 'edit-rotation', 'edit-net', 'edit-layer',
+  'edit-line-start-x', 'edit-line-start-y', 'edit-line-end-x', 'edit-line-end-y', 'edit-line-width']) {
+  byId(id).addEventListener('input', () => { invalidatePreparedEdit(); updateEditControls(); });
+  byId(id).addEventListener('change', () => { invalidatePreparedEdit(); updateEditControls(); });
+}
+byId('edit-confirm').addEventListener('change', updateEditControls);
+byId('edit-check').addEventListener('click', () => { void checkNativeEdit(); });
+byId('edit-apply').addEventListener('click', () => { void applyNativeEdit(); });
+renderEditForm(null);
 renderTaskState({ busy: false, active: null, error: null });
 readCurrentDocument();

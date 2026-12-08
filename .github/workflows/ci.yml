@@ -2,7 +2,17 @@ name: PCB-Agent G1 software checks
 
 on:
   push:
+    paths-ignore:
+      - 'AGENTS.md'
+      - '**/AGENTS.md'
+      - 'README.md'
+      - 'docs/**/*.md'
   pull_request:
+    paths-ignore:
+      - 'AGENTS.md'
+      - '**/AGENTS.md'
+      - 'README.md'
+      - 'docs/**/*.md'
   workflow_dispatch:
 
 permissions:
