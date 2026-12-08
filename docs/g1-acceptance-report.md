@@ -11,7 +11,7 @@
 - CLI detector：`lceda-pro` mainland / 嘉立创 EDA Pro 4.1.126.e878aa07，build `v41.2.1-jlc-sa-win-x64.6`；CLI capability probe 成功。
 - `doctor`：top-level `ok=true`、connected=true、versionMatch=true、bridge 4.1.126.e878aa07。`mode query`：`HALF_OFFLINE`。这是环境基线，不证明插件已加载或目标工程已打开；没有切换全局模式。
 - 本轮扩展软件验证：Windows 本地 Python **268 项通过、1 项平台能力专属跳过**；扩展 Node 合同 **12/12**；旧固定 EDA 动作 Node 回归 **235/235**；Python 编译、Schema 生成比对及三个 CLI 文档案例（退出码 0/1/1）通过。项目构建脚本 `.eext` 为 28,104 bytes、9 项成员，连续两次构建哈希一致：`3d59678b956e3d71d6bfe1e5f25355669ba226670282bcd3440b76d85cd67eec`。该 bundle 经官方 SDK 1.6.31 packager 生成的 `.eext` 为 28,424 bytes、9 项成员，SHA-256 `b490c1f1edb87bb398e01af540ff567fcbb7150a5d83849e5e9ee7bf3fbfa8bb`，9 项 ZIP 字节与输入相同。完整 SDK 依赖安装尝试的网络限制见[SDK 研究](research/g1-extension-sdk.md)。发布扫描、历史审计回执在忽略目录，不得提交私有或忽略证据。
-- 本轮没有查询安装端以外的新 EDA 文档，没有安装、升级或卸载扩展，没有执行插件 UI 行为、连接真实扩展与内核，也没有写入任何 PCB 工程。G1 GitHub Actions Windows/Ubuntu workflow 尚待提交后运行。
+- 本轮没有查询安装端以外的新 EDA 文档，没有安装、升级或卸载扩展，没有执行插件 UI 行为、连接真实扩展与内核，也没有写入任何 PCB 工程。已推送单文件 Windows UTF-8 stdin 修复提交 `80c0f1671c602cb49adbda5634396f6c41c3c294`；GitHub Actions run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 在 Windows 与 Ubuntu 均成功。该 run 仅证明 workflow 中软件门禁通过，不证明插件安装或 PCB 工程写入验收。
 
 ## 十二项强制门槛
 
@@ -25,9 +25,9 @@
 | 6 | PCB 统一数据模型 V1 建立并校验 | **PASS（Schema/软件语义范围）** | PCB-IR V1 dataclass 与 93,682-byte JSON Schema、严格 decoder、unknown/coverage/evidence 与输入目标声明匹配已实现；原模型/IPC 定向测试 71/71；本轮 Python 全套 269 项中 268 通过、1 项因账户不能创建符号链接而跳过。测试含多板/对象关系、合法 Pin 1→Pad A1 显式绑定、未知/几何边界和重复键拒绝。当前 EDA 捕获只覆盖部分字段；没有任何 real EDA 工程的 V1 全对象捕获声明。目标 `identity_sha256` 未重新认证，洞环类型仍未在 PCB-IR 建模；详见架构与适用范围 |
 | 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成 | 尚无本阶段隔离副本的两类写入、写前状态、唯一 attempt、业务结果、写后读回和恢复记录 |
 | 8 | 修改后保存并独立会话重新打开验证 | 未完成 | G0 原项目保存/重开证据不能证明本次 G1 修改闭环；需对 G1 写后隔离工程重新保存、重开和比较 |
-| 9 | G0 回归核心门槛保持通过 | **PASS（冻结证据 + 本地软件回归）** | 精确基线 CI run 47910697464 两平台成功；G1 分支当前 Windows Python 268 通过、1 合理 skip 和 Node 固定动作 235/235。G0 真实工程 14/84/96/19/8、原生保存、独立重开和 19 文件完整性仍见[G0 报告](g0-acceptance-report.md)，本轮未写原板。G1 双平台远端 CI 尚未运行 |
+| 9 | G0 回归核心门槛保持通过 | **PASS（冻结证据 + 本地软件回归）** | 精确基线 CI run 47910697464 两平台成功；G1 分支当前 Windows Python 268 通过、1 合理 skip 和 Node 固定动作 235/235。G0 真实工程 14/84/96/19/8、原生保存、独立重开和 19 文件完整性仍见[G0 报告](g0-acceptance-report.md)，本轮未写原板。G1 双平台 CI run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 已 SUCCESS（Windows、Ubuntu）；G0 真实工程门槛仍按冻结报告证据 |
 | 10 | 至少两个新增、特征不同的真实工程读取与范围验收 | 未完成 | 尚未确认案例来源、许可、使用授权、真实读取回执、适用范围和差异/unknown；不得用示例 JSON 代替 |
-| 11 | Windows 和 Ubuntu G1 软件 CI 通过 | 未完成 | G1 workflow 已覆盖 Python、Node、扩展构建与结构、协议/模型/几何、wheel 安装、三案例和发布扫描，并增加包复现性断言；本地 Windows 检查通过，需推送 G1 commit 后读取 Ubuntu 与 Windows Actions 终态 |
+| 11 | Windows 和 Ubuntu G1 软件 CI 通过 | **PASS（远端 workflow）** | G1 workflow 已覆盖 Python、Node、扩展构建与结构、协议/模型/几何、wheel 安装、三案例和发布扫描，并增加包复现性断言；本地 Windows 检查通过；run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 的 Windows 和 Ubuntu job 均成功；具体测试统计仍以 workflow 日志为准，未从摘要页推断 |
 | 12 | 真实插件演示、安装包和工程证据 | 未完成 | 尚无真实插件运行截图/视频、可下载验收 `.eext` 或完整可复现工程验证证据 |
 
 ## 当前 G1 开发状态
