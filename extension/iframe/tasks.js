@@ -2,6 +2,74 @@ import { canonicalJson, createTaskId, sha256Hex, targetForSnapshot } from './ipc
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
 
 const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
+const TASK_JOURNAL_SCHEMA = 'pcb-agent-model-validation-task/1';
+const TASK_JOURNAL_KEY = 'pcb-agent/model-validation-task/1';
+const TASK_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const TASK_STATES = new Set(['submitting', 'accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown']);
+
+function hasOnlyKeys(value, keys) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).sort().join(',') === [...keys].sort().join(',');
+}
+
+async function validateTarget(target) {
+  const digestKeys = ['adapter_id', 'editor_version', 'run_mode', 'project', 'board', 'documents'];
+  if (!hasOnlyKeys(target, [...digestKeys, 'target_sha256']) ||
+    typeof target.adapter_id !== 'string' || typeof target.editor_version !== 'string' || typeof target.run_mode !== 'string' ||
+    !hasOnlyKeys(target.project, ['native_id', 'identity_sha256']) || typeof target.project.native_id !== 'string' || !SHA256_PATTERN.test(target.project.identity_sha256) ||
+    !hasOnlyKeys(target.board, ['native_id', 'identity_sha256']) || typeof target.board.native_id !== 'string' || !SHA256_PATTERN.test(target.board.identity_sha256) ||
+    !Array.isArray(target.documents) || target.documents.length !== 1 ||
+    !hasOnlyKeys(target.documents[0], ['kind', 'native_id', 'source_sha256', 'capture_sha256']) ||
+    !['schematic', 'pcb'].includes(target.documents[0].kind) || typeof target.documents[0].native_id !== 'string' ||
+    !(target.documents[0].source_sha256 === null || SHA256_PATTERN.test(target.documents[0].source_sha256)) ||
+    !SHA256_PATTERN.test(target.documents[0].capture_sha256) || !SHA256_PATTERN.test(target.target_sha256)) {
+    throw new Error('task_store_history_invalid');
+  }
+  const digestFields = Object.fromEntries(digestKeys.map(key => [key, target[key]]));
+  if (await sha256Hex(canonicalJson(digestFields)) !== target.target_sha256) throw new Error('task_store_history_invalid');
+  return JSON.parse(JSON.stringify(target));
+}
+
+async function validateTaskJournal(value) {
+  if (value === undefined) return { schema_version: TASK_JOURNAL_SCHEMA, task: null };
+  if (!hasOnlyKeys(value, ['schema_version', 'task']) || value.schema_version !== TASK_JOURNAL_SCHEMA ||
+    !(value.task === null || hasOnlyKeys(value.task, ['taskId', 'target', 'status']))) {
+    throw new Error('task_store_history_invalid');
+  }
+  if (value.task === null) return { schema_version: TASK_JOURNAL_SCHEMA, task: null };
+  const { taskId, status } = value.task;
+  if (typeof taskId !== 'string' || !TASK_ID_PATTERN.test(taskId) || !TASK_STATES.has(status)) {
+    throw new Error('task_store_history_invalid');
+  }
+  return {
+    schema_version: TASK_JOURNAL_SCHEMA,
+    task: { taskId, target: await validateTarget(value.task.target), status },
+  };
+}
+
+export function createStorageModelTaskStore(storage, key = TASK_JOURNAL_KEY) {
+  if (typeof storage?.getExtensionUserConfig !== 'function' ||
+    typeof storage?.setExtensionUserConfig !== 'function') throw new Error('task_store_storage_api_unavailable');
+  let queue = Promise.resolve();
+  const serialize = action => {
+    const next = queue.then(action, action);
+    queue = next.then(() => undefined, () => undefined);
+    return next;
+  };
+  const read = async () => validateTaskJournal(await storage.getExtensionUserConfig(key));
+  const write = async journal => {
+    if (await storage.setExtensionUserConfig(key, journal) !== true) throw new Error('task_store_write_failed');
+    if (canonicalJson(await read()) !== canonicalJson(journal)) throw new Error('task_store_readback_failed');
+  };
+  return {
+    load: () => serialize(async () => (await read()).task),
+    save: task => serialize(async () => {
+      const journal = await validateTaskJournal({ schema_version: TASK_JOURNAL_SCHEMA, task });
+      await write(journal);
+    }),
+  };
+}
 
 function sameScope(left, right) {
   return left?.project?.value?.uuid === right?.project?.value?.uuid &&
@@ -20,18 +88,58 @@ export function isFinishedTask(status) {
  * after reconnecting rather than silently submitting a second computation.
  */
 export class ModelValidationTasks {
-  constructor({ capture, getKernel, onCapture = () => {}, onUpdate = () => {} }) {
+  constructor({ capture, getKernel, store, onCapture = () => {}, onUpdate = () => {} }) {
     this.capture = capture;
     this.getKernel = getKernel;
+    this.store = store;
     this.onCapture = onCapture;
     this.onUpdate = onUpdate;
     this.busy = false;
     this.active = null;
     this.error = null;
+    this.storageError = null;
+    this.storageAvailable = false;
+    this.ready = false;
+    this.initializing = null;
   }
 
   publish() {
-    this.onUpdate({ busy: this.busy, active: this.active, error: this.error });
+    this.onUpdate({ busy: this.busy, active: this.active, error: this.error, storageError: this.storageError,
+      storageAvailable: this.storageAvailable, ready: this.ready });
+  }
+
+  async initialize() {
+    if (this.ready) return;
+    if (!this.initializing) {
+      this.initializing = (async () => {
+        try {
+          if (typeof this.store?.load !== 'function' || typeof this.store?.save !== 'function') {
+            throw new Error('task_store_storage_api_unavailable');
+          }
+          const saved = await this.store.load();
+          if (saved) {
+            const status = isFinishedTask(saved.status) ? saved.status : 'outcome_unknown';
+            this.active = {
+              taskId: saved.taskId, target: saved.target, status, requestSha256: null,
+              inputSha256: null, payloadSha256: null, lastSequence: 0, events: [], result: null,
+              resultSha256: null, error: null,
+            };
+          }
+          this.storageAvailable = true;
+        } catch (error) {
+          this.storageError = error instanceof Error ? error.message : 'task_store_load_failed';
+        } finally {
+          this.ready = true;
+          this.publish();
+        }
+      })();
+    }
+    await this.initializing;
+  }
+
+  async persist(task) {
+    if (!this.storageAvailable) throw new Error(this.storageError || 'task_store_storage_api_unavailable');
+    await this.store.save({ taskId: task.taskId, target: task.target, status: task.status });
   }
 
   requireKernel() {
@@ -58,6 +166,8 @@ export class ModelValidationTasks {
 
   async submit(displayedSnapshot) {
     return this.perform(async () => {
+      await this.initialize();
+      if (!this.storageAvailable) throw new Error(this.storageError || 'task_store_storage_api_unavailable');
       const kernel = this.requireKernel();
       if (this.active && !isFinishedTask(this.active.status)) {
         throw new Error('当前任务尚未确认结束；请先读取状态或请求取消。');
@@ -74,7 +184,7 @@ export class ModelValidationTasks {
       const input = await buildCapturePcbIrV1(fresh, target);
       if (this.getKernel() !== kernel || !kernel.connected) throw new Error('捕获期间内核连接已变化，请重新连接后提交。');
       const taskId = createTaskId();
-      this.active = {
+      const task = {
         taskId,
         target,
         status: 'submitting',
@@ -87,14 +197,18 @@ export class ModelValidationTasks {
         resultSha256: null,
         error: null,
       };
+      await this.persist(task);
+      this.active = task;
       this.publish();
       try {
         const accepted = await kernel.submitTask('model.validate', input, target, 30_000, taskId);
         if (accepted.taskId !== taskId) throw new Error('内核接受的任务 ID 与提交不一致。');
         this.active.status = accepted.status;
         this.active.requestSha256 = accepted.requestSha256;
+        await this.persist(this.active);
       } catch (error) {
-        this.active.status = kernel.connected ? 'failed' : 'outcome_unknown';
+        this.active.status = 'outcome_unknown';
+        await this.persist(this.active);
         throw error;
       }
       return this.active;
@@ -103,6 +217,7 @@ export class ModelValidationTasks {
 
   async refresh() {
     return this.perform(async () => {
+      await this.initialize();
       const kernel = this.requireKernel();
       if (!this.active) throw new Error('尚无可查询的任务。');
       const current = this.active;
@@ -115,17 +230,20 @@ export class ModelValidationTasks {
       current.result = status.result ?? null;
       current.resultSha256 = status.result_sha256 ?? null;
       current.error = status.error ?? null;
+      await this.persist(current);
       return current;
     });
   }
 
   async cancel() {
     return this.perform(async () => {
+      await this.initialize();
       const kernel = this.requireKernel();
       if (!this.active) throw new Error('尚无可取消的任务。');
       if (isFinishedTask(this.active.status)) throw new Error('当前任务已结束。');
       const result = await kernel.cancelTask(this.active.taskId, this.active.target);
       this.active.status = result.status;
+      await this.persist(this.active);
       return this.active;
     });
   }

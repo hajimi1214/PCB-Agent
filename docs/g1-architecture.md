@@ -1,6 +1,6 @@
 # G1 原生插件与 PCB 工程数据底座架构
 
-状态：**设计合同，附软件实现快照；不代表真实 EDA 验收。** 本文以冻结 G0 提交 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06` 为基线。现有 `ProjectIR` 1.0.0、只读 CLI 封装、固定动作运行层和 G0 回归继续有效；本设计不会修改它们的既有序列化语义。G1 已有 TypeScript 面板/捕获/任务模块、Python IPC 服务、PCB-IR V1 Schema/校验器和确定性几何基础的**软件实现及自动化测试**。项目 bundle 经固定 SDK 1.6.31 的 `build/packaged.ts` 生成 `.eext` 并核对资源清单；bundle 本身仍由项目脚本（esbuild 0.28.2）构建，完整 SDK `npm run build` 因依赖安装网络错误未能复现。官方 Pro 导入器尚未实测，不得将当前结果写成完整 SDK 工具链或安装兼容验证。截至本修订，这些还没有在目标 Pro 客户端安装和运行，插件宿主 WebSocket 到 Python 服务也没有端到端验证；更没有执行 G1 隔离工程写入、保存和独立重开。每个接口只有经目标 JLCEDA 版本实际安装、运行和读回后，才可在能力记录中标成通过。
+状态：**设计合同，附软件实现快照；不代表真实 EDA 验收。** 本文以冻结 G0 提交 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06` 为基线。现有 `ProjectIR` 1.0.0、只读 CLI 封装、固定动作运行层和 G0 回归继续有效；本设计不会修改它们的既有序列化语义。G1 已有 TypeScript 面板/捕获/任务模块、Python IPC 服务、PCB-IR V1 Schema/校验器和确定性几何基础的**软件实现及自动化测试**。完整官方 SDK 1.6.31 已对冻结提交 `0efea4c98f442bdd7a80094f40fbd20408bb9c85` 编译并打包十项资源，资源逐项核对通过。产物 35,688 bytes，SHA-256 `5f47636b359eec5551e32c90206fc3a5935e17bfda3e83db338b0c30df06b2c1`；构建回执留在忽略目录。该提交之后的改动需要各自构建验证。官方 Pro 导入器尚未实测。截至本修订，这些还没有在目标 Pro 客户端安装和运行，插件宿主 WebSocket 到 Python 服务也没有端到端验证；更没有执行 G1 隔离工程写入、保存和独立重开。每个接口只有经目标 JLCEDA 版本实际安装、运行和读回后，才可在能力记录中标成通过。
 
 G1 的目标是形成可安装、可启动的原生扩展产品骨架，以及把真实工程事实安全送入既有 Python 核心的通路。它不实现电路语义推理、自动布局、自动布线、自治纠错或经验学习；这些能力留在 G2 或后续阶段。
 
@@ -31,14 +31,14 @@ flowchart LR
 
 | 模块 | 职责与接口 | 依赖 / 当前状态 |
 |---|---|---|
-| 原生扩展 `extension/` | SDK 类型合同下的扩展入口、扩展 ID/版本、菜单、中文面板、当前范围捕获、PCB-IR 构造、模型校验任务状态/取消 | 以固定 SDK 构建规则相符的 esbuild/JSZip 参数打出 9 项资源 `.eext`；锁定官方类型包；尚未调用 SDK 自身的打包脚本，面板/代码合同测试通过，客户端导入/安装/启动尚未实测 |
-| EDA Facade | 读取当前 project/board/焦点 SCH 或 PCB 身份、组件/Pin/Pad/Net 部分统计；通过未来白名单方法执行受控修改 | 目前仅有只读捕获子集；层、叠层、板框、几何和多项映射事实保持 unknown；G1 写操作未实现/验收 |
+| 原生扩展 `extension/` | SDK 类型合同下的扩展入口、扩展 ID/版本、菜单、中文面板、当前范围捕获、PCB-IR 构造、模型校验任务状态/取消 | 冻结提交已通过完整官方 SDK 构建十项资源；面板、编辑器和代码合同测试通过，客户端导入/安装/启动尚未实测 |
+| EDA Facade | 读取当前 project/board/焦点 SCH 或 PCB 身份、组件/Pin/Pad/Net 部分统计；通过未来白名单方法执行受控修改 | 已有只读捕获子集和受限器件 pose/既有网络导线执行器；执行器要求可信登记、约束、持久 attempt 与原生读回，尚未接通 UI 或真实写入验收；多项工程事实仍为 unknown |
 | Extension UI | 当前目标信息、统计与覆盖状态、模型校验任务、连接和错误状态 | 基础面板行为由 DOM 合同测试覆盖；真实宿主行为和可见工程统计尚未实测；没有已启用的写入控件 |
 | `KernelTransport` | TypeScript IPC 客户端实现官方 `SYS_WebSocket.register/send/close` 调用合同、配对/HMAC、任务请求/状态/取消 | `SYS_WebSocket` 方法声明和参数已在 Pro 4.1.126 安装端文档查询；客户端模拟合同测试通过；真实宿主 WebSocket 连接和 Origin/权限尚未实测 |
 | Python Kernel Service | 本机 loopback WebSocket、版本握手、认证、封套验证、单连接任务队列/事件/取消 | Python 单测覆盖服务和认证协议；进程安装/启动与来自真实 EDA 扩展的连接未实测；当前任务仅开放可绑定输入目标的 `model.validate` |
 | PCB Core | G0 事实类型、校验器、版本转换器；G1 PCB-IR V1 dataclass/JSON Schema、unknown/coverage/evidence 语义和输入目标绑定检查 | 软件模型与回归测试实现；各层 API 捕获完整度有限；这些测试不证明任意真实工程已完整建模 |
 | 几何基础 `core/geometry/` | 确定性 Decimal 基础 shape、frame graph、关系谓词和精度/容差诊断 | 纯软件确定性实现及单测；不实现 DRC、完整铜区布尔或布局/布线。`geometry.evaluate` 尚不通过 IPC 暴露，因当前捕获缺少目标 Frame 证据 |
-| JLCEDA Adapter | 将官方当前文档捕获转换为带 `observed/unknown/unsupported` 的 PCB-IR 子集；未来映射受控 typed operation | 目前没有原生写操作 dispatcher；不直接写工程文件 |
+| JLCEDA Adapter | 将官方当前文档捕获转换为带 `observed/unknown/unsupported` 的 PCB-IR 子集；未来映射受控 typed operation | 扩展 `NativeEditExecutor` 已实现固定写操作合同；Python adapter 保留 G0 固定动作，不直接写工程文件 |
 | 独立验证器 | 检查原始目标、操作后几何、读回事实、保存与独立重开 | PCB-IR 结构/语义校验可在软件中运行；G1 写后独立验证尚未实现；不能用 handler 的 `valid` 代替 EDA 读回 |
 | 本地任务记录 | 任务状态、事件序号、输入摘要和目标摘要 | Python 服务当前为进程内内存记录，未建立持久化回执库；不含 EDA 写入 attempt |
 

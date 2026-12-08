@@ -45,6 +45,7 @@ test('authentication failure state callback immediately disables the real task c
   let sessionKey;
   let tamperTaskResponse = false;
   let responseCounter = 100;
+  const storageValues = new Map();
   const emitResponse = async (request, status, result) => {
     const response = {
       protocol: 'pcb-agent-ipc/1', kind: 'response',
@@ -64,6 +65,10 @@ test('authentication failure state callback immediately disables the real task c
     pcb_PrimitiveComponent: { async getAll() { return []; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return []; } },
+    sys_Storage: {
+      async getExtensionUserConfig(key) { return structuredClone(storageValues.get(key)); },
+      async setExtensionUserConfig(key, value) { storageValues.set(key, structuredClone(value)); return true; },
+    },
     sys_WebSocket: {
       register(_id, _uri, messageHandler, connectedHandler) { receive = messageHandler; queueMicrotask(connectedHandler); },
       close() {},
@@ -117,6 +122,65 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('cancel-task').disabled, true);
     assert.match(nodes.get('kernel-message').textContent, /响应认证失败/);
 
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
+test('panel keeps read-only capture available and disables task submission without storage', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = { getElementById: id => nodes.get(id), createElement: () => new Element() };
+  globalThis.eda = {
+    dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() { return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' }; } },
+    dmt_Board: { async getAllBoardsInfo() {
+      return [{ name: 'Panel Board', parentProjectUuid: 'panel-project', schematic: { uuid: 'panel-schematic', page: [] }, pcb: { uuid: 'panel-pcb' } }];
+    } },
+    pcb_PrimitiveComponent: { async getAll() { return []; } },
+    pcb_PrimitivePad: { async getAll() { return []; } },
+    pcb_Net: { async getAllNets() { return []; } },
+  };
+  try {
+    await import('./panel.js?storage-unavailable');
+    await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    await waitFor(() => nodes.get('task-message').textContent.includes('任务存储不可用'));
+    assert.equal(nodes.get('submit-ir').disabled, true);
+    assert.equal(nodes.get('task-message').textContent.includes('只读读取工程'), true);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
+test('panel surfaces task history read errors and disables task submission', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = { getElementById: id => nodes.get(id), createElement: () => new Element() };
+  globalThis.eda = {
+    dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() { return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' }; } },
+    dmt_Board: { async getAllBoardsInfo() {
+      return [{ name: 'Panel Board', parentProjectUuid: 'panel-project', schematic: { uuid: 'panel-schematic', page: [] }, pcb: { uuid: 'panel-pcb' } }];
+    } },
+    pcb_PrimitiveComponent: { async getAll() { return []; } },
+    pcb_PrimitivePad: { async getAll() { return []; } },
+    pcb_Net: { async getAllNets() { return []; } },
+    sys_Storage: {
+      async getExtensionUserConfig() { throw new Error('storage_read_denied'); },
+      async setExtensionUserConfig() { return true; },
+    },
+  };
+  try {
+    await import('./panel.js?storage-read-failure');
+    await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    await waitFor(() => nodes.get('task-message').textContent.includes('storage_read_denied'));
+    assert.equal(nodes.get('submit-ir').disabled, true);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

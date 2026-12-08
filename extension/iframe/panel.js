@@ -1,6 +1,6 @@
 import { captureCurrentScope } from './capture.js';
 import { KernelConnection } from './ipc.js';
-import { ModelValidationTasks, isFinishedTask } from './tasks.js';
+import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -282,25 +282,45 @@ const taskStatusText = Object.freeze({
 });
 
 function renderTaskState(state) {
+  state = {
+    ready: modelTasks?.ready ?? false,
+    storageAvailable: modelTasks?.storageAvailable ?? false,
+    storageError: modelTasks?.storageError ?? null,
+    ...state,
+  };
   const active = state.active;
   const status = active?.status || 'idle';
   const badge = byId('task-state');
   badge.textContent = taskStatusText[status] || '等待操作';
   badge.className = `pill ${status === 'succeeded' ? 'good' : ['failed', 'outcome_unknown'].includes(status) ? 'bad' : 'neutral'}`;
-  byId('task-message').textContent = state.error || (active
-    ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256.slice(0, 16)}… · 事件 ${active.lastSequence}`
-    : '需要先读取工程身份并连接本地计算内核。');
+  const storageMessage = state.storageError
+    ? `任务存储不可用：${state.storageError}。仍可只读读取工程；任务提交已禁用。`
+    : null;
+  byId('task-message').textContent = state.error || storageMessage || (active
+    ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256 ? `${active.inputSha256.slice(0, 16)}…` : '重启后未保存'} · 事件 ${active.lastSequence}`
+    : state.ready === false ? '正在恢复本地任务记录…' : '需要先读取工程身份并连接本地计算内核。');
   const result = active?.result;
   const receipt = result
     ? { result_sha256: active.resultSha256, diagnostics: result.diagnostics ?? [], diagnostic_count: result.diagnostic_count, schema_id: result.schema_id, schema_version: result.schema_version }
     : active?.error ?? active?.events ?? null;
   byId('task-result').textContent = receipt ? JSON.stringify(receipt, null, 2) : '尚无任务结果。';
-  byId('submit-ir').disabled = state.busy || !kernel?.connected || Boolean(active && !isFinishedTask(active.status));
+  byId('submit-ir').disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected || Boolean(active && !isFinishedTask(active.status));
   byId('refresh-task').disabled = state.busy || !kernel?.connected || !active;
   byId('cancel-task').disabled = state.busy || !kernel?.connected || !active || isFinishedTask(active.status) || active.status === 'outcome_unknown' || active.status === 'cancel_requested';
 }
 
 function initializeModelTasks() {
+  if (modelTasks) return;
+  let store;
+  try {
+    store = createStorageModelTaskStore(globalThis.eda?.sys_Storage);
+  } catch (error) {
+    modelTasks = new ModelValidationTasks({ capture: async () => { throw error; }, getKernel: () => kernel, onUpdate: renderTaskState });
+    modelTasks.storageError = error instanceof Error ? error.message : 'task_store_storage_api_unavailable';
+    modelTasks.ready = true;
+    modelTasks.publish();
+    return;
+  }
   modelTasks = new ModelValidationTasks({
     capture: async () => {
       const api = globalThis.eda;
@@ -310,9 +330,11 @@ function initializeModelTasks() {
       return snapshot;
     },
     getKernel: () => kernel,
+    store,
     onCapture: renderSnapshot,
     onUpdate: renderTaskState,
   });
+  void modelTasks.initialize();
 }
 
 async function runTaskAction(action) {

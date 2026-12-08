@@ -16,7 +16,7 @@ import {
   validateTaskStatus,
 } from './ipc.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
-import { ModelValidationTasks } from './tasks.js';
+import { createStorageModelTaskStore, ModelValidationTasks } from './tasks.js';
 
 const projectRoot = path.resolve('..');
 const authVectors = JSON.parse(readFileSync(path.join(projectRoot, 'tests/fixtures/ipc-auth-vectors.json'), 'utf8'));
@@ -248,10 +248,17 @@ test('missing schematic pin rows cannot produce complete pin coverage', async ()
 test('task submission refreshes identity, preserves a stable task ID, and supports cancellation', async () => {
   const shown = captureSnapshot('pcb');
   const submitted = [];
+  const calls = [];
+  const persisted = [];
+  const store = {
+    async load() { return persisted.at(-1) ?? null; },
+    async save(task) { calls.push('reserve'); persisted.push(structuredClone(task)); },
+  };
   let nextStatus;
   const kernel = {
     connected: true,
     async submitTask(type, input, target, _deadlineMs, taskId) {
+      calls.push('submit');
       submitted.push({ type, input, target, taskId });
       return { taskId, status: 'accepted', requestSha256: 'a'.repeat(64) };
     },
@@ -263,7 +270,7 @@ test('task submission refreshes identity, preserves a stable task ID, and suppor
   };
   const updates = [];
   const controller = new ModelValidationTasks({
-    capture: async () => captureSnapshot('pcb'), getKernel: () => kernel, onUpdate: value => updates.push(value),
+    capture: async () => captureSnapshot('pcb'), getKernel: () => kernel, store, onUpdate: value => updates.push(value),
   });
   const active = await controller.submit(shown);
   assert.equal(submitted.length, 1);
@@ -272,6 +279,12 @@ test('task submission refreshes identity, preserves a stable task ID, and suppor
   assert.equal(active.target.target_sha256, submitted[0].target.target_sha256);
   assert.equal(active.status, 'accepted');
   assert.match(active.inputSha256, /^[0-9a-f]{64}$/);
+  assert.deepEqual(calls.slice(0, 2), ['reserve', 'submit']);
+  assert.deepEqual(Object.keys(persisted[0]).sort(), ['status', 'target', 'taskId']);
+  assert.equal(persisted[0].taskId, active.taskId);
+  assert.deepEqual(persisted[0].target, active.target);
+  assert.equal(persisted[0].status, 'submitting');
+  assert.equal(JSON.stringify(persisted[0]).includes('components'), false);
 
   const validationResult = { valid: true, schema_id: 'pcb-agent-project-ir/1', schema_version: '1', diagnostics: [], diagnostic_count: 0 };
   nextStatus = {
@@ -283,12 +296,95 @@ test('task submission refreshes identity, preserves a stable task ID, and suppor
   assert.equal(completed.status, 'succeeded');
   assert.deepEqual(completed.result.diagnostics, []);
   assert.equal(completed.lastSequence, 1);
+  assert.equal(persisted.at(-1).taskId, active.taskId);
+  assert.deepEqual(persisted.at(-1).target, active.target);
+  assert.equal(persisted.at(-1).status, 'succeeded');
 
   const cancellable = await controller.submit(shown);
   assert.equal(cancellable.status, 'accepted');
   const cancelled = await controller.cancel();
   assert.equal(cancelled.status, 'cancel_requested');
+  assert.equal(persisted.at(-1).taskId, cancellable.taskId);
+  assert.equal(persisted.at(-1).status, 'cancel_requested');
   assert.equal(updates.at(-1).busy, false);
+});
+
+test('lost submission response restores the same task and queries without resubmitting', async () => {
+  const values = new Map();
+  const storage = {
+    async getExtensionUserConfig(key) { return structuredClone(values.get(key)); },
+    async setExtensionUserConfig(key, value) { values.set(key, structuredClone(value)); return true; },
+  };
+  const store = createStorageModelTaskStore(storage, 'model-task-recovery');
+  let submitCount = 0;
+  const firstKernel = {
+    connected: true,
+    async submitTask() { submitCount += 1; throw new Error('reply_lost'); },
+  };
+  const first = new ModelValidationTasks({ capture: async () => captureSnapshot('pcb'), getKernel: () => firstKernel, store });
+  await assert.rejects(first.submit(captureSnapshot('pcb')), /reply_lost/);
+  assert.equal(first.active.status, 'outcome_unknown');
+  const saved = await store.load();
+  const journal = values.get('model-task-recovery');
+  assert.deepEqual(Object.keys(journal).sort(), ['schema_version', 'task']);
+  assert.deepEqual(Object.keys(journal.task).sort(), ['status', 'target', 'taskId']);
+  assert.equal(JSON.stringify(journal).includes('components'), false);
+
+  let queried;
+  const reconnectedKernel = {
+    connected: true,
+    async submitTask() { submitCount += 1; throw new Error('must_not_resubmit'); },
+    async getTaskStatus(taskId, target, afterSequence) {
+      queried = { taskId, target, afterSequence };
+      return { task_id: taskId, status: 'running', events: [], last_sequence: 0 };
+    },
+  };
+  const restored = new ModelValidationTasks({ capture: async () => captureSnapshot('pcb'), getKernel: () => reconnectedKernel, store });
+  await restored.initialize();
+  assert.equal(restored.active.status, 'outcome_unknown');
+  assert.equal(restored.active.taskId, saved.taskId);
+  assert.deepEqual(restored.active.target, saved.target);
+  const status = await restored.refresh();
+  assert.equal(status.status, 'running');
+  assert.equal(queried.taskId, saved.taskId);
+  assert.deepEqual(queried.target, saved.target);
+  assert.equal(queried.afterSequence, 0);
+  assert.equal(submitCount, 1);
+
+  const prunedRegistry = new ModelValidationTasks({
+    capture: async () => captureSnapshot('pcb'),
+    getKernel: () => ({ connected: true, async getTaskStatus() { throw new Error('task_not_found'); } }),
+    store,
+  });
+  await prunedRegistry.initialize();
+  await assert.rejects(prunedRegistry.refresh(), /task_not_found/);
+  assert.equal(prunedRegistry.active.status, 'outcome_unknown');
+  await assert.rejects(prunedRegistry.submit(captureSnapshot('pcb')), /尚未确认结束/);
+  assert.equal(submitCount, 1);
+});
+
+test('task storage write failure prevents submission and malformed history is preserved', async () => {
+  const values = new Map();
+  const storage = {
+    async getExtensionUserConfig(key) { return structuredClone(values.get(key)); },
+    async setExtensionUserConfig() { return false; },
+  };
+  const store = createStorageModelTaskStore(storage, 'model-task-write-failure');
+  let submitCount = 0;
+  const kernel = { connected: true, async submitTask() { submitCount += 1; } };
+  const controller = new ModelValidationTasks({ capture: async () => captureSnapshot('pcb'), getKernel: () => kernel, store });
+  await assert.rejects(controller.submit(captureSnapshot('pcb')), /task_store_write_failed/);
+  assert.equal(submitCount, 0);
+  assert.equal(controller.active, null);
+
+  values.set('model-task-write-failure', { schema_version: 'bad', task: null });
+  const malformed = new ModelValidationTasks({ capture: async () => captureSnapshot('pcb'), getKernel: () => kernel, store });
+  await malformed.initialize();
+  assert.equal(malformed.storageAvailable, false);
+  assert.match(malformed.storageError, /task_store_history_invalid/);
+  await assert.rejects(malformed.submit(captureSnapshot('pcb')), /task_store_history_invalid/);
+  assert.equal(submitCount, 0);
+  assert.equal(values.get('model-task-write-failure').schema_version, 'bad');
 });
 
 test('submit refuses changed project, Board, or focus identity before sending any task', async () => {
@@ -297,7 +393,8 @@ test('submit refuses changed project, Board, or focus identity before sending an
   let captured = null;
   let submitCount = 0;
   const kernel = { connected: true, async submitTask() { submitCount += 1; } };
-  const controller = new ModelValidationTasks({ capture: async () => changed, getKernel: () => kernel, onCapture: value => { captured = value; } });
+  const store = { async load() { return null; }, async save() {} };
+  const controller = new ModelValidationTasks({ capture: async () => changed, getKernel: () => kernel, store, onCapture: value => { captured = value; } });
   await assert.rejects(controller.submit(displayed), /工程、Board 或焦点文档已变化/);
   assert.equal(captured, changed);
   assert.equal(submitCount, 0);
