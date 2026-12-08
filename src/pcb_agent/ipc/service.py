@@ -69,22 +69,30 @@ class TaskRegistry:
     """Closed set of pure calculation handlers.
 
     Handlers receive only JSON values and must be async and side-effect free.
+    Handlers are non-cancellable unless they opt in explicitly.
     The registry rejects arbitrary operation names and does not provide an
     EDA, shell, URL or filesystem execution hook.
     """
 
     def __init__(self) -> None:
         self._handlers: dict[str, TaskHandler] = {}
+        self._cancellation_safe: dict[str, bool] = {}
 
-    def register(self, task_type: str, handler: TaskHandler) -> None:
+    def register(self, task_type: str, handler: TaskHandler, *, cancellation_safe: bool = False) -> None:
         if task_type not in _ALLOWED_TASKS or task_type in self._handlers:
             raise ValueError("task_type_not_allowed_or_already_registered")
         if not callable(handler):
             raise TypeError("handler_must_be_callable")
+        if not isinstance(cancellation_safe, bool):
+            raise TypeError("cancellation_safe_must_be_bool")
         self._handlers[task_type] = handler
+        self._cancellation_safe[task_type] = cancellation_safe
 
     def supports(self, task_type: str) -> bool:
         return task_type in self._handlers
+
+    def cancellation_safe(self, task_type: str) -> bool:
+        return self._cancellation_safe.get(task_type, False)
 
     async def run(self, task_type: str, task_input: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
         handler = self._handlers.get(task_type)
@@ -132,7 +140,7 @@ def default_task_registry() -> TaskRegistry:
 
         return await asyncio.to_thread(validate)
 
-    registry.register("model.validate", model_validate)
+    registry.register("model.validate", model_validate, cancellation_safe=False)
     return registry
 
 
@@ -437,6 +445,9 @@ class KernelServer:
             self._server = None
         for task in self._tasks.values():
             if task.worker and not task.worker.done():
+                if not task.terminal and task.status != "cancel_requested":
+                    task.status = "cancel_requested"
+                    task.emit("cancel_requested", {})
                 task.worker.cancel()
         workers = [task.worker for task in self._tasks.values() if task.worker]
         if workers:
@@ -693,7 +704,8 @@ class KernelServer:
             if task.status != "cancel_requested":
                 task.status = "cancel_requested"
                 task.emit("cancel_requested", {})
-                task.worker.cancel()
+                if self.registry.cancellation_safe(task.task_type):
+                    task.worker.cancel()
             return _json_response(request["message_id"], task.task_id, status=task.status, result={
                 "task_id": task.task_id,
                 "status": task.status,
@@ -761,24 +773,69 @@ class KernelServer:
                   target_sha256=task.target["target_sha256"], result_sha256=None, error_code=None)
 
     async def _run_task(self, task: _Task) -> None:
+        if task.status == "cancel_requested":
+            task.status = "cancelled"
+            task.emit("cancelled", {})
+            _safe_log("task_finished", task_id=task.task_id, status=task.status,
+                      target_sha256=task.target["target_sha256"], result_sha256=None, error_code=None)
+            return
         task.status = "running"
         task.emit("running", {})
         _safe_log("task_running", task_id=task.task_id, task_type=task.task_type,
                   target_sha256=task.target["target_sha256"])
+        execution: asyncio.Task[dict[str, Any]] | None = None
+
+        async def wait_for_execution() -> None:
+            while execution is not None and not execution.done():
+                try:
+                    await asyncio.shield(execution)
+                except asyncio.CancelledError:
+                    if asyncio.current_task().cancelling():
+                        if task.status != "cancel_requested":
+                            task.status = "cancel_requested"
+                            task.emit("cancel_requested", {})
+                        continue
+                    break
+                except Exception:
+                    break
+
         try:
             remaining = task.deadline_at - time.monotonic()
             if remaining <= 0:
                 raise asyncio.TimeoutError
-            result = await asyncio.wait_for(self.registry.run(task.task_type, task.input, task.target), remaining)
-            task.result = result
-            task.status = "succeeded"
-            task.emit("succeeded", {"result_sha256": canonical_sha256(result)})
+            execution = asyncio.create_task(self.registry.run(task.task_type, task.input, task.target))
+            result = await asyncio.wait_for(asyncio.shield(execution), remaining)
+            if task.status == "cancel_requested":
+                task.status = "cancelled"
+                task.result = None
+                task.emit("cancelled", {})
+            elif time.monotonic() >= task.deadline_at:
+                raise asyncio.TimeoutError
+            else:
+                task.result = result
+                task.status = "succeeded"
+                task.emit("succeeded", {"result_sha256": canonical_sha256(result)})
         except asyncio.CancelledError:
+            if task.status != "cancel_requested":
+                task.status = "cancel_requested"
+                task.emit("cancel_requested", {})
+            if execution is not None and self.registry.cancellation_safe(task.task_type):
+                execution.cancel()
+            await wait_for_execution()
             task.status = "cancelled"
             task.result = None
             task.emit("cancelled", {})
             raise
         except asyncio.TimeoutError:
+            if execution is not None:
+                if self.registry.cancellation_safe(task.task_type):
+                    execution.cancel()
+                await wait_for_execution()
+            if task.status == "cancel_requested":
+                task.status = "cancelled"
+                task.result = None
+                task.emit("cancelled", {})
+                return
             task.status = "failed"
             task.error = ("deadline_exceeded", False)
             task.emit("failed", {"code": "deadline_exceeded"})

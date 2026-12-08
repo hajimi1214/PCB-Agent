@@ -7,8 +7,10 @@ import hashlib
 import hmac
 import json
 import logging
+import threading
 import unittest
 import uuid
+from unittest.mock import patch
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
@@ -95,7 +97,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.slow_handler = slow
         self.private_handler = private
-        self.registry.register("model.validate", echo)
+        self.registry.register("model.validate", echo, cancellation_safe=True)
         self.server = KernelServer(self.registry, allowed_origins=[ORIGIN], port=0, pairing_token=TOKEN)
         await self.server.start()
         self.uri = f"ws://127.0.0.1:{self.server.bound_port}/"
@@ -371,6 +373,80 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(0.01)
         self.assertEqual(status["result"]["status"], "cancelled")
+
+    async def test_model_validation_cancellation_waits_for_thread_exit(self) -> None:
+        from pcb_agent.core.pcb_ir_v1 import AdapterVersion, build_ir, to_dict, validate_ir
+        from tests.test_pcb_ir_v1 import project_fixture
+
+        validate_ir_original = validate_ir
+        typed_model = build_ir(project_fixture(), AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
+        self.target = target_for_ir(typed_model)
+        self.server.registry = default_task_registry()
+        client = await self.open()
+        await self.authenticate(client)
+
+        for trigger in ("cancel", "deadline", "close_after_deadline"):
+            with self.subTest(trigger=trigger):
+                started = threading.Event()
+                release = threading.Event()
+                finished = threading.Event()
+
+                def blocking_validation(model):
+                    started.set()
+                    try:
+                        if not release.wait(5):
+                            raise RuntimeError("validation_test_release_timeout")
+                        return validate_ir_original(model)
+                    finally:
+                        finished.set()
+
+                task_id = str(uuid.uuid4())
+                closing = None
+                with patch("pcb_agent.core.pcb_ir_v1.validate_ir", side_effect=blocking_validation):
+                    try:
+                        deadline_expired = trigger in {"deadline", "close_after_deadline"}
+                        accepted = await self.submit(client, task_id, "model.validate", to_dict(typed_model),
+                                                     deadline_ms=1_000 if deadline_expired else 10_000)
+                        self.assertEqual(accepted["status"], "accepted")
+                        self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                        task = self.server._tasks[task_id]
+                        if deadline_expired:
+                            await asyncio.sleep(1.1)
+                            expected_status = "running"
+                        if trigger == "cancel":
+                            for _ in range(2):
+                                response = await self.send(client, envelope("task.cancel", task_id=task_id,
+                                                                            target=self.target))
+                                self.assertEqual(response["result"]["status"], "cancel_requested")
+                            expected_status = "cancel_requested"
+                        status = await self.send(client, envelope("task.status", task_id=task_id,
+                                                                 target=self.target, payload={"after_sequence": 0}))
+                        self.assertEqual(status["result"]["status"], expected_status)
+                        self.assertNotIn("result", status["result"])
+                        self.assertFalse(task.terminal)
+                        self.assertFalse(finished.is_set())
+                        health = await self.send(client, envelope("health.get"))
+                        self.assertTrue(health["result"]["ready"])
+                        if trigger == "close_after_deadline":
+                            closing = asyncio.create_task(self.server.close())
+                            await asyncio.sleep(0.05)
+                            self.assertFalse(closing.done())
+                            self.assertEqual(task.status, "cancel_requested")
+                            self.assertFalse(task.terminal)
+                    finally:
+                        release.set()
+                        if closing is not None:
+                            await asyncio.wait_for(closing, 2)
+                        if task_id in self.server._tasks:
+                            await asyncio.wait_for(asyncio.gather(self.server._tasks[task_id].worker,
+                                                                  return_exceptions=True), 2)
+                self.assertTrue(finished.is_set())
+                self.assertEqual(task.status, "failed" if trigger == "deadline" else "cancelled")
+                self.assertEqual(task.events[-1].event_type, task.status)
+                self.assertEqual(sum(event.event_type == task.status for event in task.events), 1)
+                self.assertIsNone(task.result)
+                if trigger == "deadline":
+                    self.assertEqual(task.error, ("deadline_exceeded", False))
 
     async def test_logs_and_client_errors_exclude_pairing_secret(self) -> None:
         stream = __import__("io").StringIO()
