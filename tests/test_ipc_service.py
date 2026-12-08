@@ -1,0 +1,482 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+from dataclasses import replace
+import hashlib
+import hmac
+import json
+import logging
+import unittest
+import uuid
+
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+
+from pcb_agent.ipc.protocol import (
+    PROTOCOL_VERSION,
+    canonical_sha256,
+    derive_session_key,
+    message_auth_mac,
+    verify_response_auth_mac,
+    target_digest,
+)
+from pcb_agent.ipc.service import KernelServer, KernelTaskError, TaskRegistry, _Task, default_task_registry
+
+
+ORIGIN = "app://jlceda-extension"
+TOKEN = "B" * 43
+
+
+def target_value() -> dict:
+    value = {
+        "adapter_id": "lceda",
+        "editor_version": "4.1.126",
+        "run_mode": "half_offline",
+        "project": {"native_id": "opaque-project", "identity_sha256": "a" * 64},
+        "board": {"native_id": "opaque-board", "identity_sha256": "b" * 64},
+        "documents": [{"kind": "pcb", "native_id": "opaque-pcb", "source_sha256": None,
+                       "capture_sha256": "c" * 64}],
+    }
+    return {**value, "target_sha256": target_digest(value)}
+
+
+def target_for_ir(model) -> dict:
+    value = {
+        "adapter_id": model.adapter.adapter_id,
+        "editor_version": model.adapter.editor_version,
+        "run_mode": "unknown",
+        "project": {"native_id": model.project.identity.native_id, "identity_sha256": "a" * 64},
+        "board": {"native_id": model.project.boards[0].identity.native_id, "identity_sha256": "b" * 64},
+        "documents": [
+            {"kind": "schematic", "native_id": model.project.schematics[0].identity.native_id,
+             "source_sha256": None, "capture_sha256": "a" * 64},
+            {"kind": "pcb", "native_id": model.project.boards[0].pcb_document.value.native_id,
+             "source_sha256": None, "capture_sha256": "a" * 64},
+        ],
+    }
+    return {**value, "target_sha256": target_digest(value)}
+
+
+def rehash_target(value: dict) -> dict:
+    updated = {**value}
+    updated.pop("target_sha256", None)
+    return {**updated, "target_sha256": target_digest(updated)}
+
+
+def envelope(operation: str, *, task_id: str | None = None, target: dict | None = None, payload: dict | None = None) -> dict:
+    return {
+        "protocol": PROTOCOL_VERSION,
+        "kind": "request",
+        "message_id": str(uuid.uuid4()),
+        "task_id": task_id,
+        "sent_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "deadline_ms": 2_000,
+        "target": target,
+        "operation": operation,
+        "payload": payload or {},
+        "auth_mac": None if operation in {"session.hello", "session.prove"} else "0" * 64,
+    }
+
+
+class ServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.registry = TaskRegistry()
+
+        async def echo(value: dict, _target: dict) -> dict:
+            return {"echo": value}
+
+        async def slow(_value: dict, _target: dict) -> dict:
+            await asyncio.sleep(1)
+            return {"done": True}
+
+        async def private(_value: dict, _target: dict) -> dict:
+            raise KernelTaskError("safe_code")
+
+        self.slow_handler = slow
+        self.private_handler = private
+        self.registry.register("model.validate", echo)
+        self.server = KernelServer(self.registry, allowed_origins=[ORIGIN], port=0, pairing_token=TOKEN)
+        await self.server.start()
+        self.uri = f"ws://127.0.0.1:{self.server.bound_port}/"
+        self.target = target_value()
+        self.client: object | None = None
+        self.session_keys: dict[int, bytes] = {}
+
+    async def asyncTearDown(self) -> None:
+        if self.client is not None:
+            await self.client.close()
+        await self.server.close()
+
+    async def open(self):
+        self.client = await connect(self.uri, origin=ORIGIN, compression=None)
+        return self.client
+
+    async def send(self, client, value: dict, *, sign: bool = True) -> dict:
+        if sign and id(client) in self.session_keys and value["operation"] not in {"session.hello", "session.prove"}:
+            value["auth_mac"] = message_auth_mac(self.session_keys[id(client)], value)
+        await client.send(json.dumps(value, separators=(",", ":")))
+        response = json.loads(await asyncio.wait_for(client.recv(), timeout=2))
+        if id(client) in self.session_keys:
+            self.assertTrue(verify_response_auth_mac(self.session_keys[id(client)], response),
+                            "Authenticated response MAC must verify before trusting results")
+        else:
+            self.assertIsNone(response["auth_mac"])
+        return response
+
+    async def authenticate(self, client) -> dict:
+        nonce = "client_nonce_" + uuid.uuid4().hex + uuid.uuid4().hex
+        hello = envelope("session.hello", payload={
+            "client_id": "test-client",
+            "client_version": "test/1",
+            "core_version": "0.1.0",
+            "client_nonce": nonce,
+            "protocol_versions": [PROTOCOL_VERSION],
+            "capabilities": [],
+        })
+        hello.update(task_id=None, target=None)
+        challenge_response = await self.send(client, hello)
+        challenge = challenge_response["result"]
+        signed = "\0".join((
+            PROTOCOL_VERSION,
+            challenge["challenge_id"],
+            challenge["session_id"],
+            challenge["client_nonce"],
+            challenge["server_nonce"],
+        )).encode()
+        proof = hmac.new(TOKEN.encode(), signed, hashlib.sha256).hexdigest()
+        session_key = derive_session_key(TOKEN, signed, proof)
+        prove = envelope("session.prove", payload={**{key: challenge[key] for key in (
+            "challenge_id", "session_id", "client_nonce", "server_nonce",
+        )}, "proof": proof})
+        prove.update(task_id=None, target=None)
+        # The client derives this before trusting the prove response. A local
+        # service which doesn't know TOKEN cannot forge the server's proof.
+        self.session_keys[id(client)] = session_key
+        response = await self.send(client, prove)
+        return response
+
+    async def submit(self, client, task_id: str, task_type: str, value: dict, *, deadline_ms: int = 2_000) -> dict:
+        payload = {"task_type": task_type, "input": value, "input_sha256": canonical_sha256(value)}
+        request = envelope("task.submit", task_id=task_id, target=self.target, payload=payload)
+        request["deadline_ms"] = deadline_ms
+        return await self.send(client, request)
+
+    async def test_origin_filter_and_loopback_bound_listener(self) -> None:
+        self.assertEqual(self.server._server.sockets[0].getsockname()[0], "127.0.0.1")
+        with self.assertRaises(InvalidStatus):
+            await connect(self.uri, origin="https://untrusted.invalid", compression=None)
+
+    async def test_unpaired_task_is_rejected_and_connection_closed(self) -> None:
+        client = await self.open()
+        response = await self.send(client, envelope("health.get", task_id=None, target=None))
+        self.assertEqual(response["error"]["code"], "pairing_required")
+        with self.assertRaises(Exception):
+            await client.recv()
+
+    async def test_authenticated_task_submit_status_and_idempotency(self) -> None:
+        client = await self.open()
+        self.assertTrue((await self.authenticate(client))["result"]["authenticated"])
+        task_id = str(uuid.uuid4())
+        data = {"schema_id": "pcb-agent-project-ir/1"}
+        first = await self.submit(client, task_id, "model.validate", data)
+        self.assertEqual(first["status"], "accepted")
+        second = await self.submit(client, task_id, "model.validate", data)
+        self.assertEqual(second["result"]["request_sha256"], first["result"]["request_sha256"])
+        status = envelope("task.status", task_id=task_id, target=self.target, payload={"after_sequence": 0})
+        response = await self.send(client, status)
+        self.assertEqual(response["result"]["status"], "succeeded")
+        self.assertEqual(response["result"]["result"], {"echo": data})
+        self.assertGreaterEqual(response["result"]["last_sequence"], 3)
+
+    async def test_exact_signed_message_retry_returns_cached_response(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+        request = envelope("health.get", task_id=None, target=None)
+        first = await self.send(client, request)
+        retry = await self.send(client, request)
+        self.assertEqual(retry, first)
+
+    async def test_authenticated_message_replayed_on_new_connection_fails_mac(self) -> None:
+        first_client = await self.open()
+        await self.authenticate(first_client)
+        request = envelope("health.get", task_id=None, target=None)
+        await self.send(first_client, request)
+        signed_from_first_session = dict(request)
+
+        second_client = await connect(self.uri, origin=ORIGIN, compression=None)
+        await self.authenticate(second_client)
+        response = await self.send(second_client, signed_from_first_session, sign=False)
+        self.assertEqual(response["error"]["code"], "authentication_failed")
+        with self.assertRaises(Exception):
+            await second_client.recv()
+        await second_client.close()
+
+    async def test_authenticated_requests_require_valid_mac_and_reject_tampering(self) -> None:
+        for mode in ("missing", "null", "bad", "tampered"):
+            client = await self.open()
+            await self.authenticate(client)
+            request = envelope("health.get", task_id=None, target=None)
+            if mode == "missing":
+                request.pop("auth_mac")
+            elif mode == "null":
+                request["auth_mac"] = None
+            elif mode == "bad":
+                request["auth_mac"] = "0" * 64
+            else:
+                request["auth_mac"] = message_auth_mac(self.session_keys[id(client)], request)
+                request["payload"] = {"tampered": True}
+            response = await self.send(client, request, sign=False)
+            self.assertEqual(response["error"]["code"], "authentication_failed", mode)
+            with self.assertRaises(Exception):
+                await client.recv()
+            await client.close()
+
+    async def test_message_mac_is_bound_to_the_authenticated_connection(self) -> None:
+        first_client = await self.open()
+        await self.authenticate(first_client)
+        second_client = await connect(self.uri, origin=ORIGIN, compression=None)
+        await self.authenticate(second_client)
+
+        request = envelope("health.get", task_id=None, target=None)
+        request["auth_mac"] = message_auth_mac(self.session_keys[id(first_client)], request)
+        response = await self.send(second_client, request, sign=False)
+        self.assertEqual(response["error"]["code"], "authentication_failed")
+        with self.assertRaises(Exception):
+            await second_client.recv()
+        await second_client.close()
+
+    async def test_same_message_id_with_different_valid_signed_request_is_replay(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+        request = envelope("health.get", task_id=None, target=None)
+        first = await self.send(client, request)
+        changed = dict(request, payload={"changed": True})
+        changed["auth_mac"] = message_auth_mac(self.session_keys[id(client)], changed)
+        response = await self.send(client, changed, sign=False)
+        self.assertEqual(response["error"]["code"], "replay_rejected")
+        self.assertNotEqual(response.get("result"), first.get("result"))
+
+    async def test_idempotency_conflict_and_target_drift(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+        task_id = str(uuid.uuid4())
+        await self.submit(client, task_id, "model.validate", {"a": 1})
+        conflict = await self.submit(client, task_id, "model.validate", {"a": 2})
+        self.assertEqual(conflict["error"]["code"], "idempotency_conflict")
+        self.assertEqual(conflict["task_id"], task_id)
+        altered = dict(self.target)
+        altered["board"] = {"native_id": "wrong-board", "identity_sha256": "d" * 64}
+        altered["target_sha256"] = target_digest(altered)
+        drift = envelope("task.status", task_id=task_id, target=altered, payload={"after_sequence": 0})
+        result = await self.send(client, drift)
+        self.assertEqual(result["error"]["code"], "target_mismatch")
+        self.assertEqual(result["task_id"], task_id)
+
+    async def test_post_envelope_task_validation_error_preserves_task_id(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+        task_id = str(uuid.uuid4())
+        value = {"input": {}}
+        invalid_payload = {
+            "task_type": [],
+            "input": value["input"],
+            "input_sha256": canonical_sha256(value["input"]),
+        }
+        response = await self.send(client, envelope("task.submit", task_id=task_id,
+                                                     target=self.target, payload=invalid_payload))
+        self.assertEqual(response["error"]["code"], "invalid_request")
+        self.assertEqual(response["task_id"], task_id)
+
+    async def test_target_validation_error_preserves_only_a_valid_task_uuid(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+        task_id = str(uuid.uuid4())
+        bad_target = dict(self.target)
+        bad_target["target_sha256"] = "d" * 64
+        valid_uuid_request = envelope("task.submit", task_id=task_id, target=bad_target,
+                                      payload={"task_type": "model.validate", "input": {},
+                                               "input_sha256": canonical_sha256({})})
+        response = await self.send(client, valid_uuid_request)
+        self.assertEqual(response["error"]["code"], "target_mismatch")
+        self.assertEqual(response["task_id"], task_id)
+
+        invalid_id_request = envelope("task.submit", task_id="not-a-uuid", target=bad_target,
+                                      payload={"task_type": "model.validate", "input": {},
+                                               "input_sha256": canonical_sha256({})})
+        response = await self.send(client, invalid_id_request)
+        self.assertEqual(response["error"]["code"], "invalid_request")
+        self.assertIsNone(response["task_id"])
+
+        health = envelope("health.get", task_id=None, target=None)
+        self.assertEqual((await self.send(client, health))["status"], "succeeded")
+
+    async def test_offline_task_types_are_rejected_with_capability_error_and_task_id(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+        for task_type in ("geometry.evaluate", "g0.compare"):
+            task_id = str(uuid.uuid4())
+            response = await self.submit(client, task_id, task_type, {})
+            with self.subTest(task_type=task_type):
+                self.assertEqual(response["error"]["code"], "capability_unavailable")
+                self.assertEqual(response["task_id"], task_id)
+
+    async def test_deadline_and_cancel_are_terminal_and_replayable(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+        self.registry._handlers["model.validate"] = self.slow_handler
+        task_id = str(uuid.uuid4())
+        accepted = await self.submit(client, task_id, "model.validate", {"slow": True}, deadline_ms=120)
+        self.assertEqual(accepted["status"], "accepted")
+        await asyncio.sleep(0.3)
+        status = await self.send(client, envelope("task.status", task_id=task_id, target=self.target,
+                                                 payload={"after_sequence": 0}))
+        self.assertEqual(status["result"]["status"], "failed")
+        self.assertEqual(status["result"]["error"]["code"], "deadline_exceeded")
+
+    async def test_cancel_before_worker_first_turn_reaches_terminal_state(self) -> None:
+        task = _Task(
+            task_id=str(uuid.uuid4()),
+            request_sha256="a" * 64,
+            task_type="model.validate",
+            target=self.target,
+            input={},
+            deadline_at=asyncio.get_running_loop().time() + 10,
+        )
+        task.worker = asyncio.create_task(self.server._run_task(task))
+        task.status = "cancel_requested"
+        task.worker.add_done_callback(
+            lambda worker: self.server._finalize_cancelled_before_start(task, worker)
+        )
+        task.worker.cancel()
+        await asyncio.gather(task.worker, return_exceptions=True)
+        await asyncio.sleep(0)
+        self.assertEqual(task.status, "cancelled")
+        self.assertEqual(task.events[-1].event_type, "cancelled")
+
+    async def test_cancel_running_pure_task_reports_cancelled(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+        self.registry._handlers["model.validate"] = self.slow_handler
+        task_id = str(uuid.uuid4())
+        await self.submit(client, task_id, "model.validate", {"slow": True}, deadline_ms=10_000)
+        await asyncio.sleep(0)
+        cancelled = await self.send(client, envelope("task.cancel", task_id=task_id,
+                                                     target=self.target, payload={}))
+        self.assertIn(cancelled["result"]["status"], {"cancel_requested", "cancelled"})
+        for _ in range(10):
+            status = await self.send(client, envelope("task.status", task_id=task_id, target=self.target,
+                                                      payload={"after_sequence": 0}))
+            if status["result"]["status"] == "cancelled":
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual(status["result"]["status"], "cancelled")
+
+    async def test_logs_and_client_errors_exclude_pairing_secret(self) -> None:
+        stream = __import__("io").StringIO()
+        handler = logging.StreamHandler(stream)
+        logger = logging.getLogger("pcb_agent.ipc")
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        try:
+            client = await self.open()
+            await self.authenticate(client)
+            self.registry._handlers["model.validate"] = self.private_handler
+            task_id = str(uuid.uuid4())
+            await self.submit(client, task_id, "model.validate", {})
+            await asyncio.sleep(0.05)
+        finally:
+            logger.removeHandler(handler)
+        logs = stream.getvalue()
+        self.assertNotIn(TOKEN, logs)
+        self.assertNotIn("opaque-project", logs)
+        self.assertIn("safe_code", logs)
+
+    async def test_fixed_default_handlers_delegate_to_model_and_geometry_core(self) -> None:
+        from pcb_agent.core.pcb_ir_v1 import AdapterVersion, build_ir, to_dict
+        from tests.test_pcb_ir_v1 import project_fixture
+
+        registry = default_task_registry()
+        typed_model = build_ir(project_fixture(), AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
+        model = to_dict(typed_model)
+        target = target_for_ir(typed_model)
+        validated = await registry.run("model.validate", model, target)
+        self.assertTrue(validated["valid"])
+        self.assertEqual(validated["schema_id"], "pcb-agent-project-ir/1")
+        self.assertEqual(validated["input_target_binding"], "matched")
+        self.assertFalse(validated["identity_sha256_revalidated"])
+        self.assertIn("not reconstruct or re-authenticate", validated["identity_caveat"])
+        self.assertEqual(registry.supports("model.validate"), True)
+        self.assertFalse(registry.supports("geometry.evaluate"))
+        self.assertFalse(registry.supports("g0.compare"))
+
+        stale_digest = replace(typed_model, payload_sha256="0" * 64)
+        invalid = await registry.run("model.validate", to_dict(stale_digest), target)
+        self.assertFalse(invalid["valid"])
+        self.assertIn("payload_hash_mismatch", [row["code"] for row in invalid["diagnostics"]])
+
+        variants = []
+        changed = rehash_target({**target, "project": {**target["project"], "native_id": "wrong-project"}})
+        variants.append(("project", changed))
+        changed = rehash_target({**target, "board": {**target["board"], "native_id": "wrong-board"}})
+        variants.append(("board", changed))
+        changed = rehash_target({**target, "adapter_id": "wrong-adapter"})
+        variants.append(("adapter", changed))
+        changed = rehash_target({**target, "editor_version": "wrong-version"})
+        variants.append(("editor_version", changed))
+        changed_docs = [dict(row) for row in target["documents"]]
+        changed_docs[1]["native_id"] = "wrong-pcb"
+        variants.append(("pcb_document", rehash_target({**target, "documents": changed_docs})))
+        changed_docs = [dict(row) for row in target["documents"]]
+        changed_docs[0]["native_id"] = "unlinked-schematic"
+        variants.append(("schematic_relation", rehash_target({**target, "documents": changed_docs})))
+        changed_docs = [dict(row) for row in target["documents"]]
+        changed_docs[0]["capture_sha256"] = "d" * 64
+        variants.append(("evidence_capture", rehash_target({**target, "documents": changed_docs})))
+        for field, value in (("adapter_id", "other-adapter"), ("editor_version", "other-version")):
+            evidence = typed_model.project.title.evidence_refs[0]
+            project = replace(typed_model.project, title=replace(
+                typed_model.project.title,
+                evidence_refs=(replace(evidence, **{field: value}),),
+            ))
+            model_with_bad_evidence = to_dict(build_ir(project, typed_model.adapter))
+            with self.subTest(reason=f"evidence_{field}"), self.assertRaises(KernelTaskError) as mismatch:
+                await registry.run("model.validate", model_with_bad_evidence, target)
+            self.assertEqual(mismatch.exception.code, "target_mismatch")
+        for reason, changed_project in (
+            ("project_identity_document_type", replace(
+                typed_model.project,
+                identity=replace(typed_model.project.identity, document_type="workspace"),
+            )),
+            ("board_identity_document_type", replace(
+                typed_model.project,
+                boards=(replace(typed_model.project.boards[0],
+                                identity=replace(typed_model.project.boards[0].identity,
+                                                 document_type="worksheet")),),
+            )),
+        ):
+            model_with_bad_identity_type = to_dict(build_ir(changed_project, typed_model.adapter))
+            with self.subTest(reason=reason), self.assertRaises(KernelTaskError) as mismatch:
+                await registry.run("model.validate", model_with_bad_identity_type, target)
+            self.assertEqual(mismatch.exception.code, "target_mismatch")
+        for reason, changed_target in variants:
+            with self.subTest(reason=reason), self.assertRaises(KernelTaskError) as mismatch:
+                await registry.run("model.validate", model, changed_target)
+            self.assertEqual(mismatch.exception.code, "target_mismatch")
+
+        geometry_input = {
+            "operation": "relation",
+            "context": {"board_id": "board-1", "frame_id": "board-frame", "unit": "mm"},
+            "precision": {"quantum": "0.01", "tolerance": "0", "uncertainty": "0"},
+            "a": {"kind": "circle", "center": ["0", "0"], "radius": "1"},
+            "b": {"kind": "circle", "center": ["3", "0"], "radius": "1"},
+        }
+        from pcb_agent.core.geometry import evaluate_geometry
+
+        relation = evaluate_geometry(geometry_input)
+        self.assertEqual(relation["relation"], "disjoint")
+        self.assertEqual(relation["scope"], "geometry_only_not_drc")
+
+
+if __name__ == "__main__":
+    unittest.main()

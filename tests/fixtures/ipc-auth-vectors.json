@@ -1,0 +1,30 @@
+{
+  "purpose": "public deterministic test vector; pairing token is synthetic",
+  "pairing_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "challenge_fields": [
+    "pcb-agent-ipc/1",
+    "00000000-0000-0000-0000-000000000001",
+    "00000000-0000-0000-0000-000000000002",
+    "client_nonce_fixed_vector_0123456789",
+    "server_nonce_fixed_vector_0123456789"
+  ],
+  "proof_message_hex": "7063622d6167656e742d6970632f310030303030303030302d303030302d303030302d303030302d3030303030303030303030310030303030303030302d303030302d303030302d303030302d30303030303030303030303200636c69656e745f6e6f6e63655f66697865645f766563746f725f30313233343536373839007365727665725f6e6f6e63655f66697865645f766563746f725f30313233343536373839",
+  "proof_hex": "f8413529350518e5bf72cdcee19ed2cb8a9989413f07bcbbddb5822a6f7b0398",
+  "session_key_hex": "8ceb9e9c6ff07dcc259dac6c34f68f45ce42c6fa56133d53dd0c44ca6bef8bbd",
+  "auth_request": {
+    "protocol": "pcb-agent-ipc/1",
+    "kind": "request",
+    "message_id": "00000000-0000-0000-0000-000000000003",
+    "task_id": null,
+    "sent_at": "2026-12-08T12:00:00Z",
+    "deadline_ms": 30000,
+    "target": null,
+    "operation": "health.get",
+    "payload": {},
+    "auth_mac": null
+  },
+  "mac_canonicalization": "Remove auth_mac, canonicalize the remaining request as UTF-8 JSON, then prefix pcb-agent-ipc-message/1 followed by NUL.",
+  "auth_request_canonical_utf8": "{\"deadline_ms\":30000,\"kind\":\"request\",\"message_id\":\"00000000-0000-0000-0000-000000000003\",\"operation\":\"health.get\",\"payload\":{},\"protocol\":\"pcb-agent-ipc/1\",\"sent_at\":\"2026-12-08T12:00:00Z\",\"target\":null,\"task_id\":null}",
+  "auth_mac_hex": "6ed430a1dc0bf5309c22ac690ef2fb2b134e5524ecb31895d2541df2a942833f",
+  "target_sha256_input_example": null
+}

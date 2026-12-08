@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pcb-agent-ipc/1",
+  "title": "PCB-Agent IPC v1 envelope",
+  "description": "The schema validates envelope shape. Operation-specific and identity digest checks are performed by the Python validator.",
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/response" },
+    { "$ref": "#/$defs/event" }
+  ],
+  "$defs": {
+    "uuid": { "type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adapter_id", "editor_version", "run_mode", "project", "board", "documents", "target_sha256"],
+      "properties": {
+        "adapter_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "editor_version": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "run_mode": { "enum": ["online", "half_offline", "offline", "unknown"] },
+        "project": { "$ref": "#/$defs/nativeIdentity" },
+        "board": { "$ref": "#/$defs/nativeIdentity" },
+        "documents": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/documentIdentity" } },
+        "target_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "nativeIdentity": {
+      "type": "object", "additionalProperties": false, "required": ["native_id", "identity_sha256"],
+      "properties": { "native_id": { "type": "string", "minLength": 1, "maxLength": 512 }, "identity_sha256": { "$ref": "#/$defs/sha256" } }
+    },
+    "documentIdentity": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "native_id", "source_sha256", "capture_sha256"],
+      "properties": { "kind": { "enum": ["schematic", "pcb"] }, "native_id": { "type": "string", "minLength": 1, "maxLength": 512 }, "source_sha256": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] }, "capture_sha256": { "$ref": "#/$defs/sha256", "description": "SHA-256 of the bounded observed fields captured from this document; not a digest of native file bytes." } }
+    },
+    "base": {
+      "type": "object",
+      "required": ["protocol", "kind"],
+      "properties": { "protocol": { "const": "pcb-agent-ipc/1" }, "kind": { "type": "string" } }
+    },
+    "request": {
+      "type": "object", "additionalProperties": false,
+      "required": ["protocol", "kind", "message_id", "task_id", "sent_at", "deadline_ms", "target", "operation", "payload", "auth_mac"],
+      "properties": {
+        "protocol": { "const": "pcb-agent-ipc/1" }, "kind": { "const": "request" },
+        "message_id": { "$ref": "#/$defs/uuid" }, "task_id": { "oneOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "sent_at": { "type": "string", "format": "date-time" },
+        "deadline_ms": { "type": "integer", "minimum": 1, "maximum": 120000 },
+        "target": { "oneOf": [{ "$ref": "#/$defs/target" }, { "type": "null" }] },
+        "operation": { "type": "string", "maxLength": 64 }, "payload": { "type": "object" },
+        "auth_mac": { "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^[0-9a-f]{64}$" }] }
+      },
+      "allOf": [{
+        "if": { "properties": { "operation": { "enum": ["session.hello", "session.prove"] } }, "required": ["operation"] },
+        "then": { "properties": { "auth_mac": { "type": "null" } } },
+        "else": { "properties": { "auth_mac": { "type": "string", "pattern": "^[0-9a-f]{64}$" } } }
+      }]
+    },
+    "response": {
+      "type": "object", "additionalProperties": false,
+      "required": ["protocol", "kind", "message_id", "in_reply_to", "task_id", "status", "auth_mac"],
+      "properties": {
+        "protocol": { "const": "pcb-agent-ipc/1" }, "kind": { "const": "response" },
+        "message_id": { "$ref": "#/$defs/uuid" }, "in_reply_to": { "$ref": "#/$defs/uuid" },
+        "task_id": { "oneOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "status": { "type": "string" }, "result": { "type": "object" },
+        "auth_mac": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }] },
+        "error": { "type": "object", "additionalProperties": false, "required": ["code", "retryable"],
+          "properties": { "code": { "type": "string" }, "retryable": { "type": "boolean" } } }
+      },
+      "oneOf": [{ "required": ["result"], "not": { "required": ["error"] } }, { "required": ["error"], "not": { "required": ["result"] } }]
+    },
+    "event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["protocol", "kind", "message_id", "task_id", "sequence", "event_type", "occurred_at", "payload"],
+      "properties": {
+        "protocol": { "const": "pcb-agent-ipc/1" }, "kind": { "const": "event" },
+        "message_id": { "$ref": "#/$defs/uuid" }, "task_id": { "$ref": "#/$defs/uuid" },
+        "sequence": { "type": "integer", "minimum": 1 }, "event_type": { "type": "string" },
+        "occurred_at": { "type": "string", "format": "date-time" }, "payload": { "type": "object" }
+      }
+    }
+  }
+}

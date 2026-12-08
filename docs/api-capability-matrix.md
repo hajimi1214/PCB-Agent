@@ -1,8 +1,15 @@
 # 嘉立创 EDA Pro 能力矩阵
 
-目标安装：Windows 嘉立创 EDA 专业版 **4.1.126**；本机 CLI/bridge 版本 **4.1.126.e878aa07**。每项区分官方文档声明、安装端文档查询、真实环境观察和工程业务验收。API 文档能查询不代表当前工程可调用成功。
+本表主要归档 G0 基线期间对 Windows 嘉立创 EDA 专业版 **4.1.126** / CLI/bridge **4.1.126.e878aa07** 的能力状态；每项区分官方文档声明、安装端文档查询、真实环境观察和工程业务验收。当前阶段已进入 G1，新增插件能力必须单列版本与真实安装端证据；API 文档能查询不代表当前工程可调用成功。
 
-当前工程G0为 **PASS**：最终 `/2` 真实完整比较通过，联合验收确认保存、独立重开及全部19文件完整性。第二里程碑已提交推送、远端一致且保持公开；workflow_dispatch CI run47902305146 attempt1全SUCCESS。此结果限于本目标和声明迁移范围，不启动G1，也不授予DRC、铜连通、制造、功能或赛事资格结论。
+冻结的工程G0为 **PASS**：最终 `/2` 真实完整比较通过，联合验收确认保存、独立重开及全部19文件完整性。冻结提交为 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06`，最终 push CI 为 [run 47910697464](https://github.com/hajimi1214/PCB-Agent/actions/runs/47910697464)。这只证明 G0 声明迁移范围，不授予 DRC、铜连通、制造、功能或赛事资格结论，也不替代下列 G1 门槛。
+
+## G1 客户端启动探测（2026-12-08）
+
+- 新增的 `easyeda-cli` skill 的 detector 唯一发现 mainland `lceda-pro`，产品为嘉立创 EDA Pro，路径 `D:/嘉立创EDA/lceda-pro/lceda-pro.exe`，版本 `4.1.126.e878aa07`、build `v41.2.1-jlc-sa-win-x64.6`、CLI probe 成功，没有版本歧义。
+- 当前 `doctor` 返回 top-level `ok=true`、`connected=true`、`versionMatch=true`，bridge 版本 `4.1.126.e878aa07`；`mode query` 返回 `HALF_OFFLINE`。未修改全局模式。receipt 保存在 ignored `local/g1-runtime/client-probe/`。
+- 本机逐类查询 `SYS_HeaderMenu`、`SYS_PanelControl`、`SYS_Window`、`SYS_WebSocket` 的安装端 API 文档，查询本身成功；这只证明安装端文档可提供这些 API 描述。尚未安装扩展、运行 SDK 构建或调用这些方法，不代表实际权限、通信、菜单或面板行为已通过。
+- 官方扩展入口参考：[扩展 API 指南](https://prodocs.lceda.cn/cn/api/guide/)、[开始](https://prodocs.lceda.cn/cn/api/guide/how-to-start.html)、[SDK 辅助项目](https://prodocs.lceda.cn/cn/api/guide/ancillary-projects/easyeda-api-sdk.html)、[扩展配置](https://prodocs.lceda.cn/cn/api/guide/extension-json.html)、[扩展广场/发布](https://prodocs.lceda.cn/cn/api/guide/extensions-marketplace.html)。官方 SDK 仓库：[easyeda/easyeda-api-sdk](https://github.com/easyeda/easyeda-api-sdk)。具体安装/构建行为待当前版本真实验证。
 
 本批官方研究索引包含159条来源记录，其中141份本机可用来源快照 SHA-256 核验一致。安装端研究批次进行了28类/类名查询（24成功、4个 Source/PCB Source 查询失败）、16项精确方法查询（全部顶层 `ok=true`）、8项文件系统方法查询（7成功、1个错误类别失败）和4项 CLI 帮助命令。早期基础批次另有32项查询；它们与新批次分别登记，不能把两批合并后冒充单一完整覆盖。详细记录见[CLI 研究](research/lceda-cli-research.md)、[API 研究](research/lceda-api-research.md)和[来源索引](research/source-index.json)。
 
@@ -47,7 +54,7 @@ Source/disk 对照摘要在 ignored `local/g0-runtime/native-save-reopen-2026120
 
 Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight-0db8394c9a2a493fbe738a98e9a2a5da/inventory.json`，SHA-256 `4e97fd14f55c5ae812e002b98f66098e9f8010e09e688d56780db36e95e65daa`；该生成时点的身份解析pending不改写。其后独立诊断检查8份身份与引用，再由最终 `/2` 验证器重新核验原始证据并取得本目标PASS；owner/generic Pin→Pad unknown、`.elibu` opaque和原getter失败保留。
 
-最终本地预检Python172项（171通过、1环境skip）、六Node235/235及wheel隔离安装通过，回执SHA `ed6f464e1778cf7e9f0be29a84471a3e3f3dc491862e263afb887faa71c7096d`。第二里程碑 `f55fa9e25ece734f65928a91df53072936e2814e` 的 workflow_dispatch run `47902305146` attempt1全SUCCESS：Windows Python172/172、Node235/235；Ubuntu Python172中169通过、3项Windows 8.3专属skip，Node235/235；两平台migration19、wheel独立安装/动作哈希、3案例和公开/历史扫描均SUCCESS，终端回执SHA `73c09c04a4bdbe7abfe366279a3e285f676479b2ad608a3cfd47236e140b0347`。同SHA旧run47900777368为startup_failure/jobs=[]，不能写成测试失败；原rerun HTTP403、无attempt2，Actions事故历史保留。
+最终本地预检Python172项（171通过、1环境skip）、六Node235/235及wheel隔离安装通过，回执SHA `ed6f464e1778cf7e9f0be29a84471a3e3f3dc491862e263afb887faa71c7096d`。冻结提交 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06` 的 push run `47910697464` 两平台全SUCCESS：Windows Python172/172，Ubuntu Python169通过、3项 Windows 专属测试skip，两平台 Node 各235/235；wheel独立安装、迁移/动作哈希、3案例及公开/历史扫描步骤均成功。原始日志在 ignored `local/devops-preflight/ci-closing-3bdd1a2-20261207T202349Z/`，终端汇总 SHA `f0a3c19e96061ab560ef4aaf2162630be7333dafbffd920bb47735a9e72290a0`。较早 G0 各批次的启动失败和首次 Windows fixture 失败仍按[G0报告](g0-acceptance-report.md)保留。
 
 任务headless清理已确认只关闭任务自有1个会话、0个用户会话，19文件manifest不变；清理回执SHA `5cefe29b90f443ceda6df54334afa11c033e95759cf46c83fc120077de83699e`。
 

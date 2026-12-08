@@ -9,6 +9,9 @@ local/
 .thumbs/
 **/.thumbs/
 research/**/snapshots/
+extension/node_modules/
+extension/dist/
+extension/build/
 .env
 .env.*
 !.env.example

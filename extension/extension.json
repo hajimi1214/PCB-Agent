@@ -1,0 +1,57 @@
+{
+  "name": "pcb-agent",
+  "uuid": "fc2772281b9343f9ad5a1fdcf366c810",
+  "displayName": "PCB-Agent",
+  "description": "在嘉立创 EDA 中读取当前工程状态并连接 PCB-Agent 本地计算内核。",
+  "version": "0.1.0",
+  "publisher": "hajimi1214",
+  "engines": {
+    "eda": "^3.2.0"
+  },
+  "categories": "Other",
+  "keywords": ["PCB", "工程检查", "AI"],
+  "activationEvents": {},
+  "entry": "./dist/index",
+  "dependentExtensions": {},
+  "headerMenus": {
+    "home": [
+      {
+        "id": "pcb-agent.home",
+        "title": "PCB-Agent",
+        "menuItems": [
+          {
+            "id": "open-dashboard",
+            "title": "打开 PCB-Agent",
+            "registerFn": "openDashboard"
+          }
+        ]
+      }
+    ],
+    "sch": [
+      {
+        "id": "pcb-agent.schematic",
+        "title": "PCB-Agent",
+        "menuItems": [
+          {
+            "id": "open-dashboard",
+            "title": "打开 PCB-Agent",
+            "registerFn": "openDashboard"
+          }
+        ]
+      }
+    ],
+    "pcb": [
+      {
+        "id": "pcb-agent.pcb",
+        "title": "PCB-Agent",
+        "menuItems": [
+          {
+            "id": "open-dashboard",
+            "title": "打开 PCB-Agent",
+            "registerFn": "openDashboard"
+          }
+        ]
+      }
+    ]
+  }
+}

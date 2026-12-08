@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none';">
+    <title>PCB-Agent</title>
+    <link rel="stylesheet" href="./panel.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow">PCB DESIGN ASSISTANT</div>
+          <h1>PCB-Agent</h1>
+        </div>
+        <span id="runtime-state" class="pill neutral">等待读取</span>
+      </header>
+
+      <section class="card project-card" aria-labelledby="project-heading">
+        <div class="section-heading">
+          <div>
+            <div class="eyebrow">CURRENT EDA SESSION</div>
+            <h2 id="project-heading">当前工程</h2>
+          </div>
+          <button id="refresh" type="button">读取当前文档</button>
+        </div>
+        <dl class="facts">
+          <div><dt>工程友好名称</dt><dd id="project-friendly-name">尚未读取</dd></div>
+          <div><dt>工程链接名称</dt><dd id="project-name">尚未读取</dd></div>
+          <div><dt>工程 UUID</dt><dd id="project-id" class="mono">未知</dd></div>
+          <div><dt>当前文档类型 / UUID</dt><dd id="document-id" class="mono">未知</dd></div>
+          <div><dt>关联 Board 名称</dt><dd id="board-name">未知</dd></div>
+          <div><dt>Board 文档身份</dt><dd id="board-id" class="mono">未知</dd></div>
+        </dl>
+      </section>
+
+      <section class="stats" aria-label="当前文档工程数据统计">
+        <article class="card stat"><span>器件</span><strong id="components">未知</strong><small id="components-scope">当前文档</small></article>
+        <article class="card stat"><span>逻辑 Pin</span><strong id="pins">未知</strong><small id="pins-scope">当前文档</small></article>
+        <article class="card stat"><span>物理 Pad</span><strong id="pads">未知</strong><small id="pads-scope">当前文档</small></article>
+        <article class="card stat"><span>Net</span><strong id="nets">未知</strong><small id="nets-scope">当前文档</small></article>
+      </section>
+
+      <section class="card status-card" aria-labelledby="coverage-heading">
+        <div class="eyebrow">OBSERVED DATA & COVERAGE</div>
+        <h2 id="coverage-heading">读取状态</h2>
+        <div class="status-row"><span>显式 NC</span><span id="no-connects" class="pill neutral">未知</span></div>
+        <div class="status-row"><span>工程数据完整度</span><span id="coverage" class="pill neutral">尚未读取</span></div>
+        <p id="message" class="message" role="status">读取操作只访问当前焦点文档，不会自动打开或切换原理图页、PCB 或工程。</p>
+      </section>
+
+      <section class="card inventory-card" aria-labelledby="inventory-heading">
+        <div class="section-heading">
+          <div>
+            <div class="eyebrow">CURRENT DOCUMENT SCOPE</div>
+            <h2 id="inventory-heading">器件与连接对象</h2>
+          </div>
+          <span id="inventory-scope" class="pill neutral">未知范围</span>
+        </div>
+        <div id="inventory" class="inventory" aria-live="polite">
+          <p class="empty">读取后显示当前文档实际可访问的对象；未知字段不补值。</p>
+        </div>
+      </section>
+
+      <section class="card kernel-card" aria-labelledby="kernel-heading">
+        <div class="eyebrow">LOCAL COMPUTATION KERNEL</div>
+        <h2 id="kernel-heading">本地计算内核</h2>
+        <div class="kernel-controls">
+          <label for="pairing-token">配对口令</label>
+          <input id="pairing-token" type="password" minlength="32" autocomplete="off" spellcheck="false" placeholder="粘贴本机内核提供的一次性配对口令">
+          <button id="connect-kernel" type="button">连接并验证</button>
+          <button id="disconnect-kernel" class="secondary" type="button">断开</button>
+        </div>
+        <div class="status-row"><span>连接状态</span><span id="kernel-state" class="pill neutral">尚未连接</span></div>
+        <p id="kernel-message" class="message" role="status">配对口令只在面板内存中使用。连接成功后可提交受限的 PCB-IR V1 校验任务。</p>
+      </section>
+
+      <section class="card task-card" aria-labelledby="task-heading">
+        <div class="eyebrow">CAPTURE → PCB-IR V1 → LOCAL KERNEL</div>
+        <h2 id="task-heading">工程数据校验任务</h2>
+        <p class="message">提交前会重新读取当前焦点并生成保守 PCB-IR V1。未读取字段保留为 unknown；本地计算内核只校验模型，不操作 EDA。</p>
+        <div class="task-controls">
+          <button id="submit-ir" type="button" disabled>生成 PCB-IR 并提交校验</button>
+          <button id="refresh-task" type="button" class="secondary" disabled>读取任务状态</button>
+          <button id="cancel-task" type="button" class="secondary" disabled>请求取消</button>
+        </div>
+        <div class="status-row"><span>任务状态</span><span id="task-state" class="pill neutral">尚无任务</span></div>
+        <p id="task-message" class="message" role="status">需要先读取工程身份并连接本地计算内核。</p>
+        <pre id="task-result" class="task-result" aria-live="polite">尚无任务结果。</pre>
+      </section>
+
+      <footer>目标摘要绑定本次插件 API 捕获，不是工程原生文件 SHA；原始文件摘要保持 unknown。Pin→Pad、坐标/层规则、铜几何连通、DRC 和制造结果不由本任务推断。</footer>
+    </main>
+    <script type="module" src="./panel.js"></script>
+  </body>
+</html>

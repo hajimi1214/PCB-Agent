@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+
+import {
+  canonicalJson,
+  KernelConnection,
+  deriveSessionKey,
+  hmacSha256Hex,
+  requestAuthMac,
+  responseAuthMac,
+  sha256Hex,
+  targetForSnapshot,
+  validateTaskStatus,
+} from './ipc.js';
+import { buildCapturePcbIrV1 } from './pcb-ir.js';
+import { ModelValidationTasks } from './tasks.js';
+
+const projectRoot = path.resolve('..');
+const authVectors = JSON.parse(readFileSync(path.join(projectRoot, 'tests/fixtures/ipc-auth-vectors.json'), 'utf8'));
+const evidence = (value, reason = 'not_observed') => value === undefined
+  ? { status: 'unknown', reason }
+  : { status: 'observed', value, reason: null };
+const observed = value => ({ status: 'observed', value, reason: null });
+const unknown = reason => ({ status: 'unknown', value: null, reason });
+
+function captureSnapshot(kind = 'pcb', overrides = {}) {
+  const isSchematic = kind === 'schematic';
+  const currentDocument = {
+    status: 'observed',
+    value: { uuid: isSchematic ? 'schematic-page-1' : 'pcb-document-1', documentType: isSchematic ? 1 : 3, parentProjectUuid: 'project-1' },
+  };
+  const component = {
+    primitiveId: observed('component-1'), designator: observed('U1'), name: observed('Example'),
+    uniqueId: unknown('library_identity_not_read'), x: observed(100), y: observed(200),
+    rotation: observed(90), mirror: unknown('mirror_not_read'), layer: observed(1), componentType: unknown('type_not_read'),
+  };
+  const pin = {
+    componentPrimitiveId: observed('component-1'), primitiveId: observed('pin-1'), number: observed('1'),
+    name: observed('VCC'), noConnect: observed(false),
+  };
+  const pad = {
+    primitiveId: observed('pad-1'), parentComponentPrimitiveId: observed('component-1'),
+    componentPrimitiveId: observed('component-1'), number: observed('1'), net: observed('GND'),
+    layer: observed(1), x: observed(10), y: observed(20), rotation: observed(0),
+    shape: unknown('shape_not_decoded'), hole: unknown('hole_not_decoded'),
+  };
+  const statistics = isSchematic ? {
+    components: observed({ count: 1, scope: 'current_schematic_page' }),
+    logicalPins: observed({ count: 1, scope: 'current_schematic_page' }),
+    physicalPads: unknown('not_applicable_without_pcb_document'),
+    nets: unknown('schematic_netlist_not_read'), explicitNoConnects: observed({ count: 0, scope: 'current_schematic_page' }),
+  } : {
+    components: observed({ count: 1, scope: 'current_pcb_document' }),
+    logicalPins: unknown('pin_to_pad_mapping_not_provided'),
+    physicalPads: observed({ count: 1, scope: 'current_pcb_document' }),
+    nets: observed({ count: 1, scope: 'current_pcb_document' }),
+    explicitNoConnects: unknown('schematic_pages_not_read'),
+  };
+  const snapshot = {
+    status: 'observed',
+    project: { status: 'observed', value: { uuid: 'project-1', friendlyName: 'Fixture project', name: 'fixture' } },
+    currentDocument,
+    board: { status: 'observed', value: {
+      name: observed('Board 1'), parentProjectUuid: observed('project-1'),
+      schematicUuid: observed('schematic-document-1'), pcbUuid: observed('pcb-document-1'),
+      identity: observed('project-1/schematic-document-1/pcb-document-1'),
+    } },
+    statistics,
+    details: {
+      components: [component], pins: isSchematic ? [pin] : [],
+      pads: isSchematic ? [] : [pad], nets: isSchematic ? [] : [{ name: observed('GND'), length: unknown('length_not_read') }],
+    },
+    diagnostics: [],
+  };
+  return { ...snapshot, ...overrides };
+}
+
+function pythonExecutable() {
+  const candidates = [
+    path.join(projectRoot, '.venv', 'Scripts', 'python.exe'),
+    path.join(projectRoot, '.venv', 'bin', 'python'),
+  ];
+  return candidates.find(existsSync) || process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+}
+
+function runPythonIrValidator(ir) {
+  const python = pythonExecutable();
+  return spawnSync(python, ['-c', [
+    'import json,sys',
+    'from pcb_agent.core.pcb_ir_v1 import decode_ir, validate_ir',
+    'model=decode_ir(sys.stdin.read())',
+    'diagnostics=validate_ir(model)',
+    'print(json.dumps([{"level":d.level.value,"code":d.code} for d in diagnostics]))',
+  ].join(';')], { cwd: projectRoot, input: JSON.stringify(ir), encoding: 'utf8', timeout: 30_000 });
+}
+
+test('browser WebCrypto matches the Python pairing, request and response fixed vectors', async () => {
+  const fields = authVectors.challenge_fields;
+  const proofMessage = fields.join('\0');
+  assert.equal(Buffer.from(proofMessage, 'utf8').toString('hex'), authVectors.proof_message_hex);
+  assert.equal(await hmacSha256Hex(authVectors.pairing_token, proofMessage), authVectors.proof_hex);
+  const sessionKey = await deriveSessionKey(authVectors.pairing_token, proofMessage, authVectors.proof_hex);
+  const request = authVectors.auth_request;
+  assert.equal(canonicalJson(Object.fromEntries(Object.entries(request).filter(([key]) => key !== 'auth_mac'))), authVectors.auth_request_canonical_utf8);
+  assert.equal(await requestAuthMac(sessionKey, request), authVectors.auth_mac_hex);
+
+  const response = {
+    protocol: 'pcb-agent-ipc/1', kind: 'response',
+    message_id: '00000000-0000-0000-0000-000000000004',
+    in_reply_to: request.message_id, task_id: null, status: 'succeeded',
+    result: { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate'] },
+    auth_mac: null,
+  };
+  assert.equal(await responseAuthMac(sessionKey, response), '7d19db19f8ec635c13a448cd46c75f0c3b7fc61fd67c823de6345c9bbb506494');
+});
+
+test('the extension task allowlist exposes only target-bound PCB-IR validation', async () => {
+  const client = new KernelConnection({ sys_WebSocket: { close() {} } });
+  client.connected = true;
+  client.sessionKey = new Uint8Array(32);
+  const target = await targetForSnapshot(captureSnapshot('pcb'));
+  for (const unsupported of ['geometry.evaluate', 'g0.compare']) {
+    await assert.rejects(client.submitTask(unsupported, {}, target), /白名单/);
+  }
+});
+
+test('canonical JSON sorts non-BMP keys by ECMAScript UTF-16 code units', async () => {
+  const supplementary = String.fromCodePoint(0x10000);
+  const privateUse = String.fromCodePoint(0xe000);
+  const value = { [privateUse]: 'bmp', [supplementary]: 'astral' };
+  const expected = '{"𐀀":"astral","":"bmp"}';
+  assert.equal(canonicalJson(value), expected);
+  assert.equal(await sha256Hex(canonicalJson(value)), '5e72745dd500f8b8d997ef851679707b89099da29d2aca4b93dfd85810ebaa20');
+  const python = spawnSync(
+    pythonExecutable(),
+    ['-c', 'import json,sys; from pcb_agent.core.pcb_ir_v1 import canonical_json_bytes; sys.stdout.buffer.write(canonical_json_bytes(json.load(sys.stdin)))'],
+    { cwd: projectRoot, input: JSON.stringify(value), encoding: 'utf8', timeout: 30_000 },
+  );
+  assert.ifError(python.error);
+  assert.equal(python.status, 0, python.stderr);
+  assert.equal(python.stdout, expected);
+});
+
+test('a response with a bad HMAC closes the connection and rejects the pending operation', async () => {
+  const fields = authVectors.challenge_fields;
+  const proofMessage = fields.join('\0');
+  const sessionKey = await deriveSessionKey(authVectors.pairing_token, proofMessage, authVectors.proof_hex);
+  const api = { sys_WebSocket: { close() {} } };
+  const states = [];
+  const client = new KernelConnection(api, (state, message) => states.push({ state, message }));
+  client.connected = true;
+  client.sessionKey = sessionKey;
+  const response = {
+    protocol: 'pcb-agent-ipc/1', kind: 'response',
+    message_id: '00000000-0000-0000-0000-000000000004',
+    in_reply_to: authVectors.auth_request.message_id, task_id: null, status: 'succeeded',
+    result: { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: [] },
+    auth_mac: '0'.repeat(64),
+  };
+  let rejectPending;
+  const rejected = new Promise((_resolve, reject) => { rejectPending = reject; });
+  client.pending.set(response.in_reply_to, {
+    resolve() {}, reject: rejectPending, timer: null, messageId: response.in_reply_to, taskId: null, operation: 'health.get',
+  });
+  await client.verifyAndResolveMessage({ data: JSON.stringify(response) });
+  await assert.rejects(rejected, /内核连接已关闭/);
+  assert.equal(client.connected, false);
+  assert.equal(client.sessionKey, null);
+  assert.equal(states.at(-1).state, 'disconnected');
+  assert.match(states.at(-1).message, /响应认证失败/);
+});
+
+test('a task-scoped protocol error must echo the pending task ID or the client closes the connection', async () => {
+  const fields = authVectors.challenge_fields;
+  const proofMessage = fields.join('\0');
+  const sessionKey = await deriveSessionKey(authVectors.pairing_token, proofMessage, authVectors.proof_hex);
+  const states = [];
+  const client = new KernelConnection({ sys_WebSocket: { close() {} } }, (state, message) => states.push({ state, message }));
+  client.connected = true;
+  client.sessionKey = sessionKey;
+  const taskId = '00000000-0000-0000-0000-000000000021';
+  const response = {
+    protocol: 'pcb-agent-ipc/1', kind: 'response',
+    message_id: '00000000-0000-0000-0000-000000000022',
+    in_reply_to: authVectors.auth_request.message_id,
+    task_id: '00000000-0000-0000-0000-000000000023',
+    status: 'failed', error: { code: 'idempotency_conflict', retryable: false }, auth_mac: '0'.repeat(64),
+  };
+  let rejectPending;
+  const rejected = new Promise((_resolve, reject) => { rejectPending = reject; });
+  client.pending.set(response.in_reply_to, {
+    resolve() {}, reject: rejectPending, timer: null, messageId: response.in_reply_to,
+    taskId, operation: 'task.submit',
+  });
+  await client.verifyAndResolveMessage({ data: JSON.stringify(response) });
+  await assert.rejects(rejected, /内核连接已关闭/);
+  assert.equal(client.connected, false);
+  assert.match(states.at(-1).message, /task_id 不匹配/);
+});
+
+test('capture projection retains unknown engineering facts and passes the Python PCB-IR validator', async () => {
+  for (const kind of ['schematic', 'pcb']) {
+    const snapshot = captureSnapshot(kind);
+    const target = await targetForSnapshot(snapshot);
+    const ir = await buildCapturePcbIrV1(snapshot, target);
+    assert.equal(ir.schema_id, 'pcb-agent-project-ir/1');
+    assert.equal(ir.adapter.editor_version, 'unknown');
+    assert.equal(target.documents[0].source_sha256, null);
+    assert.match(target.documents[0].capture_sha256, /^[0-9a-f]{64}$/);
+    const board = ir.project.boards[0];
+    assert.equal(board.coverage.layers.status, 'unknown');
+    assert.equal(board.coverage.frames.status, 'unknown');
+    assert.equal(board.coverage.constraints.status, 'unknown');
+    assert.equal(board.coverage.bindings.status, 'unknown');
+    assert.equal(board.coverage.primitives.status, 'unknown');
+    if (kind === 'pcb') {
+      assert.equal(board.components[0].pose.status, 'unknown');
+      assert.equal(board.components[0].pads[0].shape.kind.status, 'unknown');
+      assert.equal(board.components[0].pads[0].local_position.status, 'unknown');
+    } else {
+      assert.equal(ir.project.schematics[0].pages[0].components[0].pins[0].net_id.status, 'unknown');
+      assert.equal(ir.project.schematics[0].pages[0].components[0].pins[0].explicit_no_connect.status, 'observed');
+    }
+
+    const validation = runPythonIrValidator(ir);
+    assert.ifError(validation.error);
+    assert.equal(validation.status, 0, validation.stderr);
+    assert.deepEqual(JSON.parse(validation.stdout), []);
+  }
+});
+
+test('missing schematic pin rows cannot produce complete pin coverage', async () => {
+  const snapshot = captureSnapshot('schematic');
+  snapshot.details.pins = [];
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const page = ir.project.schematics[0].pages[0];
+  assert.equal(page.components[0].coverage.pins.status, 'partial');
+  assert.equal(page.coverage.components.status, 'complete');
+  const validation = runPythonIrValidator(ir);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout), []);
+});
+
+test('task submission refreshes identity, preserves a stable task ID, and supports cancellation', async () => {
+  const shown = captureSnapshot('pcb');
+  const submitted = [];
+  let nextStatus;
+  const kernel = {
+    connected: true,
+    async submitTask(type, input, target, _deadlineMs, taskId) {
+      submitted.push({ type, input, target, taskId });
+      return { taskId, status: 'accepted', requestSha256: 'a'.repeat(64) };
+    },
+    async getTaskStatus(taskId, _target, afterSequence) {
+      assert.equal(afterSequence, 0);
+      return nextStatus;
+    },
+    async cancelTask(taskId, _target) { return { task_id: taskId, status: 'cancel_requested' }; },
+  };
+  const updates = [];
+  const controller = new ModelValidationTasks({
+    capture: async () => captureSnapshot('pcb'), getKernel: () => kernel, onUpdate: value => updates.push(value),
+  });
+  const active = await controller.submit(shown);
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].type, 'model.validate');
+  assert.equal(submitted[0].taskId, active.taskId);
+  assert.equal(active.target.target_sha256, submitted[0].target.target_sha256);
+  assert.equal(active.status, 'accepted');
+  assert.match(active.inputSha256, /^[0-9a-f]{64}$/);
+
+  const validationResult = { valid: true, schema_id: 'pcb-agent-project-ir/1', schema_version: '1', diagnostics: [], diagnostic_count: 0 };
+  nextStatus = {
+    task_id: active.taskId, status: 'succeeded',
+    events: [{ protocol: 'pcb-agent-ipc/1', kind: 'event', message_id: '00000000-0000-0000-0000-000000000011', task_id: active.taskId, sequence: 1, event_type: 'succeeded', occurred_at: '2026-12-08T12:00:00.000Z', payload: {} }],
+    last_sequence: 1, result: validationResult, result_sha256: await sha256Hex(canonicalJson(validationResult)),
+  };
+  const completed = await controller.refresh();
+  assert.equal(completed.status, 'succeeded');
+  assert.deepEqual(completed.result.diagnostics, []);
+  assert.equal(completed.lastSequence, 1);
+
+  const cancellable = await controller.submit(shown);
+  assert.equal(cancellable.status, 'accepted');
+  const cancelled = await controller.cancel();
+  assert.equal(cancelled.status, 'cancel_requested');
+  assert.equal(updates.at(-1).busy, false);
+});
+
+test('submit refuses changed project, Board, or focus identity before sending any task', async () => {
+  const displayed = captureSnapshot('pcb');
+  const changed = captureSnapshot('pcb', { currentDocument: { status: 'observed', value: { uuid: 'another-pcb', documentType: 3, parentProjectUuid: 'project-1' } } });
+  let captured = null;
+  let submitCount = 0;
+  const kernel = { connected: true, async submitTask() { submitCount += 1; } };
+  const controller = new ModelValidationTasks({ capture: async () => changed, getKernel: () => kernel, onCapture: value => { captured = value; } });
+  await assert.rejects(controller.submit(displayed), /工程、Board 或焦点文档已变化/);
+  assert.equal(captured, changed);
+  assert.equal(submitCount, 0);
+  assert.equal(controller.active, null);
+});
+
+test('task status rejects omitted events and invalid input sequence numbers', async () => {
+  const taskId = '00000000-0000-0000-0000-000000000012';
+  await assert.rejects(validateTaskStatus({
+    task_id: taskId, status: 'running', events: [], last_sequence: 1,
+  }, taskId, 0), /事件游标/);
+  await assert.rejects(validateTaskStatus({
+    task_id: taskId, status: 'running', events: [], last_sequence: 0, extra: true,
+  }, taskId, 0), /字段/);
+});

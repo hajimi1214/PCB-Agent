@@ -1,0 +1,78 @@
+import { createHash } from 'node:crypto';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import process from 'node:process';
+import esbuild from 'esbuild';
+import JSZip from 'jszip';
+
+const root = path.resolve(import.meta.dirname, '..');
+const manifestPath = path.join(root, 'extension.json');
+const bundlePath = path.join(root, 'dist', 'index.js');
+const outputDir = path.join(root, 'build', 'dist');
+// ZIP stores an entry timestamp; pin it so identical inputs and tool versions
+// produce the same package bytes instead of hashing differently on every run.
+const packageTimestamp = new Date('1980-01-01T00:00:00.000Z');
+
+async function main() {
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  if (!/^[a-z0-9]{32}$/.test(manifest.uuid)) {
+    throw new Error('extension.json must contain a stable 32-character lowercase extension UUID.');
+  }
+  if (Object.hasOwn(manifest, 'license')) {
+    throw new Error('Do not infer the PCB-Agent project license in extension.json.');
+  }
+
+  await mkdir(path.join(root, 'dist'), { recursive: true });
+  await esbuild.build({
+    entryPoints: [path.join(root, 'src', 'index.ts')],
+    outfile: bundlePath,
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    globalName: 'edaEsbuildExportName',
+    target: 'es2020',
+    sourcemap: false,
+    treeShaking: true,
+    logLevel: 'info',
+  });
+
+  const zip = new JSZip();
+  const packageFiles = [
+    'extension.json',
+    'iframe/index.html',
+    'iframe/panel.css',
+    'iframe/panel.js',
+    'iframe/capture.js',
+    'iframe/ipc.js',
+    'iframe/pcb-ir.js',
+    'iframe/tasks.js',
+    'dist/index.js',
+  ];
+  for (const relativePath of packageFiles) {
+    const absolutePath = path.join(root, relativePath);
+    const contents = await readFile(absolutePath);
+    zip.file(relativePath, contents, { createFolders: false, date: packageTimestamp });
+  }
+  const archive = await zip.generateAsync({
+    type: 'nodebuffer',
+    platform: 'DOS',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 9 },
+  });
+  await mkdir(outputDir, { recursive: true });
+  const outputPath = path.join(outputDir, `${manifest.name}_v${manifest.version}.eext`);
+  await writeFile(outputPath, archive, { flag: 'w' });
+  const digest = createHash('sha256').update(archive).digest('hex');
+  console.log(JSON.stringify({
+    package: path.relative(root, outputPath).replaceAll(path.sep, '/'),
+    bytes: archive.length,
+    sha256: digest,
+    uuid: manifest.uuid,
+    fileCount: Object.keys(zip.files).length,
+  }, null, 2));
+}
+
+main().catch(error => {
+  console.error(error instanceof Error ? error.message : 'Build failed with an unknown error.');
+  process.exitCode = 1;
+});

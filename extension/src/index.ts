@@ -1,0 +1,48 @@
+/**
+ * PCB-Agent 嘉立创 EDA Pro 原生扩展入口。
+ * 菜单配置位于 extension.json；公开导出名由 registerFn 绑定。
+ */
+const PANEL_ID = 'pcb-agent.dashboard';
+const PANEL_FILE = '/iframe/index.html';
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : '未知错误';
+}
+
+function log(level: 'info' | 'error', event: string): void {
+  try {
+    eda.sys_Log.add(`[PCB-Agent] ${event}`, level === 'error' ? ESYS_LogType.ERROR : ESYS_LogType.INFO);
+  } catch {
+    // Logging must never prevent the editor from opening or dismissing the panel.
+  }
+}
+
+export function activate(_status?: 'onStartupFinished', _arg?: string): void {
+  log('info', 'extension.activate');
+}
+
+export async function openDashboard(): Promise<void> {
+  log('info', 'dashboard.open');
+  try {
+    const opened = await eda.sys_IFrame.openIFrame(
+      PANEL_FILE,
+      760,
+      680,
+      PANEL_ID,
+      { title: 'PCB-Agent' },
+    );
+    if (opened !== true) {
+      throw new Error('嘉立创 EDA 未能打开扩展面板。');
+    }
+  } catch (error) {
+    log('error', 'dashboard.open.failed');
+    try {
+      eda.sys_Dialog.showInformationMessage(
+        `PCB-Agent 面板打开失败：${errorText(error)}`,
+        'PCB-Agent',
+      );
+    } catch {
+      // The structured extension log remains the fallback diagnostic.
+    }
+  }
+}

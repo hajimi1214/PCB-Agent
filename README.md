@@ -1,14 +1,14 @@
 # PCB-Agent
 
-PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工程核心。嘉立创 EDA 专业版是第一个适配目标；当前阶段是 **G0：迁移审查、官方技术研究、基础架构和真实工程回归**。
+PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工程核心。嘉立创 EDA 专业版是第一个适配目标；当前阶段是 **G1：嘉立创 EDA 原生插件框架与 PCB 工程数据底座**。G0 已冻结；当前 G1 目标是构建真实可安装、可运行的原生扩展并接通工程核心，尚未声称插件产品已完成。
 
-当前软件已经包含工程事实模型、声明级 SCH/PCB/物理 Pad 比较器、带本地回执的比较命令、只读官方 CLI 查询、一组哈希固定的 EDA 动作，以及受限的原生 Source 捕获。**Pro 4.1.126 的工程 G0 验收为 PASS**：新的 `/2` 真实采集完整比较通过，联合核验确认 14 个器件、84 个逻辑 Pin、96 个物理 Pad、19 个网络、8 个显式 NC，以及原生保存、独立新会话重开和 19 文件完整性。项目**尚未实现经过真实工程验收的自主布局或布线系统**；本结论不包含 DRC、铜连通、制造、功能或赛事资格，也不启动 G1。第二里程碑 `f55fa9e25ece734f65928a91df53072936e2814e` 已提交推送、远端一致且保持公开；最终文档推送后的关闭动作仍待完成。详情见 [G0 验收报告](docs/g0-acceptance-report.md)。
+当前仓库包含工程事实模型、声明级 SCH/PCB/物理 Pad 比较器、带本地回执的比较命令、只读官方 CLI 查询、一组哈希固定的 EDA 动作和受限的原生 Source 捕获。**Pro 4.1.126 的工程 G0 验收为 PASS**：真实 `/2` 采集完整比较通过，联合核验确认 14 个器件、84 个逻辑 Pin、96 个物理 Pad、19 个网络、8 个显式 NC，以及原生保存、独立新会话重开和 19 文件完整性。冻结基线提交为 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06`，标签 `g0-frozen-2026-12-08`；当前 G1 分支为 `codex/g1-native-plugin`。G0 不包含 DRC、铜连通、制造、功能或赛事资格通过。G1 软件基线已含 SDK 构建的 `.eext`、原生扩展面板/捕获骨架、受认证 IPC、PCB-IR V1 和确定性几何基础；自动化测试与包结构检查不等同于真实客户端验收。插件尚未在 Pro 4.1.126 中安装，真实宿主通信、工程写入闭环和新增工程验收仍未完成；项目尚未实现经真实工程验收的自主布局或布线系统。详情见 [G0 验收报告](docs/g0-acceptance-report.md) 和 [G1 验收台账](docs/g1-acceptance-report.md)。
 
 本仓库 `hajimi1214/PCB-Agent` 按项目负责人于 2026-12-07 提供的最新要求保持 **公开**。远端曾由 public 改为 private，随后于北京时间 2026-12-07 20:29 按最新指令恢复 public 并回读确认；完整状态变化和公开前扫描记录见[迁移报告](docs/migration-report.md)。每个实质研发里程碑均须提交、推送并核对远端提交，私有工程和运行证据继续留在 Git 忽略目录。
 
 ## 5 分钟：安装并运行一个比较案例
 
-需要 Python 3.11 或更新版本。基础比较器不需要 EDA、账号或第三方 Python 依赖。以下命令在 PowerShell 中从仓库根目录运行：
+需要 Python 3.11 或更新版本。基础比较器不需要 EDA 客户端或账号；安装完整项目时会安装 IPC 服务使用的 `websockets` 依赖。以下命令在 PowerShell 中从仓库根目录运行：
 
 ```powershell
 python -m venv .venv
@@ -94,7 +94,7 @@ GitHub Actions 当前配置在 Windows 和 Ubuntu 上运行 Python 单元测试�
 
 Device 文件路线核验 8 个精确组合，分别保留 3 个默认 Footprint 与 5 个原理图显式覆盖。此前 getter 的 24 次 Error、旧完整比较 FAIL 和早期导入路径失败原样保留；文件路线通过不表示 getter 恢复。库 owner 与通用 Pin→Pad 映射仍为 unknown，`.elibu` 保持 opaque。实时 Source 与原生磁盘记录不等价仍如实报告；当前 G0 验证的是声明一致和全部原生文件未变，不宣称两种序列化表示等价。
 
-最终本地软件预检运行 Python 172 项，171 通过、1 项环境限制 skip；六份 Node 合同235/235，26个固定动作、25个运行层 action、19项迁移记录及 wheel 隔离安装哈希核验均通过，三个文档案例退出码符合预期。第二里程碑提交 `f55fa9e25ece734f65928a91df53072936e2814e` 的 workflow_dispatch run `47902305146` attempt 1 已全 SUCCESS：Windows Python172/172、Node235/235；Ubuntu Python172中169通过、3项Windows 8.3专属skip，Node235/235；两平台迁移19项、wheel独立安装/动作哈希、3案例及公开内容扫描均成功。终端回执 SHA-256 为 `73c09c04a4bdbe7abfe366279a3e285f676479b2ad608a3cfd47236e140b0347`。首提交 `046f6fa` 的 Windows fixture 失败保留为历史事实。
+G0 最终 push CI 为 [run 47910697464](https://github.com/hajimi1214/PCB-Agent/actions/runs/47910697464)，精确绑定冻结提交 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06`，Windows Python 172/172、Ubuntu Python 169 通过并合理跳过 3 个 Windows 专属用例；两平台 Node 各 235/235，构建、隔离 wheel 安装、动作哈希、三个文档案例和公开/历史扫描均成功。较早的 `f55fa9e` workflow_dispatch run `47902305146` 也成功，但不能替代最终冻结提交的运行结果。本地预检和首提交历史故障见 [G0 验收报告](docs/g0-acceptance-report.md)。
 
 此前同 SHA 的 run `47900777368` 是 GitHub Actions 启动失败（`jobs=[]`），不是测试失败；原 run rerun 返回 HTTP 403 且没有 attempt 2。GitHub Actions 事故从 `2026-12-07T19:29:21Z` 创建，`19:32:19Z` 更新为队列/执行延迟调查，相关历史保留在本地回执。
 
@@ -106,7 +106,9 @@ Device 文件路线核验 8 个精确组合，分别保留 3 个默认 Footprint
 
 原项目所有者未为自有代码选择开源许可证；新仓库也没有自行添加许可证。所有者已授权这次迁移，但该授权不等于一般性的公开再分发许可。第三方代码、CAD 工程、文档和数据仍需分别核对各自的许可证。仓库公开可见不等于已取得开源许可。
 
-指定的[赛事页面](https://oshwhub.com/activities/ai-hardware-tool-ecosystem)本批未能读取规则正文；既有旧报告所记条款尚待官方正文复核。项目源于旧 PCB 项目这一事实已记录在仓库文档；赛事资格、旧项目迁移是否满足“新立项”要求均未确认。参赛资格不会改变本阶段 G0 验收门槛。
+项目负责人在 G1 目标中确认已报名工具生态赛道。2026-12-08 已读取[赛事 FAQ](https://oshwhub.com/article/article_lmhssouw)、[选题灵感库](https://oshwhub.com/article/article_lmecuseu)、[四层板 AI 设计教程](https://oshwhub.com/article/article_lbarnkya)、[六层板 pix-esp32-p4 项目页](https://oshwhub.com/li-chuang-kai-fa-ban/project_tboybngb)、[活动主页](https://oshwhub.com/activities/ai-hardware-tool-ecosystem)与[项目许可协议](https://oshwhub.com/page/license-agreement)。FAQ 表示工具生态赛道在无大模型时也应可用；赛事材料要求公开 GitHub 源码、中文 README、目标验收表、连续真实开发记录、至少 3 个可运行测试案例和演示视频。README 与将来的视频发布说明使用活动主页“统一参赛话题”栏列出的正式话题：**#嘉立创EDA AI生态热身赛**。
+
+官方 CLI 四层徽章教程及 `easyeda/using-easyeda-cli-to-design-pcb-with-ai` 提供公开参考流程；固定 Git tree 未发现 LICENSE。一次共享代理的部分克隆查询可能按需缓存了教程仓库 blob，未打开、解码、复用或提交 CAD；对象库已按可能含未授权 CAD 的隔离证据冻结，不能再读取或发布。六层项目页面显示 MIT，同时附有仅限学习交流与研究、不可商业使用的平台知识产权声明；只可按私有非商业研究边界考虑，禁止重新分发。两者将作为“已知公开基线”记录，不会进入陌生工程盲测样本。具体来源、获取范围、技术差异、评测分级与未解决许可事项见[赛事补充研究](docs/research/competition-update-2026-12-08.md)。这些补充不替代也不降低 [G1 原 12 项核心门槛](docs/g1-acceptance-report.md)，不代表 G1 已通过；项目自有许可证仍未由负责人选择，因此当前不能完成赛事公开开源交付。
 
 ## 文档
 
@@ -115,4 +117,8 @@ Device 文件路线核验 8 个精确组合，分别保留 3 个默认 Footprint
 - [迁移报告](docs/migration-report.md)：来源、许可证、模块取舍与迁移状态。
 - [能力矩阵](docs/api-capability-matrix.md)：Pro 4.1.126 文档声明、实测和 unknown 的区分。
 - [G0 验收](docs/g0-acceptance-report.md)：证据级别、当前判定和阻塞项。
+- [G1 计划](docs/g1-plan.md)：按依赖拆分的当前阶段研发路线。
+- [G1 架构](docs/g1-architecture.md)：插件、工程核心、协议、模型与几何模块边界。
+- [G1 验收台账](docs/g1-acceptance-report.md)：12 项强制门槛的当前状态与证据索引。
+- [赛事补充研究](docs/research/competition-update-2026-12-08.md)：官方规则、CLI/通用 Agent 对比、基线许可、分级评测与防数据泄漏要求。
 - [研究目录](docs/research/)：嘉立创 API/CLI、算法和赛事来源及限制。

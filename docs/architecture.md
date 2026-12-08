@@ -2,7 +2,7 @@
 
 设计基线：2026-12-07，更新日期：2026-12-08，G0 迁移与重建阶段。来源提交、逐文件变换和许可由 [迁移清单](migration-manifest.json) 记录；旧实现与技术债见 [原项目审查](legacy-code-audit.md)。本文件同时描述当前代码和后续接口，标为“设计合同”的模块尚未实现，不能据架构图认定功能完成。
 
-当前已有可运行的 Python 包、工程数据类型、离线声明比较器、受限官方 CLI 包装和固定动作运行层。完整任务规划、约束编译、布局求解、布线求解、自主修复及经验学习仍是设计边界。Pro 4.1.126 的 Device 文件索引路线已完成集成与新一轮真实采集，联合原生保存、独立会话重开及完整19文件核验，G0工程验收为 **PASS**。原 getter 失败和后续文件路线分别记录；软件跨平台 CI 以各提交的实际终态为准，不启动 G1。证据与范围见 [G0 验收报告](g0-acceptance-report.md)。
+本文件记录 G0 完成时的架构与长期模块边界。已有可运行的 Python 包、工程数据类型、离线声明比较器、受限官方 CLI 包装和固定动作运行层。完整任务规划、约束编译、布局求解、布线求解、自主修复及经验学习仍是设计边界。Pro 4.1.126 的 Device 文件索引路线、原生保存、独立会话重开及完整19文件核验已通过 G0 工程验收；具体限制见 [G0 验收报告](g0-acceptance-report.md)。当前阶段经用户授权进入 G1，在 `codex/g1-native-plugin` 上推进原生扩展与工程数据底座；新的接口设计见 [G1 架构](g1-architecture.md)，实现状态见 [G1 验收台账](g1-acceptance-report.md)。这些规划不表示模块已完成。
 
 ## 一、架构总览
 
@@ -170,7 +170,7 @@ device_file_evidence.archive_reference = {path, size, sha256}
 - **持久化：** 私有回执写入新文件并同步磁盘；符号链接、junction/reparse 路径不得绕过 `local/` 边界。操作围栏需可跨进程识别；当前本地哈希链并非抗恶意本机管理员篡改的数字签名。
 - **发布：** wheel 包须包含所有动作与 manifest，在隔离安装环境重新验证字节；CI 合成测试不连接账号或私有 EDA 工程。Git 只保存代码、公开可授权例子、总结与证据摘要。
 - **测试：** 合成验证数据形状、身份冲突、丢 Pad、NC、未知写入与错误传播；历史回放验证迁移算法一致性；真实 EDA 验证当前版本行为、保存和独立重开；三层结果单列。
-- **当前 CI：** 首里程碑提交 `046f6fa` 的 Ubuntu CI 通过，Windows因测试夹具8.3短路径未规范化而失败；生产路径隔离规则未放宽，旧失败保留。第二里程碑 `f55fa9e25ece734f65928a91df53072936e2814e` 的 workflow_dispatch run `47902305146` attempt1已全SUCCESS：Windows Python172/172、Node235/235；Ubuntu Python172中169通过、3项Windows专属8.3测试skip，Node235/235；两平台migration19、wheel独立安装/动作哈希、3案例与公开/历史扫描均SUCCESS。此前run47900777368是GitHub startup_failure/jobs=[]，原rerun HTTP403且无attempt2；官方Actions事故按历史回执记录，不与测试结论混淆。
+- **冻结基线 CI：** 最终 push run [47910697464](https://github.com/hajimi1214/PCB-Agent/actions/runs/47910697464) 精确绑定 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06`，两平台 SUCCESS。Windows Python172全部通过，Ubuntu Python169通过并skip3项 Windows 专属测试，两平台 Node 各235/235；迁移/动作哈希、wheel隔离安装、3案例与公开/历史扫描均成功。旧 `046f6fa` Windows fixture 失败、`f55fa9e` 的同SHA startup_failure、HTTP403 rerun 和 Actions 事故历史仍保留于[G0报告](g0-acceptance-report.md)。G1 CI 须另行增加扩展、协议、模型与几何检查，不能用此 G0 CI 替代。
 - **可迁移：** KiCad 后端以后通过官方 CLI/IPC 的已核验版本接入。DSN/SES、厂商 archive、native directory 不共享“通用文件”语义；任何转换都须记录损失并做往返比较。
 
 ## 三、技术选型表

@@ -1,0 +1,436 @@
+import { canonicalJson, sha256Hex, targetForSnapshot } from './ipc.js';
+
+const ADAPTER = 'lceda';
+const UNKNOWN_EDITOR_VERSION = 'unknown';
+
+function factUnknown(reason) {
+  return { status: 'unknown', evidence_refs: [], limitation_codes: [reason] };
+}
+
+function factObserved(value, evidence) {
+  return { status: 'observed', value, evidence_refs: [evidence], limitation_codes: [] };
+}
+
+function collectionCoverage(status, expected, observed, omittedReason = null) {
+  return { status, expected, observed, omitted_reason: omittedReason };
+}
+
+function unknownCoverage(reason) {
+  return collectionCoverage('unknown', null, null, reason);
+}
+
+function partialCoverage(expected, observed, reason) {
+  return collectionCoverage('partial', expected, observed, reason);
+}
+
+function exactCoverage(count) {
+  return collectionCoverage('complete', count, count);
+}
+
+function nativeIdentity(documentType, nativeId) {
+  return { adapter_id: ADAPTER, document_type: documentType, native_id: nativeId };
+}
+
+function observedString(fact, evidence) {
+  return fact?.status === 'observed' && typeof fact.value === 'string'
+    ? factObserved(fact.value, evidence)
+    : factUnknown(fact?.reason || 'native_string_not_observed');
+}
+
+function observedBoolean(fact, evidence) {
+  return fact?.status === 'observed' && typeof fact.value === 'boolean'
+    ? factObserved(fact.value, evidence)
+    : factUnknown(fact?.reason || 'native_boolean_not_observed');
+}
+
+function usableNativeId(fact) {
+  return fact?.status === 'observed' && typeof fact.value === 'string' && fact.value.length > 0
+    ? fact.value
+    : null;
+}
+
+function apiFieldPath(kind, index, field) {
+  return `/details/${kind}/${index}/${field}`;
+}
+
+function componentRows(snapshot) {
+  return Array.isArray(snapshot.details?.components) ? snapshot.details.components : [];
+}
+
+function pinRows(snapshot) {
+  return Array.isArray(snapshot.details?.pins) ? snapshot.details.pins : [];
+}
+
+function padRows(snapshot) {
+  return Array.isArray(snapshot.details?.pads) ? snapshot.details.pads : [];
+}
+
+function netRows(snapshot) {
+  return Array.isArray(snapshot.details?.nets) ? snapshot.details.nets : [];
+}
+
+/**
+ * Convert the explicitly observed capture subset to PCB-IR V1.
+ *
+ * This is a conservative, lossy projection, not a replacement for the native
+ * capture. Facts without proven units, frames, library identities or complete
+ * membership remain unknown. Evidence binds to the bounded API capture digest,
+ * never to native project-file bytes.
+ */
+export async function buildCapturePcbIrV1(snapshot, target) {
+  if (snapshot?.status !== 'observed' || target?.adapter_id !== ADAPTER ||
+    !Array.isArray(target.documents) || typeof target.target_sha256 !== 'string') {
+    throw new Error('PCB-IR 生成需要有效的当前工程捕获和目标摘要。');
+  }
+  const expectedTarget = await targetForSnapshot(snapshot);
+  if (canonicalJson(target) !== canonicalJson(expectedTarget)) {
+    throw new Error('PCB-IR 目标摘要与本次捕获不匹配；请重新读取当前文档。');
+  }
+  const projectField = snapshot.project;
+  const documentField = snapshot.currentDocument;
+  const boardField = snapshot.board;
+  if (projectField?.status !== 'observed' || documentField?.status !== 'observed' || boardField?.status !== 'observed') {
+    throw new Error('PCB-IR 生成需要已观测的工程、文档与 Board 关系。');
+  }
+
+  const projectInfo = projectField.value;
+  const documentInfo = documentField.value;
+  const boardInfo = boardField.value;
+  const currentDoc = target.documents.find(item => item.native_id === documentInfo.uuid);
+  if (!currentDoc || !/^[0-9a-f]{64}$/.test(currentDoc.capture_sha256) || currentDoc.source_sha256 !== null) {
+    throw new Error('目标合同没有为当前文档提供有效的捕获摘要和显式未知的原始文件摘要。');
+  }
+  const documentType = documentInfo.documentType === 1 ? 'schematic_page'
+    : documentInfo.documentType === 3 ? 'pcb' : null;
+  if (!documentType) throw new Error('当前文档类型无法映射到 PCB-IR V1。');
+
+  const artifactSha = currentDoc.capture_sha256;
+  const captureId = `api-capture-${artifactSha.slice(0, 24)}`;
+  const evidence = (nativeDocType, nativeDocId, fieldPath) => ({
+    artifact_sha256: artifactSha,
+    adapter_id: ADAPTER,
+    editor_version: UNKNOWN_EDITOR_VERSION,
+    capture_id: captureId,
+    native_document: nativeIdentity(nativeDocType, nativeDocId),
+    field_path: fieldPath,
+    native_object_id: null,
+  });
+  const boardEvidence = evidence(documentType, documentInfo.uuid, '/board');
+  const projectEvidence = evidence(documentType, documentInfo.uuid, '/project');
+
+  const projectId = projectInfo.uuid;
+  const boardNativeId = boardInfo.identity.value;
+  const boardId = `board:${boardNativeId}`;
+  const schematicNativeId = boardInfo.schematicUuid.value;
+  const pcbNativeId = boardInfo.pcbUuid.value;
+  const schematicDocumentId = `schematic:${schematicNativeId}`;
+  const schematicIdentity = nativeIdentity('schematic', schematicNativeId);
+  const pageId = `page:${documentInfo.uuid}`;
+  const isSchematic = documentInfo.documentType === 1;
+  const isPcb = documentInfo.documentType === 3;
+
+  const schematicPageComponents = [];
+  const schematicNoConnects = [];
+  const componentIdsSeen = new Set();
+  const schematicComponentIds = new Set();
+  let componentInventoryConsistent = snapshot.statistics.components?.status === 'observed' &&
+    snapshot.statistics.components.value.count === componentRows(snapshot).length;
+  for (const nativeComponent of componentRows(snapshot)) {
+    const componentId = usableNativeId(nativeComponent.primitiveId);
+    if (!componentId || schematicComponentIds.has(componentId)) {
+      componentInventoryConsistent = false;
+      continue;
+    }
+    schematicComponentIds.add(componentId);
+  }
+  const pinGroups = new Map();
+  const pinIdsSeen = new Set();
+  let pinInventoryConsistent = componentInventoryConsistent &&
+    snapshot.statistics.logicalPins?.status === 'observed' &&
+    snapshot.statistics.logicalPins.value.count === pinRows(snapshot).length;
+  for (const [index, pin] of pinRows(snapshot).entries()) {
+    const owner = usableNativeId(pin.componentPrimitiveId);
+    const pinId = usableNativeId(pin.primitiveId);
+    if (!owner || !schematicComponentIds.has(owner) || !pinId || pinIdsSeen.has(pinId)) {
+      pinInventoryConsistent = false;
+      continue;
+    }
+    pinIdsSeen.add(pinId);
+    const group = pinGroups.get(owner) || [];
+    group.push({ pin, index });
+    pinGroups.set(owner, group);
+  }
+
+  if (isSchematic) {
+    for (const [componentIndex, nativeComponent] of componentRows(snapshot).entries()) {
+      const primitiveId = usableNativeId(nativeComponent.primitiveId);
+      if (!primitiveId || componentIdsSeen.has(primitiveId)) continue;
+      componentIdsSeen.add(primitiveId);
+      const componentEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('components', componentIndex, 'primitiveId'));
+      const pins = [];
+      const pinsSeen = new Set();
+      const group = pinGroups.get(primitiveId) || [];
+      for (const { pin, index: pinIndex } of group) {
+        const pinId = usableNativeId(pin.primitiveId);
+        if (!pinId || pinsSeen.has(pinId)) continue;
+        pinsSeen.add(pinId);
+        const pinEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('pins', pinIndex, 'primitiveId'));
+        const logicalNumber = pin.number?.status === 'observed' && typeof pin.number.value === 'string'
+          ? factObserved(pin.number.value, evidence(documentType, documentInfo.uuid, apiFieldPath('pins', pinIndex, 'number')))
+          : factUnknown(pin.number?.reason || 'pin_number_type_or_value_unavailable');
+        const pinName = observedString(pin.name, evidence(documentType, documentInfo.uuid, apiFieldPath('pins', pinIndex, 'name')));
+        const nc = observedBoolean(pin.noConnect, evidence(documentType, documentInfo.uuid, apiFieldPath('pins', pinIndex, 'noConnect')));
+        const row = {
+          pin_id: pinId,
+          logical_number: logicalNumber,
+          name: pinName,
+          net_id: factUnknown('schematic_pin_net_not_available_from_current_capture'),
+          explicit_no_connect: nc,
+          evidence_refs: [pinEvidence],
+        };
+        pins.push(row);
+        if (nc.status === 'observed' && nc.value === true) {
+          schematicNoConnects.push({
+            no_connect_id: `nc:${primitiveId}:${pinId}`,
+            schematic_document_id: schematicDocumentId,
+            component_id: primitiveId,
+            pin_id: pinId,
+            evidence_refs: [pinEvidence],
+          });
+        }
+      }
+      const nativePinCount = group.length;
+      const pinCoverage = pinInventoryConsistent && pins.length === nativePinCount
+        ? exactCoverage(nativePinCount)
+        : partialCoverage(nativePinCount, pins.length, 'pin_inventory_or_native_identity_incomplete');
+      schematicPageComponents.push({
+        component_id: primitiveId,
+        identity: nativeIdentity('schematic_component', primitiveId),
+        reference: observedString(nativeComponent.designator, evidence(documentType, documentInfo.uuid,
+          apiFieldPath('components', componentIndex, 'designator'))),
+        symbol_identity: factUnknown('symbol_library_identity_not_read'),
+        device_identity: factUnknown('device_library_identity_not_read'),
+        pose: factUnknown('schematic_pose_units_and_convention_not_mapped'),
+        pins,
+        coverage: { pins: pinCoverage },
+        evidence_refs: [componentEvidence],
+      });
+    }
+  }
+
+  const schematicPages = isSchematic ? [{
+    page_id: pageId,
+    identity: nativeIdentity('schematic_page', documentInfo.uuid),
+    frame_id: factUnknown('schematic_page_frame_not_read'),
+    components: schematicPageComponents,
+    coverage: {
+      components: snapshot.statistics.components?.status === 'observed' &&
+        schematicPageComponents.length === snapshot.statistics.components.value.count
+        ? exactCoverage(schematicPageComponents.length)
+        : partialCoverage(snapshot.statistics.components?.value?.count ?? null, schematicPageComponents.length,
+          'current_page_component_identity_incomplete'),
+    },
+    evidence_refs: [evidence(documentType, documentInfo.uuid, '/details/components')],
+  }] : [];
+
+  const schematicDocument = {
+    document_id: schematicDocumentId,
+    identity: schematicIdentity,
+    pages: schematicPages,
+    coverage: {
+      pages: isSchematic
+        ? partialCoverage(null, 1, 'only_current_schematic_page_is_read; other_pages_not_loaded')
+        : unknownCoverage('schematic_pages_not_read_without_changing_eda_focus'),
+    },
+    evidence_refs: [boardEvidence],
+  };
+
+  const knownNetGroups = new Map();
+  const duplicateNetNames = new Set();
+  if (isPcb && snapshot.statistics.nets?.status === 'observed') {
+    for (const row of netRows(snapshot)) {
+      if (row.name?.status !== 'observed' || typeof row.name.value !== 'string' || !row.name.value) continue;
+      const members = knownNetGroups.get(row.name.value);
+      if (members) duplicateNetNames.add(row.name.value);
+      else knownNetGroups.set(row.name.value, []);
+    }
+  }
+
+  const mappedBoardComponents = [];
+  const mappedPadIds = new Set();
+  let mappedBoardComponentCount = 0;
+  const componentNativeIdCounts = new Map();
+  for (const row of componentRows(snapshot)) {
+    const id = usableNativeId(row.primitiveId);
+    if (id) componentNativeIdCounts.set(id, (componentNativeIdCounts.get(id) || 0) + 1);
+  }
+  if (isPcb) {
+    for (const [componentIndex, nativeComponent] of componentRows(snapshot).entries()) {
+      const primitiveId = usableNativeId(nativeComponent.primitiveId);
+      if (!primitiveId || componentNativeIdCounts.get(primitiveId) !== 1) continue;
+      mappedBoardComponentCount += 1;
+      const componentEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('components', componentIndex, 'primitiveId'));
+      const nativePads = padRows(snapshot).map((pad, index) => ({ pad, index }))
+        .filter(({ pad }) => pad.componentPrimitiveId?.status === 'observed' &&
+          pad.componentPrimitiveId.value === primitiveId);
+      const pads = [];
+      for (const { pad, index: padIndex } of nativePads) {
+        const padId = usableNativeId(pad.primitiveId);
+        if (!padId || mappedPadIds.has(padId)) continue;
+        mappedPadIds.add(padId);
+        const padEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'primitiveId'));
+        const netName = pad.net?.status === 'observed' && typeof pad.net.value === 'string'
+          ? pad.net.value : null;
+        const resolvedNet = netName && knownNetGroups.has(netName) && !duplicateNetNames.has(netName)
+          ? `net:${netName}` : null;
+        pads.push({
+          pad_id: padId,
+          pad_number: pad.number?.status === 'observed' && typeof pad.number.value === 'string'
+            ? factObserved(pad.number.value, evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'number')))
+            : factUnknown(pad.number?.reason || 'pad_number_type_or_value_unavailable'),
+          local_position: factUnknown('pad_coordinates_not_mapped_to_verified_footprint_frame'),
+          local_angle_degrees: factUnknown('pad_rotation_convention_not_verified'),
+          mirrored_x: factUnknown('pad_mirror_state_not_read'),
+          shape: {
+            kind: factUnknown('native_pad_shape_format_not_mapped'),
+            width: factUnknown('pad_shape_dimensions_not_mapped'),
+            height: factUnknown('pad_shape_dimensions_not_mapped'),
+            corner_radius: factUnknown('pad_shape_dimensions_not_mapped'),
+            hole_diameter: factUnknown('native_hole_shape_not_mapped'),
+            opaque_payload: factUnknown('native_shape_unparsed_and_retained_in_bounded_api_capture'),
+          },
+          net_id: resolvedNet
+            ? factObserved({ net_id: resolvedNet }, evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'net')))
+            : factUnknown('pad_net_not_resolved_to_one_unique_observed_net_name'),
+          layer_ids: factUnknown('native_layer_identity_not_mapped'),
+          plated: factUnknown('pad_plating_state_not_read'),
+          evidence_refs: [padEvidence],
+        });
+        if (resolvedNet) knownNetGroups.get(netName).push({
+          kind: 'physical_pad',
+          component_id: primitiveId,
+          terminal_id: padId,
+          evidence_refs: [padEvidence],
+        });
+      }
+      mappedBoardComponents.push({
+        component_id: primitiveId,
+        identity: nativeIdentity('pcb_component', primitiveId),
+        reference: observedString(nativeComponent.designator, evidence(documentType, documentInfo.uuid,
+          apiFieldPath('components', componentIndex, 'designator'))),
+        schematic_component_id: factUnknown('schematic_to_pcb_component_identity_not_proven'),
+        symbol_identity: factUnknown('symbol_library_identity_not_read'),
+        device_identity: factUnknown('device_library_identity_not_read'),
+        footprint_identity: factUnknown('footprint_library_identity_not_read'),
+        pose: factUnknown('component_coordinate_units_frame_and_mirror_convention_not_verified'),
+        locked: factUnknown('component_lock_state_not_read'),
+        fixed: factUnknown('component_fixed_state_not_read'),
+        pins: [],
+        pads,
+        coverage: {
+          pins: unknownCoverage('logical_pin_to_physical_pad_mapping_not_provided_by_current_api_capture'),
+          pads: partialCoverage(nativePads.length, pads.length, 'pad_owner_or_native_identity_may_be_incomplete'),
+        },
+        evidence_refs: [componentEvidence],
+      });
+    }
+  }
+
+  const nets = [];
+  if (isPcb && snapshot.statistics.nets?.status === 'observed') {
+    for (const [index, row] of netRows(snapshot).entries()) {
+      const name = row.name?.status === 'observed' && typeof row.name.value === 'string' ? row.name.value : '';
+      if (!name || duplicateNetNames.has(name)) continue;
+      const netEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('nets', index, 'name'));
+      const members = knownNetGroups.get(name) || [];
+      nets.push({
+        net_id: `net:${name}`,
+        identity: nativeIdentity('pcb_net_name', name),
+        name: factObserved(name, netEvidence),
+        members,
+        member_coverage: partialCoverage(null, members.length, 'logical_pin_and_non_component_membership_not_read'),
+        evidence_refs: [netEvidence],
+      });
+    }
+  }
+
+  const noConnectCoverage = isSchematic
+    ? partialCoverage(snapshot.statistics.explicitNoConnects?.status === 'observed'
+      ? snapshot.statistics.explicitNoConnects.value.count : null,
+    schematicNoConnects.length, 'only_current_schematic_page_is_read')
+    : unknownCoverage('explicit_schematic_no_connects_not_read_without_switching_focus');
+  const boardComponentsCoverage = isPcb
+    ? (snapshot.statistics.components?.status === 'observed' &&
+      mappedBoardComponentCount === snapshot.statistics.components.value.count
+      ? exactCoverage(mappedBoardComponentCount)
+      : partialCoverage(snapshot.statistics.components?.value?.count ?? null, mappedBoardComponentCount,
+        'component_native_identity_incomplete'))
+    : unknownCoverage('pcb_component_inventory_not_read_without_switching_focus');
+  const boardNetCoverage = isPcb && snapshot.statistics.nets?.status === 'observed'
+    ? (nets.length === snapshot.statistics.nets.value.count
+      ? exactCoverage(nets.length)
+      : partialCoverage(snapshot.statistics.nets.value.count, nets.length, 'net_names_missing_or_duplicated'))
+    : unknownCoverage('pcb_net_inventory_not_read_without_switching_focus');
+  const boardPadCoverage = isPcb
+    ? partialCoverage(padRows(snapshot).length, mappedPadIds.size,
+      'standalone_or_unknown_owner_pads_cannot_be_attached_to_a_component_record')
+    : unknownCoverage('pcb_physical_pads_not_read_without_switching_focus');
+
+  const board = {
+    board_id: boardId,
+    identity: nativeIdentity('board_relationship', boardNativeId),
+    pcb_document: factObserved(nativeIdentity('pcb', pcbNativeId), boardEvidence),
+    schematic_document_ids: [schematicDocumentId],
+    frames: [],
+    components: mappedBoardComponents,
+    nets,
+    layers: [],
+    stackup: [],
+    primitives: [],
+    bindings: [],
+    no_connects: schematicNoConnects,
+    constraints: [],
+    coverage: {
+      frames: unknownCoverage('coordinate_frames_not_read'),
+      components: boardComponentsCoverage,
+      nets: boardNetCoverage,
+      layers: unknownCoverage('layer_inventory_not_read'),
+      stackup: unknownCoverage('physical_stackup_not_read'),
+      primitives: unknownCoverage('board_outline_tracks_vias_and_regions_not_read'),
+      bindings: unknownCoverage('logical_pin_to_physical_pad_binding_not_provided_by_current_capture'),
+      no_connects: noConnectCoverage,
+      constraints: unknownCoverage('design_rules_and_manufacturing_constraints_not_read'),
+      pads: boardPadCoverage,
+    },
+    evidence_refs: [boardEvidence],
+  };
+
+  const project = {
+    project_id: `project:${projectId}`,
+    identity: nativeIdentity('project', projectId),
+    title: observedString({ status: 'observed', value: projectInfo.friendlyName },
+      evidence(documentType, documentInfo.uuid, '/project/value/friendlyName')),
+    boards: [board],
+    schematics: [schematicDocument],
+    symbols: [],
+    devices: [],
+    footprints: [],
+    coverage: {
+      boards: partialCoverage(null, 1, 'only_board_associated_with_current_focus_is_retained'),
+      schematics: partialCoverage(null, 1, isSchematic
+        ? 'only_current_schematic_page_is_read' : 'schematic_pages_not_read_without_switching_focus'),
+      symbols: unknownCoverage('symbol_library_not_read'),
+      devices: unknownCoverage('device_library_not_read'),
+      footprints: unknownCoverage('footprint_library_not_read'),
+    },
+    evidence_refs: [projectEvidence],
+  };
+
+  return {
+    schema_id: 'pcb-agent-project-ir/1',
+    schema_version: '1',
+    adapter: { adapter_id: ADAPTER, editor_version: UNKNOWN_EDITOR_VERSION, api_version: null, sdk_version: null },
+    payload_sha256: await sha256Hex(canonicalJson(project)),
+    project,
+  };
+}

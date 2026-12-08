@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { deriveSessionKey, hmacSha256Hex, responseAuthMac } from './ipc.js';
+
+class Element {
+  constructor() {
+    this.textContent = '';
+    this.className = '';
+    this.value = '';
+    this.attributes = new Map();
+    this.listeners = new Map();
+    this.children = [];
+    this.disabled = true;
+  }
+
+  addEventListener(type, handler) { this.listeners.set(type, handler); }
+  async click() { await this.listeners.get('click')?.(); }
+  getAttribute(key) { return this.attributes.get(key) ?? null; }
+  setAttribute(key, value) { this.attributes.set(key, value); }
+  removeAttribute(key) { this.attributes.delete(key); }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+}
+
+let importedPanel;
+let panelNodes;
+
+async function waitFor(predicate) {
+  for (let index = 0; index < 100; index += 1) {
+    if (predicate()) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error('Panel did not reach the expected state.');
+}
+
+test('authentication failure state callback immediately disables the real task controls', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  const token = 'synthetic-panel-pairing-token-0123456789';
+  let receive;
+  let challenge;
+  let sessionKey;
+  let tamperTaskResponse = false;
+  let responseCounter = 100;
+  const emitResponse = async (request, status, result) => {
+    const response = {
+      protocol: 'pcb-agent-ipc/1', kind: 'response',
+      message_id: `00000000-0000-0000-0000-${String(responseCounter++).padStart(12, '0')}`,
+      in_reply_to: request.message_id, task_id: request.task_id, status, result, auth_mac: null,
+    };
+    if (sessionKey) response.auth_mac = await responseAuthMac(sessionKey, response);
+    if (tamperTaskResponse && request.operation === 'task.submit') response.auth_mac = '0'.repeat(64);
+    receive({ data: JSON.stringify(response) });
+  };
+  const api = {
+    dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() { return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' }; } },
+    dmt_Board: { async getAllBoardsInfo() {
+      return [{ name: 'Panel Board', parentProjectUuid: 'panel-project', schematic: { uuid: 'panel-schematic', page: [] }, pcb: { uuid: 'panel-pcb' } }];
+    } },
+    pcb_PrimitiveComponent: { async getAll() { return []; } },
+    pcb_PrimitivePad: { async getAll() { return []; } },
+    pcb_Net: { async getAllNets() { return []; } },
+    sys_WebSocket: {
+      register(_id, _uri, messageHandler, connectedHandler) { receive = messageHandler; queueMicrotask(connectedHandler); },
+      close() {},
+      send(_id, data) {
+        const request = JSON.parse(data);
+        void (async () => {
+          if (request.operation === 'session.hello') {
+            challenge = {
+              protocol: 'pcb-agent-ipc/1',
+              challenge_id: '00000000-0000-0000-0000-000000000021',
+              session_id: '00000000-0000-0000-0000-000000000022',
+              client_nonce: request.payload.client_nonce,
+              server_nonce: 'panel_fixture_server_nonce_0123456789', expires_in_ms: 60_000,
+            };
+            await emitResponse(request, 'challenge', challenge);
+          } else if (request.operation === 'session.prove') {
+            const message = ['pcb-agent-ipc/1', challenge.challenge_id, challenge.session_id, challenge.client_nonce, challenge.server_nonce].join('\0');
+            assert.equal(request.payload.proof, await hmacSha256Hex(token, message));
+            sessionKey = await deriveSessionKey(token, message, request.payload.proof);
+            await emitResponse(request, 'succeeded', { authenticated: true, session_id: challenge.session_id, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0' });
+          } else if (request.operation === 'health.get') {
+            await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate'] });
+          } else if (request.operation === 'task.submit') {
+            await emitResponse(request, 'accepted', { task_id: request.task_id, status: 'accepted', request_sha256: 'a'.repeat(64) });
+          }
+        })().catch(error => receive({ data: JSON.stringify({ in_reply_to: request.message_id, error: error.message }) }));
+      },
+    },
+  };
+
+  globalThis.document = { getElementById: id => nodes.get(id), createElement: () => new Element() };
+  globalThis.eda = api;
+  try {
+    const panel = await import('./panel.js');
+    importedPanel = panel;
+    panelNodes = nodes;
+    await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    assert.equal(nodes.get('submit-ir').disabled, true);
+    nodes.get('pairing-token').value = token;
+    await nodes.get('connect-kernel').click();
+    assert.equal(nodes.get('kernel-state').textContent, '已认证');
+    assert.equal(nodes.get('pairing-token').value, '');
+    assert.equal(nodes.get('submit-ir').disabled, false);
+    assert.equal(nodes.get('refresh-task').disabled, true);
+
+    tamperTaskResponse = true;
+    await nodes.get('submit-ir').click();
+    await waitFor(() => nodes.get('kernel-state').textContent === '未连接');
+    assert.equal(nodes.get('submit-ir').disabled, true);
+    assert.equal(nodes.get('refresh-task').disabled, true);
+    assert.equal(nodes.get('cancel-task').disabled, true);
+    assert.match(nodes.get('kernel-message').textContent, /响应认证失败/);
+
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
+test('panel renders ambiguous pins and Pads outside component rows', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = { getElementById: id => panelNodes.get(id), createElement: () => new Element() };
+  globalThis.eda = undefined;
+  try {
+    const observed = value => ({ status: 'observed', value });
+    const unknown = { status: 'unknown', value: null, reason: 'not_observed' };
+    const components = ['A', 'B'].map(designator => ({
+      primitiveId: unknown, designator: observed(designator), name: unknown,
+      x: unknown, y: unknown, rotation: unknown, layer: unknown,
+    })).concat([{
+      primitiveId: observed('component-1'), designator: observed('C1'), name: unknown,
+      x: unknown, y: unknown, rotation: unknown, layer: unknown,
+    }, ...['D1', 'D2'].map(designator => ({
+      primitiveId: observed('duplicate-id'), designator: observed(designator), name: unknown,
+      x: unknown, y: unknown, rotation: unknown, layer: unknown,
+    }))]);
+    const pins = [
+      { componentPrimitiveId: unknown, number: observed('1'), name: observed('VCC'), noConnect: unknown },
+      { componentPrimitiveId: observed('component-1'), number: observed('2'), name: observed('GND'), noConnect: observed(false) },
+      { componentPrimitiveId: observed('duplicate-id'), number: observed('3'), name: observed('DUP'), noConnect: observed(false) },
+    ];
+    const pad = (primitiveId, componentId, parentId) => ({
+      primitiveId: observed(primitiveId),
+      componentPrimitiveId: componentId,
+      parentComponentPrimitiveId: parentId,
+      number: observed(primitiveId),
+      net: unknown,
+      layer: unknown,
+    });
+    const pads = [
+      pad('pad-empty-parent', unknown, observed('')),
+      pad('pad-orphan', unknown, observed('missing-component')),
+      pad('pad-duplicate-parent', unknown, observed('duplicate-id')),
+      pad('pad-conflicting-parent', observed('component-1'), observed('duplicate-id')),
+      pad('pad-unknown-owner', unknown, unknown),
+      pad('pad-known-owner', observed('component-1'), unknown),
+    ];
+    importedPanel.renderInventory({
+      currentDocument: observed({ documentType: 1 }),
+      details: { components, pins, pads, nets: [] },
+    });
+    const inventoryRows = panelNodes.get('inventory').children;
+    const unknownComponents = inventoryRows.filter(row => row.className === 'component-row'
+      && row.children[1]?.textContent === '未知');
+    assert.equal(unknownComponents.length, 2);
+    assert.ok(unknownComponents.every(row => row.children.every(child =>
+      !(child.className === 'object-list' && child.textContent.startsWith('逻辑 Pin：')))));
+    assert.ok(unknownComponents.every(row => row.children.every(child =>
+      !(child.className === 'object-list' && child.textContent.startsWith('物理 Pad：')))));
+    assert.ok(inventoryRows.some(row => row.className === 'object-list'
+      && row.textContent === '未关联或归属未知 Pin：1 VCC · NC 未知；3 DUP'));
+    const unassociatedPads = inventoryRows.find(row => row.className === 'object-list'
+      && row.textContent.startsWith('未关联或归属未知物理 Pad：'));
+    assert.ok(unassociatedPads);
+    assert.match(unassociatedPads.textContent, /pad-empty-parent.*组件 ID 为空或无效/);
+    assert.match(unassociatedPads.textContent, /pad-orphan.*引用器件不存在/);
+    assert.match(unassociatedPads.textContent, /pad-duplicate-parent.*器件 ID 不唯一/);
+    assert.match(unassociatedPads.textContent, /pad-conflicting-parent.*组件归属证据冲突/);
+    assert.match(unassociatedPads.textContent, /pad-unknown-owner.*组件归属未观测/);
+    const knownComponent = inventoryRows.find(row => row.className === 'component-row'
+      && row.children[1]?.textContent === 'component-1');
+    assert.ok(knownComponent?.children.some(child => child.className === 'object-list'
+      && child.textContent === '逻辑 Pin：2 GND'));
+    assert.ok(knownComponent?.children.some(child => child.className === 'object-list'
+      && child.textContent === '物理 Pad：Pad pad-known-owner / pad-known-owner / Net 未知 / Layer 未知'));
+    const duplicateComponents = inventoryRows.filter(row => row.className === 'component-row'
+      && ['D1', 'D2'].includes(row.children[0]?.textContent));
+    assert.equal(duplicateComponents.length, 2);
+    assert.ok(duplicateComponents.every(row => row.children.every(child =>
+      !(child.className === 'object-list' && child.textContent.startsWith('物理 Pad：')))));
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});

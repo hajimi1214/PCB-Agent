@@ -1,0 +1,410 @@
+const unknown = reason => ({ status: 'unknown', value: null, reason });
+const observed = value => ({ status: 'observed', value, reason: null });
+
+function read(object, getter) {
+  if (!object || typeof object[getter] !== 'function') return unknown(`api_missing:${getter}`);
+  try {
+    const value = object[getter]();
+    return value === undefined ? unknown(`value_undefined:${getter}`) : observed(value);
+  } catch {
+    return unknown(`getter_failed:${getter}`);
+  }
+}
+
+function readPlain(object, property) {
+  if (!object || !Object.hasOwn(object, property)) return unknown(`property_missing:${property}`);
+  const value = object[property];
+  if (value === undefined) return unknown(`value_undefined:${property}`);
+  return observed(value);
+}
+
+function hasApi(api, group, method) {
+  return typeof api?.[group]?.[method] === 'function';
+}
+
+function failure(reason, project = unknown(reason), document = unknown(reason)) {
+  const field = unknown(reason);
+  return {
+    status: 'unavailable',
+    project,
+    currentDocument: document,
+    board: field,
+    statistics: {
+      components: { ...field, scope: 'current_document' },
+      logicalPins: { ...field, scope: 'current_document' },
+      physicalPads: { ...field, scope: 'current_document' },
+      nets: { ...field, scope: 'current_document' },
+    },
+    details: { components: [], pins: [], pads: [], nets: [] },
+    diagnostics: [reason],
+  };
+}
+
+function boardForDocument(projectUuid, currentDocument, boards) {
+  if (!Array.isArray(boards)) return { board: null, reason: 'board_inventory_invalid' };
+  const matches = boards.filter(board => {
+    if (board?.parentProjectUuid !== projectUuid) return false;
+    if (currentDocument.documentType === 3) return board.pcb?.uuid === currentDocument.uuid;
+    if (currentDocument.documentType === 1) {
+      return board.schematic?.page?.some(page => page.uuid === currentDocument.uuid) === true;
+    }
+    return false;
+  });
+  if (matches.length !== 1) return { board: null, reason: 'board_association_not_unique' };
+  const board = matches[0];
+  if (!board.schematic?.uuid || !board.pcb?.uuid) return { board: null, reason: 'board_document_identity_missing' };
+  return {
+    board: {
+      name: observed(board.name),
+      parentProjectUuid: observed(board.parentProjectUuid),
+      schematicUuid: observed(board.schematic.uuid),
+      pcbUuid: observed(board.pcb.uuid),
+      // IDMT_BoardItem has no native Board UUID. Identity is its document relationship.
+      identity: observed(`${board.parentProjectUuid}/${board.schematic.uuid}/${board.pcb.uuid}`),
+    },
+    reason: null,
+  };
+}
+
+function componentRow(component) {
+  return {
+    primitiveId: read(component, 'getState_PrimitiveId'),
+    designator: read(component, 'getState_Designator'),
+    name: read(component, 'getState_Name'),
+    uniqueId: read(component, 'getState_UniqueId'),
+    x: read(component, 'getState_X'),
+    y: read(component, 'getState_Y'),
+    rotation: read(component, 'getState_Rotation'),
+    mirror: read(component, 'getState_Mirror'),
+    layer: read(component, 'getState_Layer'),
+    componentType: read(component, 'getState_ComponentType'),
+  };
+}
+
+async function captureSchematic(api) {
+  const unavailable = reason => ({
+    components: unknown(reason),
+    logicalPins: unknown(reason),
+    physicalPads: unknown('not_applicable_without_pcb_document'),
+    nets: unknown('schematic_netlist_not_parsed_by_this_capture'),
+    details: { components: [], pins: [], pads: [], nets: [] },
+  });
+  if (!hasApi(api, 'sch_PrimitiveComponent', 'getAll')) return unavailable('api_missing:sch_PrimitiveComponent.getAll');
+
+  try {
+    // `allSchematicPages=false` confines this read to the currently open page.
+    const nativeComponents = await api.sch_PrimitiveComponent.getAll('part', false);
+    if (!Array.isArray(nativeComponents)) return unavailable('component_inventory_invalid');
+
+    const components = nativeComponents.map(componentRow);
+    const pins = [];
+    let pinInventoryComplete = true;
+    let noConnectInventoryComplete = true;
+    let explicitNoConnects = 0;
+
+    for (const component of nativeComponents) {
+      const owner = componentRow(component);
+      if (typeof component?.getAllPins !== 'function') {
+        pinInventoryComplete = false;
+        noConnectInventoryComplete = false;
+        continue;
+      }
+      let nativePins;
+      try {
+        nativePins = await component.getAllPins();
+      } catch {
+        pinInventoryComplete = false;
+        noConnectInventoryComplete = false;
+        continue;
+      }
+      if (!Array.isArray(nativePins)) {
+        pinInventoryComplete = false;
+        noConnectInventoryComplete = false;
+        continue;
+      }
+
+      for (const nativePin of nativePins) {
+        const row = {
+          componentPrimitiveId: owner.primitiveId,
+          designator: owner.designator,
+          primitiveId: read(nativePin, 'getState_PrimitiveId'),
+          number: read(nativePin, 'getState_PinNumber'),
+          name: read(nativePin, 'getState_PinName'),
+          noConnect: read(nativePin, 'getState_NoConnected'),
+        };
+        if (row.primitiveId.status !== 'observed' || row.number.status !== 'observed') pinInventoryComplete = false;
+        if (row.noConnect.status === 'observed') {
+          if (row.noConnect.value === true) explicitNoConnects += 1;
+        } else noConnectInventoryComplete = false;
+        pins.push(row);
+      }
+    }
+
+    return {
+      components: observed({ count: components.length, scope: 'current_schematic_page' }),
+      logicalPins: pinInventoryComplete
+        ? observed({ count: pins.length, scope: 'current_schematic_page' })
+        : unknown('one_or_more_component_pin_inventories_incomplete'),
+      explicitNoConnects: noConnectInventoryComplete
+        ? observed({ count: explicitNoConnects, scope: 'current_schematic_page' })
+        : unknown('one_or_more_pin_no_connect_values_unknown'),
+      physicalPads: unknown('not_applicable_without_pcb_document'),
+      nets: unknown('schematic_netlist_not_parsed_by_this_capture'),
+      details: { components, pins, pads: [], nets: [] },
+    };
+  } catch {
+    return unavailable('schematic_capture_failed');
+  }
+}
+
+function padRow(pad, componentPrimitiveId = null) {
+  return {
+    primitiveId: read(pad, 'getState_PrimitiveId'),
+    parentComponentPrimitiveId: typeof pad?.getState_ParentComponentPrimitiveId === 'function'
+      ? read(pad, 'getState_ParentComponentPrimitiveId')
+      : unknown('api_missing:getState_ParentComponentPrimitiveId'),
+    componentPrimitiveId: componentPrimitiveId === null ? unknown('standalone_or_parent_unknown') : observed(componentPrimitiveId),
+    number: read(pad, 'getState_PadNumber'),
+    net: read(pad, 'getState_Net'),
+    layer: read(pad, 'getState_Layer'),
+    x: read(pad, 'getState_X'),
+    y: read(pad, 'getState_Y'),
+    rotation: read(pad, 'getState_Rotation'),
+    shape: read(pad, 'getState_Pad'),
+    hole: read(pad, 'getState_Hole'),
+  };
+}
+
+function sameObservedPad(left, right) {
+  const canonical = (value, seen = new WeakSet()) => {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') return value;
+    if (Array.isArray(value)) return value.map(item => canonical(item, seen));
+    if (value && typeof value === 'object') {
+      if (seen.has(value)) throw new Error('cyclic_pad_value');
+      seen.add(value);
+      const result = {};
+      for (const key of Object.keys(value).sort()) result[key] = canonical(value[key], seen);
+      seen.delete(value);
+      return result;
+    }
+    throw new Error('non_json_pad_value');
+  };
+  const fields = ['parentComponentPrimitiveId', 'number', 'net', 'layer', 'x', 'y', 'rotation', 'shape', 'hole'];
+  return fields.every(field => {
+    const a = left[field];
+    const b = right[field];
+    if (a.status !== 'observed' || b.status !== 'observed') return true;
+    try { return JSON.stringify(canonical(a.value)) === JSON.stringify(canonical(b.value)); } catch { return false; }
+  });
+}
+
+async function capturePcb(api) {
+  const componentsApi = hasApi(api, 'pcb_PrimitiveComponent', 'getAll');
+  const padsApi = hasApi(api, 'pcb_PrimitivePad', 'getAll');
+  const netsApi = hasApi(api, 'pcb_Net', 'getAllNets');
+  const result = {
+    components: unknown('api_missing:pcb_PrimitiveComponent.getAll'),
+    logicalPins: unknown('pin_to_pad_mapping_not_provided_by_this_api'),
+    physicalPads: unknown('api_missing:pcb_PrimitivePad.getAll'),
+    nets: unknown('api_missing:pcb_Net.getAllNets'),
+    details: { components: [], pins: [], pads: [], nets: [] },
+  };
+  let nativeComponents = null;
+  const componentIds = new Set();
+  const padsById = new Map();
+  let componentPadInventoriesComplete = true;
+
+  if (componentsApi) {
+    try {
+      nativeComponents = await api.pcb_PrimitiveComponent.getAll();
+      if (!Array.isArray(nativeComponents)) throw new Error('invalid_component_inventory');
+      result.details.components = nativeComponents.map(componentRow);
+      result.components = observed({ count: nativeComponents.length, scope: 'current_pcb_document' });
+
+      for (const component of nativeComponents) {
+        const id = read(component, 'getState_PrimitiveId');
+        if (id.status !== 'observed' || typeof id.value !== 'string' || componentIds.has(id.value)) {
+          componentPadInventoriesComplete = false;
+          continue;
+        }
+        componentIds.add(id.value);
+        if (typeof component?.getAllPins !== 'function') {
+          componentPadInventoriesComplete = false;
+          continue;
+        }
+        let nativePads;
+        try { nativePads = await component.getAllPins(); } catch { nativePads = null; }
+        if (!Array.isArray(nativePads)) {
+          componentPadInventoriesComplete = false;
+          continue;
+        }
+        for (const nativePad of nativePads) {
+          const row = padRow(nativePad, id.value);
+          if (row.primitiveId.status !== 'observed' || padsById.has(row.primitiveId.value)) {
+            componentPadInventoriesComplete = false;
+            continue;
+          }
+          padsById.set(row.primitiveId.value, { row, source: 'component' });
+        }
+      }
+    } catch {
+      nativeComponents = null;
+      result.components = unknown('component_inventory_read_failed');
+      componentPadInventoriesComplete = false;
+    }
+  }
+
+  if (padsApi && nativeComponents !== null) {
+    try {
+      const globalPads = await api.pcb_PrimitivePad.getAll();
+      if (!Array.isArray(globalPads)) throw new Error('invalid_global_pad_inventory');
+      let globalPadInventoryComplete = true;
+      const globalPadIds = new Set();
+      for (const nativePad of globalPads) {
+        const row = padRow(nativePad);
+        if (row.primitiveId.status !== 'observed') {
+          globalPadInventoryComplete = false;
+          continue;
+        }
+        const id = row.primitiveId.value;
+        if (globalPadIds.has(id)) {
+          globalPadInventoryComplete = false;
+          continue;
+        }
+        globalPadIds.add(id);
+        const existing = padsById.get(id);
+        if (existing) {
+          if (!sameObservedPad(existing.row, row)) globalPadInventoryComplete = false;
+          continue;
+        }
+        const parent = row.parentComponentPrimitiveId;
+        if (parent.status === 'observed' && parent.value !== '') {
+          // An attached pad omitted by its component getter or referencing a missing component is ambiguous.
+          globalPadInventoryComplete = false;
+          row.componentPrimitiveId = unknown('parent_component_not_present_in_component_inventory');
+          padsById.set(id, { row, source: 'global_unknown_owner' });
+          continue;
+        }
+        if (parent.status !== 'observed') {
+          // PCB_PrimitivePad.getAll does not document standalone-vs-attached owner semantics.
+          globalPadInventoryComplete = false;
+          row.componentPrimitiveId = unknown('global_pad_owner_not_observed');
+          padsById.set(id, { row, source: 'global_unknown_owner' });
+          continue;
+        }
+        padsById.set(id, { row, source: 'global_standalone' });
+      }
+      result.details.pads = [...padsById.values()].map(item => item.row);
+      result.physicalPads = componentPadInventoriesComplete && globalPadInventoryComplete
+        ? observed({ count: padsById.size, scope: 'current_pcb_document', standaloneCount: [...padsById.values()].filter(item => item.source === 'global_standalone').length })
+        : unknown('component_and_global_pad_inventories_not_fully_reconciled');
+    } catch {
+      result.details.pads = [...padsById.values()].map(item => item.row);
+      result.physicalPads = unknown('global_pad_inventory_read_failed');
+    }
+  } else if (nativeComponents !== null && componentPadInventoriesComplete) {
+    result.details.pads = [...padsById.values()].map(item => item.row);
+    result.physicalPads = unknown('global_pad_inventory_api_unavailable');
+  }
+
+  if (netsApi) {
+    try {
+      const nets = await api.pcb_Net.getAllNets();
+      if (!Array.isArray(nets) || nets.some(net => typeof net?.net !== 'string')) throw new Error('invalid_net_inventory');
+      result.details.nets = nets.map(net => ({
+        name: observed(net.net),
+        length: readPlain(net, 'length'),
+      }));
+      result.nets = observed({ count: nets.length, scope: 'current_pcb_document' });
+    } catch {
+      result.nets = unknown('net_inventory_read_failed');
+    }
+  }
+
+  return result;
+}
+
+/** Read facts only from the active document and never switch or mutate an EDA document. */
+export async function captureCurrentScope(api) {
+  const required = [
+    ['dmt_Project', 'getCurrentProjectInfo'],
+    ['dmt_SelectControl', 'getCurrentDocumentInfo'],
+    ['dmt_Board', 'getAllBoardsInfo'],
+  ];
+  const missing = required.find(([group, method]) => !hasApi(api, group, method));
+  if (missing) return failure(`api_missing:${missing[0]}.${missing[1]}`);
+
+  try {
+    const projectInfo = await api.dmt_Project.getCurrentProjectInfo();
+    if (!projectInfo || typeof projectInfo.uuid !== 'string') return failure('current_project_unavailable');
+    if (typeof projectInfo.friendlyName !== 'string' || typeof projectInfo.name !== 'string') {
+      return failure('project_identity_fields_incomplete', unknown('project_identity_fields_incomplete'));
+    }
+    const current = await api.dmt_SelectControl.getCurrentDocumentInfo();
+    if (!current || typeof current.uuid !== 'string' || typeof current.documentType !== 'number') {
+      return failure('current_document_unavailable', observed({
+        uuid: projectInfo.uuid,
+        friendlyName: projectInfo.friendlyName,
+        name: projectInfo.name,
+      }));
+    }
+    if (current.parentProjectUuid && current.parentProjectUuid !== projectInfo.uuid) {
+      return failure('current_document_project_mismatch');
+    }
+
+    const boards = await api.dmt_Board.getAllBoardsInfo();
+    const association = boardForDocument(projectInfo.uuid, current, boards);
+    const board = association.board ? observed(association.board) : unknown(association.reason);
+    const project = observed({
+      uuid: projectInfo.uuid,
+      friendlyName: projectInfo.friendlyName,
+      name: projectInfo.name,
+    });
+    const document = observed({
+      uuid: current.uuid,
+      documentType: current.documentType,
+      parentProjectUuid: current.parentProjectUuid ?? null,
+    });
+
+    let facts;
+    if (current.documentType === 3) facts = await capturePcb(api);
+    else if (current.documentType === 1) facts = await captureSchematic(api);
+    else {
+      const none = unknown('current_document_type_not_supported_for_component_capture');
+      facts = {
+        components: none,
+        logicalPins: none,
+        physicalPads: none,
+        nets: none,
+        explicitNoConnects: none,
+        details: { components: [], pins: [], pads: [], nets: [] },
+      };
+    }
+
+    const projectAfter = await api.dmt_Project.getCurrentProjectInfo();
+    const currentAfter = await api.dmt_SelectControl.getCurrentDocumentInfo();
+    if (projectAfter?.uuid !== projectInfo.uuid || currentAfter?.uuid !== current.uuid ||
+      currentAfter?.documentType !== current.documentType ||
+      (current.parentProjectUuid && currentAfter?.parentProjectUuid !== current.parentProjectUuid)) {
+      return failure('active_target_changed_during_capture');
+    }
+
+    return {
+      status: 'observed',
+      project,
+      currentDocument: document,
+      board,
+      statistics: {
+        components: facts.components,
+        logicalPins: facts.logicalPins,
+        physicalPads: facts.physicalPads,
+        nets: facts.nets,
+        explicitNoConnects: facts.explicitNoConnects ?? unknown('only_available_on_current_schematic_page'),
+      },
+      details: facts.details,
+      diagnostics: association.reason ? [association.reason] : [],
+    };
+  } catch {
+    return failure('current_document_capture_failed');
+  }
+}

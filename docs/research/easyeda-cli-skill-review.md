@@ -69,4 +69,4 @@ G0 当前核心验收限于真实目标 14 器件、84 逻辑 Pin、96 物理 Pa
 
 主执行链完成了新的`pcb-agent-g0-capture/2`真实采集，14器件/84逻辑Pin/96物理Pad/19网络/8显式NC全部重算符合；8组精确Device文件索引通过，3默认/5显式覆盖分别保留。完整比较结果SHA-256 `cfa89d7c1e62708e71fe65d34fe899bab7b40453f573ad9d074a6bf8dfddcc5d`。联合保存/独立重开/19文件完整性回执SHA-256 `0ee977eb13467004e16226ac90558392045ee0ff334b7e6d6e2c00854c43d13e`；全部55项引用的大小与SHA经独立审查。原件在ignored `local/g0-runtime/device-file-final-6462b4bb2ee1458eb5c7f4500a71aa02/`，研究子任务未重跑这些业务操作。
 
-G0工程验收PASS的范围是当前精确目标的声明、实例和保存重开完整性。原Device getter的8组失败/24条Error不变，owner与通用Pin→Pad映射unknown，`.elibu`opaque；Source/磁盘完整记录流不作等价结论。DRC、铜几何、制造、功能和赛事资格仍单列未验证。本阶段不进入G1。完整依据见[G0验收报告](../g0-acceptance-report.md)。
+G0工程验收PASS的范围是当前精确目标的声明、实例和保存重开完整性。原Device getter的8组失败/24条Error不变，owner与通用Pin→Pad映射unknown，`.elibu`opaque；Source/磁盘完整记录流不作等价结论。DRC、铜几何、制造、功能和赛事资格仍单列未验证。原“本阶段不进入G1”属于G0历史阶段限制；当前用户已授权进入G1，进度见[G1验收台账](../g1-acceptance-report.md)。G0完整依据见[G0验收报告](../g0-acceptance-report.md)。

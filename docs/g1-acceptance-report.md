@@ -1,0 +1,47 @@
+# G1 验收台账
+
+状态：**IN PROGRESS；未验收，禁止宣称 G1 PASS。** 本表从用户给出的 G1 强制门槛逐项维护。G0 完成及绿色 G0 CI 只能通过第 9 项，不能代替插件、通信、模型、真实写入或演示验收。
+
+## 当前验证基线
+
+- 冻结 G0 提交：`3bdd1a2c8aa445b3c98b0c797270206236ff2a06`。标签 `g0-frozen-2026-12-08` 与 G1 分支 `codex/g1-native-plugin` 均以该提交为基点。
+- G0 最终 GitHub Actions：[run 47910697464](https://github.com/hajimi1214/PCB-Agent/actions/runs/47910697464)，push / attempt 1 / head SHA 与冻结提交一致，Windows 和 Ubuntu 两个 job 均为 SUCCESS。
+- 原始 Windows 日志：`local/devops-preflight/ci-closing-3bdd1a2-20261207T202349Z/job-146947045577.log`；原始 Ubuntu 日志：同目录 `job-146947046532.log`。它们为忽略的本地证据，不进入公开仓库。
+- 原始日志确认 Windows Python 172 项全通过；Ubuntu Python 172 项中 169 通过、3 项平台专属测试 skip；两平台 Node 各 235 项通过。之前交付摘要曾写 Ubuntu 0 skip；本台账按原始日志纠正，不修改原日志或其他历史记录。
+- CLI detector：`lceda-pro` mainland / 嘉立创 EDA Pro 4.1.126.e878aa07，build `v41.2.1-jlc-sa-win-x64.6`；CLI capability probe 成功。
+- `doctor`：top-level `ok=true`、connected=true、versionMatch=true、bridge 4.1.126.e878aa07。`mode query`：`HALF_OFFLINE`。这是环境基线，不证明插件已加载或目标工程已打开；没有切换全局模式。
+- 本轮扩展软件验证：Windows 本地 Python **268 项通过、1 项平台能力专属跳过**；扩展 Node 合同 **12/12**；旧固定 EDA 动作 Node 回归 **235/235**；Python 编译、Schema 生成比对及三个 CLI 文档案例（退出码 0/1/1）通过。项目构建脚本 `.eext` 为 28,104 bytes、9 项成员，连续两次构建哈希一致：`3d59678b956e3d71d6bfe1e5f25355669ba226670282bcd3440b76d85cd67eec`。该 bundle 经官方 SDK 1.6.31 packager 生成的 `.eext` 为 28,424 bytes、9 项成员，SHA-256 `b490c1f1edb87bb398e01af540ff567fcbb7150a5d83849e5e9ee7bf3fbfa8bb`，9 项 ZIP 字节与输入相同。完整 SDK 依赖安装尝试的网络限制见[SDK 研究](research/g1-extension-sdk.md)。发布扫描、历史审计回执在忽略目录，不得提交私有或忽略证据。
+- 本轮没有查询安装端以外的新 EDA 文档，没有安装、升级或卸载扩展，没有执行插件 UI 行为、连接真实扩展与内核，也没有写入任何 PCB 工程。G1 GitHub Actions Windows/Ubuntu workflow 尚待提交后运行。
+
+## 十二项强制门槛
+
+| # | 强制验收门槛 | 状态 | 当前证据 / 尚缺证据 |
+|---:|---|---|---|
+| 1 | 可构建真实 `.eext` 安装包 | **PASS（本地 bundle + SDK packager 函数/结构范围）** | 固定 Manifest 的项目 bundle 经 SDK 1.6.31 原生 `build/packaged.ts` 生成 `.eext`，9 个资源成员及全部成员字节比对通过，哈希 `b490c1f1edb87bb398e01af540ff567fcbb7150a5d83849e5e9ee7bf3fbfa8bb`；bundle 使用项目 esbuild 0.28.2，完整 SDK `npm run build` 受网络依赖安装失败未通过。尚未由 Pro 4.1.126 官方导入器验证兼容；真实安装属于门槛 2 |
+| 2 | 在嘉立创 EDA 专业版中实际安装并启动 | 未完成 | CLI 已连接到 4.1.126 客户端，但未安装扩展、未看到扩展载入/菜单/入口的运行证据 |
+| 3 | 插件界面读取当前真实工程 | 未完成 | 尚无扩展 UI 的当前工程身份、模式或文档状态读数；CLI/既有 G0 回执不等同于插件执行 |
+| 4 | 插件展示真实工程数据 | 未完成 | 尚无由插件产生并可核对的真实器件、Pin、Pad、Net 统计及 unknown 状态界面 |
+| 5 | 插件与工程计算内核实际通信 | 未完成 | 尚无真实端到端协议收发；需 schema、task ID、目标身份、认证/授权、超时、取消、错误/断连、结构化日志及回执测试 |
+| 6 | PCB 统一数据模型 V1 建立并校验 | **PASS（Schema/软件语义范围）** | PCB-IR V1 dataclass 与 93,682-byte JSON Schema、严格 decoder、unknown/coverage/evidence 与输入目标声明匹配已实现；原模型/IPC 定向测试 71/71；本轮 Python 全套 269 项中 268 通过、1 项因账户不能创建符号链接而跳过。测试含多板/对象关系、合法 Pin 1→Pad A1 显式绑定、未知/几何边界和重复键拒绝。当前 EDA 捕获只覆盖部分字段；没有任何 real EDA 工程的 V1 全对象捕获声明。目标 `identity_sha256` 未重新认证，洞环类型仍未在 PCB-IR 建模；详见架构与适用范围 |
+| 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成 | 尚无本阶段隔离副本的两类写入、写前状态、唯一 attempt、业务结果、写后读回和恢复记录 |
+| 8 | 修改后保存并独立会话重新打开验证 | 未完成 | G0 原项目保存/重开证据不能证明本次 G1 修改闭环；需对 G1 写后隔离工程重新保存、重开和比较 |
+| 9 | G0 回归核心门槛保持通过 | **PASS（冻结证据 + 本地软件回归）** | 精确基线 CI run 47910697464 两平台成功；G1 分支当前 Windows Python 268 通过、1 合理 skip 和 Node 固定动作 235/235。G0 真实工程 14/84/96/19/8、原生保存、独立重开和 19 文件完整性仍见[G0 报告](g0-acceptance-report.md)，本轮未写原板。G1 双平台远端 CI 尚未运行 |
+| 10 | 至少两个新增、特征不同的真实工程读取与范围验收 | 未完成 | 尚未确认案例来源、许可、使用授权、真实读取回执、适用范围和差异/unknown；不得用示例 JSON 代替 |
+| 11 | Windows 和 Ubuntu G1 软件 CI 通过 | 未完成 | G1 workflow 已覆盖 Python、Node、扩展构建与结构、协议/模型/几何、wheel 安装、三案例和发布扫描，并增加包复现性断言；本地 Windows 检查通过，需推送 G1 commit 后读取 Ubuntu 与 Windows Actions 终态 |
+| 12 | 真实插件演示、安装包和工程证据 | 未完成 | 尚无真实插件运行截图/视频、可下载验收 `.eext` 或完整可复现工程验证证据 |
+
+## 当前 G1 开发状态
+
+G1 软件里程碑已形成：项目 bundle 与官方 SDK 1.6.31 packager 函数验证通过的 `.eext` 归档、中文面板/捕获/模型校验任务客户端；只允许 `model.validate` 的认证 IPC 服务；PCB-IR V1 schema、输入目标声明匹配和确定性几何模块；双平台 CI workflow 及公开扫描。门槛 1 与 6 在各自注明的本地软件范围内通过，门槛 9 延续冻结真实证据并通过本地回归。真实插件客户端安装、工程捕获展示、跨宿主实际 IPC、隔离 PCB 写入/保存重开、两个新增真实工程、双平台远端 CI 与演示仍未通过；整体仍 **IN PROGRESS**。
+
+G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unknown、`.elibu` opaque、Source/disk 不等价、DRC/铜连通/制造/功能未知等历史限制继续保留，见[G0 报告](g0-acceptance-report.md)和[G0 能力矩阵](api-capability-matrix.md)。项目许可证尚未选择；选项见[许可证方案比较](license-options.md)。
+
+## 赛事补充对齐（不改变以上 12 项门槛）
+
+2026-12-08 官方补充资料与提交要求已纳入[赛事补充研究](research/competition-update-2026-12-08.md)及[路线图](roadmap.md)：工具生态赛道需在无模型时仍可用；官方提交要求包括公开 GitHub、中文 README、目标验收表、连续开发记录、至少 3 个可运行案例、演示视频及正式话题 `#嘉立创EDA AI生态热身赛`。README 现有三个可运行比较案例属于软件/合成测试，不能替代上述真实 EDA 门槛。
+
+四层教程关联仓库固定提交 `84560a02a06ae3804fc7fb548f816f890463e947` 的 tree 未发现 LICENSE。共享代理后续误用带 `-l` 的部分克隆查询，可能使若干 Git blob 在本地对象库按需缓存；没有打开、解码、交给 EDA、使用或提交 CAD，且无法证明这些对象在该查询前是否已存在。该对象库按可能含未授权 CAD 的隔离证据处理，当前不再读取、导入、复用或分发。六层 pix-esp32-p4 页面显示 MIT 并同时展示平台非商业研究声明；尚未获取 CAD，未验证叠层/BOM/器件/网络/制造数据。两者只登记为**待授权/待实测的已知候选基线**，不计门槛 10，也不进入盲测。
+
+额外未决的赛事事项：项目从 PCB 迁移而来，官方“赛事期间新立项”条款对迁移后形成的新插件产品是否适用仍需赛事方确认；项目自己的开源许可证仍需负责人选择，赛事要求公开源码但代理不代替权利人选许可。这些事项没有改变 G1 核心门槛状态或 G0 判定。
+
+最终 G1 报告须把每项证据绑定到版本、来源、目标工程身份、输入哈希、真实动作、业务返回、文件变化与独立读回，并标记 PASS、CONDITIONAL PASS 或 FAIL。若 1–8、10–12 任一强制门槛缺失，整体不能判 G1 PASS。G1 完成前不进入 G2。

@@ -8,13 +8,18 @@ version = "0.1.0"
 description = "Evidence-driven PCB engineering core and official EDA adapters"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+# Pin the reviewed public asyncio API major. 15.0 supports Python >=3.9;
+# PCB-Agent keeps its stricter Python >=3.11 contract.
+dependencies = ["websockets>=15,<16"]
 
 [project.scripts]
 pcb-agent = "pcb_agent.__main__:main"
+pcb-agent-kernel = "pcb_agent.ipc.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 "pcb_agent.adapters.lceda" = ["actions/*.js", "actions/manifest.json"]
+"pcb_agent.core" = ["schemas/*.json"]
+"pcb_agent.ipc" = ["*.schema.json"]

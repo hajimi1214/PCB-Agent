@@ -1,0 +1,12 @@
+/node_modules/
+/build/
+/config/
+/src/
+/scripts/
+/iframe/*.test.js
+/.edaignore
+/.gitignore
+/.npmrc
+/package.json
+/package-lock.json
+/tsconfig.json

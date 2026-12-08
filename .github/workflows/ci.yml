@@ -1,4 +1,4 @@
-name: PCB-Agent G0 checks
+name: PCB-Agent G1 software checks
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   tests-and-publication-screen:
-    name: G0 contracts (${{ matrix.os }})
+    name: G1 software and G0 contracts (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -24,8 +24,11 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - name: Install package
-        run: python -m pip install --no-deps -e .
+          cache-dependency-path: pyproject.toml
+      - name: Install package and kernel dependencies
+        run: |
+          python -m pip install -e .
+          python -m pip check
       - name: Verify migration target hashes
         shell: python
         run: |
@@ -49,16 +52,78 @@ jobs:
           print(f"Verified {len(records)} migrated target hashes")
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+      - name: Regenerate and verify the PCB-IR schema
+        run: |
+          python tools/generate_pcb_ir_schema.py
+          git diff --exit-code -- src/pcb_agent/core/schemas/pcb-agent-project-ir-1.schema.json
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # Exercise the official SDK's minimum supported Node 20 version.
+          node-version: "20.17.0"
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - name: Install extension dependencies from lockfile
+        working-directory: extension
+        run: npm ci
+      - name: Typecheck extension
+        working-directory: extension
+        run: npm run typecheck
+      - name: Build extension package
+        working-directory: extension
+        run: npm run build
+      - name: Verify built extension package contents
+        shell: python
+        run: |
+          import hashlib
+          import json
+          from pathlib import Path
+          import shutil
+          import subprocess
+          import zipfile
+
+          manifest = json.loads(Path("extension/extension.json").read_text(encoding="utf-8"))
+          packages = list(Path("extension/build/dist").glob(f"{manifest['name']}_v{manifest['version']}.eext"))
+          assert len(packages) == 1, "Expected exactly one .eext package from the project build script"
+          first_hash = hashlib.sha256(packages[0].read_bytes()).hexdigest()
+          npm = shutil.which("npm")
+          assert npm is not None, "Node setup did not expose npm"
+          subprocess.run([npm, "run", "build"], cwd="extension", check=True)
+          second_hash = hashlib.sha256(packages[0].read_bytes()).hexdigest()
+          assert second_hash == first_hash, "Identical extension inputs produced a non-reproducible .eext archive"
+          expected = {"extension.json", "iframe/index.html", "iframe/panel.css",
+                      "iframe/panel.js", "iframe/capture.js", "iframe/ipc.js",
+                      "iframe/pcb-ir.js", "iframe/tasks.js", "dist/index.js"}
+          with zipfile.ZipFile(packages[0]) as archive:
+              names = set(archive.namelist())
+              assert names == expected, "Extension package members differ from the SDK build contract"
+              packaged_manifest = json.loads(archive.read("extension.json"))
+              assert packaged_manifest == manifest, "Packaged extension manifest differs from source"
+              assert archive.getinfo("dist/index.js").file_size > 0, "Bundled extension entry point is empty"
+          print("Built .eext archive and entry point verified")
+      - name: Verify extension test files are discoverable
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+
+          tests = []
+          for directory, subdirectories, filenames in os.walk("extension"):
+              subdirectories[:] = [name for name in subdirectories
+                                  if name not in {"node_modules", "build", "dist"}]
+              tests.extend(Path(directory) / name for name in filenames
+                           if name.endswith((".test.js", ".test.mjs", ".test.cjs")))
+          assert tests, "Extension contract tests must exist; zero-test success is not verification"
+          print(f"Found {len(tests)} extension contract test files")
+      - name: Run extension contract tests
+        working-directory: extension
+        run: npm test
       - name: Run fixed EDA action contract tests
         run: node --test --test-concurrency=1 tests/test_fixed_actions.js tests/test_archive_transfer.js tests/test_native_save.js tests/test_project_ready.js tests/test_source_capture_actions.js tests/test_device_file.js
       - name: Compile Python modules
         run: python -m compileall -q src tools tests
       - name: Build distributable wheel
         run: python -m pip wheel --no-deps --wheel-dir local/ci/wheels .
-      - name: Verify fixed actions in an isolated wheel installation
+      - name: Verify installed wheel actions, schemas and kernel entry point
         shell: python
         run: |
           import hashlib
@@ -67,12 +132,26 @@ jobs:
           from pathlib import Path
           import subprocess
           import tempfile
+          import textwrap
           import venv
           import zipfile
+
+          def unique_object(pairs):
+              result = {}
+              for key, value in pairs:
+                  assert key not in result, "Packaged JSON contains a duplicate key"
+                  result[key] = value
+              return result
 
           wheels = list(Path("local/ci/wheels").glob("pcb_agent-*.whl"))
           assert len(wheels) == 1, "Expected exactly one project wheel"
           wheel = wheels[0].resolve()
+          schemas = {
+              "pcb_agent/core/schemas/pcb-agent-project-ir-1.schema.json":
+                  "https://pcb-agent.invalid/schemas/pcb-agent-project-ir-1.schema.json",
+              "pcb_agent/ipc/protocol.schema.json": "pcb-agent-ipc/1",
+          }
+          expected_schema_hashes = {}
           with zipfile.ZipFile(wheel) as archive:
               prefix = "pcb_agent/adapters/lceda/actions/"
               manifest = json.loads(archive.read(prefix + "manifest.json"))
@@ -81,15 +160,49 @@ jobs:
                   data = archive.read(prefix + name + ".js")
                   assert len(data) == record["size"], "Packaged action size differs"
                   assert hashlib.sha256(data).hexdigest() == record["sha256"], "Packaged action hash differs"
+              for name, schema_id in schemas.items():
+                  data = archive.read(name)
+                  assert data == (Path("src") / name).read_bytes(), "Packaged schema differs from source"
+                  schema = json.loads(data, object_pairs_hook=unique_object)
+                  assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+                  assert schema["$id"] == schema_id, "Packaged schema identifier differs"
+                  assert schema.get("$defs"), "Packaged schema definitions must not be empty"
+                  expected_schema_hashes[name] = hashlib.sha256(data).hexdigest()
 
           with tempfile.TemporaryDirectory() as directory:
               isolated = Path(directory)
               venv.EnvBuilder(with_pip=True).create(isolated / "env")
               executable = isolated / "env" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-              subprocess.run([str(executable), "-m", "pip", "install", "--no-deps", str(wheel)], check=True)
-              code = "from pcb_agent.adapters.lceda.runtime import FixedRuntime, ACTION_FIELDS; runtime = object.__new__(FixedRuntime); import json; from pcb_agent.adapters.lceda.runtime import ACTIONS; runtime.manifest = json.loads((ACTIONS / 'manifest.json').read_text(encoding='utf-8')); [runtime.action_source(name) for name in ACTION_FIELDS]; print('installed fixed action hashes verified')"
-              subprocess.run([str(executable), "-I", "-c", code], cwd=isolated, check=True)
+              subprocess.run([str(executable), "-m", "pip", "install", str(wheel)], check=True)
+              subprocess.run([str(executable), "-m", "pip", "check"], check=True)
+              code = textwrap.dedent('''\
+                  import hashlib
+                  import importlib.metadata
+                  import json
+                  import sys
+                  from pcb_agent.adapters.lceda.runtime import FixedRuntime, ACTION_FIELDS, ACTIONS
+                  from pcb_agent.ipc.service import KernelServer
+
+                  runtime = object.__new__(FixedRuntime)
+                  runtime.manifest = json.loads((ACTIONS / 'manifest.json').read_text(encoding='utf-8'))
+                  for name in ACTION_FIELDS:
+                      runtime.action_source(name)
+                  for name, expected in json.loads(sys.argv[1]).items():
+                      package, relative = name.removeprefix('pcb_agent/').split('/', 1)
+                      data = importlib.resources.files('pcb_agent.' + package).joinpath(relative).read_bytes()
+                      assert hashlib.sha256(data).hexdigest() == expected, 'Installed schema hash differs'
+                  entry_points = {item.name: item.value for item in
+                                  importlib.metadata.distribution('pcb-agent').entry_points
+                                  if item.group == 'console_scripts'}
+                  assert entry_points['pcb-agent-kernel'] == 'pcb_agent.ipc.__main__:main'
+                  assert importlib.metadata.version('websockets').split('.')[0] == '15'
+                  print('installed actions, schemas, websockets and kernel entry point verified')
+                  ''')
+              subprocess.run([str(executable), "-I", "-c", code, json.dumps(expected_schema_hashes)],
+                             cwd=isolated, check=True)
               subprocess.run([str(executable), "-I", "-m", "pcb_agent", "--help"], cwd=isolated, check=True)
+              kernel = isolated / "env" / ("Scripts/pcb-agent-kernel.exe" if os.name == "nt" else "bin/pcb-agent-kernel")
+              subprocess.run([str(kernel), "--help"], cwd=isolated, check=True)
       - name: Run three documented cases
         shell: bash
         run: |

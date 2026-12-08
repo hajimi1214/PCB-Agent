@@ -1,6 +1,6 @@
 # 迁移报告
 
-报告更新日期：2026-12-08。报告区分源项目历史、已迁移软件、当前 EDA 观察和待完成真实验收。源码行号与模块分类来自固定的旧项目审查基线。
+报告更新日期：2026-12-08。本文记录 G0 的来源、迁移和真实工程验收；G0 已冻结并关闭。它区分源项目历史、已迁移软件、真实 EDA 观察和仍为 unknown 的非 G0 能力。源码行号与模块分类来自固定的旧项目审查基线。当前 G1 的目标与状态见[G1计划](g1-plan.md)和[G1验收台账](g1-acceptance-report.md)。
 
 ## 来源与历史
 
@@ -35,7 +35,7 @@
 | `manufacturing.py`、DRC/ratline/capture 与 save/reopen 动作 | 需要重构后迁移 | 保留独立证据链与本地结构检查；当前目标save/reopen已联合确认，DRC/ratline/制造业务仍待本版实测 |
 | `eprj3_schematic_bindings.py`、库 owner/crosswalk 探针 | 需要进一步研究 | 优先确认官方 Source/API 和安装版本 owner 语义；格式重写或只按名称匹配不能作为通用认证 |
 | `create_*`、`import_*`、官方自动路由/自动布局执行 | 应由官方能力替代 | 新 adapter 调用官方固定业务动作，并保留前后身份、输入、终态和恢复验证；不重写 EDA 底层算法 |
-| G1 placement/annealing、全局候选、经验晋升/学习 | 本阶段不使用 | 不进入 G0 可执行路径；真实工程验收全部通过前不推进 G1 |
+| 旧 G1 placement/annealing、全局候选、经验晋升/学习 | 本 G0 迁移不使用 | 这些旧生产路径没有迁入。当前新阶段 G1 的范围是原生扩展和工程数据底座，不把旧布局/学习系统包装为新阶段已实现能力 |
 | KiCad/EAGLE/其他格式输入、PCBWorld 等外部研究 | 需要进一步研究 | 作为未来适配/评测来源；未把其安装或兼容性声称为当前能力 |
 
 **明确不迁移**：原始 `.epro2` / `.eprj*` CAD、第三方参考板、私人回执/网表、个人路径和 token、旧知识库原文全集、参考布局坐标以及旧 G1 生产执行路径。
@@ -98,4 +98,6 @@
 
 实时Source与磁盘记录投影不等价这一观察保留；本次没有删除记录或宣称完整序列化等价。G0完整性依据精确声明比较和同一保存状态的全部磁盘字节核验。铜几何连通、DRC、制造、功能、赛事资格均没有获得PASS，也不从G0声明迁移通过推导这些结论。
 
-最终本机软件检查通过，第一里程碑`046f6fa`已推送；其Ubuntu CI通过、Windows CI因测试夹具8.3路径未规范化而失败，旧失败保留。夹具已修正，生产路径边界不变。第二里程碑`f55fa9e25ece734f65928a91df53072936e2814e`已提交推送，远端与本地一致且保持公开；workflow_dispatch run47902305146 attempt1两平台全SUCCESS，Ubuntu仅skip三项Windows专属8.3测试。此前run47900777368 startup_failure/jobs=[]、原rerun HTTP403无attempt2及官方Actions事故均保留历史，不归因于测试失败。任务自有headless清理关闭1个任务会话、0个用户会话，19文件manifest不变，清理回执SHA `5cefe29b90f443ceda6df54334afa11c033e95759cf46c83fc120077de83699e`。G0工程与迁移交付实质完成；最终文档推送后的关闭动作完成前不结束长期目标，本阶段不启动G1。
+最终本机软件检查通过，第一里程碑`046f6fa`已推送；其Ubuntu CI通过、Windows CI因测试夹具8.3路径未规范化而失败，旧失败保留。夹具已修正，生产路径边界不变。G0 最终冻结提交 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06` 通过 push run [47910697464](https://github.com/hajimi1214/PCB-Agent/actions/runs/47910697464)：Windows Python 172/172；Ubuntu Python 169 项通过、3 项 Windows 专属 skip；两平台 Node 各 235/235。两平台其他 workflow steps 全成功，精确原始日志与摘要见[G0验收报告](g0-acceptance-report.md)。此前 run `47900777368` 的 `startup_failure/jobs=[]`、HTTP403 rerun 禁止及官方 Actions 事故均保留历史，不归因于测试失败。任务自有 headless 清理只关闭1个任务会话、0个用户会话，19文件manifest不变，清理回执 SHA `5cefe29b90f443ceda6df54334afa11c033e95759cf46c83fc120077de83699e`。
+
+G0 工程和迁移交付已在基线 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06` 关闭；标签 `g0-frozen-2026-12-08` 与新分支 `codex/g1-native-plugin` 建立为后续历史边界。当前已由负责人明确授权进入 G1。G1 的 12 项产品/工程门槛逐项状态见[G1 验收台账](g1-acceptance-report.md)，本报告中的 G0 PASS 不构成任何 G1 门槛通过。

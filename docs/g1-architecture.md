@@ -1,0 +1,239 @@
+# G1 原生插件与 PCB 工程数据底座架构
+
+状态：**设计合同，附软件实现快照；不代表真实 EDA 验收。** 本文以冻结 G0 提交 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06` 为基线。现有 `ProjectIR` 1.0.0、只读 CLI 封装、固定动作运行层和 G0 回归继续有效；本设计不会修改它们的既有序列化语义。G1 已有 TypeScript 面板/捕获/任务模块、Python IPC 服务、PCB-IR V1 Schema/校验器和确定性几何基础的**软件实现及自动化测试**。项目 bundle 经固定 SDK 1.6.31 的 `build/packaged.ts` 生成 `.eext` 并核对资源清单；bundle 本身仍由项目脚本（esbuild 0.28.2）构建，完整 SDK `npm run build` 因依赖安装网络错误未能复现。官方 Pro 导入器尚未实测，不得将当前结果写成完整 SDK 工具链或安装兼容验证。截至本修订，这些还没有在目标 Pro 客户端安装和运行，插件宿主 WebSocket 到 Python 服务也没有端到端验证；更没有执行 G1 隔离工程写入、保存和独立重开。每个接口只有经目标 JLCEDA 版本实际安装、运行和读回后，才可在能力记录中标成通过。
+
+G1 的目标是形成可安装、可启动的原生扩展产品骨架，以及把真实工程事实安全送入既有 Python 核心的通路。它不实现电路语义推理、自动布局、自动布线、自治纠错或经验学习；这些能力留在 G2 或后续阶段。
+
+## 一、架构总览
+
+```mermaid
+flowchart LR
+    U[用户] --> UI[嘉立创 EDA 原生扩展 UI]
+    UI --> HOST[扩展 Host / 生命周期 / 菜单]
+    HOST --> API[官方 EDA API Facade]
+    API --> EDA[当前 JLCEDA 会话]
+    HOST --> TRANSPORT[KernelTransport 抽象]
+    TRANSPORT --> SERVICE[本机 Python Kernel Service]
+    SERVICE --> CORE[EDA 无关 PCB Core]
+    CORE --> IR[PCB-IR V1 + Schema]
+    CORE --> GEO[确定性几何基础]
+    SERVICE --> TASK[Task / Receipt Store]
+    TASK --> UI
+    API --> VERIFY[独立读取与操作后置条件核验]
+    VERIFY --> SERVICE
+```
+
+扩展和计算内核有意分开：扩展是 UI、当前 EDA 身份读取器和唯一的原生操作 dispatcher；Python 内核执行数据校验、PCB-IR 规范化、确定性几何计算和任务追踪。内核返回类型化数据或受限 `OperationPlan`，绝不返回可 eval 的脚本。所有 PCB 写入仍由扩展内固定 API 函数执行，并在 EDA 中确认用户授权、工程目标和操作白名单。
+
+当前安装端 Pro **4.1.126.e878aa07** 提供公开 `SYS_WebSocket.register/send/close`，示例 URI 使用 `ws://127.0.0.1`；扩展须获用户开启的“外部交互”权限，否则方法会抛错。安装端签名为 `register(id, serviceUri, receiveMessageCallFn?, connectedCallFn?, protocols?)`；它没有可依赖的返回字段，连接状态由回调判断；同 ID 连接活跃时，再以不同参数注册不会更新既有连接，URI 变化时应先 `close` 再按真实行为重连。Pro V3 官方使用指南指出在 **Advanced → Extension Manager → Installed → 选择该扩展 → enabled/permissions** 管理开关；V2 入口不同，不硬编码旧版路径。`SYS_MessageBus` 的 RPC/topic/service 是扩展内 RPC，不能作为 Python 服务传输；`SYS_IFrame` 当前参考没有 message callback 合同；SDK 的 `ws://localhost:59394` 仅为开发热推送，不能用于产品数据通道。故 G1 应以官方 `SYS_WebSocket` 作为 Extension → 本机 Python kernel 的正式传输入口，同时验证连接生命周期、权限 UI、三种 EDA 运行模式和断连恢复。扩展没有已证实的启动本机进程 API，服务必须由单独安装的用户态 kernel launcher/service 启动；不能假设 `fetch`、Node `child_process`、任意文件访问或私有宿主接口可用。
+
+### 模块划分与依赖方向
+
+| 模块 | 职责与接口 | 依赖 / 当前状态 |
+|---|---|---|
+| 原生扩展 `extension/` | SDK 类型合同下的扩展入口、扩展 ID/版本、菜单、中文面板、当前范围捕获、PCB-IR 构造、模型校验任务状态/取消 | 以固定 SDK 构建规则相符的 esbuild/JSZip 参数打出 9 项资源 `.eext`；锁定官方类型包；尚未调用 SDK 自身的打包脚本，面板/代码合同测试通过，客户端导入/安装/启动尚未实测 |
+| EDA Facade | 读取当前 project/board/焦点 SCH 或 PCB 身份、组件/Pin/Pad/Net 部分统计；通过未来白名单方法执行受控修改 | 目前仅有只读捕获子集；层、叠层、板框、几何和多项映射事实保持 unknown；G1 写操作未实现/验收 |
+| Extension UI | 当前目标信息、统计与覆盖状态、模型校验任务、连接和错误状态 | 基础面板行为由 DOM 合同测试覆盖；真实宿主行为和可见工程统计尚未实测；没有已启用的写入控件 |
+| `KernelTransport` | TypeScript IPC 客户端实现官方 `SYS_WebSocket.register/send/close` 调用合同、配对/HMAC、任务请求/状态/取消 | `SYS_WebSocket` 方法声明和参数已在 Pro 4.1.126 安装端文档查询；客户端模拟合同测试通过；真实宿主 WebSocket 连接和 Origin/权限尚未实测 |
+| Python Kernel Service | 本机 loopback WebSocket、版本握手、认证、封套验证、单连接任务队列/事件/取消 | Python 单测覆盖服务和认证协议；进程安装/启动与来自真实 EDA 扩展的连接未实测；当前任务仅开放可绑定输入目标的 `model.validate` |
+| PCB Core | G0 事实类型、校验器、版本转换器；G1 PCB-IR V1 dataclass/JSON Schema、unknown/coverage/evidence 语义和输入目标绑定检查 | 软件模型与回归测试实现；各层 API 捕获完整度有限；这些测试不证明任意真实工程已完整建模 |
+| 几何基础 `core/geometry/` | 确定性 Decimal 基础 shape、frame graph、关系谓词和精度/容差诊断 | 纯软件确定性实现及单测；不实现 DRC、完整铜区布尔或布局/布线。`geometry.evaluate` 尚不通过 IPC 暴露，因当前捕获缺少目标 Frame 证据 |
+| JLCEDA Adapter | 将官方当前文档捕获转换为带 `observed/unknown/unsupported` 的 PCB-IR 子集；未来映射受控 typed operation | 目前没有原生写操作 dispatcher；不直接写工程文件 |
+| 独立验证器 | 检查原始目标、操作后几何、读回事实、保存与独立重开 | PCB-IR 结构/语义校验可在软件中运行；G1 写后独立验证尚未实现；不能用 handler 的 `valid` 代替 EDA 读回 |
+| 本地任务记录 | 任务状态、事件序号、输入摘要和目标摘要 | Python 服务当前为进程内内存记录，未建立持久化回执库；不含 EDA 写入 attempt |
+
+预期完整数据流顺序是：扩展核对 SDK 与目标身份 → 捕获事实并计算输入摘要 → Kernel Service 校验 IPC/schema 与输入/目标绑定 → Core 构造/校验 PCB-IR → UI 展示数据和 unknown → 用户授权一次 typed operation → 扩展复核目标仍匹配后调用固定官方 API → EDA 读回 → 独立 verifier 校验 → 保存并在新会话重新读取。当前软件闭环只实现捕获子集 → PCB-IR 构造 → 通过 IPC 执行 `model.validate` → 查询/取消纯计算任务；其余操作流尚未实现。目标摘要内的 `identity_sha256` 不会从 IR 重新认证；当前最多能报告 IR 原生 ID、版本及 evidence 捕获摘要与 IPC target 的**输入声明相匹配**，不代表 EDA 已认证身份。几何候选、执行结果、持久化结果是三个不同状态，不合并为一个 `done` 标志。
+
+### 工程模型 V1 合同
+
+PCB-IR V1 用独立版本化 JSON Schema 和 typed Python model 表示，不覆写 G0 `ProjectIR`。已冻结的 schema 标识为 `pcb-agent-project-ir/1`，并以 `schema_version`、适配器 ID、编辑器/API/SDK 版本及规范化负载摘要识别。G0 到 V1 的转换是显式、单向、保留审计的；没有来源证明的值不得被填成 observed。
+
+模型至少包含：
+
+- Project、多个 Board、原理图文档/页和 PCB 文档，均使用命名空间化 `NativeIdentity(adapter_id, document_type, native_id)` 与内部 `entity_id`；不同 board/document 的对象 ID 不混用。
+- Component、Symbol、Device、Footprint、Pin、Physical Pad、Net、明确的 PinPadBinding。每个 Pad 是独立实例，多对多 binding 可表达重复编号，不以 `pad_number` 当主键。
+- Board outline、cutout/hole、机械边界、keepout、铜层、物理叠层、track/arc/via/copper region、禁布区、已知 rule 与原生 opaque rule。每种对象包含所属 board、frame、层/网络引用和读取证据。
+- Component pose（位置、角度约定、镜像和板面）、lock/fixed 状态；Pad local 坐标、形状、孔径、层和尺寸。单位、角度正方向、原点、Y 轴方向和映射是否已验证都显式建模。
+- `CoordinateFrame(id, kind, parent_id, to_parent, handedness, evidence)` 形成无环的 frame tree。至少区分 project、board、footprint-local、schematic-page 与 layer frame；不允许在缺少可验证变换路径时对点或形状做跨 frame 运算。
+- 每个可缺失字段用 `Fact<T> = {status, value?, evidence_refs[], limitation_codes[]}`：`observed/derived/candidate` 可以带值；`unknown/unsupported` 不带臆造值；`conflict` 必须携带互相冲突的证据引用。集合的完整性另用 `Coverage{status, expected?, observed?, omitted_reason?}` 表达，因此空数组表示确知为空，不能表示“接口没读到”。
+- EvidenceRef 绑定哈希、原生文档/对象、适配器、版本、采集批次和字段定位。私有绝对路径、会话 ID 和账号信息只出现在忽略目录回执中，不进公开样例。
+- 网表成员和 NC 使用有身份的边/事实，不以字符串名称为唯一身份。引脚到焊盘若无法证明，就保留 `unknown` binding；不能按号码、显示名或 footprint 顺序推导。
+
+Schema 校验为结构门槛，语义校验另检查引用完整性、跨 Board 污染、重复对象 ID、重复 pad 编号保真、binding 一致性、层/网络归属、单位维度、frame 连通、unknown 值约束与 evidence 输入摘要。所有诊断有稳定 code；不合法或不完整的工程对象不得静默丢弃。当前 PCB-IR `Geometry` 没有显式洞环类型：已知 Polygon/Copper-region 仅在来源明确确认无洞时才可通过；洞集合未知或非空会得到错误/unsupported 诊断。纯几何模块的 `Polygon-with-holes` 能力不能被误解为 PCB-IR/EDA 捕获洞环已经实现。
+
+### 接口契约清单
+
+每条 IPC 消息都使用 JSON UTF-8 与封套 `protocol: "pcb-agent-ipc/1"`，通过 `SYS_WebSocket.send` 传输。认证在应用层握手中完成；WebSocket `protocols` 只协商子协议，官方没有赋予它 token/auth 含义。协议升级不能静默降级。
+
+transport 的安全合同：服务只 bind `127.0.0.1`，不开放 LAN；连上后首个 app message 必须完成配对/版本握手，其他方法一律拒绝。用户首次在插件 UI 中确认与本地 kernel 配对，从用户态 launcher 界面复制/显示 256-bit 随机 pairing token 并粘贴到插件面板；token 只短暂存在 UI 内存，双方用 server/client nonce 做 HMAC-SHA256 proof，成功后只保留内存 session key，重放/跨会话 proof 被拒。token 不落日志、URL、持久化明文、证据回执或 Git；日志只记录 client/task ID 和摘要。服务在握手阶段检查 Origin（以三模式实测出的官方 extension origins 配置 allowlist），并以认证为主防线；Origin 检查不当作身份认证。产品默认端口选 `49621`，与官方 CLI Skill 示例端口 `49620` 区分；它不是系统保留端口。若绑定失败立即报 `service_port_unavailable`，不自动扫描端口/访问其他服务。只暴露健康、任务、模型检查及版本化 typed operation，不接受任意 URL、路径、命令或脚本。取消配对、服务重启、扩展卸载和用户切换均使旧 session 失效。注意：官方示例使用 `ws://`，HMAC 只验证对端/消息来源，不提供数据保密；loopback 不会跨网卡暴露，但不能保护数据免受同机有权进程或管理员的网络观测。只要该 threat model 不适用，就必须先实现并验收 `wss://`/可信本机证书或其他官方支持的保密通道，不能把 HMAC 写成加密。HMAC/配对实现基于 Python 标准库，但在实际握手与重放测试通过前不得宣称 authenticated。
+
+```json
+{
+  "protocol": "pcb-agent-ipc/1",
+  "kind": "request",
+  "message_id": "uuid",
+  "task_id": "uuid or null for handshake/readiness",
+  "sent_at": "RFC3339 UTC",
+  "deadline_ms": 30000,
+  "target": {
+    "adapter_id": "lceda",
+    "editor_version": "observed version",
+    "run_mode": "online|half_offline|offline|unknown",
+    "project": {"native_id": "opaque", "identity_sha256": "..."},
+    "board": {"native_id": "opaque", "identity_sha256": "..."},
+    "documents": [{"kind": "schematic|pcb", "native_id": "opaque", "source_sha256": "..."}],
+    "target_sha256": "..."
+  },
+  "operation": "project.read|task.submit|task.status|task.cancel|eda.apply",
+  "payload": {}
+}
+```
+
+`response` 消息复用 `protocol`，包含 `message_id`, `in_reply_to`, `task_id`, `status`, `result` 或 `{error:{code,retryable,details?}}`，`result` 与 `error` 只能有一个；`event` 消息包含 `message_id`, `task_id`, 单调递增 `sequence`, `event_type`, `occurred_at` 和 `payload`。`details` 不得携带未经脱敏的工程记录、绝对路径或认证材料。request/response 以 message ID 配对，任务去重以稳定 `task_id` + request SHA 配对，event 断连后按 sequence 补读。
+
+| 接口 | 输入 → 输出 | 前置、后置与边界 | 稳定错误码 |
+|---|---|---|---|
+| `health.get` | 无工程敏感字段 → 服务版本、协议版本、ready 与基本能力 | 可认证前仅返回最小 readiness，不能透露工程/账号数据 | `unauthenticated`, `service_not_ready` |
+| `session.hello` / `session.prove` | 插件/核心/协议/能力版本、nonce challenge、proof → negotiated versions 与临时 session | 不兼容 major 拒绝；nonce 单次有效、短期过期；认证后连接内身份固定 | `protocol_version_unsupported`, `client_version_unsupported`, `pairing_required`, `authentication_failed`, `replay_rejected` |
+| `task.submit` | 唯一 `task_id`、固定任务种类 `model.validate`、EDA target、输入 artifact digest、期限 → `TaskAccepted` | target 与 PCB-IR 的项目/Board/文档原生 ID、适配器/版本及 EvidenceRef 捕获声明必须一致；结果不认证 target 的 `identity_sha256`。相同 task ID + 请求摘要幂等返回原状态；同 ID 不同摘要冲突。通用几何评估目前不经 EDA target IPC 开放；离线 G0 比较仍使用原 CLI。 | `invalid_request`, `target_mismatch`, `capability_unavailable`, `idempotency_conflict` |
+| `task.status` | task ID 与事件游标 → 状态、事件、结果引用 | 结果只引用受控 workspace 中带 SHA 的 artifact；不返回绝对路径 | `task_not_found`, `event_cursor_invalid` |
+| `task.cancel` | task ID → `cancel_requested` / terminal receipt | 内核可取消纯计算；EDA API 调用一旦派发则不能声称 rollback。无法证明未派发时 terminal 状态必须是 `outcome_unknown` | `task_not_found`, `cancel_not_supported`, `outcome_unknown` |
+| `project.read` task | 当前目标及字段 mask → `ProjectSnapshot` / `pcb-agent-project-ir/1` | 扩展提供真实读取值与 coverage；目标捕获前后变化时拒绝快照 | `target_changed`, `capture_incomplete`, `api_unsupported` |
+| `model.validate` task | 带摘要的 PCB-IR V1 → 诊断及覆盖率 | 核心执行结构与语义验证；不判制造通过，也不补造 unknown | `schema_invalid`, `reference_invalid`, `frame_transform_missing` |
+| `eda.apply` | task ID、操作 allowlist、精确 target SHA、参数、写前事实 SHA、授权回执 → `OperationReceipt` | 初始只支持经过本机逐项核验的移动/旋转器件与一种铜图元；插件复核 focus/target/权限再派发、读回，必须在登记隔离副本 | `operation_not_allowed`, `authorization_required`, `registered_copy_required`, `target_changed`, `outcome_unknown`, `postcondition_failed` |
+| `task.event` | task ID、单调递增 `sequence`、状态变更或结果引用 | WebSocket 消息按连接发出；客户端断连后使用 `task.status(after_sequence)` 补读事件。令牌、完整工程 UUID 和个人路径脱敏 | `task_not_found`, `event_cursor_invalid`, `deadline_exceeded` |
+
+任务状态为 `accepted → running → succeeded|failed|cancelled|outcome_unknown`；中途可以发出 `cancel_requested`。`succeeded` 必须同时表示业务成功和所有声明的后置条件成立。transport timeout、断连、EDA 调用超时或 IPC 结果丢失不能推导为失败、取消、回滚或可安全重放。
+
+typed `Operation` 采用封闭联合，不接收 JavaScript、shell、CLI 参数、文件路径、任意 method name 或模型生成代码。每个写入包含 `operation_id`、唯一 `attempt_id`、精确目标身份、输入 SHA、操作前状态、固定 action ID、白名单参数、用户确认、写后读回条件。Core 只返回数据，Extension Host 负责最后的 EDA 身份复核和执行。日志记录协议版本、message/task/attempt ID、状态、摘要、耗时、target digest 和错误码；令牌、原生凭据、私有工程值均不进公开日志。
+
+### PCB 几何基础
+
+几何实现放在 `src/pcb_agent/core/geometry/`，使用现有 `Quantity` 与 `Coordinate2D` 做互操作，但不直接把现有 frame_id 当成已经有变换语义。新 API 都要求输入 frame、单位、精度 profile 和证据状态。
+
+首期类型：Point、Segment、Arc、AABB、Circle、Slot/Capsule、RotatedRectangle、Polygon-with-holes、Track、Via、CopperRegion。首期操作：单位转换、frame 变换与逆变换、旋转/镜像、bounds、point containment、segment-region relation、shape intersection 和 component clearance envelope overlap。重叠算法分 broad-phase bounds 与 narrow-phase shape predicate；数据不足或拓扑歧义返回 `unknown`，不将保守包围盒相交宣称为真实碰撞。
+
+计算不得用二进制浮点值作为序列化事实。输入十进制使用有限 Decimal；适配器需给出真实原生分辨率/网格后，再确定 `PrecisionProfile` 的量化单位和容差。旋转使用角度规范化并由一个版本化确定性函数计算；所有舍入方向和最大误差写入策略。精度边界内“相交”或“分离”不能由单次舍入翻转；若误差区间跨越阈值，输出 `unknown: tolerance_unresolved`。矩阵变换保存 source convention、reflection/side rule 与 to-parent 顺序；奇异矩阵、frame 不连通、board 不同或单位维度不匹配一律拒绝。
+
+第三方几何库暂不纳入运行依赖。原因是要先在可授权板集上比较双精度精度控制、曲线/offset/boolean 覆盖、Windows/Ubuntu wheel 构建、性能和逐依赖许可证；Context7 本轮超出配额，不据此宣称完成了 Shapely/GEOS 或 Clipper API/许可复核。首个可运行版本限定为上列基本谓词，任何新增内核要另立 ADR 并保留独立 verifier。此决定避免 G1 把 GPL 或未审传递依赖带进公开插件；若内建 Decimal 实现不能满足经过实测的操作精度，则几何库选择是 G1 的显式未完成门槛。
+
+### 测试与安全验收
+
+- TypeScript 扩展：严格类型检查；构建 `.eext`；检验扩展配置、entry、ID/版本、资源和发布排除清单；实际在目标客户端安装、升级、卸载并启动面板。
+- IPC：不兼容 major、无认证、过期认证、重放/重复 task ID、idempotency conflict、大小/深度限制、未知字段、坏摘要、目标漂移、断连、超时、取消、服务重启、异常码和日志脱敏。
+- 数据模型：Schema happy/negative 样例；未知/不支持/冲突 Fact；引用错误；重复编号 Pad；两块 Board 同号对象；跨层、镜像、多页面、hole、区块/规则 opaque；坐标 precision/frame/单位验证。
+- 几何：变换与逆变换、复合顺序、镜像面、整角与任意角旋转、边界包含、相切/相交/分离、孔洞、空/退化 shape、阈值内外与误差带；验证跨平台输出稳定。
+- EDA 集成：至少 G0 一例和另两例分别从实时工程读取；每例注明来源、授权、客户端版本、可读覆盖/unknown；隔离副本上完成一项器件 pose 修改与一项铜图元修改，保存后独立新会话重开并读回精确后置条件。只读测试不替代上述真实写入闭环。
+- 双平台 CI：Windows 与 Ubuntu 分别执行适用软件测试、SDK/扩展构建、Python wheels、协议/几何和扩展安装包结构检查；平台专属 skip 与原因为明细，不把 mock 测试写成 EDA 通过。
+
+## 二、技术选型表
+
+| 选型 | 理由 | 备选 / 放弃原因 |
+|---|---|---|
+| 官方 `easyeda-api-sdk` + TypeScript | 官方扩展引擎、包结构、类型和构建器是发布 `.eext` 的基准；构建时锁精确版本及 lockfile，不依赖漂移的 `latest` | 手工重写 `.eext` package 或只用 JS 字符串脚本无法获得同等类型和 manifest 检查；确切版本以本机验证选定 |
+| 现有 Python Core 作为本地计算内核 | G0 已有可运行模型、比较器和安全回执代码；无须重写成 Node，也不让模型代码接近 EDA API | 重做第二套核心或引入重型 Agent framework 会造成两份真值和额外依赖 |
+| 插件 UI 只走 `KernelTransport` 抽象 | 约束 SDK 的网络/文件权限变化；运输协议与本地服务解耦，实测失败可替换 host adapter 而不改 task/schema | 不把产品依赖在未公开的网络调用、开发热更新通道或内部 Extension API 上 |
+| IPC 使用官方 `SYS_WebSocket` + 严格 JSON/UTF-8 + 版本化 schema + pairing token | 4.1.126 安装端公开 API 支持 extension 主动连 `127.0.0.1` 的 WebSocket，并明确要求外部交互权限；应用层版本/身份/nonce可跨 Python/TypeScript共享 | 不用共享文件轮询或裸 HTTP；不使用开发热更通道；连接虽有官方接口，目标运行模式、权限提示和配对安全仍待真实扩展集成测试 |
+| JSON Schema 与 Python typed model 并行 | 对外协议可由前端构建时验证，Python 侧独立进行结构和领域语义检查；版本演进显式 | 只依赖 TypeScript 类型不足以校验 IPC；Python dataclass 也不能约束 JS 输入 |
+| Decimal + 显式 FrameGraph + 有界几何 API | 沿用 G0 量纲模型，跨厂商定义坐标/来源；第一阶段避免不必要的安装/许可成本 | 不让裸 float、像素坐标或 screenshot 变成设计真值；GEOS/Clipper 等须完成许可/精度评估再决定 |
+| 只在插件端执行固定 typed EDA operation | 把 SDK 能力、当前焦点和用户确认留在 EDA 受控上下文；kernel/LLM 不取得 raw executor | Python 直接改 `.epcb2`、任意 invoke、raw eval 或把操作代码发回插件均不采用 |
+| 结构化 JSONL/append-only operation receipts | 本地单用户规模足够，易检视、重放只读核验、归档摘要；保留 unknown attempt | 不先建数据库或消息代理；持久化介质/ACL 的跨进程安全仍要在实现中测试 |
+
+## 三、接口契约清单
+
+本节的路径和方法名是 **PCB-Agent 内部接口提案**，不是官方 API 承诺。
+
+| 接口 | 合同 |
+|---|---|
+| `ExtensionLifecycle.activate()` | 按 SDK 正式 entry/激活 contract 启动，注册官方菜单，探测当前 EDA/服务状态；失败时禁用受影响命令、展示可操作错误，不阻止 GUI 卸载 |
+| `ExtensionLifecycle.deactivate()` | 若当前客户端/SDK确有卸载/停用生命周期回调，取消可取消的本地纯计算任务、断开 IPC、清除内存 token；未验证回调前依赖连接失效/短期限约束，不声称一定收到停用通知，也不关闭用户文档或销毁用户 session |
+| `EdaFacade.capture(target, fieldMask)` | 输入精确 project/board/schematic/PCB；前后读取 identity 或一致性 token，返回 `CaptureBundle`、coverage 和 evidence hash。target漂移或结构不一致返回错误 |
+| `EdaFacade.apply(RegisteredTarget, TypedOperation, Authorization)` | 仅固定 allowlist；执行前 target digest 与保存副本 ownership 匹配，输出 attempt/operation receipt 与后置条件观察。任何异常均可能 outcome_unknown |
+| `KernelTransport.connect(handshake)` | 正式 transport 的认证/版本协商；当前具体能力未实测，接口不能自行落成未经授权的 socket/HTTP 实现 |
+| `KernelClient.submit/get/cancel` | 通过 IPC 管理任务；submit 需 task ID/input SHA/target digest；重复 ID 幂等；cancel 语义按任务当前操作类别处理 |
+| `PcbIrBuilder.fromCapture(CaptureBundle)` | JLCEDA adapter 输入 → PCB-IR V1；保留全部 observability 和未知字段，不做规则推理 |
+| `validate_pcb_ir_v1(PcbProject)` | 返回稳定诊断与覆盖矩阵；结构合法不等于制造或电气通过 |
+| `transform_point(point, target_frame, FrameGraph)` | 要求唯一、无奇异的变换路径；返回带 target frame 与误差范围的 derived Point；无路径/跨Board返回错误 |
+| `geometry_relation(a, b, PrecisionProfile)` | 返回 `disjoint|touching|intersects|contains|unknown` + 证据/误差界限；不将包围盒候选当 narrow-phase 结论 |
+| `OperationReceipt` | `attempt_id`, target/input/operation hashes, dispatch state, before/after observations, native response, postcondition, persistence/reopen evidence, error code；不能证明未派发时不得使用 `not_dispatched` |
+
+## 四、ADR 列表
+
+### ADR-G1-001：保留 G0 IR，新增明确版本的 PCB-IR V1
+
+**背景：** G0 `ProjectIR` 1.0.0 已用于兼容/验收；G1 新增多 Board、FrameGraph、具体几何、规则和状态字段将改变 JSON 形状。
+**选项：** 原地破坏升级；继续临时扩展既有 arbitrary `Mapping`；新增独立 schema/model 和单向转换。
+**决定：** 新增 `pcb-agent-project-ir/1` schema 与 typed Python model；保留 G0 decoder，并编写显式 G0→V1 converter。
+**理由：** 基线可以继续重现；有意的缺失/unknown 不会被隐式升级。
+**代价：** 维护 converter、两个 schema 和跨版本测试。
+
+### ADR-G1-002：扩展负责 EDA 操作，Python 内核负责数据/计算
+
+**背景：** G1 需插件直连当前工程并复用现有 Python Core，同时避免模型输出成为脚本执行器。
+**选项：** 把所有逻辑重写进 TypeScript；让内核调用任意 EDA CLI/JS；扩展读取/执行 typed EDA 操作，内核只计算。
+**决定：** 第三项；所有 EDA 读写由扩展 Facade 在当前确认目标下固定执行，Python 服务不持有 EDA 会话。
+**理由：** EDA context/focus 与官方 API 能力属于宿主；G0 现有模型和校验适合脱离 EDA 重用。
+**代价：** 需验证 async IPC 与一致性障碍；某些结果需在两侧来回传递。
+
+### ADR-G1-003：使用官方 SYS_WebSocket 连接单独安装的本机内核
+
+**背景：** 官方 API guide 的 `SYS_WebSocket` 对扩展开放并可指定 WebSocket URI，当前安装端参考例子绑定 `127.0.0.1`；方法明确要求用户启用扩展 external-interaction 权限。IFrame 没有当前参考的 message callback；`SYS_MessageBus` 作用范围是扩展内部；CLI SDK 热更 WebSocket 是开发工具。扩展没有官方进程启动 API。
+**选项：** 自建 HTTP/fetch；扩展私自用 Node `child_process`；由插件调用官方 `SYS_WebSocket` 与单独安装的 Python kernel service 连接，应用层做配对认证。
+**决定：** 第三项。`KernelTransport` 抽象仍保留，首个 backend 定为官方 `SYS_WebSocket`；用户态 launcher 单独安装/启动，扩展不得 spawn 未支持进程。运行模式和权限 UI 需在 Pro 4.1.126 真机验证。
+**理由：** 复用当前版本公开支持的扩展通信 API，不借用开发端点或未声明的浏览器/Node能力；从安装层看，kernel 的启动和更新是明确、可签核的组件。
+**代价：** 外部交互权限由用户开启；当前 API 无 header 参数，需 app-level nonce/HMAC；固定端口冲突要明确失败；正式服务和安装器需单独建设。
+
+### ADR-G1-004：IPC 强目标绑定与未知写操作不可重放
+
+**背景：** 插件任务可能跨工程切换、焦点变化和断连；写操作 timeout 并不表示 EDA 没有修改。
+**选项：** 按 UI 当前 focus 重试；让内核发任意调用；每个 typed command 固定 target/input digest/attempt，结果 unknown 时阻断重放。
+**决定：** 第三项；写入只在 registered copy，用户确认后一次派发，回读验证。
+**理由：** 防止误写当前工程、重复画图或把失败伪装成成功。
+**代价：** 恢复需要独立读取和人工理解，不能自动回滚。
+
+### ADR-G1-005：坐标 frame graph 先于所有跨文档几何运算
+
+**背景：** 现有 `Coordinate2D.frame_id` 只是标识，不能证明两个 frame 之间存在变换；SCH、PCB、Footprint-local 坐标有不同单位/方向。
+**选项：** 假设单位一致；在 adapter 中隐式做坐标换算；保存显式 FrameGraph/仿射关系和证据。
+**决定：** 第三项；缺少 frame 或转换来源时返回 unknown/error。
+**理由：** 所有边界、pad 位置和碰撞计算依赖正确变换，错一面/一层会直接污染真实设计。
+**代价：** V1 converter 需保留多个源坐标约定，并显式暴露未验证跨层关系。
+
+### ADR-G1-006：几何核心先做有界的确定性谓词，不带入未经审计的运行依赖
+
+**背景：** G1 需要基础 geometry API，但几何算法库涉及数值精度、开源义务和 wheel/插件分发成本；本次 Context7 查询额度已满。
+**选项：** 直接引入 Shapely/GEOS、Clipper 或现有 IC placement library；只实现有明确定义的基本形状/谓词并将库选择作为评测 gate。
+**决定：** 首期采用后者，以现有 Decimal 数据结构为接口，精度/容差配置和比较器版本化；越界或精度不够显示 unknown。选库需另行完成当前版本API、适用性、性能、依赖和LICENSE/NOTICE审查。
+**理由：** 不把 PCB 尺寸/离散铜层问题转成未经验证的 IC 库假设；限制 G1 首个 geometries 子集。
+**代价：** 首期形状类型少于完整 PCB 支持，需在用例发现不足时转 ADR 决策，不得静默扩展到近似算法。
+
+### ADR-G1-007：硬证据字段与完整性分离
+
+**背景：** 无数据、读数失败和经确认的空集合在 JSON 表面上容易混淆；G0 已定义 EvidenceStatus 并区分各类验证状态。
+**选项：** `null` 与 `[]` 约定俗成；全局 evidence 摘要；每个事实使用状态、值、来源和 limitation，集合 coverage 独立。
+**决定：** 第三项。
+**理由：** unknown 不可静默归为空，也不可被计数相同掩盖。
+**代价：** 序列化字段更长，schema 和 UI 需维护状态显示。
+
+### ADR-G1-008：项目许可证未选择，产物不得代替负责人决定
+
+**背景：** G0 项目未选许可证，第三方 SDK 与依赖许可证只覆盖各自组件。
+**选项：** 推定 MIT/Apache；把 SDK 许可带入整个仓库；保持无项目 LICENSE 并给负责人提供候选对比。
+**决定：** 第三项；项目无 LICENSE，`extension.json` 的 license 不得填入推定值，也不填 `UNLICENSED` 等额外法律表达。先实测 SDK 在字段空缺/省略时能否本地构建和安装；若工具强制要求，则只暂停写这个字段及其发布步骤，G1 代码、测试和本地验证继续。任何 SDK 引入保留 LICENSE/NOTICE 并做传递依赖审核。
+**理由：** 这是权利人决策，不由架构设计者推定。
+**代价：** 负责人明确选择前项目及 Marketplace package license 字段无法定案；这不阻挡未公开本地构建测试，若 Marketplace 审核强制具体许可则需负责人决定后才能提交。
+
+## 实现前置门
+
+1. 读取/重跑目标安装端的 `lceda-pro --help`、`doctor`、`mode query`，锁定 edition/client/bridge 与 extension SDK/API types 组合；不切换全局模式。
+2. 在可安装的最小 SDK spike 验证 extension entry、菜单、IFrame/panel、生命周期、真实 project/document 读数、`SYS_WebSocket` 的 loopback 连接、扩展权限提示与错误显示；只运行在临时扩展与非私有空工程，记录安装、升级和卸载行为。
+3. 由分开打包的 kernel launcher/service 开启 loopback WebSocket；通过 challenge、replay、Origin、mode、断连/重连和错误注入测试后，才能把 ADR-G1-003 标成实现通过。
+4. 锁定可公开项目 UUID/Publisher/Extension ID 的生成与命名规则；测试 SDK 在 `extension.json` 省略/留空 `license` 时能否本地构建及安装。项目许可等负责人决定，不能把 SDK 的 Apache-2.0 默认值或 `UNLICENSED` 写成项目许可证；仅在发布工具强制时暂停 package license 字段和上架步骤。
+5. 第一个公开 PCB-IR V1 schema 与样例通过不同语言校验后冻结；真实工程所有未知字段及两个额外案例的许可/来源进入 coverage matrix。
+
+## 官方资料与可复用基线
+
+- [嘉立创 EDA 扩展 API 指南](https://prodocs.lceda.cn/cn/api/guide/)、[SYS_WebSocket API 参考](https://prodocs.lceda.cn/cn/api/reference/pro-api.sys_websocket.html)、[扩展用户指南](https://prodocs.easyeda.com/en/api/user-guide/using-extension.html) 与 [官方 SDK](https://github.com/easyeda/easyeda-api-sdk)：SDK package/SDK source 应再锁提交、版本与 Apache-2.0；此前 G0 资料固定的 SDK 1.6.31 仅是 2026-12-07 的研究快照，不代表目前客户端兼容。安装/升级/卸载在当前官方文档中是 GUI 流程，没有承诺的安装卸载 API。
+- SDK 类型包 `@jlceda/pro-api-types`：类型包版本独立于 EDA 产品版本；安装端方法签名和真实调用优先级更高。
+- [G0 官方技术研究](research/lceda-api-research.md)、[CLI 研究](research/lceda-cli-research.md)：包含 Pro 4.1.126 的方法声明、IPC 风险点、运行模式和已有真实回执；读取摘要不等于本次重新运行。
+- 当前 `src/pcb_agent/core/model.py` 的 `EvidenceStatus`、`Quantity`、`Coordinate2D`、`Pose2D`、Pin/Pad 分离和 `validate_ir` 可以作为纯 Python 基础复用；其 geometry mapping、原生 uuid 和 payload 仍不是完整 PCB-IR V1。
