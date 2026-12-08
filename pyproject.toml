@@ -16,6 +16,9 @@ dependencies = ["websockets>=15,<16"]
 pcb-agent = "pcb_agent.__main__:main"
 pcb-agent-kernel = "pcb_agent.ipc.__main__:main"
 
+[project.gui-scripts]
+pcb-agent-launcher = "pcb_agent.ipc.launcher:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
