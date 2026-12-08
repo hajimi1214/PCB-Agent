@@ -14,6 +14,10 @@ let nativeEditApi = null;
 let editInitializationError = null;
 let editComponents = [];
 let preparedEdit = null;
+const registeredEditTargets = new Map();
+let nativeEditBinding = null;
+let editBusy = false;
+let editRevision = 0;
 
 function showMessage(text, tone = 'neutral') {
   byId('message').textContent = text;
@@ -31,6 +35,8 @@ function setKernelState(state, message) {
 
 function kernelStateChanged(state, message) {
   setKernelState(state, message);
+  if (state !== 'connected') clearNativeEditBinding();
+  renderEditStatus(lastSnapshot);
   if (modelTasks) renderTaskState({ busy: modelTasks.busy, active: modelTasks.active, error: modelTasks.error });
 }
 
@@ -243,6 +249,7 @@ export function renderInventory(snapshot) {
 }
 
 function renderSnapshot(snapshot) {
+  clearNativeEditBinding();
   lastSnapshot = snapshot;
   if (snapshot.project?.status === 'observed') {
     byId('project-friendly-name').textContent = snapshot.project.value.friendlyName;
@@ -343,6 +350,10 @@ function currentEditOperation() {
       rotation: value('edit-rotation'),
     };
   }
+  if (byId('edit-operation').value !== 'copper.line.create' ||
+    !nativeEditExecutor || typeof nativeEditExecutor.captureLineConstraints !== 'function') {
+    throw new Error('line_constraints_unavailable');
+  }
   const net = byId('edit-net').value;
   if (!net) throw new Error('existing_net_required');
   return {
@@ -358,10 +369,17 @@ function currentEditOperation() {
 }
 
 function invalidatePreparedEdit() {
+  editRevision += 1;
   preparedEdit = null;
   byId('edit-confirm').checked = false;
   byId('edit-confirm').disabled = true;
   byId('edit-apply').disabled = true;
+}
+
+function clearNativeEditBinding() {
+  registeredEditTargets.clear();
+  nativeEditBinding = null;
+  invalidatePreparedEdit();
 }
 
 function updateEditControls() {
@@ -374,9 +392,17 @@ function updateEditControls() {
   }
   const currentPcb = lastSnapshot?.currentDocument?.status === 'observed' &&
     lastSnapshot.currentDocument.value.documentType === 3 && snapshotIdentityIsObserved(lastSnapshot);
-  byId('edit-check').disabled = !nativeEditExecutor || !currentPcb || !operationAvailable || Boolean(preparedEdit);
-  byId('edit-confirm').disabled = !preparedEdit;
-  byId('edit-apply').disabled = !preparedEdit || !byId('edit-confirm').checked;
+  const hostProvided = Boolean(byId('edit-host-session').value.trim() && byId('edit-native-index').value.trim());
+  byId('edit-check').disabled = editBusy || !nativeEditExecutor || !currentPcb || !kernel?.connected ||
+    modelTasks?.busy || !hostProvided || !operationAvailable || Boolean(preparedEdit);
+  byId('edit-confirm').disabled = editBusy || modelTasks?.busy || !nativeEditBinding || !preparedEdit || !kernel?.connected;
+  byId('edit-apply').disabled = editBusy || modelTasks?.busy || !nativeEditBinding || !preparedEdit ||
+    !kernel?.connected || !byId('edit-confirm').checked;
+  byId('edit-operation').disabled = editBusy || modelTasks?.busy;
+  byId('edit-pose-fields').disabled = editBusy || modelTasks?.busy;
+  byId('edit-line-fields').disabled = true;
+  byId('edit-host-session').disabled = editBusy;
+  byId('edit-native-index').disabled = editBusy;
 }
 
 function renderEditForm(snapshot) {
@@ -399,16 +425,20 @@ function renderEditForm(snapshot) {
   }
   byId('edit-pose-fields').hidden = byId('edit-operation').value !== 'component.pose';
   byId('edit-line-fields').hidden = byId('edit-operation').value !== 'copper.line.create';
+  renderEditStatus(snapshot);
+}
 
+function renderEditStatus(snapshot) {
   const isPcb = snapshot?.currentDocument?.status === 'observed' && snapshot.currentDocument.value.documentType === 3;
-  byId('edit-state').textContent = !isPcb ? '需要当前 PCB' : nativeEditExecutor ? '缺少可信副本登记' : '编辑持久存储不可用';
+  byId('edit-state').textContent = !isPcb ? '需要当前 PCB' : editInitializationError ? '编辑持久存储不可用'
+    : nativeEditBinding ? '目标绑定已验证' : '等待可信副本绑定';
   byId('edit-state').className = 'pill neutral';
   const reasons = [];
   if (!isPcb || !snapshotIdentityIsObserved(snapshot)) reasons.push('请先读取身份完整的当前 PCB');
   if (editInitializationError) reasons.push(`持久编辑日志不可用（${editInitializationError}）`);
-  reasons.push('当前没有宿主提供的已验证隔离副本登记');
-  reasons.push('尚无绑定到当前目标的板框、线宽和可用信号层约束读取器');
-  byId('edit-message').textContent = `仅支持器件位置/角度修改与既有网络走线创建；不提供改线、删除或过孔操作。${reasons.join('；')}。检查前置条件只执行 executor 的无写入预检。`;
+  if (!nativeEditBinding) reasons.push('尚未从已认证内核取得与当前 EDA 会话和本地工程索引匹配的副本绑定');
+  if (typeof nativeEditExecutor?.captureLineConstraints !== 'function') reasons.push('走线操作已禁用：未取得绑定当前目标的板框、线宽和可用信号层约束');
+  byId('edit-message').textContent = `器件位置/角度仅在副本绑定核验通过后开放。走线修改、删除及过孔操作尚无面板输入和目标绑定约束，当前不可用。${reasons.join('；')}。`;
   updateEditControls();
 }
 
@@ -418,6 +448,7 @@ function initializeNativeEdit(api) {
     return;
   }
   nativeEditApi = api;
+  clearNativeEditBinding();
   nativeEditExecutor = null;
   editInitializationError = null;
   try {
@@ -425,7 +456,7 @@ function initializeNativeEdit(api) {
     nativeEditExecutor = new NativeEditExecutor({
       api,
       capture: () => captureCurrentScope(api),
-      registeredTargets: new Map(),
+      registeredTargets: registeredEditTargets,
       attemptStore,
     });
   } catch (error) {
@@ -435,10 +466,20 @@ function initializeNativeEdit(api) {
 }
 
 async function checkNativeEdit() {
+  if (editBusy || byId('edit-check').disabled) return;
   invalidatePreparedEdit();
+  editBusy = true;
+  updateEditControls();
+  const revision = editRevision;
   try {
     const operation = currentEditOperation();
+    const registration = await requestNativeEditBinding();
+    if (revision !== editRevision || !kernel?.connected) return;
+    registeredEditTargets.set('active', registration);
+    nativeEditBinding = registration;
+    renderEditStatus(lastSnapshot);
     const prepared = await nativeEditExecutor.prepare('active', operation);
+    if (revision !== editRevision || !kernel?.connected) return;
     preparedEdit = prepared;
     byId('edit-result').textContent = JSON.stringify({ status: prepared.status, operation: prepared.operation,
       attemptId: prepared.attemptId, targetId: prepared.targetId, confirmationSha256: prepared.confirmationSha256,
@@ -446,30 +487,62 @@ async function checkNativeEdit() {
     byId('edit-state').textContent = '已准备，等待用户确认';
     byId('edit-state').className = 'pill neutral';
   } catch (error) {
+    if (revision !== editRevision) return;
+    registeredEditTargets.clear();
+    nativeEditBinding = null;
+    renderEditStatus(lastSnapshot);
     const reason = error instanceof Error ? error.message : 'edit_preflight_failed';
     byId('edit-result').textContent = JSON.stringify({ status: 'blocked', reason, write_dispatched: false }, null, 2);
     byId('edit-state').textContent = reason === 'registered_copy_required' ? '缺少可信副本登记' : '前置条件未满足';
     byId('edit-state').className = 'pill neutral';
+  } finally {
+    editBusy = false;
+    updateEditControls();
   }
-  updateEditControls();
+}
+
+async function requestNativeEditBinding() {
+  if (!kernel?.connected) throw new Error('kernel_not_authenticated');
+  if (typeof kernel.getNativeEditTarget !== 'function') throw new Error('native_edit_binding_unavailable');
+  return kernel.getNativeEditTarget(lastSnapshot, {
+    hostSessionId: byId('edit-host-session').value.trim(),
+    nativeIndex: byId('edit-native-index').value.trim(),
+  });
 }
 
 async function applyNativeEdit() {
-  if (!preparedEdit || byId('edit-confirm').checked !== true) return;
+  if (editBusy || modelTasks?.busy || !kernel?.connected || !nativeEditBinding || !preparedEdit ||
+    byId('edit-confirm').checked !== true) return;
+  const prepared = preparedEdit;
+  editBusy = true;
+  invalidatePreparedEdit();
+  updateEditControls();
+  const revision = editRevision;
+  let terminalEditState = null;
   try {
-    const receipt = await nativeEditExecutor.apply({ targetId: preparedEdit.targetId,
-      attemptId: preparedEdit.attemptId, confirmed: true, confirmationSha256: preparedEdit.confirmationSha256 });
+    const registration = await requestNativeEditBinding();
+    if (revision !== editRevision || !kernel?.connected) return;
+    registeredEditTargets.set('active', registration);
+    nativeEditBinding = registration;
+    renderEditStatus(lastSnapshot);
+    const receipt = await nativeEditExecutor.apply({ targetId: prepared.targetId,
+      attemptId: prepared.attemptId, confirmed: true, confirmationSha256: prepared.confirmationSha256 });
     byId('edit-result').textContent = JSON.stringify(receipt, null, 2);
-    byId('edit-state').textContent = receipt.status === 'succeeded' ? '写后读回通过' : '操作未通过';
-    byId('edit-state').className = `pill ${receipt.status === 'succeeded' ? 'good' : 'bad'}`;
+    terminalEditState = receipt.status === 'succeeded'
+      ? { text: '写后读回通过，尚未保存', tone: 'good' }
+      : { text: '操作未通过', tone: 'bad' };
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'edit_apply_failed';
     byId('edit-result').textContent = JSON.stringify({ status: 'blocked', reason, write_dispatched: false }, null, 2);
-    byId('edit-state').textContent = '执行未完成';
-    byId('edit-state').className = 'pill bad';
+    terminalEditState = { text: '执行未完成', tone: 'bad' };
   } finally {
-    invalidatePreparedEdit();
-    updateEditControls();
+    editBusy = false;
+    clearNativeEditBinding();
+    renderEditStatus(lastSnapshot);
+    if (terminalEditState) {
+      byId('edit-state').textContent = terminalEditState.text;
+      byId('edit-state').className = `pill ${terminalEditState.tone}`;
+    }
   }
 }
 
@@ -548,7 +621,9 @@ async function runTaskAction(action) {
 }
 
 async function readCurrentDocument() {
-  if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (editBusy || refreshButton.getAttribute('aria-busy') === 'true') return;
+  clearNativeEditBinding();
+  updateEditControls();
   refreshButton.setAttribute('aria-busy', 'true');
   showMessage('读取当前 EDA 工程、焦点文档和支持的数据对象…');
   try {
@@ -563,6 +638,8 @@ async function readCurrentDocument() {
       initializeModelTasks();
     }
   } catch (error) {
+    lastSnapshot = null;
+    renderEditForm(null);
     const message = error instanceof Error ? error.message : '读取失败，错误详情未知。';
     showMessage(message, 'bad');
   } finally {
@@ -576,10 +653,16 @@ async function connectKernel() {
   const token = tokenInput.value;
   tokenInput.value = '';
   if (!api) {
+    kernel?.disconnect();
+    clearNativeEditBinding();
+    renderEditStatus(lastSnapshot);
     setKernelState('disconnected', 'IFrame 未发现 globalThis.eda，当前环境无法访问官方 WebSocket API。');
     return;
   }
   if (!snapshotIdentityIsObserved(lastSnapshot)) {
+    kernel?.disconnect();
+    clearNativeEditBinding();
+    renderEditStatus(lastSnapshot);
     setKernelState('disconnected', '请先读取工程身份；当前项目、Board 或文档身份不完整。');
     return;
   }
@@ -607,6 +690,8 @@ function snapshotIdentityIsObserved(snapshot) {
 byId('connect-kernel').addEventListener('click', connectKernel);
 byId('disconnect-kernel').addEventListener('click', () => {
   kernel?.disconnect();
+  clearNativeEditBinding();
+  renderEditStatus(lastSnapshot);
   setKernelState('disconnected', '已关闭当前内核连接。');
   renderTaskState({ busy: false, active: modelTasks?.active ?? null, error: null });
 });
@@ -628,6 +713,10 @@ byId('edit-component').addEventListener('change', () => {
   invalidatePreparedEdit();
   updateEditControls();
 });
+for (const id of ['edit-host-session', 'edit-native-index']) {
+  byId(id).addEventListener('input', () => { clearNativeEditBinding(); renderEditStatus(lastSnapshot); });
+  byId(id).addEventListener('change', () => { clearNativeEditBinding(); renderEditStatus(lastSnapshot); });
+}
 for (const id of ['edit-x', 'edit-y', 'edit-rotation', 'edit-net', 'edit-layer',
   'edit-line-start-x', 'edit-line-start-y', 'edit-line-end-x', 'edit-line-end-y', 'edit-line-width']) {
   byId(id).addEventListener('input', () => { invalidatePreparedEdit(); updateEditControls(); });

@@ -96,10 +96,14 @@
         <div class="status-row"><span>编辑状态</span><span id="edit-state" class="pill neutral">尚未读取 PCB</span></div>
         <p id="edit-message" class="message" role="status">先读取当前 PCB。这里只列出当前捕获中唯一且位置字段已观测的器件、已观测网络；操作仍须通过 NativeEditExecutor。</p>
         <div class="edit-form">
+          <label for="edit-host-session">隔离副本 EDA 会话 ID</label>
+          <input id="edit-host-session" type="text" autocomplete="off" spellcheck="false">
+          <label for="edit-native-index">本地 .eprj3 索引绝对路径</label>
+          <input id="edit-native-index" type="text" autocomplete="off" spellcheck="false">
           <label for="edit-operation">允许的操作</label>
           <select id="edit-operation">
             <option value="component.pose">修改器件位置和角度</option>
-            <option value="copper.line.create">创建既有网络走线</option>
+            <option value="copper.line.create" disabled>创建既有网络走线（等待板框和布线约束）</option>
           </select>
           <fieldset id="edit-pose-fields" class="edit-fields">
             <legend>器件位置</legend>
