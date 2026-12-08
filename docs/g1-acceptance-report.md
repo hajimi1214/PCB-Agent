@@ -38,7 +38,7 @@
 
 ## 当前 G1 开发状态
 
-截至 2026-12-09，G1 软件侧新增了三个已推送增量：`792ccdf` 改善本地只读内核启动器的配对码操作；`cb1da05` 在面板中显示已观测的 PCB 器件中心与朝向；`f8f6ac6` 增加位号搜索与匹配高亮。当前本地 bundle `extension/build/dist/pcb-agent_v0.1.0.eext` 为 34,797 bytes、10 项资源；预览与面板定向测试 8/8，`npm run build` 和 `git diff --check` 通过。这些是代码、软件测试和本地构建证据，不证明插件已在嘉立创 EDA 中安装或运行。提交 `cb1da05` 的 workflow [运行 #31](https://github.com/hajimi1214/PCB-Agent/actions/runs/48099579268) 成功；`f8f6ac6` 的 workflow [运行 #32](https://github.com/hajimi1214/PCB-Agent/actions/runs/48103919104) 也在 Windows 和 Ubuntu 成功。门槛 1 与 6 仅在各自注明的软件范围内通过，门槛 9 延续冻结 G0 证据。插件实际安装、宿主内工程捕获与展示、端到端 IPC、隔离工程写入及保存重开、两个新增真实工程和演示仍未通过；由于当前版本没有可信 IFrame 会话/工程绑定，真实写入继续 fail-closed。整体仍 **IN PROGRESS**。
+截至 2026-12-09，提交 `05383f7` 修正任务完成状态与 PCB-IR 校验结果的显示混淆；当前本地扩展包 `extension/build/dist/pcb-agent_v0.1.0.eext` 为 35,638 bytes、10 项资源，面板定向测试 6/6 通过，GitHub Actions run #33 的 Windows 与 Ubuntu jobs 成功。提交 `3156ccb` 记录的两个本机参考样本未导入 EDA、未由插件读取，仅属 `known-development`，不计入门槛 10。插件尚未在嘉立创 EDA 专业版安装运行，真实宿主 IPC 与工程写入未验证；因缺少可信 IFrame 会话/工程绑定，写入保持 fail-closed。整体仍 **IN PROGRESS**。
 
 G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unknown、`.elibu` opaque、Source/disk 不等价、DRC/铜连通/制造/功能未知等历史限制继续保留，见[G0 报告](g0-acceptance-report.md)和[G0 能力矩阵](api-capability-matrix.md)。项目许可证尚未选择；选项见[许可证方案比较](license-options.md)。
 
