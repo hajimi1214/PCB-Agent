@@ -6,6 +6,10 @@ const region = { shape: 'axis_aligned_rectangle', minX: 0, minY: 0, maxX: 1000, 
 const pose = { type: 'component.pose', primitiveId: 'component-fixture', x: 120.5, y: 80.25, rotation: 90 };
 const line = { type: 'copper.line.create', net: 'FIXTURE_NET', layer: 1,
   startX: 200.5, startY: 400.25, endX: 800.5, endY: 400.25, lineWidth: 10.5 };
+const lineModify = { type: 'copper.line.modify', primitiveId: 'existing-line',
+  startX: 250, startY: 310, endX: 720, endY: 310, lineWidth: 12 };
+const lineDelete = { type: 'copper.line.delete', primitiveId: 'existing-line' };
+const via = { type: 'copper.via.create', net: 'FIXTURE_NET', x: 450, y: 450, holeDiameter: 8, diameter: 18 };
 
 function nativeComponent(state) {
   const saved = { ...state };
@@ -34,6 +38,22 @@ function nativeLine(state) {
     getState_EndX: () => saved.endX,
     getState_EndY: () => saved.endY,
     getState_LineWidth: () => saved.lineWidth,
+    getState_PrimitiveLock: () => saved.primitiveLock ?? false,
+  };
+}
+
+function nativeVia(state) {
+  const saved = { ...state };
+  return {
+    getState_PrimitiveId: () => saved.primitiveId,
+    getState_Net: () => saved.net,
+    getState_X: () => saved.x,
+    getState_Y: () => saved.y,
+    getState_HoleDiameter: () => saved.holeDiameter,
+    getState_Diameter: () => saved.diameter,
+    getState_ViaType: () => saved.viaType,
+    getState_DesignRuleBlindViaName: () => saved.designRuleBlindViaName,
+    getState_PrimitiveLock: () => saved.primitiveLock,
   };
 }
 
@@ -65,8 +85,8 @@ function fixture({ attemptStore = memoryAttemptStore() } = {}) {
   const state = {
     project: 'project-fixture', schematic: 'schematic-fixture', document: 'pcb-fixture', documentType: 3,
     component: { primitiveId: 'component-fixture', x: 10.5, y: 20.25, rotation: 0, primitiveLock: false },
-    layers: [{ id: 1, type: 'SIGNAL', layerStatus: 1, locked: false }],
-    lines: [], calls: [], nextAttempt: 1,
+    layers: [{ id: 1, type: 'SIGNAL', layerStatus: 1, locked: false }, { id: 2, type: 'SIGNAL', layerStatus: 1, locked: false }],
+    lines: [], vias: [], calls: [], nextAttempt: 1,
   };
   const registration = {
     schema_version: 'pcb-agent-native-copy/1', verified: true, session_id: 'synthetic-session',
@@ -126,6 +146,42 @@ function fixture({ attemptStore = memoryAttemptStore() } = {}) {
         state.lines.push(requested);
         return nativeLine(requested);
       },
+      async modify(id, properties) {
+        state.calls.push('line.modify');
+        state.onDispatch?.();
+        if (state.onModifyLine) return state.onModifyLine(id, properties);
+        const found = state.lines.find(item => item.primitiveId === id);
+        if (!found) return undefined;
+        Object.assign(found, properties);
+        return nativeLine(found);
+      },
+      async delete(ids) {
+        state.calls.push('line.delete');
+        state.onDispatch?.();
+        if (state.onDeleteLine) return state.onDeleteLine(ids);
+        state.lines = state.lines.filter(item => !ids.includes(item.primitiveId));
+        return true;
+      },
+    },
+    pcb_PrimitiveVia: {
+      async getAll() {
+        state.calls.push('via.getAll');
+        return state.vias.map(nativeVia);
+      },
+      async get(id) {
+        state.calls.push('via.get');
+        const found = state.vias.find(item => item.primitiveId === id);
+        return found && nativeVia(found);
+      },
+      async create(net, x, y, holeDiameter, diameter, viaType, designRuleBlindViaName, _maskExpansion, primitiveLock) {
+        state.calls.push('via.create');
+        state.onDispatch?.();
+        const created = { primitiveId: `created-via-${state.nextAttempt}`, net, x, y, holeDiameter, diameter,
+          viaType, designRuleBlindViaName, primitiveLock };
+        if (state.onCreateVia) return state.onCreateVia(created);
+        state.vias.push(created);
+        return nativeVia(created);
+      },
     },
   };
   const registrations = { isolated: registration };
@@ -134,6 +190,11 @@ function fixture({ attemptStore = memoryAttemptStore() } = {}) {
     async captureLineConstraints({ target }) {
       return { status: 'observed', target_sha256: target.target_sha256, region: { ...region },
         minimum_width: 8, maximum_width: 20, signal_layer_ids: [1] };
+    },
+    async captureViaConstraints({ target }) {
+      return { status: 'observed', target_sha256: target.target_sha256, region: { ...region },
+        minimum_hole_diameter: 6, maximum_hole_diameter: 40, minimum_diameter: 14,
+        minimum_annular_ring: 3, minimum_clearance: 5, signal_layer_ids: [1, 2] };
     },
   });
   const confirm = prepared => ({ targetId: prepared.targetId, attemptId: prepared.attemptId,
@@ -256,6 +317,8 @@ test('closed typed operations reject foreign fields, scripts, nonfinite coordina
     { ...line, lineWidth: 5 }, { ...line, lineWidth: 25 }, { ...line, endX: 1500 },
     { ...line, startX: 1 },
     { ...line, endX: line.startX, endY: line.startY },
+    { ...lineModify, net: 'OTHER_NET' }, { ...lineDelete, net: 'OTHER_NET' },
+    { ...via, viaType: 1 }, { ...via, net: 'NEW_NET' }, { ...via, diameter: via.holeDiameter },
   ]) await assert.rejects(executor.prepare('isolated', operation));
   assert.equal(state.calls.includes('component.modify'), false);
   assert.equal(state.calls.includes('line.create'), false);
@@ -367,6 +430,80 @@ test('existing-net copper line verifies geometry through fresh native get/getAll
   const dispatchIndex = state.calls.indexOf('line.create');
   assert.ok(state.calls.indexOf('line.get', dispatchIndex) > dispatchIndex);
   assert.ok(state.calls.indexOf('line.getAll', dispatchIndex) > dispatchIndex);
+});
+
+test('existing-net copper line modification preserves net and layer and verifies native get/getAll', async () => {
+  const { executor, state, confirm } = fixture();
+  state.lines.push({ primitiveId: 'existing-line', net: 'FIXTURE_NET', layer: 1,
+    startX: 100, startY: 300, endX: 200, endY: 300, lineWidth: 10, primitiveLock: false });
+  const prepared = await executor.prepare('isolated', lineModify);
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'succeeded');
+  assert.equal(receipt.postcondition.coverageVerified, true);
+  assert.equal(receipt.postcondition.after.primitiveId, 'existing-line');
+  assert.equal(receipt.postcondition.after.net, 'FIXTURE_NET');
+  assert.equal(receipt.postcondition.after.layer, 1);
+  assert.deepEqual(state.lines[0], { primitiveId: 'existing-line', net: 'FIXTURE_NET', layer: 1,
+    startX: lineModify.startX, startY: lineModify.startY, endX: lineModify.endX, endY: lineModify.endY,
+    lineWidth: lineModify.lineWidth, primitiveLock: false });
+  const dispatchIndex = state.calls.indexOf('line.modify');
+  assert.ok(state.calls.indexOf('line.get', dispatchIndex) > dispatchIndex);
+  assert.ok(state.calls.indexOf('line.getAll', dispatchIndex) > dispatchIndex);
+});
+
+test('existing-net copper line deletion confirms absence and preserves unrelated lines', async () => {
+  const { executor, state, confirm } = fixture();
+  state.lines.push(
+    { primitiveId: 'existing-line', net: 'FIXTURE_NET', layer: 1,
+      startX: 100, startY: 300, endX: 200, endY: 300, lineWidth: 10, primitiveLock: false },
+    { primitiveId: 'unrelated-line', net: 'FIXTURE_NET', layer: 1,
+      startX: 100, startY: 500, endX: 200, endY: 500, lineWidth: 10, primitiveLock: false },
+  );
+  const prepared = await executor.prepare('isolated', lineDelete);
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'succeeded');
+  assert.equal(receipt.postcondition.removed, true);
+  assert.deepEqual(state.lines.map(item => item.primitiveId), ['unrelated-line']);
+  assert.ok(state.calls.indexOf('line.delete') < state.calls.lastIndexOf('line.get'));
+  assert.ok(state.calls.indexOf('line.getAll', state.calls.indexOf('line.delete')) > state.calls.indexOf('line.delete'));
+});
+
+test('through-hole via creation binds observed constraints and verifies native get/getAll', async () => {
+  const { executor, state, confirm } = fixture();
+  const prepared = await executor.prepare('isolated', via);
+  const receipt = await executor.apply(confirm(prepared));
+  assert.equal(receipt.status, 'succeeded');
+  assert.equal(receipt.postcondition.throughHoleVerified, true);
+  assert.equal(receipt.postcondition.readback.viaType, 0);
+  assert.equal(receipt.postcondition.readback.net, via.net);
+  assert.equal(receipt.postcondition.readback.primitiveLock, false);
+  assert.equal(state.vias.length, 1);
+  assert.equal(state.vias[0].viaType, 0);
+  assert.equal(state.vias[0].designRuleBlindViaName, null);
+  assert.equal(state.vias[0].primitiveLock, false);
+  const dispatchIndex = state.calls.indexOf('via.create');
+  assert.ok(state.calls.indexOf('via.get', dispatchIndex) > dispatchIndex);
+  assert.ok(state.calls.indexOf('via.getAll', dispatchIndex) > dispatchIndex);
+});
+
+test('via creation refuses missing constraints, bad dimensions, region overflow and foreign-net clearance', async () => {
+  const missing = fixture();
+  missing.executor.captureViaConstraints = null;
+  await assert.rejects(missing.executor.prepare('isolated', via), /via_constraints_unavailable/);
+
+  for (const operation of [
+    { ...via, holeDiameter: 5 }, { ...via, diameter: 13 }, { ...via, x: 995 },
+  ]) {
+    const { executor, state } = fixture();
+    await assert.rejects(executor.prepare('isolated', operation));
+    assert.equal(state.calls.includes('via.create'), false);
+  }
+
+  const blocked = fixture();
+  blocked.state.lines.push({ primitiveId: 'foreign-line', net: 'OTHER_NET', layer: 1,
+    startX: via.x, startY: via.y - 30, endX: via.x, endY: via.y + 30, lineWidth: 10, primitiveLock: false });
+  await assert.rejects(blocked.executor.prepare('isolated', via), /via_line_clearance_conflict/);
+  assert.equal(blocked.state.calls.includes('via.create'), false);
 });
 
 test('native split creates two segments and passes continuous geometry coverage without a plus-one count rule', async () => {

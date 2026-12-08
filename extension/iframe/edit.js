@@ -6,6 +6,9 @@ const MAX_LINE_WIDTH = 10_000;
 const POINT_TOLERANCE = 1e-5;
 const POSE_FIELDS = ['primitiveId', 'x', 'y', 'rotation'];
 const LINE_FIELDS = ['net', 'layer', 'startX', 'startY', 'endX', 'endY', 'lineWidth'];
+const LINE_MODIFY_FIELDS = ['primitiveId', 'startX', 'startY', 'endX', 'endY', 'lineWidth'];
+const LINE_DELETE_FIELDS = ['primitiveId'];
+const VIA_FIELDS = ['net', 'x', 'y', 'holeDiameter', 'diameter'];
 
 function stateJson(value) {
   if (typeof value === 'number') {
@@ -23,6 +26,13 @@ function apiValue(object, getter) {
   if (typeof object?.[getter] !== 'function') throw new Error(`api_missing:${getter}`);
   const value = object[getter]();
   if (value === undefined || value === null) throw new Error(`api_value_unknown:${getter}`);
+  return value;
+}
+
+function apiNullableValue(object, getter) {
+  if (typeof object?.[getter] !== 'function') throw new Error(`api_missing:${getter}`);
+  const value = object[getter]();
+  if (value === undefined) throw new Error(`api_value_unknown:${getter}`);
   return value;
 }
 
@@ -66,11 +76,34 @@ function lineState(line) {
     endX: apiValue(line, 'getState_EndX'),
     endY: apiValue(line, 'getState_EndY'),
     lineWidth: apiValue(line, 'getState_LineWidth'),
+    primitiveLock: apiValue(line, 'getState_PrimitiveLock'),
   };
   for (const field of ['startX', 'startY', 'endX', 'endY']) assertBoundedCoordinate(state[field], `native_${field}`);
   assertFinite(state.lineWidth, 'native_line_width', Number.EPSILON, MAX_LINE_WIDTH);
   if (typeof state.primitiveId !== 'string' || !state.primitiveId || typeof state.net !== 'string' ||
-    !Number.isInteger(state.layer)) throw new Error('line_state_invalid');
+    !Number.isInteger(state.layer) || typeof state.primitiveLock !== 'boolean') throw new Error('line_state_invalid');
+  return state;
+}
+
+function viaState(via) {
+  const state = {
+    primitiveId: apiValue(via, 'getState_PrimitiveId'),
+    net: apiValue(via, 'getState_Net'),
+    x: apiValue(via, 'getState_X'),
+    y: apiValue(via, 'getState_Y'),
+    holeDiameter: apiValue(via, 'getState_HoleDiameter'),
+    diameter: apiValue(via, 'getState_Diameter'),
+    viaType: apiValue(via, 'getState_ViaType'),
+    designRuleBlindViaName: apiNullableValue(via, 'getState_DesignRuleBlindViaName'),
+    primitiveLock: apiValue(via, 'getState_PrimitiveLock'),
+  };
+  for (const field of ['x', 'y']) assertBoundedCoordinate(state[field], `native_via_${field}`);
+  assertFinite(state.holeDiameter, 'native_via_hole_diameter', Number.EPSILON, MAX_LINE_WIDTH);
+  assertFinite(state.diameter, 'native_via_diameter', Number.EPSILON, MAX_LINE_WIDTH);
+  if (typeof state.primitiveId !== 'string' || !state.primitiveId || typeof state.net !== 'string' ||
+    !(state.viaType === 0 || state.viaType === 1 || state.viaType === 2) ||
+    !(state.designRuleBlindViaName === null || typeof state.designRuleBlindViaName === 'string') ||
+    typeof state.primitiveLock !== 'boolean' || state.diameter <= state.holeDiameter) throw new Error('via_state_invalid');
   return state;
 }
 
@@ -127,6 +160,70 @@ function validateLineConstraints(constraints, target, operation) {
     maximum_width: constraints.maximum_width, signal_layer_ids: [...constraints.signal_layer_ids] };
 }
 
+function validateViaConstraints(constraints, target, operation) {
+  if (constraints?.status !== 'observed' || constraints.target_sha256 !== target.target_sha256) {
+    throw new Error('via_constraints_not_bound_to_current_target');
+  }
+  const region = constraints.region;
+  if (region?.shape !== 'axis_aligned_rectangle') throw new Error('via_region_not_observed');
+  for (const field of ['minX', 'minY', 'maxX', 'maxY']) assertBoundedCoordinate(region[field], `via_region_${field}`);
+  if (region.minX >= region.maxX || region.minY >= region.maxY) throw new Error('via_region_invalid');
+  assertFinite(constraints.minimum_hole_diameter, 'minimum_hole_diameter', Number.EPSILON, MAX_LINE_WIDTH);
+  assertFinite(constraints.maximum_hole_diameter, 'maximum_hole_diameter', constraints.minimum_hole_diameter, MAX_LINE_WIDTH);
+  assertFinite(constraints.minimum_diameter, 'minimum_diameter', Number.EPSILON, MAX_LINE_WIDTH);
+  assertFinite(constraints.minimum_annular_ring, 'minimum_annular_ring', 0, MAX_LINE_WIDTH);
+  assertFinite(constraints.minimum_clearance, 'minimum_clearance', 0, MAX_LINE_WIDTH);
+  if (operation.holeDiameter < constraints.minimum_hole_diameter ||
+    operation.holeDiameter > constraints.maximum_hole_diameter || operation.diameter < constraints.minimum_diameter ||
+    operation.diameter - operation.holeDiameter < 2 * constraints.minimum_annular_ring) {
+    throw new Error('via_dimensions_outside_observed_constraints');
+  }
+  if (!pointInRegion(operation.x, operation.y, region, operation.diameter / 2)) throw new Error('via_outside_observed_region');
+  if (!Array.isArray(constraints.signal_layer_ids) || new Set(constraints.signal_layer_ids).size < 2 ||
+    new Set(constraints.signal_layer_ids).size !== constraints.signal_layer_ids.length ||
+    constraints.signal_layer_ids.some(layerId => !Number.isInteger(layerId))) throw new Error('via_through_layers_not_observed');
+  return {
+    region: { ...region },
+    minimum_hole_diameter: constraints.minimum_hole_diameter,
+    maximum_hole_diameter: constraints.maximum_hole_diameter,
+    minimum_diameter: constraints.minimum_diameter,
+    minimum_annular_ring: constraints.minimum_annular_ring,
+    minimum_clearance: constraints.minimum_clearance,
+    signal_layer_ids: [...constraints.signal_layer_ids],
+  };
+}
+
+function pointSegmentDistance(x, y, line) {
+  const dx = line.endX - line.startX;
+  const dy = line.endY - line.startY;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared <= POINT_TOLERANCE ** 2) return Math.hypot(x - line.startX, y - line.startY);
+  const projection = Math.max(0, Math.min(1, ((x - line.startX) * dx + (y - line.startY) * dy) / lengthSquared));
+  return Math.hypot(x - (line.startX + projection * dx), y - (line.startY + projection * dy));
+}
+
+function validateViaClearance(vias, lines, operation, constraints) {
+  for (const via of vias) {
+    if (Math.hypot(operation.x - via.x, operation.y - via.y) <
+      (operation.diameter + via.diameter) / 2 + constraints.minimum_clearance - POINT_TOLERANCE) {
+      throw new Error('via_clearance_conflict');
+    }
+  }
+  for (const line of lines) {
+    if (line.net !== operation.net && pointSegmentDistance(operation.x, operation.y, line) <
+      operation.diameter / 2 + line.lineWidth / 2 + constraints.minimum_clearance - POINT_TOLERANCE) {
+      throw new Error('via_line_clearance_conflict');
+    }
+  }
+}
+
+function requireObservedNet(snapshot, net) {
+  if (typeof net !== 'string' || !net ||
+    snapshot.details.nets.filter(item => item.name?.status === 'observed' && item.name.value === net).length !== 1) {
+    throw new Error('line_net_not_unique_existing_net');
+  }
+}
+
 function segmentCoversOperation(segment, operation) {
   if (segment.net !== operation.net || segment.layer !== operation.layer ||
     Math.abs(segment.lineWidth - operation.lineWidth) > POINT_TOLERANCE) return null;
@@ -154,6 +251,27 @@ function coveredByLines(lines, operation) {
     if (coveredUntil >= 1 - tolerance) return true;
   }
   return false;
+}
+
+function modifiedRoutePreserved(before, after, primitiveId, operation) {
+  const baselineIds = new Set(before.map(line => line.primitiveId));
+  const afterById = new Map(after.map(line => [line.primitiveId, line]));
+  if (before.some(line => line.primitiveId !== primitiveId &&
+    (!afterById.has(line.primitiveId) || stateJson(afterById.get(line.primitiveId)) !== stateJson(line)))) return false;
+  return after.filter(line => !baselineIds.has(line.primitiveId)).every(line => line.net === operation.net &&
+    line.layer === operation.layer && Math.abs(line.lineWidth - operation.lineWidth) <= POINT_TOLERANCE &&
+    segmentCoversOperation(line, operation) !== null);
+}
+
+function removedLinePreserved(before, after, primitiveId) {
+  const expected = before.filter(line => line.primitiveId !== primitiveId);
+  return stateJson(expected) === stateJson(after);
+}
+
+function unchangedViasPreserved(before, after, createdId) {
+  const expected = before.filter(via => via.primitiveId !== createdId);
+  const actual = after.filter(via => via.primitiveId !== createdId);
+  return stateJson(expected) === stateJson(actual);
 }
 
 function newAttemptId() {
@@ -224,20 +342,24 @@ export function createStorageAttemptStore(storage, key = DEFAULT_ATTEMPT_JOURNAL
  * registeredTargets maps targetId to a trusted, verified pcb-agent-native-copy/1
  * registration plus document_uuid, pcb_uuid, board_identity and component_region.
  * prepare(targetId, { type: 'component.pose', primitiveId, x, y, rotation }) or
- * prepare(targetId, { type: 'copper.line.create', net, layer, startX, startY, endX, endY, lineWidth }).
+ * prepare(targetId, { type: 'copper.line.create', net, layer, startX, startY, endX, endY, lineWidth }),
+ * prepare(targetId, { type: 'copper.line.modify', primitiveId, startX, startY, endX, endY, lineWidth }),
+ * prepare(targetId, { type: 'copper.line.delete', primitiveId }), or
+ * prepare(targetId, { type: 'copper.via.create', net, x, y, holeDiameter, diameter }).
  * apply({ targetId, attemptId, confirmed: true, confirmationSha256 }) consumes it once.
  * attemptStore is the trusted host's durable journal; a missing store disables
  * edits. Storage persistence and iframe bridging still require client testing.
  */
 export class NativeEditExecutor {
   constructor({ api, capture = () => captureCurrentScope(api), registeredTargets,
-    captureLineConstraints, createAttemptId = newAttemptId, attemptStore }) {
+    captureLineConstraints, captureViaConstraints, createAttemptId = newAttemptId, attemptStore }) {
     if (typeof attemptStore?.load !== 'function' || typeof attemptStore?.reserve !== 'function' ||
       typeof attemptStore?.finish !== 'function') throw new Error('durable_attempt_store_required');
     this.api = api;
     this.capture = capture;
     this.registeredTargets = registeredTargets;
     this.captureLineConstraints = captureLineConstraints;
+    this.captureViaConstraints = captureViaConstraints;
     this.createAttemptId = createAttemptId;
     this.attemptStore = attemptStore;
     this.attempts = new Map();
@@ -323,6 +445,14 @@ export class NativeEditExecutor {
     }
   }
 
+  async requireThroughViaLayers(layerIds) {
+    const layers = await this.api.pcb_Layer.getAllLayers();
+    if (!Array.isArray(layers) || layerIds.some(layerId => layers.filter(layer => layer?.id === layerId &&
+      layer.type === 'SIGNAL' && layer.locked === false && (layer.layerStatus === 1 || layer.layerStatus === 2)).length !== 1)) {
+      throw new Error('via_layer_not_observed_unlocked_signal_layer');
+    }
+  }
+
   async readComponent(id, expected) {
     const current = await this.api.pcb_PrimitiveComponent.get(id);
     const state = componentState(current);
@@ -347,6 +477,36 @@ export class NativeEditExecutor {
     return lines.sort((left, right) => left.primitiveId.localeCompare(right.primitiveId));
   }
 
+  async readLine(id, listedLines) {
+    const object = await this.api.pcb_PrimitiveLine.get(id);
+    if (!object) throw new Error('line_native_get_unknown');
+    const state = lineState(object);
+    const matches = listedLines.filter(line => line.primitiveId === id);
+    if (matches.length !== 1 || state.primitiveId !== id || stateJson(state) !== stateJson(matches[0])) {
+      throw new Error('line_get_get_all_mismatch');
+    }
+    return state;
+  }
+
+  async readVias() {
+    const objects = await this.api.pcb_PrimitiveVia.getAll();
+    if (!Array.isArray(objects)) throw new Error('via_get_all_invalid');
+    const vias = objects.map(viaState);
+    if (new Set(vias.map(via => via.primitiveId)).size !== vias.length) throw new Error('via_ids_not_unique');
+    return vias.sort((left, right) => left.primitiveId.localeCompare(right.primitiveId));
+  }
+
+  async readVia(id, listedVias) {
+    const object = await this.api.pcb_PrimitiveVia.get(id);
+    if (!object) throw new Error('via_native_get_unknown');
+    const state = viaState(object);
+    const matches = listedVias.filter(via => via.primitiveId === id);
+    if (matches.length !== 1 || state.primitiveId !== id || stateJson(state) !== stateJson(matches[0])) {
+      throw new Error('via_get_get_all_mismatch');
+    }
+    return state;
+  }
+
   validateOperation(operation, snapshot, registration) {
     if (operation?.type === 'component.pose') {
       assertExactKeys(operation, ['type', ...POSE_FIELDS]);
@@ -365,10 +525,7 @@ export class NativeEditExecutor {
     }
     if (operation?.type === 'copper.line.create') {
       assertExactKeys(operation, ['type', ...LINE_FIELDS]);
-      if (typeof operation.net !== 'string' || !operation.net ||
-        snapshot.details.nets.filter(net => net.name?.status === 'observed' && net.name.value === operation.net).length !== 1) {
-        throw new Error('line_net_not_unique_existing_net');
-      }
+      requireObservedNet(snapshot, operation.net);
       assertFinite(operation.layer, 'layer', 0, 100);
       if (!(operation.layer === 1 || operation.layer === 2 || (Number.isInteger(operation.layer) && operation.layer >= 15 && operation.layer <= 44))) {
         throw new Error('line_layer_not_copper');
@@ -378,6 +535,30 @@ export class NativeEditExecutor {
       if (Math.hypot(operation.endX - operation.startX, operation.endY - operation.startY) <= POINT_TOLERANCE) {
         throw new Error('line_zero_or_unresolved_length');
       }
+      return { operation: { ...operation } };
+    }
+    if (operation?.type === 'copper.line.modify') {
+      assertExactKeys(operation, ['type', ...LINE_MODIFY_FIELDS]);
+      if (typeof operation.primitiveId !== 'string' || !operation.primitiveId) throw new Error('line_id_invalid');
+      for (const field of ['startX', 'startY', 'endX', 'endY']) assertBoundedCoordinate(operation[field], field);
+      assertFinite(operation.lineWidth, 'line_width', Number.EPSILON, MAX_LINE_WIDTH);
+      if (Math.hypot(operation.endX - operation.startX, operation.endY - operation.startY) <= POINT_TOLERANCE) {
+        throw new Error('line_zero_or_unresolved_length');
+      }
+      return { operation: { ...operation } };
+    }
+    if (operation?.type === 'copper.line.delete') {
+      assertExactKeys(operation, ['type', ...LINE_DELETE_FIELDS]);
+      if (typeof operation.primitiveId !== 'string' || !operation.primitiveId) throw new Error('line_id_invalid');
+      return { operation: { ...operation } };
+    }
+    if (operation?.type === 'copper.via.create') {
+      assertExactKeys(operation, ['type', ...VIA_FIELDS]);
+      requireObservedNet(snapshot, operation.net);
+      for (const field of ['x', 'y']) assertBoundedCoordinate(operation[field], field);
+      assertFinite(operation.holeDiameter, 'via_hole_diameter', Number.EPSILON, MAX_LINE_WIDTH);
+      assertFinite(operation.diameter, 'via_diameter', Number.EPSILON, MAX_LINE_WIDTH);
+      if (operation.diameter <= operation.holeDiameter) throw new Error('via_annular_ring_invalid');
       return { operation: { ...operation } };
     }
     throw new Error('operation_not_allowed');
@@ -400,13 +581,37 @@ export class NativeEditExecutor {
         baseline.layer !== validated.baseline.layer.value || baseline.designator !== validated.baseline.designator.value) {
         throw new Error('component_native_baseline_mismatch');
       }
-    } else {
+    } else if (operation.type === 'copper.line.create') {
       if (typeof this.captureLineConstraints !== 'function') throw new Error('line_constraints_unavailable');
       constraints = validateLineConstraints(await this.captureLineConstraints({ targetId, registration, snapshot, target, operation }), target, operation);
       await this.requireSignalLayer(operation.layer);
       if (!constraints.signal_layer_ids.includes(operation.layer)) throw new Error('line_layer_not_allowed_by_constraints');
       baseline = await this.readLines();
       if (coveredByLines(baseline, operation)) throw new Error('line_geometry_already_present');
+    } else if (operation.type === 'copper.line.modify' || operation.type === 'copper.line.delete') {
+      baseline = await this.readLines();
+      const existing = await this.readLine(operation.primitiveId, baseline);
+      if (existing.primitiveLock !== false) throw new Error('line_locked');
+      requireObservedNet(snapshot, existing.net);
+      await this.requireSignalLayer(existing.layer);
+      if (operation.type === 'copper.line.modify') {
+        if (typeof this.captureLineConstraints !== 'function') throw new Error('line_constraints_unavailable');
+        const constrainedOperation = { ...operation, net: existing.net, layer: existing.layer };
+        constraints = validateLineConstraints(await this.captureLineConstraints({ targetId, registration, snapshot, target, operation: constrainedOperation }),
+          target, constrainedOperation);
+        if (coveredByLines(baseline.filter(line => line.primitiveId !== existing.primitiveId), constrainedOperation)) {
+          throw new Error('line_geometry_already_present');
+        }
+      }
+    } else {
+      if (typeof this.captureViaConstraints !== 'function') throw new Error('via_constraints_unavailable');
+      constraints = validateViaConstraints(await this.captureViaConstraints({ targetId, registration, snapshot, target, operation }),
+        target, operation);
+      await this.requireThroughViaLayers(constraints.signal_layer_ids);
+      const lines = await this.readLines();
+      const vias = await this.readVias();
+      validateViaClearance(vias, lines, operation, constraints);
+      baseline = { lines, vias };
     }
     await this.requireNativeTarget(registration);
     const baselineSha256 = await sha256Hex(stateJson(baseline));
@@ -475,40 +680,144 @@ export class NativeEditExecutor {
         return await this.finish(attempt, 'succeeded', null, { before, after: readback });
       }
 
-      const constraints = validateLineConstraints(
-        await this.captureLineConstraints({ targetId, registration: attempt.registration, snapshot, target, operation: attempt.operation }),
-        target, attempt.operation,
-      );
-      if (stateJson(constraints) !== stateJson(attempt.constraints)) throw new Error('line_constraints_changed');
-      await this.requireSignalLayer(attempt.operation.layer);
-      const lines = await this.readLines();
-      if (stateJson(lines) !== stateJson(attempt.baseline)) throw new Error('line_baseline_changed');
-      await this.requireNativeTarget(attempt.registration);
-      attempt.status = 'dispatching';
-      dispatched = true;
       const operation = attempt.operation;
-      const created = await this.api.pcb_PrimitiveLine.create(operation.net, operation.layer,
-        operation.startX, operation.startY, operation.endX, operation.endY, operation.lineWidth, false);
-      await this.requireNativeTarget(attempt.registration);
-      if (!created || typeof created.getState_PrimitiveId !== 'function') {
+      if (operation.type === 'copper.line.create') {
+        const constraints = validateLineConstraints(
+          await this.captureLineConstraints({ targetId, registration: attempt.registration, snapshot, target, operation }),
+          target, operation,
+        );
+        if (stateJson(constraints) !== stateJson(attempt.constraints)) throw new Error('line_constraints_changed');
+        await this.requireSignalLayer(operation.layer);
+        const lines = await this.readLines();
+        if (stateJson(lines) !== stateJson(attempt.baseline)) throw new Error('line_baseline_changed');
+        await this.requireNativeTarget(attempt.registration);
+        attempt.status = 'dispatching';
+        dispatched = true;
+        const created = await this.api.pcb_PrimitiveLine.create(operation.net, operation.layer,
+          operation.startX, operation.startY, operation.endX, operation.endY, operation.lineWidth, false);
+        await this.requireNativeTarget(attempt.registration);
+        if (!created || typeof created.getState_PrimitiveId !== 'function') {
+          const afterLines = await this.readLines();
+          await this.requireNativeTarget(attempt.registration);
+          return await this.finish(attempt, 'failed', 'native_business_result_failed', { afterLines });
+        }
+        const createdId = apiValue(created, 'getState_PrimitiveId');
+        const getResult = await this.api.pcb_PrimitiveLine.get(createdId);
+        if (!getResult) return await this.finish(attempt, 'failed', 'postcondition_failed');
+        const readback = lineState(getResult);
         const afterLines = await this.readLines();
         await this.requireNativeTarget(attempt.registration);
-        return await this.finish(attempt, 'failed', 'native_business_result_failed', { afterLines });
+        const listed = afterLines.find(line => line.primitiveId === createdId);
+        if (lines.some(line => line.primitiveId === createdId) || readback.primitiveId !== createdId || !listed ||
+          stateJson(readback) !== stateJson(listed) || !segmentCoversOperation(readback, operation) ||
+          !coveredByLines(afterLines, operation)) {
+          return await this.finish(attempt, 'failed', 'postcondition_failed', { lineId: createdId, readback });
+        }
+        return await this.finish(attempt, 'succeeded', null, { lineId: createdId, readback, baselineLineCount: lines.length,
+          readbackLineCount: afterLines.length, coverageVerified: true });
       }
-      const createdId = apiValue(created, 'getState_PrimitiveId');
-      const getResult = await this.api.pcb_PrimitiveLine.get(createdId);
-      if (!getResult) return await this.finish(attempt, 'failed', 'postcondition_failed');
-      const readback = lineState(getResult);
-      const afterLines = await this.readLines();
-      await this.requireNativeTarget(attempt.registration);
-      const listed = afterLines.find(line => line.primitiveId === createdId);
-      if (lines.some(line => line.primitiveId === createdId) || readback.primitiveId !== createdId || !listed ||
-        stateJson(readback) !== stateJson(listed) || !segmentCoversOperation(readback, operation) ||
-        !coveredByLines(afterLines, operation)) {
-        return await this.finish(attempt, 'failed', 'postcondition_failed', { lineId: createdId, readback });
+
+      if (operation.type === 'copper.line.modify') {
+        const before = attempt.baseline.find(line => line.primitiveId === operation.primitiveId);
+        if (!before || before.primitiveLock !== false) throw new Error('line_baseline_not_editable');
+        const constrainedOperation = { ...operation, net: before.net, layer: before.layer };
+        const constraints = validateLineConstraints(
+          await this.captureLineConstraints({ targetId, registration: attempt.registration, snapshot, target, operation: constrainedOperation }),
+          target, constrainedOperation,
+        );
+        if (stateJson(constraints) !== stateJson(attempt.constraints)) throw new Error('line_constraints_changed');
+        await this.requireSignalLayer(before.layer);
+        const lines = await this.readLines();
+        if (stateJson(lines) !== stateJson(attempt.baseline)) throw new Error('line_baseline_changed');
+        const current = await this.readLine(operation.primitiveId, lines);
+        if (stateJson(current) !== stateJson(before) || current.primitiveLock !== false) throw new Error('line_baseline_changed');
+        await this.requireNativeTarget(attempt.registration);
+        attempt.status = 'dispatching';
+        dispatched = true;
+        const result = await this.api.pcb_PrimitiveLine.modify(operation.primitiveId, {
+          startX: operation.startX, startY: operation.startY, endX: operation.endX, endY: operation.endY,
+          lineWidth: operation.lineWidth,
+        });
+        await this.requireNativeTarget(attempt.registration);
+        const afterLines = await this.readLines();
+        const readback = await this.readLine(operation.primitiveId, afterLines);
+        await this.requireNativeTarget(attempt.registration);
+        const resultId = result && typeof result.getState_PrimitiveId === 'function' ? result.getState_PrimitiveId() : null;
+        if (resultId !== operation.primitiveId) return await this.finish(attempt, 'failed', 'native_business_result_failed', { before, after: readback });
+        if (readback.net !== before.net || readback.layer !== before.layer || readback.primitiveLock !== false ||
+          segmentCoversOperation(readback, constrainedOperation) === null || !coveredByLines(afterLines, constrainedOperation) ||
+          !modifiedRoutePreserved(lines, afterLines, operation.primitiveId, constrainedOperation)) {
+          return await this.finish(attempt, 'failed', 'postcondition_failed', { before, after: readback });
+        }
+        return await this.finish(attempt, 'succeeded', null, { lineId: operation.primitiveId, before, after: readback,
+          readbackLineCount: afterLines.length, coverageVerified: true });
       }
-      return await this.finish(attempt, 'succeeded', null, { lineId: createdId, readback, baselineLineCount: lines.length,
-        readbackLineCount: afterLines.length, coverageVerified: true });
+
+      if (operation.type === 'copper.line.delete') {
+        const before = attempt.baseline.find(line => line.primitiveId === operation.primitiveId);
+        if (!before || before.primitiveLock !== false) throw new Error('line_baseline_not_editable');
+        await this.requireSignalLayer(before.layer);
+        const lines = await this.readLines();
+        if (stateJson(lines) !== stateJson(attempt.baseline)) throw new Error('line_baseline_changed');
+        const current = await this.readLine(operation.primitiveId, lines);
+        if (stateJson(current) !== stateJson(before) || current.primitiveLock !== false) throw new Error('line_baseline_changed');
+        await this.requireNativeTarget(attempt.registration);
+        attempt.status = 'dispatching';
+        dispatched = true;
+        const deleted = await this.api.pcb_PrimitiveLine.delete([operation.primitiveId]);
+        await this.requireNativeTarget(attempt.registration);
+        const getResult = await this.api.pcb_PrimitiveLine.get(operation.primitiveId);
+        const afterLines = await this.readLines();
+        await this.requireNativeTarget(attempt.registration);
+        if (deleted !== true || getResult != null || afterLines.some(line => line.primitiveId === operation.primitiveId) ||
+          !removedLinePreserved(lines, afterLines, operation.primitiveId)) {
+          return await this.finish(attempt, 'failed', 'postcondition_failed', { lineId: operation.primitiveId,
+            deleteResult: deleted, stillListed: afterLines.some(line => line.primitiveId === operation.primitiveId) });
+        }
+        return await this.finish(attempt, 'succeeded', null, { lineId: operation.primitiveId, before,
+          baselineLineCount: lines.length, readbackLineCount: afterLines.length, removed: true });
+      }
+
+      if (operation.type === 'copper.via.create') {
+        const constraints = validateViaConstraints(
+          await this.captureViaConstraints({ targetId, registration: attempt.registration, snapshot, target, operation }),
+          target, operation,
+        );
+        if (stateJson(constraints) !== stateJson(attempt.constraints)) throw new Error('via_constraints_changed');
+        await this.requireThroughViaLayers(constraints.signal_layer_ids);
+        const lines = await this.readLines();
+        const vias = await this.readVias();
+        if (stateJson({ lines, vias }) !== stateJson(attempt.baseline)) throw new Error('via_baseline_changed');
+        validateViaClearance(vias, lines, operation, constraints);
+        await this.requireNativeTarget(attempt.registration);
+        attempt.status = 'dispatching';
+        dispatched = true;
+        const created = await this.api.pcb_PrimitiveVia.create(operation.net, operation.x, operation.y,
+          operation.holeDiameter, operation.diameter, 0, null, null, false);
+        await this.requireNativeTarget(attempt.registration);
+        if (!created || typeof created.getState_PrimitiveId !== 'function') {
+          return await this.finish(attempt, 'outcome_unknown', 'native_business_result_unknown', { baselineViaCount: vias.length });
+        }
+        const createdId = apiValue(created, 'getState_PrimitiveId');
+        const afterLines = await this.readLines();
+        const afterVias = await this.readVias();
+        const readback = await this.readVia(createdId, afterVias);
+        await this.requireNativeTarget(attempt.registration);
+        const lineIdsUnchanged = stateJson(lines) === stateJson(afterLines);
+        const viaMatchesRequest = readback.net === operation.net && readback.x === operation.x && readback.y === operation.y &&
+          readback.holeDiameter === operation.holeDiameter && readback.diameter === operation.diameter && readback.viaType === 0 &&
+          (readback.designRuleBlindViaName === null || readback.designRuleBlindViaName === '') && readback.primitiveLock === false;
+        if (vias.some(via => via.primitiveId === createdId) || !viaMatchesRequest || !lineIdsUnchanged ||
+          !unchangedViasPreserved(vias, afterVias, createdId)) {
+          return await this.finish(attempt, 'failed', 'postcondition_failed', { viaId: createdId, readback,
+            baselineViaCount: vias.length, readbackViaCount: afterVias.length });
+        }
+        validateViaClearance(afterVias.filter(via => via.primitiveId !== createdId), afterLines, operation, constraints);
+        return await this.finish(attempt, 'succeeded', null, { viaId: createdId, readback,
+          baselineViaCount: vias.length, readbackViaCount: afterVias.length, throughHoleVerified: true });
+      }
+
+      throw new Error('operation_not_allowed');
     } catch (error) {
       return await this.finish(attempt, dispatched || !attempt.reservationConfirmed ? 'outcome_unknown' : 'failed',
         dispatched || !attempt.reservationConfirmed ? 'outcome_unknown' : error.message || 'preflight_failed');
