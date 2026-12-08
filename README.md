@@ -15,6 +15,16 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 ```
 
+## 在原生面板中运行只读工程校验
+
+完成上面的 editable 安装后，运行本地只读内核启动器：
+
+```powershell
+.\tools\start-kernel.ps1
+```
+
+启动器打开后点击“启动只读内核”和“复制配对码”。在 EDA 的 PCB-Agent 面板中点击“读取当前文档”，粘贴配对码并连接；模型校验任务只读取当前捕获并运行 `model.validate`，不会修改 EDA。配对码只认证本地计算内核，不证明面板所属工程身份，也不授权设计写入。当前客户端没有可信 IFrame 到 EDA 会话/工程路径绑定能力，原生写入因此保持禁用；扩展在 Pro 4.1.126 中的安装、真实面板捕获和端到端通信尚未验收。
+
 运行一个正向合成案例。成功时命令输出 `status: pass` 和计数摘要，并以 0 退出；完整回执写入 Git 忽略的 `local/`：
 
 ```powershell
