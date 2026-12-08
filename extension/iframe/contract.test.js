@@ -136,7 +136,7 @@ test('canonical JSON sorts non-BMP keys by ECMAScript UTF-16 code units', async 
   assert.equal(await sha256Hex(canonicalJson(value)), '5e72745dd500f8b8d997ef851679707b89099da29d2aca4b93dfd85810ebaa20');
   const python = spawnSync(
     pythonExecutable(),
-    ['-c', 'import json,sys; from pcb_agent.core.pcb_ir_v1 import canonical_json_bytes; sys.stdout.buffer.write(canonical_json_bytes(json.load(sys.stdin)))'],
+    ['-c', 'import json,sys; from pcb_agent.core.pcb_ir_v1 import canonical_json_bytes; sys.stdout.buffer.write(canonical_json_bytes(json.loads(sys.stdin.buffer.read().decode("utf-8"))))'],
     { cwd: projectRoot, input: JSON.stringify(value), encoding: 'utf8', timeout: 30_000 },
   );
   assert.ifError(python.error);
