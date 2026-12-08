@@ -285,10 +285,38 @@ function renderSnapshot(snapshot) {
 
 const taskStatusText = Object.freeze({
   submitting: '正在提交', accepted: '已接受', running: '正在校验', cancel_requested: '取消请求中',
-  succeeded: '校验完成', failed: '校验失败', cancelled: '已取消', outcome_unknown: '结果未知',
+  succeeded: '任务执行完成', failed: '任务执行失败', cancelled: '已取消', outcome_unknown: '结果未知',
 });
 
-function renderTaskState(state) {
+function renderDiagnosticSummary(result) {
+  const counts = byId('task-diagnostic-counts');
+  const list = byId('task-diagnostics');
+  list.replaceChildren();
+  if (!result || !Array.isArray(result.diagnostics)) {
+    counts.textContent = '错误/警告数量尚不可判定。';
+    return;
+  }
+
+  const diagnostics = result.diagnostics;
+  const errors = diagnostics.filter(item => item?.level === 'error').length;
+  const warnings = diagnostics.filter(item => item?.level === 'warning').length;
+  counts.textContent = `错误 ${errors} · 警告 ${warnings}`;
+  if (!diagnostics.length) {
+    const empty = document.createElement('li');
+    empty.textContent = '当前模型结果没有诊断项。';
+    list.append(empty);
+    return;
+  }
+  for (const diagnostic of diagnostics) {
+    const item = document.createElement('li');
+    const text = value => typeof value === 'string' && value.length ? value : '未知';
+    item.textContent = `级别 ${text(diagnostic?.level)} · 代码 ${text(diagnostic?.code)} · 实体类型 ${text(diagnostic?.entity_type)}`
+      + (typeof diagnostic?.message === 'string' ? ` · ${diagnostic.message}` : '');
+    list.append(item);
+  }
+}
+
+export function renderTaskState(state) {
   state = {
     ready: modelTasks?.ready ?? false,
     storageAvailable: modelTasks?.storageAvailable ?? false,
@@ -299,16 +327,31 @@ function renderTaskState(state) {
   const status = active?.status || 'idle';
   const badge = byId('task-state');
   badge.textContent = taskStatusText[status] || '等待操作';
-  badge.className = `pill ${status === 'succeeded' ? 'good' : ['failed', 'outcome_unknown'].includes(status) ? 'bad' : 'neutral'}`;
+  badge.className = `pill ${['failed', 'outcome_unknown'].includes(status) ? 'bad' : 'neutral'}`;
   const storageMessage = state.storageError
     ? `任务存储不可用：${state.storageError}。仍可只读读取工程；任务提交已禁用。`
     : null;
   byId('task-message').textContent = state.error || storageMessage || (active
     ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256 ? `${active.inputSha256.slice(0, 16)}…` : '重启后未保存'} · 事件 ${active.lastSequence}`
     : state.ready === false ? '正在恢复本地任务记录…' : '需要先读取工程身份并连接本地计算内核。');
-  const result = active?.result;
+  const result = !state.busy && !state.error && active?.status === 'succeeded' && active.result
+    ? active.result : null;
+  const conclusion = byId('task-conclusion');
+  if (result?.valid === true) {
+    conclusion.textContent = '结构/语义校验通过';
+    conclusion.className = 'pill good';
+  } else if (result?.valid === false) {
+    conclusion.textContent = '存在结构/语义错误';
+    conclusion.className = 'pill bad';
+  } else {
+    conclusion.textContent = '尚无可判定结果';
+    conclusion.className = 'pill neutral';
+  }
+  byId('task-conclusion-note').textContent = '模型通过仅表示当前焦点文档 PCB-IR 结构/语义校验；不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
+  renderDiagnosticSummary(result);
+
   const receipt = result
-    ? { result_sha256: active.resultSha256, diagnostics: result.diagnostics ?? [], diagnostic_count: result.diagnostic_count, schema_id: result.schema_id, schema_version: result.schema_version }
+    ? { result_sha256: active.resultSha256, result }
     : active?.error ?? active?.events ?? null;
   byId('task-result').textContent = receipt ? JSON.stringify(receipt, null, 2) : '尚无任务结果。';
   byId('submit-ir').disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected || Boolean(active && !isFinishedTask(active.status));

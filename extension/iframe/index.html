@@ -104,7 +104,14 @@
         </div>
         <div class="status-row"><span>任务状态</span><span id="task-state" class="pill neutral">尚无任务</span></div>
         <p id="task-message" class="message" role="status">需要先读取工程身份并连接本地计算内核。</p>
-        <pre id="task-result" class="task-result" aria-live="polite">尚无任务结果。</pre>
+        <div class="status-row"><span>模型结论</span><span id="task-conclusion" class="pill neutral">尚无可判定结果</span></div>
+        <p id="task-conclusion-note" class="message">模型通过仅表示当前焦点文档 PCB-IR 结构/语义校验；不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。</p>
+        <p id="task-diagnostic-counts" class="message">错误/警告数量尚不可判定。</p>
+        <ul id="task-diagnostics" class="diagnostic-list" aria-live="polite"></ul>
+        <details class="task-details">
+          <summary>原始 JSON 任务详情</summary>
+          <pre id="task-result" class="task-result" aria-live="polite">尚无任务结果。</pre>
+        </details>
       </section>
 
       <section class="card edit-card" aria-labelledby="edit-heading">

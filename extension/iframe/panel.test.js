@@ -350,3 +350,71 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
     globalThis.eda = previousEda;
   }
 });
+
+test('task execution status is separate from PCB-IR result and clears stale diagnostics', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    const { renderTaskState } = await import('./panel.js?task-result-display');
+    const target = {
+      editor_version: 'unknown', run_mode: 'unknown',
+      project: { native_id: 'project-1', identity_sha256: 'a'.repeat(64) },
+      board: { native_id: 'board-1', identity_sha256: 'b'.repeat(64) },
+      documents: [{ kind: 'pcb', native_id: 'pcb-1', source_sha256: null, capture_sha256: 'c'.repeat(64) }],
+      target_sha256: 'd'.repeat(64),
+    };
+    const task = (taskId, status, result) => ({
+      taskId, status, result, target, inputSha256: 'e'.repeat(64), resultSha256: 'f'.repeat(64),
+      lastSequence: 2, events: [], error: null,
+    });
+    const render = active => renderTaskState({ ready: true, storageAvailable: true, busy: false, active, error: null });
+
+    render(task('task-1', 'succeeded', { valid: false,
+      input_target_binding: { source_sha256: null, capture_sha256: 'c'.repeat(64) },
+      identity_sha256_revalidated: false,
+      identity_caveat: 'current declaration is scoped to the observed API capture',
+      diagnostics: [
+      { level: 'error', code: 'duplicate_component_reference', entity_type: 'component', message: '模型诊断原文' },
+      { level: 'warning', code: 'unknown_metadata', entity_type: 'project' },
+    ] }));
+    assert.equal(nodes.get('task-state').textContent, '任务执行完成');
+    assert.equal(nodes.get('task-state').className, 'pill neutral');
+    assert.equal(nodes.get('task-conclusion').textContent, '存在结构/语义错误');
+    assert.equal(nodes.get('task-conclusion').className, 'pill bad');
+    assert.equal(nodes.get('task-diagnostic-counts').textContent, '错误 1 · 警告 1');
+    const diagnostics = nodes.get('task-diagnostics').children.map(item => item.textContent).join('\n');
+    assert.match(diagnostics, /级别 error · 代码 duplicate_component_reference · 实体类型 component/);
+    assert.match(diagnostics, /级别 warning · 代码 unknown_metadata · 实体类型 project/);
+    const failedModelJson = JSON.parse(nodes.get('task-result').textContent);
+    assert.deepEqual(Object.keys(failedModelJson).sort(), ['result', 'result_sha256']);
+    assert.equal(failedModelJson.result.valid, false);
+    assert.deepEqual(failedModelJson.result.input_target_binding, { source_sha256: null, capture_sha256: 'c'.repeat(64) });
+    assert.equal(failedModelJson.result.identity_sha256_revalidated, false);
+    assert.equal(failedModelJson.result.identity_caveat, 'current declaration is scoped to the observed API capture');
+
+    render(task('task-2', 'running', null));
+    assert.equal(nodes.get('task-conclusion').textContent, '尚无可判定结果');
+    assert.equal(nodes.get('task-diagnostics').children.length, 0);
+    assert.doesNotMatch(nodes.get('task-result').textContent, /duplicate_component_reference/);
+
+    render(task('task-2', 'succeeded', { valid: true, diagnostics: [] }));
+    assert.equal(nodes.get('task-state').className, 'pill neutral');
+    assert.equal(nodes.get('task-conclusion').textContent, '结构/语义校验通过');
+    assert.equal(nodes.get('task-conclusion').className, 'pill good');
+    assert.match(nodes.get('task-conclusion-note').textContent, /不代表 SCH\/PCB 连接一致、DRC、制造或功能通过/);
+    assert.equal(JSON.parse(nodes.get('task-result').textContent).result.valid, true);
+
+    const missingResultTask = { ...task('task-3', 'succeeded', null), events: [{ sequence: 3, status: 'succeeded' }] };
+    render(missingResultTask);
+    assert.equal(nodes.get('task-conclusion').textContent, '尚无可判定结果');
+    assert.equal(nodes.get('task-diagnostic-counts').textContent, '错误/警告数量尚不可判定。');
+    assert.deepEqual(JSON.parse(nodes.get('task-result').textContent), [{ sequence: 3, status: 'succeeded' }]);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
