@@ -1519,10 +1519,16 @@ async function connectKernel() {
     setKernelState('disconnected', '配对口令至少需要 32 个字符；已保留当前输入，请检查后重试。');
     return;
   }
-  tokenInput.value = '';
   if (!api) {
     kernel?.disconnect();
     setKernelState('disconnected', 'IFrame 未发现 globalThis.eda，当前环境无法访问官方 WebSocket API。');
+    return;
+  }
+  const websocket = api.sys_WebSocket;
+  if (typeof websocket?.register !== 'function' || typeof websocket?.send !== 'function' ||
+    typeof websocket?.close !== 'function') {
+    kernel?.disconnect();
+    setKernelState('disconnected', '当前嘉立创 EDA 未提供 WebSocket 扩展 API；请检查客户端版本和外部交互权限。');
     return;
   }
   if (!snapshotIdentityIsObserved(lastSnapshot)) {
@@ -1534,6 +1540,7 @@ async function connectKernel() {
     kernel = new KernelConnection(api, kernelStateChanged);
     initializeModelTasks();
   }
+  tokenInput.value = '';
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',

@@ -164,6 +164,17 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('pairing-token').value, 'short', 'Rejected short input remains available for correction.');
     assert.equal(socketRegisterCount, 0, 'Short pairing tokens must be rejected before WebSocket registration.');
     assert.equal(socketSendCount, 0, 'Short pairing tokens must not send kernel protocol messages.');
+    const websocketApi = api.sys_WebSocket;
+    api.sys_WebSocket = undefined;
+    const completeToken = 'x'.repeat(32);
+    nodes.get('pairing-token').value = completeToken;
+    await nodes.get('connect-kernel').click();
+    assert.equal(nodes.get('kernel-state').textContent, '未连接');
+    assert.match(nodes.get('kernel-message').textContent, /未提供 WebSocket 扩展 API.*客户端版本和外部交互权限/);
+    assert.equal(nodes.get('pairing-token').value, completeToken, 'A preflight failure preserves the pairing code.');
+    assert.equal(socketRegisterCount, 0, 'A missing WebSocket API must fail before registration.');
+    assert.equal(socketSendCount, 0, 'A missing WebSocket API must send no IPC messages.');
+    api.sys_WebSocket = websocketApi;
     nodes.get('pairing-token').value = token;
     await nodes.get('connect-kernel').click();
     assert.equal(nodes.get('kernel-state').textContent, '已认证');
