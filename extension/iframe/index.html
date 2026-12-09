@@ -164,8 +164,10 @@
           <p id="schematic-pin-net-coverage" class="message" role="status" aria-live="polite">读取原理图页后显示本次捕获的 Pin—Net 状态；捕获计数不代表完整工程覆盖。</p>
           <div class="task-controls">
             <button id="export-pad-net-csv" type="button" class="secondary" disabled>导出捕获的 Pad—Net CSV</button>
+            <button id="export-net-inventory-csv" type="button" class="secondary" disabled>导出 PCB Net 清单 CSV</button>
           </div>
-          <p id="pad-net-export-message" class="message" role="status" aria-live="polite">导出当前捕获的 PCB Pad 原始字段；搜索筛选不影响导出，未知字段会明确标记。</p>
+          <p id="pad-net-export-message" class="message" role="status" aria-live="polite">导出当前捕获的 PCB Pad 与 Net 字段；搜索筛选不影响导出，未知字段会明确标记。</p>
+          <p id="net-inventory-export-message" class="message" role="status" aria-live="polite">Net CSV 的长度为 API 原值，单位未知；该清单不表示物理连通。</p>
           <div id="net-inventory" class="inventory" aria-live="polite">
             <p class="empty">读取当前文档后显示 API 返回的 Net 清单。</p>
           </div>

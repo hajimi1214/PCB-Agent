@@ -418,6 +418,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedRatlineJson;
   let exportedRatlineCsv;
   let exportedPadNetCsv;
+  let exportedNetInventoryCsv;
   let exportedComponentInventoryCsv;
   let exportedSchematicPinNetCsv;
   let exportedLayerInventoryCsv;
@@ -428,6 +429,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'ratlines') exportedRatlineJson = blob.text();
     else if (exportKind === 'ratlines-csv') exportedRatlineCsv = blob.arrayBuffer();
     else if (exportKind === 'pad-net') exportedPadNetCsv = blob.arrayBuffer();
+    else if (exportKind === 'net-inventory-csv') exportedNetInventoryCsv = blob.arrayBuffer();
     else if (exportKind === 'schematic-pin-net-csv') exportedSchematicPinNetCsv = blob.arrayBuffer();
     else if (exportKind === 'layer-inventory-csv') exportedLayerInventoryCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
@@ -437,6 +439,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let writeCount = 0;
   let drcCalls = 0;
   let ratlineReads = 0;
+  let netReads = 0;
   let layerReads = 0;
   let schematicNetReads = 0;
   let focusedDocumentType = 3;
@@ -548,7 +551,12 @@ test('panel exposes read-only capture and disables native writes without host at
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
     },
     pcb_PrimitivePad: { async getAll() { return [nativePad, unknownPad, formulaPad]; } },
-    pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
+    pcb_Net: { async getAllNets() {
+      netReads += 1;
+      return [
+        { net: 'GND' }, { net: 'VCC', length: '=1+1' },
+      ];
+    } },
     pcb_Layer: { async getAllLayers() {
       layerReads += 1;
       return [
@@ -647,6 +655,21 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(downloadedPadNetCsv, /pcb-agent-pad-net-capture\/1/);
     assert.equal(downloadedPadNetCsv.match(/\r\n/g)?.length, 4, 'CSV contains all captured Pad rows plus a header.');
     assert.match(nodes.get('pad-net-export-message').textContent, /不受搜索筛选影响/);
+    const netInventoryExport = nodes.get('export-net-inventory-csv');
+    assert.equal(netInventoryExport.disabled, false);
+    const capturedNetReadCount = netReads;
+    exportKind = 'net-inventory-csv';
+    await netInventoryExport.click();
+    const netInventoryCsv = new TextDecoder().decode(await exportedNetInventoryCsv).replace(/^\uFEFF/, '');
+    assert.match(netInventoryCsv, /pcb-agent-net-inventory-capture\/1,net,panel-project/);
+    assert.ok(netInventoryCsv.includes('GND,UNKNOWN:property_missing:length,UNKNOWN:unit_not_verified'),
+      'Unobserved API length remains explicit unknown.');
+    assert.ok(netInventoryCsv.includes("VCC,'=1+1,UNKNOWN:unit_not_verified"),
+      'Formula-like API values are escaped and length units remain unknown.');
+    assert.equal(netInventoryCsv.split('\r\n').filter(Boolean).length, 3,
+      'Net export contains all captured rows regardless of the active search filter.');
+    assert.equal(netReads, capturedNetReadCount, 'Net CSV export reuses the snapshot without rereading EDA.');
+    assert.match(nodes.get('net-inventory-export-message').textContent, /API 原值、单位未知.*不表示物理连通/);
     const csvDownload = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-pad-net-capture.csv');
     assert.ok(csvDownload);
     assert.equal(csvDownload.clickCount, 1);

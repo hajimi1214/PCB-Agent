@@ -33,6 +33,7 @@ const drcFilter = byId('drc-filter');
 const exportDrcButton = byId('export-drc');
 const exportDrcCsvButton = byId('export-drc-csv');
 const exportPadNetCsvButton = byId('export-pad-net-csv');
+const exportNetInventoryCsvButton = byId('export-net-inventory-csv');
 const exportComponentInventoryCsvButton = byId('export-component-inventory-csv');
 const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
@@ -1473,6 +1474,7 @@ function renderSnapshot(snapshot) {
   lastSnapshot = snapshot;
   lastSnapshotCapturedAt = new Date().toISOString();
   exportPadNetCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.pads);
+  exportNetInventoryCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.nets);
   exportComponentInventoryCsvButton.disabled = snapshot?.status !== 'observed' ||
     snapshot.project?.status !== 'observed' || snapshot.currentDocument?.status !== 'observed' ||
     !Array.isArray(snapshot.details?.components);
@@ -1653,6 +1655,7 @@ function clearCapturedSnapshot(message) {
   lastSnapshot = null;
   lastSnapshotCapturedAt = null;
   exportPadNetCsvButton.disabled = true;
+  exportNetInventoryCsvButton.disabled = true;
   exportComponentInventoryCsvButton.disabled = true;
   exportSchematicPinNetCsvButton.disabled = true;
   exportLayerInventoryCsvButton.disabled = true;
@@ -2270,6 +2273,39 @@ function exportCapturedPadNetCsv() {
   byId('pad-net-export-message').textContent = `已导出本次捕获的 ${pads.length} 条 Pad 记录；文件保留覆盖状态和未知字段，不受搜索筛选影响，也不表示 Pin→Pad 映射或电气连通。`;
 }
 
+function exportCapturedNetInventoryCsv() {
+  const snapshot = lastSnapshot;
+  if (!isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.nets)) return;
+  const nets = snapshot.details.nets;
+  const coverage = snapshot.statistics?.nets;
+  const columns = [
+    'schema_id', 'row_type', 'project_uuid', 'board_identity', 'schematic_uuid', 'pcb_uuid', 'captured_at',
+    'net_inventory_status', 'net_inventory_reason', 'net_count_reported', 'net_rows_captured',
+    'net_name', 'net_length_raw', 'net_length_unit',
+  ];
+  const metadata = [
+    'pcb-agent-net-inventory-capture/1', null, snapshot.project.value.uuid,
+    csvFact(snapshot.board.value.identity), csvFact(snapshot.board.value.schematicUuid),
+    csvFact(snapshot.board.value.pcbUuid), lastSnapshotCapturedAt || 'UNKNOWN:capture_time_unavailable',
+    coverage?.status || 'unknown', coverage?.reason || '', csvCount(coverage), nets.length,
+  ];
+  const rows = nets.length ? nets.map(net => [
+    ...metadata.slice(0, 1), 'net', ...metadata.slice(2),
+    csvFact(net?.name), csvFact(net?.length), 'UNKNOWN:unit_not_verified',
+  ]) : [[...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(3).fill('')]];
+  const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-net-inventory.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('net-inventory-export-message').textContent =
+    `已导出本次捕获的 ${nets.length} 条 PCB Net；长度保留 API 原值、单位未知，不表示物理连通。`;
+}
+
 function exportCapturedLayerInventoryCsv() {
   const snapshot = lastSnapshot;
   if (!isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.layers)) return;
@@ -2377,6 +2413,7 @@ clearRatlineFilterButton.addEventListener('click', () => {
   renderRatlineCapture();
 });
 exportPadNetCsvButton.addEventListener('click', exportCapturedPadNetCsv);
+exportNetInventoryCsvButton.addEventListener('click', exportCapturedNetInventoryCsv);
 exportComponentInventoryCsvButton.addEventListener('click', exportCapturedComponentInventoryCsv);
 exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematicPinNetCsv);
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
