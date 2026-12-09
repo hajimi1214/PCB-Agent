@@ -160,6 +160,34 @@ class GeometryTests(unittest.TestCase):
         square = Polygon((p(0,0),p(1,0),p(1,1),p(0,1)))
         self.assertEqual(geometry_relation(Circle(p("0.5","0.5"),D(10)),square,EXACT).relation,"contains")
 
+    def test_capsule_polygon_for_track_clearance_holes_and_tolerance(self):
+        solid_region = Polygon((p(0,0),p(10,0),p(10,10),p(0,10)))
+        region = Polygon((p(0,0),p(10,0),p(10,10),p(0,10)),
+                         ((p(4,4),p(6,4),p(6,6),p(4,6)),))
+        inside = Capsule(Segment(p(2,5),p(8,5)),D(1))
+        overlapping = Capsule(Segment(p(-2,5),p(2,5)),D(1))
+        tangent = Capsule(Segment(p(2,11),p(8,11)),D(1))
+        outside = Capsule(Segment(p(2,12),p(8,12)),D(1))
+        in_hole = Capsule(Segment(p("4.5",5),p("5.5",5)),D("0.2"))
+        across_hole = Capsule(Segment(p("3.5",5),p("4.5",5)),D("0.2"))
+        self.assertEqual(geometry_relation(inside,solid_region,EXACT).relation,"contains")
+        self.assertEqual(geometry_relation(solid_region,inside,EXACT).relation,"contains")
+        self.assertEqual(geometry_relation(overlapping,region,EXACT).relation,"intersects")
+        self.assertEqual(geometry_relation(tangent,region,EXACT).relation,"touching")
+        self.assertEqual(geometry_relation(outside,region,EXACT).relation,"disjoint")
+        self.assertEqual(geometry_relation(in_hole,region,EXACT).relation,"disjoint")
+        self.assertEqual(geometry_relation(across_hole,region,EXACT).relation,"intersects")
+
+        profile = PrecisionProfile(D("0.001"),D("0.1"))
+        near = Capsule(Segment(p(2,"11.05"),p(8,"11.05")),D(1))
+        self.assertEqual(geometry_relation(near,region,profile).reason,"tolerance_unresolved")
+
+        request = {"operation":"relation","context":{"board_id":"example","frame_id":"board","unit":"mm"},
+                   "precision":{"quantum":"0.001","tolerance":"0","uncertainty":"0"},
+                   "a":{"kind":"capsule","start":["2","5"],"end":["8","5"],"radius":"1"},
+                   "b":{"kind":"polygon","outer":[["0","0"],["10","0"],["10","10"],["0","10"]],"holes":[]}}
+        self.assertEqual(evaluate_geometry(request)["relation"],"contains")
+
     def test_polygon_polygon_relation(self):
         a = Polygon((p(0,0),p(4,0),p(4,4),p(0,4)))
         nested = Polygon((p(1,1),p(2,1),p(2,2),p(1,2)))

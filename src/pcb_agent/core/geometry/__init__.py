@@ -548,6 +548,36 @@ def _circle_polygon(circle: Circle, polygon: Polygon, band: Decimal) -> Relation
     return Relation("intersects")
 
 
+def _capsule_polygon(capsule: Capsule, polygon: Polygon, band: Decimal) -> Relation:
+    """Compare a swept track capsule with a filled polygon, including holes."""
+    centerline = capsule.centerline
+    edges = tuple(edge for ring in (polygon.outer, *polygon.holes) for edge in _edges(ring))
+
+    # The capsule is convex, so containing the outer ring's vertices proves it
+    # contains the complete polygon shell, even when its centerline crosses it.
+    farthest = max(_point_segment_distance(point, centerline) for point in polygon.outer)
+    polygon_clearance = capsule.radius-farthest
+    if polygon_clearance > band:
+        return Relation("contains")
+    if abs(polygon_clearance) <= band:
+        return Relation("unknown", "tolerance_unresolved") if band else Relation("touching")
+
+    if any(_segments_intersect(centerline, edge) for edge in edges):
+        return Relation("unknown", "tolerance_unresolved") if band else Relation("intersects")
+
+    clearance = min(_segment_distance(centerline, edge) for edge in edges)-capsule.radius
+    if abs(clearance) <= band:
+        return Relation("unknown", "tolerance_unresolved") if band else Relation("touching")
+
+    midpoint = p_midpoint(centerline)
+    centerline_in_fill = (_inside_ring(midpoint, polygon.outer)
+                          and not any(_inside_ring(midpoint, hole) for hole in polygon.holes))
+    if clearance > band:
+        return Relation("contains" if centerline_in_fill else "disjoint")
+
+    return Relation("intersects")
+
+
 def _points(shape):
     if isinstance(shape, Point):
         return (shape,)
@@ -647,6 +677,10 @@ def geometry_relation(a, b, profile: PrecisionProfile) -> Relation:
             return _circle_polygon(a, b, band)
         if isinstance(b, Circle) and isinstance(a, Polygon):
             return _circle_polygon(b, a, band)
+        if isinstance(a, Capsule) and isinstance(b, Polygon):
+            return _capsule_polygon(a, b, band)
+        if isinstance(b, Capsule) and isinstance(a, Polygon):
+            return _capsule_polygon(b, a, band)
         if isinstance(a, Circle) and isinstance(b, Circle):
             distance = ((a.center.x-b.center.x)**2+(a.center.y-b.center.y)**2).sqrt()
             # Check both circle boundaries.  The external gap handles
