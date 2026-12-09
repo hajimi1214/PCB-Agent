@@ -474,6 +474,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedSchematicPinNetCsv;
   let exportedSchematicNcCsv;
   let exportedLayerInventoryCsv;
+  let exportedPhysicalStackupCsv;
   let exportedConstraintRegionsCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
@@ -487,6 +488,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'schematic-pin-net-csv') exportedSchematicPinNetCsv = blob.arrayBuffer();
     else if (exportKind === 'schematic-nc-csv') exportedSchematicNcCsv = blob.arrayBuffer();
     else if (exportKind === 'layer-inventory-csv') exportedLayerInventoryCsv = blob.arrayBuffer();
+    else if (exportKind === 'physical-stackup-csv') exportedPhysicalStackupCsv = blob.arrayBuffer();
     else if (exportKind === 'constraint-regions-csv') exportedConstraintRegionsCsv = blob.arrayBuffer();
     else if (exportKind === 'component-rollup-csv') exportedComponentRollupCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
@@ -905,6 +907,20 @@ test('panel exposes read-only capture and disables native writes without host at
       'Formula-like captured layer values are escaped in CSV.');
     assert.match(layerLines[1], /pcb-agent-layer-inventory-capture\/1,layer,panel-project,panel-project\/panel-schematic\/panel-pcb,panel-schematic,panel-pcb,/);
     assert.equal(layerReads, 1, 'Layer CSV export reuses the snapshot without rereading EDA.');
+    const physicalStackupExport = nodes.get('export-physical-stackup-csv');
+    assert.equal(physicalStackupExport.disabled, false,
+      'A captured PCB can export physical stackup state, including unknown results.');
+    exportKind = 'physical-stackup-csv';
+    await physicalStackupExport.click();
+    const stackupCsv = new TextDecoder().decode(await exportedPhysicalStackupCsv).replace(/^\uFEFF/, '');
+    const stackupLines = stackupCsv.trimEnd().split('\r\n');
+    assert.equal(stackupLines.length, 2, 'An unknown stackup still exports a summary row.');
+    assert.match(stackupLines[0], /physical_stackup_status,physical_stackup_reason,stackup_status,stackup_reason/);
+    assert.match(stackupLines[1], /pcb-agent-physical-stackup-capture\/1,summary,panel-project/);
+    assert.ok(stackupLines[1].includes('UNKNOWN:api_missing:pcb_Layer.getStackup'),
+      'Unavailable stackup fields and inventory coverage remain explicitly unknown.');
+    assert.equal(layerReads, 1, 'Stackup CSV export reuses the captured snapshot without rereading EDA.');
+    assert.match(nodes.get('physical-stackup-export-message').textContent, /不证明板厂叠层、阻抗或制造合规/);
     const copperExport = nodes.get('export-copper-primitives-csv');
     assert.equal(copperExport.disabled, false);
     const copperFilter = nodes.get('copper-primitive-filter');

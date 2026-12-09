@@ -62,6 +62,7 @@ const exportComponentRollupCsvButton = byId('export-component-rollup-csv');
 const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
+const exportPhysicalStackupCsvButton = byId('export-physical-stackup-csv');
 const exportCopperPrimitivesCsvButton = byId('export-copper-primitives-csv');
 const constraintRegionFilter = byId('constraint-region-filter');
 const exportConstraintRegionsCsvButton = byId('export-constraint-regions-csv');
@@ -1825,6 +1826,7 @@ function renderSnapshot(snapshot) {
     snapshot.currentDocument.value?.documentType !== 1 || !Array.isArray(snapshot.details?.pins);
   exportSchematicNcCsvButton.disabled = exportSchematicPinNetCsvButton.disabled;
   exportLayerInventoryCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.layers);
+  exportPhysicalStackupCsvButton.disabled = !isCapturedPcbTarget(snapshot);
   exportCopperPrimitivesCsvButton.disabled = !isCapturedPcbTarget(snapshot) ||
     !Array.isArray(snapshot.details?.copperPrimitives);
   exportConstraintRegionsCsvButton.disabled = !isCapturedPcbTarget(snapshot) ||
@@ -2013,6 +2015,7 @@ function clearCapturedSnapshot(message) {
   exportSchematicPinNetCsvButton.disabled = true;
   exportSchematicNcCsvButton.disabled = true;
   exportLayerInventoryCsvButton.disabled = true;
+  exportPhysicalStackupCsvButton.disabled = true;
   exportCopperPrimitivesCsvButton.disabled = true;
   exportConstraintRegionsCsvButton.disabled = true;
   resetNetNameComparison('当前工程数据不可用；请重新读取后再比较。');
@@ -2802,6 +2805,70 @@ function exportCapturedLayerInventoryCsv() {
     `已导出本次捕获的 ${layers.length} 条图层记录；保留原始 ID、名称、类型、状态及 unknown 字段，不触发新的 EDA 读取。`;
 }
 
+function exportCapturedPhysicalStackupCsv() {
+  const snapshot = lastSnapshot;
+  if (exportPhysicalStackupCsvButton.disabled || !isCapturedPcbTarget(snapshot)) return;
+  const stackupFact = snapshot.details?.stackup;
+  const stackup = stackupFact?.status === 'observed' && stackupFact.value && typeof stackupFact.value === 'object'
+    ? stackupFact.value : null;
+  const layers = stackup?.layers?.status === 'observed' && Array.isArray(stackup.layers.value)
+    ? stackup.layers.value : null;
+  const coverage = snapshot.statistics?.physicalStackup;
+  const columns = [
+    'schema_id', 'row_type', 'project_uuid', 'board_identity', 'pcb_uuid', 'captured_at',
+    'physical_stackup_status', 'physical_stackup_reason', 'stackup_status', 'stackup_reason',
+    'total_thickness_status', 'total_thickness_reason', 'total_thickness_type', 'total_thickness_raw',
+    'unit_status', 'unit_reason', 'unit_type', 'unit_raw',
+    'layer_inventory_status', 'layer_inventory_reason', 'layer_count_reported', 'layer_rows_captured',
+    'return_index', 'layer_id_status', 'layer_id_reason', 'layer_id_type', 'layer_id_raw',
+    'layer_name_status', 'layer_name_reason', 'layer_name_type', 'layer_name_raw',
+    'layer_type_status', 'layer_type_reason', 'layer_type_type', 'layer_type_raw',
+    'kind_status', 'kind_reason', 'kind_type', 'kind_raw',
+    'material_status', 'material_reason', 'material_type', 'material_raw',
+    'thickness_status', 'thickness_reason', 'thickness_type', 'thickness_raw',
+    'permittivity_status', 'permittivity_reason', 'permittivity_type', 'permittivity_raw',
+    'loss_tangent_status', 'loss_tangent_reason', 'loss_tangent_type', 'loss_tangent_raw',
+    'is_keep_island_status', 'is_keep_island_reason', 'is_keep_island_type', 'is_keep_island_raw',
+    'z_index_status', 'z_index_reason', 'z_index_type', 'z_index_raw',
+  ];
+  const factCells = fact => {
+    const observed = fact?.status === 'observed';
+    const value = observed ? fact.value : null;
+    return [fact?.status || 'unknown', fact?.reason || '', observed ? typeof value : '',
+      observed ? value === null || value === undefined ? '' : typeof value === 'object' ? csvJsonFact(fact) : value : ''];
+  };
+  const metadata = [
+    'pcb-agent-physical-stackup-capture/1', null, snapshot.project.value.uuid,
+    csvFact(snapshot.board.value.identity), csvFact(snapshot.board.value.pcbUuid),
+    lastSnapshotCapturedAt || 'UNKNOWN:capture_time_unavailable',
+    coverage?.status || 'unknown', coverage?.reason || '', stackupFact?.status || 'unknown', stackupFact?.reason || '',
+    ...factCells(stackup?.totalThickness || { status: 'unknown', reason: stackupFact?.reason || 'stackup_not_observed' }),
+    ...factCells(stackup?.unit || { status: 'unknown', reason: stackupFact?.reason || 'stackup_not_observed' }),
+    stackup?.layers?.status || 'unknown', stackup?.layers?.reason || stackupFact?.reason || '',
+    csvCount(coverage), layers ? layers.length : '',
+  ];
+  const layerFields = [
+    ['layerId', 'layer_id'], ['layerName', 'layer_name'], ['layerType', 'layer_type'], ['kind', 'kind'],
+    ['material', 'material'], ['thickness', 'thickness'], ['permittivity', 'permittivity'],
+    ['lossTangent', 'loss_tangent'], ['isKeepIsland', 'is_keep_island'], ['zIndex', 'z_index'],
+  ];
+  const rows = layers?.length ? layers.map((layer, index) => [
+    ...metadata.slice(0, 1), 'layer', ...metadata.slice(2), index + 1,
+    ...layerFields.flatMap(([field]) => factCells(layer?.[field])),
+  ]) : [[...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(columns.length - metadata.length).fill('')]];
+  const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-physical-stackup.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('physical-stackup-export-message').textContent =
+    `已导出本次物理叠层状态与 ${layers?.length ?? 0} 条原始图层记录，保留 API 原值与 unknown；不证明板厂叠层、阻抗或制造合规。`;
+}
+
 function exportCapturedCopperPrimitivesCsv() {
   const snapshot = lastSnapshot;
   if (!isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.copperPrimitives)) return;
@@ -2991,6 +3058,7 @@ exportComponentRollupCsvButton.addEventListener('click', exportCapturedComponent
 exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematicPinNetCsv);
 exportSchematicNcCsvButton.addEventListener('click', exportCapturedSchematicNcCsv);
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
+exportPhysicalStackupCsvButton.addEventListener('click', exportCapturedPhysicalStackupCsv);
 exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPrimitivesCsv);
 exportConstraintRegionsCsvButton.addEventListener('click', exportCapturedConstraintRegionsCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
