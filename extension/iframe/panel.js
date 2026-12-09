@@ -10,6 +10,7 @@ import { createInventoryFilter } from './inventory-filter.js';
 import { compareNetNameInventories } from './net-name-compare.js';
 import { buildComponentInventoryCsv } from './component-inventory-csv.js';
 import { buildSchematicPinNetCsv } from './schematic-pin-net-csv.js';
+import { buildSchematicNcCsv } from './schematic-nc-csv.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -56,6 +57,7 @@ const exportPadNetCsvButton = byId('export-pad-net-csv');
 const exportNetInventoryCsvButton = byId('export-net-inventory-csv');
 const exportComponentInventoryCsvButton = byId('export-component-inventory-csv');
 const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
+const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
 const exportCopperPrimitivesCsvButton = byId('export-copper-primitives-csv');
 const compareNetNamesButton = byId('compare-net-names');
@@ -1711,6 +1713,7 @@ function renderSnapshot(snapshot) {
   exportSchematicPinNetCsvButton.disabled = snapshot?.status !== 'observed' ||
     snapshot.project?.status !== 'observed' || snapshot.currentDocument?.status !== 'observed' ||
     snapshot.currentDocument.value?.documentType !== 1 || !Array.isArray(snapshot.details?.pins);
+  exportSchematicNcCsvButton.disabled = exportSchematicPinNetCsvButton.disabled;
   exportLayerInventoryCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.layers);
   exportCopperPrimitivesCsvButton.disabled = !isCapturedPcbTarget(snapshot) ||
     !Array.isArray(snapshot.details?.copperPrimitives);
@@ -1890,6 +1893,7 @@ function clearCapturedSnapshot(message) {
   exportNetInventoryCsvButton.disabled = true;
   exportComponentInventoryCsvButton.disabled = true;
   exportSchematicPinNetCsvButton.disabled = true;
+  exportSchematicNcCsvButton.disabled = true;
   exportLayerInventoryCsvButton.disabled = true;
   exportCopperPrimitivesCsvButton.disabled = true;
   resetNetNameComparison('当前工程数据不可用；请重新读取后再比较。');
@@ -2531,6 +2535,24 @@ function exportCapturedSchematicPinNetCsv() {
     `已导出本次原理图页捕获的 ${pins.length} 条逻辑 Pin 记录；Pin—Pad 映射未知。`;
 }
 
+function exportCapturedSchematicNcCsv() {
+  if (exportSchematicNcCsvButton.disabled || !lastSnapshot) return;
+  const explicitNcCount = Array.isArray(lastSnapshot.details?.pins)
+    ? lastSnapshot.details.pins.filter(pin => pin?.noConnect?.status === 'observed' && pin.noConnect.value === true).length
+    : 0;
+  const csv = buildSchematicNcCsv(lastSnapshot, lastSnapshotCapturedAt);
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-schematic-explicit-nc.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('schematic-nc-export-message').textContent =
+    `已导出本次原理图页捕获的 ${explicitNcCount} 条 API 明确 NC Pin；unknown 和 false 未列为 NC。`;
+}
+
 function exportCapturedPadNetCsv() {
   const snapshot = lastSnapshot;
   if (!isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.pads)) return;
@@ -2793,6 +2815,7 @@ exportPadNetCsvButton.addEventListener('click', exportCapturedPadNetCsv);
 exportNetInventoryCsvButton.addEventListener('click', exportCapturedNetInventoryCsv);
 exportComponentInventoryCsvButton.addEventListener('click', exportCapturedComponentInventoryCsv);
 exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematicPinNetCsv);
+exportSchematicNcCsvButton.addEventListener('click', exportCapturedSchematicNcCsv);
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
 exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPrimitivesCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(

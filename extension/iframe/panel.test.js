@@ -470,6 +470,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedCopperPrimitivesCsv;
   let exportedComponentInventoryCsv;
   let exportedSchematicPinNetCsv;
+  let exportedSchematicNcCsv;
   let exportedLayerInventoryCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
@@ -481,6 +482,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'net-inventory-csv') exportedNetInventoryCsv = blob.arrayBuffer();
     else if (exportKind === 'copper-primitives-csv') exportedCopperPrimitivesCsv = blob.arrayBuffer();
     else if (exportKind === 'schematic-pin-net-csv') exportedSchematicPinNetCsv = blob.arrayBuffer();
+    else if (exportKind === 'schematic-nc-csv') exportedSchematicNcCsv = blob.arrayBuffer();
     else if (exportKind === 'layer-inventory-csv') exportedLayerInventoryCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
@@ -767,6 +769,8 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(componentExportButton.disabled, false);
     assert.equal(nodes.get('export-schematic-pin-net-csv').disabled, true,
       'Logical Pin-Net export is only available for a schematic page.');
+    assert.equal(nodes.get('export-schematic-nc-csv').disabled, true,
+      'Explicit NC export is only available for a schematic page.');
     const componentRowBeforeFilter = nodes.get('inventory').children.find(row => row.className === 'component-row');
     const componentFilter = nodes.get('inventory-filter');
     componentFilter.value = 'absent-search-term';
@@ -1166,6 +1170,15 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(pinNetCsv, /,4,UNMAPPED,UNKNOWN:netlist_pin_number_missing,false\r\n/);
     assert.match(pinNetCsv, /,7,NC_ONLY,,true\r\n/);
     assert.match(nodes.get('schematic-pin-net-export-message').textContent, /Pin—Pad 映射未知/);
+    const schematicNcExport = nodes.get('export-schematic-nc-csv');
+    assert.equal(schematicNcExport.disabled, false);
+    exportKind = 'schematic-nc-csv';
+    await schematicNcExport.click();
+    const ncCsv = new TextDecoder().decode(new Uint8Array(await exportedSchematicNcCsv));
+    assert.match(ncCsv, /pcb-agent-schematic-explicit-nc\/1,explicit_nc_pin,current_schematic_page,panel-project,panel-page,1/);
+    assert.match(ncCsv, /schematic-pin-4,7,NC_ONLY,/);
+    assert.doesNotMatch(ncCsv, /schematic-pin-1|schematic-pin-2|schematic-pin-3/);
+    assert.match(nodes.get('schematic-nc-export-message').textContent, /1 条 API 明确 NC Pin；unknown 和 false 未列为 NC/);
     const pinCoverage = nodes.get('schematic-pin-net-coverage').textContent;
     assert.match(pinCoverage, /明细行 4；API Pin 数 4/);
     assert.match(pinCoverage, /Net 非空 2、空\/无连接 1、未知 1/);

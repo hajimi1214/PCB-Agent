@@ -54,6 +54,7 @@ async function main() {
     'iframe/net-name-compare.js',
     'iframe/component-inventory-csv.js',
     'iframe/schematic-pin-net-csv.js',
+    'iframe/schematic-nc-csv.js',
     'dist/index.js',
   ];
   for (const relativePath of packageFiles) {
