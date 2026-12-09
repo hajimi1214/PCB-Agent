@@ -322,10 +322,14 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
     if (row?.name?.status !== 'observed' || typeof row.name.value !== 'string') continue;
     netNameCounts.set(row.name.value, (netNameCounts.get(row.name.value) || 0) + 1);
   }
+  const padsForNet = name => currentNetPads.filter(pad => pad?.net?.status === 'observed' &&
+    typeof pad.net.value === 'string' && pad.net.value === name);
   const visible = rows.filter(row => {
     const name = row?.name?.status === 'observed' && typeof row.name.value === 'string'
-      ? row.name.value.toLowerCase() : '';
-    return !query || name.includes(query);
+      ? row.name.value : '';
+    if (!query || name.toLowerCase().includes(query)) return true;
+    return documentType === 3 && name && netNameCounts.get(name) === 1 &&
+      padsForNet(name).some(pad => netPadSearchText(pad, currentNetComponents).includes(query));
   });
   count.textContent = statistic?.status === 'observed'
     ? `显示 ${visible.length} / ${rows.length} 个网络 · 捕获统计 ${statistic.value.count}`
@@ -334,7 +338,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   if (visible.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = rows.length ? '没有匹配的网络名称。' : 'API 返回的网络明细为空。';
+    empty.textContent = rows.length ? '没有匹配的 Net 或物理 Pad。' : 'API 返回的网络明细为空。';
     list.append(empty);
     return;
   }
@@ -363,15 +367,16 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
       } else if (netNameCounts.get(netName) !== 1) {
         padDetail.textContent = '物理 Pad：Net 名称重复，无法安全对应。';
       } else {
-        const matchingPads = currentNetPads.filter(pad => pad?.net?.status === 'observed' &&
-          typeof pad.net.value === 'string' && pad.net.value === netName);
+        const matchingPads = padsForNet(netName);
         if (matchingPads.length) {
           const padTitle = document.createElement('strong');
           padTitle.textContent = '已捕获物理 Pad（不保证完整）：';
           padDetail.append(padTitle);
           const padRows = document.createElement('ul');
           padRows.className = 'pad-net-rows';
-          for (const pad of matchingPads) {
+          const visiblePads = matchingPads.filter(pad => !query || netName.toLowerCase().includes(query) ||
+            netPadSearchText(pad, currentNetComponents).includes(query));
+          for (const pad of visiblePads) {
             const padRow = document.createElement('li');
             padRow.className = 'pad-net-row';
             const owner = netPadOwner(pad, currentNetComponents);
@@ -405,8 +410,15 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
             padRows.append(padRow);
           }
           padDetail.append(padRows);
+          if (query && !visiblePads.length) {
+            const noPadMatch = document.createElement('p');
+            noPadMatch.textContent = '当前筛选没有匹配的已捕获物理 Pad。';
+            padDetail.append(noPadMatch);
+          }
         } else {
-          padDetail.textContent = '未捕获到该网络的已观测物理 Pad；这不表示网络没有焊盘。';
+          padDetail.textContent = query
+            ? '当前筛选没有匹配的已捕获物理 Pad。'
+            : '未捕获到该网络的已观测物理 Pad；这不表示网络没有焊盘。';
         }
       }
       article.append(padDetail);
@@ -438,6 +450,15 @@ function netPadOwner(pad, components) {
     label: designator === '未知' ? '器件位号未知' : designator,
     componentPrimitiveId: ownerId,
   };
+}
+
+function netPadSearchText(pad, components) {
+  const value = fact => fact?.status === 'observed' &&
+    (typeof fact.value === 'string' || (typeof fact.value === 'number' && Number.isFinite(fact.value)))
+    ? String(fact.value) : '未知';
+  const owner = netPadOwner(pad, components);
+  return `${owner.label} Pad ${value(pad?.number)} ID ${value(pad?.primitiveId)} ` +
+    `X ${value(pad?.x)} Y ${value(pad?.y)} ${value(pad?.rotation)} ${value(pad?.layer)}`.toLowerCase();
 }
 
 const copperPrimitiveLabels = Object.freeze({

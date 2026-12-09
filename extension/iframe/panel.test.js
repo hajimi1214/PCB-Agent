@@ -631,11 +631,43 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
       'A Pad with unknown owner must not offer navigation.');
     assert.match(padRows[0].children.find(child => child.className === 'pad-net-facts').textContent, /X 未知.*Y 未知.*旋转 未知.*Layer 未知/);
 
+    const filter = panelNodes.get('net-filter');
+    filter.value = 'pad-b';
+    filter.listeners.get('input')();
+    const filteredDataRow = panelNodes.get('net-inventory').children.find(row =>
+      row.className === 'component-row' && row.children[0]?.textContent === 'DATA');
+    assert.ok(filteredDataRow, 'A Net should remain visible when one of its Pads matches.');
+    const filteredPadRows = filteredDataRow.children.find(child => child.className === 'object-list'
+      && child.children.some(grandchild => grandchild.className === 'pad-net-rows'))
+      .children.find(child => child.className === 'pad-net-rows').children;
+    assert.equal(filteredPadRows.length, 1);
+    assert.match(deepText(filteredPadRows[0]), /pad-b/);
+    assert.doesNotMatch(deepText(filteredPadRows[0]), /pad-a/);
+    assert.match(panelNodes.get('net-browser-count').textContent, /显示 1 \/ 2 个网络/);
+
+    filter.value = 'data';
+    filter.listeners.get('input')();
+    const namedDataRow = panelNodes.get('net-inventory').children.find(row =>
+      row.className === 'component-row' && row.children[0]?.textContent === 'DATA');
+    const namedDataPads = namedDataRow.children.find(child => child.className === 'object-list'
+      && child.children.some(grandchild => grandchild.className === 'pad-net-rows'))
+      .children.find(child => child.className === 'pad-net-rows').children;
+    assert.equal(namedDataPads.length, 2, 'Searching by Net name should retain all its captured Pads.');
+
     const note = panelNodes.get('net-browser-note').textContent;
     assert.match(note, /已捕获物理 Pad/);
     assert.match(note, /捕获可能不完整/);
     assert.match(note, /不表示.*连通.*DRC/);
     assert.match(note, /Pin→Pad/);
+
+    filter.value = '';
+    filter.listeners.get('input')();
+    const clearedDataRow = panelNodes.get('net-inventory').children.find(row =>
+      row.className === 'component-row' && row.children[0]?.textContent === 'DATA');
+    const clearedPadRows = clearedDataRow.children.find(child => child.className === 'object-list'
+      && child.children.some(grandchild => grandchild.className === 'pad-net-rows'))
+      .children.find(child => child.className === 'pad-net-rows').children;
+    assert.equal(clearedPadRows.length, 2, 'Clearing the search should restore both captured Pads.');
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
