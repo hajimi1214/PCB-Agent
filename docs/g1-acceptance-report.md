@@ -38,7 +38,7 @@
 
 ## 当前 G1 开发状态
 
-截至 2026-12-09，提交 `05383f7` 修正任务完成状态与 PCB-IR 校验结果的显示混淆；当前本地扩展包 `extension/build/dist/pcb-agent_v0.1.0.eext` 为 35,638 bytes、10 项资源，面板定向测试 6/6 通过，GitHub Actions run #33 的 Windows 与 Ubuntu jobs 成功。提交 `3156ccb` 记录的两个本机参考样本未导入 EDA、未由插件读取，仅属 `known-development`，不计入门槛 10。插件尚未在嘉立创 EDA 专业版安装运行，真实宿主 IPC 与工程写入未验证；因缺少可信 IFrame 会话/工程绑定，写入保持 fail-closed。整体仍 **IN PROGRESS**。
+截至 2026-12-09，近期软件切片已提交至 G1 分支：`845fd5a` 增加按需运行的原生 PCB DRC 及面板明细（DRC runner/panel 定向测试 16/16，通过构建并确认 `.eext` 含 DRC 模块）；`008e76d` 增加分页读取和展示 PCB ratline（reader/panel 定向测试 16/16）。随后发现 `008e76d` 的包未包含 `ratlines.js`，提交 `36c1b6b` 修复扩展包和 CI 的文件清单；修复后 `.eext` 构建为 12 项并确认同时包含 DRC 与 ratline 模块，面板定向测试 11/11 通过。`ed78ec4` 更新 README，说明这些只读工具的用法和限制。上述均为软件/API 合同与打包验证；插件尚未在嘉立创 EDA 专业版安装运行，真实 DRC、ratline API 返回及宿主 IPC 均未验证。因缺少可信 IFrame 会话/工程绑定，原生写入仍保持 fail-closed；G1 验收门槛状态不变，整体仍 **IN PROGRESS**。
 
 G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unknown、`.elibu` opaque、Source/disk 不等价、DRC/铜连通/制造/功能未知等历史限制继续保留，见[G0 报告](g0-acceptance-report.md)和[G0 能力矩阵](api-capability-matrix.md)。项目许可证尚未选择；选项见[许可证方案比较](license-options.md)。
 
