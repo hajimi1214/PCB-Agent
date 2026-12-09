@@ -2124,6 +2124,15 @@ function csvFact(fact) {
   return fact.value === null || fact.value === undefined ? '' : String(fact.value);
 }
 
+function csvJsonFact(fact) {
+  if (fact?.status !== 'observed') return `UNKNOWN:${fact?.reason || 'not_observed'}`;
+  try {
+    return JSON.stringify(fact.value) ?? 'UNKNOWN:serialization_failed';
+  } catch {
+    return 'UNKNOWN:serialization_failed';
+  }
+}
+
 function csvCount(fact) {
   return fact?.status === 'observed' && Number.isSafeInteger(fact.value?.count)
     ? String(fact.value.count) : `UNKNOWN:${fact?.reason || 'inventory_count_unavailable'}`;
@@ -2173,7 +2182,7 @@ function exportCapturedPadNetCsv() {
     'pad_inventory_status', 'pad_inventory_reason', 'pad_count_reported',
     'net_inventory_status', 'net_inventory_reason', 'net_count_reported',
     'pad_primitive_id', 'component_primitive_id', 'parent_component_primitive_id', 'component_designator',
-    'pad_number', 'net_name', 'layer', 'x', 'y', 'rotation',
+    'pad_number', 'net_name', 'layer', 'x', 'y', 'rotation', 'shape_json', 'hole_json',
   ];
   const metadata = [
     'pcb-agent-pad-net-capture/1', null, snapshot.project.value.uuid, snapshot.currentDocument.value.uuid,
@@ -2183,7 +2192,7 @@ function exportCapturedPadNetCsv() {
   ];
   const padRows = pads.length ? pads : [null];
   const rows = padRows.map(pad => {
-    if (!pad) return [...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(10).fill('')];
+    if (!pad) return [...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(12).fill('')];
     const owner = netPadOwner(pad, components);
     const designator = owner.componentPrimitiveId
       ? components.find(component => observedComponentId(component?.primitiveId).id === owner.componentPrimitiveId)?.designator
@@ -2193,6 +2202,7 @@ function exportCapturedPadNetCsv() {
       csvFact(pad.primitiveId), owner.componentPrimitiveId || 'UNKNOWN:component_owner_unresolved',
       csvFact(pad.parentComponentPrimitiveId), designator ? csvFact(designator) : 'UNKNOWN:component_designator_unavailable',
       csvFact(pad.number), csvFact(pad.net), csvFact(pad.layer), csvFact(pad.x), csvFact(pad.y), csvFact(pad.rotation),
+      csvJsonFact(pad.shape), csvJsonFact(pad.hole),
     ];
   });
   const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;

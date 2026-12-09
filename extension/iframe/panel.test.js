@@ -623,6 +623,11 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.deepEqual([...csvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf], 'CSV includes a UTF-8 BOM for spreadsheet apps.');
     const downloadedPadNetCsv = new TextDecoder().decode(csvBytes);
     assert.match(downloadedPadNetCsv, /^schema_id,row_type,/);
+    assert.deepEqual(downloadedPadNetCsv.split('\r\n')[0].split(',').slice(-2), ['shape_json', 'hole_json']);
+    assert.ok(downloadedPadNetCsv.includes(',"{""shape"":""圆, <script>alert(1)</script>"",""width"":1.25}",null'),
+      'CSV preserves the raw Pad shape JSON and a null hole value.');
+    assert.ok(downloadedPadNetCsv.includes(',UNKNOWN:api_missing:getState_Pad,UNKNOWN:api_missing:getState_Hole\r\n'),
+      'Missing shape and hole getters remain explicit unknown values.');
     assert.match(downloadedPadNetCsv, /"1,""A"/);
     assert.match(downloadedPadNetCsv, /,GND,/,
       'Export retains the captured GND pad even when the UI filter hides its Net.');
