@@ -245,6 +245,9 @@ jobs:
           repository: easyeda/easyeda-api-sdk
           ref: 53b8e442452a064418e84ed0abf91f789e3160e2
           path: local/easyeda-api-sdk
+          # The pinned SDK manifest hashes source bytes; Windows CRLF conversion
+          # would change those bytes and fail the framework verification.
+          autocrlf: false
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
