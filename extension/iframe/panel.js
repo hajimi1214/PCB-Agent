@@ -74,7 +74,11 @@ function formatPin(pin) {
   const number = textFact(pin.number, value => value);
   const pinName = textFact(pin.name, value => value);
   const nc = pin.noConnect?.status === 'observed' ? (pin.noConnect.value ? ' · NC' : '') : ' · NC 未知';
-  return `${number}${pinName !== '未知' ? ` ${pinName}` : ''}${nc}`;
+  const net = pin.net?.status === 'observed'
+    ? typeof pin.net.value === 'string' && pin.net.value.length > 0
+      ? ` · Net ${pin.net.value}` : pin.net.value === null ? ' · 未连接（网表）' : ' · Net 未知（网表值无效）'
+    : ` · Net 未知${pin.net?.reason ? `（${pin.net.reason}）` : ''}`;
+  return `${number}${pinName !== '未知' ? ` ${pinName}` : ''}${nc}${net}`;
 }
 
 function formatPad(pad) {

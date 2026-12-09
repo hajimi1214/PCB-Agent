@@ -89,7 +89,7 @@ function componentRow(component) {
   };
 }
 
-async function captureSchematic(api, pageUuid, schematicUuid) {
+async function captureSchematic(api, projectUuid, pageUuid, schematicUuid) {
   const unavailable = reason => ({
     components: unknown(reason),
     logicalPins: unknown(reason),
@@ -154,6 +154,109 @@ async function captureSchematic(api, pageUuid, schematicUuid) {
         } else noConnectInventoryComplete = false;
         pins.push(row);
       }
+    }
+
+    let pinNetFailure = !hasApi(api, 'sch_ManufactureData', 'getNetlistFile')
+      ? 'api_missing:sch_ManufactureData.getNetlistFile' : 'schematic_pin_netlist_unavailable';
+    if (hasApi(api, 'sch_ManufactureData', 'getNetlistFile')) {
+      try {
+        const file = await api.sch_ManufactureData.getNetlistFile(undefined, 'JLCEDA');
+        if (!file || !Number.isInteger(file.size) || file.size <= 0 || file.size > 8 * 1024 * 1024 ||
+          typeof file.arrayBuffer !== 'function') throw new Error('schematic_pin_netlist_file_invalid');
+        const bytes = await file.arrayBuffer();
+        if (!(bytes instanceof ArrayBuffer) || bytes.byteLength !== file.size) {
+          throw new Error('schematic_pin_netlist_size_mismatch');
+        }
+        const netlist = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        if (!netlist || typeof netlist !== 'object' || Array.isArray(netlist) ||
+          typeof netlist.projectId !== 'string' || !netlist.components || typeof netlist.components !== 'object' ||
+          Array.isArray(netlist.components)) throw new Error('schematic_pin_netlist_invalid');
+        if (netlist.projectId !== projectUuid) {
+          throw new Error('schematic_pin_netlist_project_mismatch');
+        }
+
+        const netlistComponents = new Map();
+        for (const entry of Object.values(netlist.components)) {
+          if (!entry || typeof entry !== 'object' || !entry.props || typeof entry.props !== 'object') {
+            throw new Error('schematic_pin_netlist_component_invalid');
+          }
+          const uniqueId = entry?.props?.['Unique ID'];
+          if (typeof uniqueId !== 'string' || !uniqueId) {
+            throw new Error('schematic_pin_netlist_component_identity_missing');
+          }
+          const matches = netlistComponents.get(uniqueId) || [];
+          matches.push(entry.pinInfoMap && typeof entry.pinInfoMap === 'object' && !Array.isArray(entry.pinInfoMap)
+            ? entry.pinInfoMap : null);
+          netlistComponents.set(uniqueId, matches);
+        }
+
+        const nativeComponents = new Map();
+        const nativeUniqueIdCounts = new Map();
+        for (const component of components) {
+          const id = component.primitiveId;
+          const uniqueId = component.uniqueId;
+          if (id.status !== 'observed' || typeof id.value !== 'string' || !id.value ||
+            uniqueId.status !== 'observed' || typeof uniqueId.value !== 'string' || !uniqueId.value) continue;
+          const matches = nativeComponents.get(id.value) || [];
+          matches.push(uniqueId.value);
+          nativeComponents.set(id.value, matches);
+          nativeUniqueIdCounts.set(uniqueId.value, (nativeUniqueIdCounts.get(uniqueId.value) || 0) + 1);
+        }
+
+        const pinNumberCounts = new Map();
+        for (const pin of pins) {
+          if (pin.componentPrimitiveId.status !== 'observed' || pin.number.status !== 'observed' ||
+            typeof pin.number.value !== 'string' || !pin.number.value) continue;
+          const key = `${pin.componentPrimitiveId.value}\0${pin.number.value}`;
+          pinNumberCounts.set(key, (pinNumberCounts.get(key) || 0) + 1);
+        }
+
+        for (const pin of pins) {
+          const componentId = pin.componentPrimitiveId.status === 'observed' ? pin.componentPrimitiveId.value : null;
+          const pinNumber = pin.number.status === 'observed' && typeof pin.number.value === 'string'
+            ? pin.number.value : null;
+          if (!componentId || !pinNumber || !pinNumberCounts.has(`${componentId}\0${pinNumber}`)) continue;
+          if (pinNumberCounts.get(`${componentId}\0${pinNumber}`) !== 1) {
+            pin.net = unknown('schematic_pin_number_ambiguous');
+            continue;
+          }
+          const owners = nativeComponents.get(componentId);
+          if (!owners || owners.length !== 1) {
+            pin.net = unknown('schematic_component_identity_ambiguous');
+            continue;
+          }
+          if (nativeUniqueIdCounts.get(owners[0]) !== 1) {
+            pin.net = unknown('schematic_unique_id_ambiguous');
+            continue;
+          }
+          const componentPinMaps = netlistComponents.get(owners[0]);
+          if (!componentPinMaps || componentPinMaps.length !== 1) {
+            pin.net = unknown('netlist_component_identity_missing_or_ambiguous');
+            continue;
+          }
+          if (!componentPinMaps[0]) {
+            pin.net = unknown('netlist_pin_map_invalid');
+            continue;
+          }
+          const matchingPins = Object.entries(componentPinMaps[0])
+            .filter(([pinKey, row]) => (typeof row?.number === 'string' && row.number ? row.number : pinKey) === pinNumber);
+          if (matchingPins.length !== 1) {
+            pin.net = unknown(matchingPins.length ? 'netlist_pin_number_ambiguous' : 'netlist_pin_number_missing');
+            continue;
+          }
+          const net = matchingPins[0][1]?.net;
+          if (net === null || (typeof net === 'string' && net.length === 0)) pin.net = observed(null);
+          else if (typeof net === 'string') pin.net = observed(net);
+          else pin.net = unknown('netlist_pin_net_invalid_or_missing');
+        }
+        pinNetFailure = null;
+      } catch (error) {
+        pinNetFailure = error instanceof Error && error.message.startsWith('schematic_pin_netlist_')
+          ? error.message : 'schematic_pin_netlist_invalid';
+      }
+    }
+    if (pinNetFailure) {
+      for (const pin of pins) pin.net = unknown(pinNetFailure);
     }
 
     let nets = unknown(!hasApi(api, 'sch_Net', 'getCurrentProjectAllNets')
@@ -649,7 +752,7 @@ export async function captureCurrentScope(api) {
 
     let facts;
     if (current.documentType === 3) facts = await capturePcb(api);
-    else if (current.documentType === 1) facts = await captureSchematic(api, current.uuid,
+    else if (current.documentType === 1) facts = await captureSchematic(api, projectInfo.uuid, current.uuid,
       association.board?.schematicUuid.value);
     else {
       const none = unknown('current_document_type_not_supported_for_component_capture');

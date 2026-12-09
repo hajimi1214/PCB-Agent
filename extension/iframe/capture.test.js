@@ -83,7 +83,7 @@ function pcbApi(globalRotation) {
   };
 }
 
-function schematicApi(netsApi = null) {
+function schematicApi(netsApi = null, netlistApi = null, pinNumbers = ['1']) {
   const api = {
     dmt_Project: { getCurrentProjectInfo: async () => ({ uuid: 'project', name: 'test', friendlyName: 'Test' }) },
     dmt_SelectControl: { getCurrentDocumentInfo: async () => ({ uuid: 'page-1', documentType: 1, parentProjectUuid: 'project' }) },
@@ -94,17 +94,38 @@ function schematicApi(netsApi = null) {
       return [{
         getState_PrimitiveId: () => 'schematic-component-1',
         getState_Designator: () => 'U1',
-        getAllPins: async () => [{
-          getState_PrimitiveId: () => 'pin-1',
-          getState_PinNumber: () => '1',
-          getState_PinName: () => 'VCC',
+        getState_UniqueId: () => 'unique-component-1',
+        getAllPins: async () => pinNumbers.map((number, index) => ({
+          getState_PrimitiveId: () => `pin-${index + 1}`,
+          getState_PinNumber: () => number,
+          getState_PinName: () => number === '1' ? 'VCC' : 'GND',
           getState_NoConnected: () => false,
-        }],
+        })),
       }];
     } },
   };
   if (netsApi) api.sch_Net = netsApi;
+  if (netlistApi) api.sch_ManufactureData = netlistApi;
   return api;
+}
+
+function nativeNetlistApi(netlist, { size, byteLength } = {}) {
+  const bytes = new TextEncoder().encode(typeof netlist === 'string' ? netlist : JSON.stringify(netlist));
+  const actualBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  return {
+    getNetlistFile: async (...args) => {
+      assert.deepEqual(args, [undefined, 'JLCEDA']);
+      return {
+        size: size ?? bytes.byteLength,
+        arrayBuffer: async () => byteLength === undefined || byteLength === actualBuffer.byteLength
+          ? actualBuffer : actualBuffer.slice(0, byteLength),
+      };
+    },
+  };
+}
+
+function schematicNetlist(components, projectId = 'project') {
+  return { projectId, components };
 }
 
 test('capture schematic net rows only from wires on the current page without assigning nets to pins', async () => {
@@ -128,7 +149,7 @@ test('capture schematic net rows only from wires on the current page without ass
     ['VCC', 1], ['GND', 2],
   ]);
   assert.deepEqual(snapshot.details.pins[0].net, {
-    status: 'unknown', value: null, reason: 'schematic_pin_net_not_exposed_by_current_api',
+    status: 'unknown', value: null, reason: 'api_missing:sch_ManufactureData.getNetlistFile',
   });
 });
 
@@ -146,6 +167,65 @@ test('schematic net inventory stays unknown when the API is unavailable or malfo
     status: 'unknown', value: null, reason: 'schematic_net_inventory_read_failed',
   });
   assert.deepEqual(malformed.details.nets, []);
+});
+
+test('capture schematic Pin-to-Net facts only from an exact native identity and pin match', async () => {
+  const api = schematicApi(null, nativeNetlistApi(schematicNetlist({ component: {
+    props: { 'Unique ID': 'unique-component-1' },
+    pinInfoMap: {
+      1: { number: '1', net: 'VCC' },
+      2: { number: '2', net: '' },
+    },
+  } })), ['1', '2']);
+  const snapshot = await captureCurrentScope(api);
+
+  assert.deepEqual(snapshot.details.pins.map(pin => pin.net), [
+    { status: 'observed', value: 'VCC', reason: null },
+    { status: 'observed', value: null, reason: null },
+  ]);
+});
+
+test('schematic Pin-to-Net facts remain unknown on identity, pin, API, and file failures', async () => {
+  const make = netlist => schematicApi(null, nativeNetlistApi(netlist));
+  const cases = [
+    [make(schematicNetlist({ component: {
+      props: { 'Unique ID': 'unique-component-1' }, pinInfoMap: { 1: { number: '1', net: 'VCC' } },
+    }, other: {
+      props: { 'Unique ID': 'unique-component-1' }, pinInfoMap: { 1: { number: '1', net: 'GND' } },
+    } })), 'netlist_component_identity_missing_or_ambiguous'],
+    [make(schematicNetlist({ component: {
+      props: { 'Unique ID': 'unique-component-1' }, pinInfoMap: {
+        a: { number: '1', net: 'VCC' }, b: { number: '1', net: 'GND' },
+      },
+    } })), 'netlist_pin_number_ambiguous'],
+    [schematicApi(null, nativeNetlistApi(schematicNetlist({ component: {
+      props: { 'Unique ID': 'unique-component-1' }, pinInfoMap: { 1: { number: '1', net: 'VCC' } },
+    } })), ['1', '1']), 'schematic_pin_number_ambiguous'],
+    [make(schematicNetlist({ component: {
+      props: { 'Unique ID': 'different-component' }, pinInfoMap: { 1: { number: '1', net: 'VCC' } },
+    } })), 'netlist_component_identity_missing_or_ambiguous'],
+    [make(schematicNetlist({ component: {
+      props: { 'Unique ID': 'unique-component-1' }, pinInfoMap: { 2: { number: '2', net: 'GND' } },
+    } })), 'netlist_pin_number_missing'],
+    [make(schematicNetlist({ component: {
+      props: { 'Unique ID': 'unique-component-1' }, pinInfoMap: null,
+    } })), 'netlist_pin_map_invalid'],
+    [schematicApi(), 'api_missing:sch_ManufactureData.getNetlistFile'],
+    [schematicApi(null, { getNetlistFile: async () => { throw new Error('offline'); } }), 'schematic_pin_netlist_invalid'],
+    [schematicApi(null, nativeNetlistApi(schematicNetlist({}, 'different-project'))), 'schematic_pin_netlist_project_mismatch'],
+    [schematicApi(null, nativeNetlistApi('{not json')), 'schematic_pin_netlist_invalid'],
+    [schematicApi(null, { getNetlistFile: async () => ({ size: 8 * 1024 * 1024 + 1, arrayBuffer: async () => new ArrayBuffer(0) }) }), 'schematic_pin_netlist_file_invalid'],
+    [schematicApi(null, nativeNetlistApi(schematicNetlist({ component: {
+      props: { 'Unique ID': 'unique-component-1' }, pinInfoMap: { 1: { number: '1', net: 'VCC' } },
+    } }), { byteLength: 1 })), 'schematic_pin_netlist_size_mismatch'],
+  ];
+
+  for (const [api, reason] of cases) {
+    const snapshot = await captureCurrentScope(api);
+    assert.equal(snapshot.status, 'observed');
+    assert.equal(snapshot.details.pins[0].net.status, 'unknown', reason);
+    assert.equal(snapshot.details.pins[0].net.reason, reason);
+  }
 });
 
 test('reconcile native pad angle rounding without accepting a changed angle', async () => {

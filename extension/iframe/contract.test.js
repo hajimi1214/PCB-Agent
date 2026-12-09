@@ -40,7 +40,7 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
   };
   const pin = {
     componentPrimitiveId: observed('component-1'), primitiveId: observed('pin-1'), number: observed('1'),
-    name: observed('VCC'), noConnect: observed(false),
+    name: observed('VCC'), noConnect: observed(false), net: isSchematic ? observed('VCC') : unknown('pin_net_not_read'),
   };
   const pad = {
     primitiveId: observed('pad-1'), parentComponentPrimitiveId: observed('component-1'),
@@ -52,7 +52,7 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     components: observed({ count: 1, scope: 'current_schematic_page' }),
     logicalPins: observed({ count: 1, scope: 'current_schematic_page' }),
     physicalPads: unknown('not_applicable_without_pcb_document'),
-    nets: unknown('schematic_netlist_not_read'), explicitNoConnects: observed({ count: 0, scope: 'current_schematic_page' }),
+    nets: observed({ count: 1, scope: 'current_schematic_page' }), explicitNoConnects: observed({ count: 0, scope: 'current_schematic_page' }),
     copperLayers: unknown('not_applicable_without_pcb_document'),
     trackPrimitives: unknown('not_applicable_without_pcb_document'),
     vias: unknown('not_applicable_without_pcb_document'),
@@ -84,7 +84,9 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     statistics,
     details: {
       components: [component], pins: isSchematic ? [pin] : [],
-      pads: isSchematic ? [] : [pad], nets: isSchematic ? [] : [{ name: observed('GND'), length: unknown('length_not_read') }],
+      pads: isSchematic ? [] : [pad], nets: isSchematic
+        ? [{ name: observed('WIRE_ONLY'), wireCount: observed(2) }]
+        : [{ name: observed('GND'), length: unknown('length_not_read') }],
       layers: isSchematic ? [] : [
         { id: observed(1), name: observed('Top'), type: observed('SIGNAL'), layerStatus: observed(1) },
         { id: observed(3), name: observed('Inner1'), type: observed('PLANE'), layerStatus: observed(2) },
@@ -274,7 +276,20 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.equal(board.components[0].pads[0].shape.kind.status, 'unknown');
       assert.equal(board.components[0].pads[0].local_position.status, 'unknown');
     } else {
-      assert.equal(ir.project.schematics[0].pages[0].components[0].pins[0].net_id.status, 'unknown');
+      const schematicPin = ir.project.schematics[0].pages[0].components[0].pins[0];
+      assert.deepEqual(schematicPin.net_id, {
+        status: 'observed', value: { net_id: 'net:VCC' },
+        evidence_refs: [{
+          artifact_sha256: target.documents[0].capture_sha256,
+          adapter_id: 'lceda', editor_version: 'unknown',
+          capture_id: `api-capture-${target.documents[0].capture_sha256.slice(0, 24)}`,
+          native_document: { adapter_id: 'lceda', document_type: 'schematic_page', native_id: 'schematic-page-1' },
+          field_path: '/details/pins/0/net', native_object_id: null,
+        }], limitation_codes: [],
+      });
+      assert.deepEqual(board.nets.map(net => net.net_id), ['net:WIRE_ONLY', 'net:VCC']);
+      assert.equal(board.coverage.nets.status, 'partial');
+      assert.ok(board.nets.every(net => net.members.length === 0 && net.member_coverage.status === 'partial'));
       assert.equal(ir.project.schematics[0].pages[0].components[0].pins[0].explicit_no_connect.status, 'observed');
     }
 
@@ -302,6 +317,22 @@ test('constraint coverage remains partial when region identities do not match th
   const validation = runPythonIrValidator(ir);
   assert.ifError(validation.error);
   assert.equal(validation.status, 0, validation.stderr);
+});
+
+test('unobserved schematic pin nets stay unknown and mark net coverage partial', async () => {
+  const snapshot = captureSnapshot('schematic');
+  snapshot.details.pins[0].net = unknown('schematic_pin_net_match_incomplete');
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const board = ir.project.boards[0];
+  const pin = ir.project.schematics[0].pages[0].components[0].pins[0];
+
+  assert.equal(pin.net_id.status, 'unknown');
+  assert.equal(board.coverage.nets.status, 'partial');
+  assert.equal(board.coverage.nets.omitted_reason, 'schematic_pin_net_mapping_or_board_membership_incomplete');
+  const validation = runPythonIrValidator(ir);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout), []);
 });
 
 test('missing schematic pin rows cannot produce complete pin coverage', async () => {

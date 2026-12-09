@@ -399,9 +399,12 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
       primitiveLock: unknown,
     }))]);
     const pins = [
-      { componentPrimitiveId: unknown, number: observed('1'), name: observed('VCC'), noConnect: unknown },
-      { componentPrimitiveId: observed('component-1'), number: observed('2'), name: observed('GND'), noConnect: observed(false) },
-      { componentPrimitiveId: observed('duplicate-id'), number: observed('3'), name: observed('DUP'), noConnect: observed(false) },
+      { componentPrimitiveId: unknown, number: observed('1'), name: observed('VCC'), noConnect: unknown,
+        net: { status: 'unknown', value: null, reason: 'pin_net_unavailable' } },
+      { componentPrimitiveId: observed('component-1'), number: observed('2'), name: observed('GND'), noConnect: observed(false),
+        net: observed('VCC <script>alert(1)</script>') },
+      { componentPrimitiveId: observed('duplicate-id'), number: observed('3'), name: observed('DUP'), noConnect: observed(false),
+        net: observed(null) },
     ];
     const pad = (primitiveId, componentId, parentId) => ({
       primitiveId: observed(primitiveId),
@@ -435,7 +438,7 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
     assert.ok(unknownComponents.every(row => row.children.every(child =>
       !(child.className === 'object-list' && child.textContent.startsWith('物理 Pad：')))));
     assert.ok(inventoryRows.some(row => row.className === 'object-list'
-      && row.textContent === '未关联或归属未知 Pin：1 VCC · NC 未知；3 DUP'));
+      && row.textContent === '未关联或归属未知 Pin：1 VCC · NC 未知 · Net 未知（pin_net_unavailable）；3 DUP · 未连接（网表）'));
     const unassociatedPads = inventoryRows.find(row => row.className === 'object-list'
       && row.textContent.startsWith('未关联或归属未知物理 Pad：'));
     assert.ok(unassociatedPads);
@@ -447,7 +450,7 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
     const knownComponent = inventoryRows.find(row => row.className === 'component-row'
       && row.children[1]?.textContent === 'component-1');
     assert.ok(knownComponent?.children.some(child => child.className === 'object-list'
-      && child.textContent === '逻辑 Pin：2 GND'));
+      && child.textContent === '逻辑 Pin：2 GND · Net VCC <script>alert(1)</script>'));
     assert.ok(knownComponent?.children.some(child => child.className === 'object-list'
       && child.textContent === '物理 Pad：Pad pad-known-owner / pad-known-owner / Net 未知 / Layer 未知'));
     const duplicateComponents = inventoryRows.filter(row => row.className === 'component-row'

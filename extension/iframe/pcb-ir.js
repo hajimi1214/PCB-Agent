@@ -87,6 +87,15 @@ function capturedFact(fact, evidence) {
     : factUnknown(fact?.reason || 'native_value_not_observed');
 }
 
+function capturedNetReference(fact, evidence) {
+  if (fact?.status !== 'observed') return factUnknown(fact?.reason || 'native_net_not_observed');
+  if (fact.value === null) return factObserved({ net_id: null }, evidence);
+  if (typeof fact.value === 'string' && fact.value.length > 0) {
+    return factObserved({ net_id: `net:${fact.value}` }, evidence);
+  }
+  return factUnknown('native_net_value_invalid');
+}
+
 /**
  * Convert the explicitly observed capture subset to PCB-IR V1.
  *
@@ -149,6 +158,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
 
   const schematicPageComponents = [];
   const schematicNoConnects = [];
+  const schematicPinNetNames = new Map();
+  let schematicPinNetFactsComplete = true;
   const componentIdsSeen = new Set();
   const schematicComponentIds = new Set();
   let componentInventoryConsistent = snapshot.statistics.components?.status === 'observed' &&
@@ -198,11 +209,17 @@ export async function buildCapturePcbIrV1(snapshot, target) {
           : factUnknown(pin.number?.reason || 'pin_number_type_or_value_unavailable');
         const pinName = observedString(pin.name, evidence(documentType, documentInfo.uuid, apiFieldPath('pins', pinIndex, 'name')));
         const nc = observedBoolean(pin.noConnect, evidence(documentType, documentInfo.uuid, apiFieldPath('pins', pinIndex, 'noConnect')));
+        const pinNetEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('pins', pinIndex, 'net'));
+        const pinNet = capturedNetReference(pin.net, pinNetEvidence);
+        if (pinNet.status !== 'observed') schematicPinNetFactsComplete = false;
+        if (pinNet.status === 'observed' && typeof pin.net.value === 'string' && !schematicPinNetNames.has(pin.net.value)) {
+          schematicPinNetNames.set(pin.net.value, pinNetEvidence);
+        }
         const row = {
           pin_id: pinId,
           logical_number: logicalNumber,
           name: pinName,
-          net_id: factUnknown('schematic_pin_net_not_available_from_current_capture'),
+          net_id: pinNet,
           explicit_no_connect: nc,
           evidence_refs: [pinEvidence],
         };
@@ -372,6 +389,28 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       });
     }
   }
+  if (isSchematic) {
+    const schematicNetNames = new Map();
+    for (const [index, row] of netRows(snapshot).entries()) {
+      const name = row.name?.status === 'observed' && typeof row.name.value === 'string' ? row.name.value : '';
+      if (name && !schematicNetNames.has(name)) {
+        schematicNetNames.set(name, evidence(documentType, documentInfo.uuid, apiFieldPath('nets', index, 'name')));
+      }
+    }
+    for (const [name, pinEvidence] of schematicPinNetNames) {
+      if (!schematicNetNames.has(name)) schematicNetNames.set(name, pinEvidence);
+    }
+    for (const [name, netEvidence] of schematicNetNames) {
+      nets.push({
+        net_id: `net:${name}`,
+        identity: nativeIdentity('schematic_net_name', name),
+        name: factObserved(name, netEvidence),
+        members: [],
+        member_coverage: partialCoverage(null, 0, 'board_pin_pad_membership_not_read'),
+        evidence_refs: [netEvidence],
+      });
+    }
+  }
 
   const noConnectCoverage = isSchematic
     ? partialCoverage(snapshot.statistics.explicitNoConnects?.status === 'observed'
@@ -389,7 +428,11 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     ? (nets.length === snapshot.statistics.nets.value.count
       ? exactCoverage(nets.length)
       : partialCoverage(snapshot.statistics.nets.value.count, nets.length, 'net_names_missing_or_duplicated'))
-    : unknownCoverage('pcb_net_inventory_not_read_without_switching_focus');
+    : isSchematic
+      ? partialCoverage(null, nets.length, schematicPinNetFactsComplete && pinInventoryConsistent
+        ? 'only_current_schematic_page_net_names_read; board_net_membership_incomplete'
+        : 'schematic_pin_net_mapping_or_board_membership_incomplete')
+      : unknownCoverage('pcb_net_inventory_not_read_without_switching_focus');
   const boardPadCoverage = isPcb
     ? partialCoverage(padRows(snapshot).length, mappedPadIds.size,
       'standalone_or_unknown_owner_pads_cannot_be_attached_to_a_component_record')
