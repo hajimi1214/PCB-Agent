@@ -354,7 +354,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
       : `PCB API Length：${textFact(row?.length, value => String(value))}`;
     article.append(detail);
     if (documentType === 3) {
-      const padDetail = document.createElement('p');
+      const padDetail = document.createElement('div');
       padDetail.className = 'object-list';
       const netName = row?.name?.status === 'observed' && typeof row.name.value === 'string'
         ? row.name.value : null;
@@ -365,9 +365,42 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
       } else {
         const matchingPads = currentNetPads.filter(pad => pad?.net?.status === 'observed' &&
           typeof pad.net.value === 'string' && pad.net.value === netName);
-        padDetail.textContent = matchingPads.length
-          ? `已捕获物理 Pad（不保证完整）：${matchingPads.map(pad => formatNetPad(pad, currentNetComponents)).join('；')}`
-          : '未捕获到该网络的已观测物理 Pad；这不表示网络没有焊盘。';
+        if (matchingPads.length) {
+          const padTitle = document.createElement('strong');
+          padTitle.textContent = '已捕获物理 Pad（不保证完整）：';
+          padDetail.append(padTitle);
+          const padRows = document.createElement('ul');
+          padRows.className = 'pad-net-rows';
+          for (const pad of matchingPads) {
+            const padRow = document.createElement('li');
+            padRow.className = 'pad-net-row';
+            const owner = netPadOwner(pad, currentNetComponents);
+            const label = document.createElement('span');
+            const padNumber = textFact(pad?.number, value => String(value));
+            const padId = textFact(pad?.primitiveId, value => String(value));
+            label.textContent = `${owner.label} · Pad ${padNumber}（ID ${padId}）`;
+            padRow.append(label);
+            if (owner.componentPrimitiveId) {
+              const locate = document.createElement('button');
+              locate.type = 'button';
+              locate.className = 'secondary pad-net-focus';
+              locate.textContent = '定位器件中心';
+              locate.addEventListener('click', () => {
+                if (pcbPreview.selectComponentByPrimitiveId(owner.componentPrimitiveId)) {
+                  byId('pcb-preview-status').textContent = '已从 Net/Pad 清单选择该器件中心；此示意不表示 Pad 坐标。';
+                  byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+                } else {
+                  byId('pcb-preview-status').textContent = '该器件没有可观测位置示意，无法定位。';
+                }
+              });
+              padRow.append(locate);
+            }
+            padRows.append(padRow);
+          }
+          padDetail.append(padRows);
+        } else {
+          padDetail.textContent = '未捕获到该网络的已观测物理 Pad；这不表示网络没有焊盘。';
+        }
       }
       article.append(padDetail);
     }
@@ -382,23 +415,22 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   }
 }
 
-function formatNetPad(pad, components) {
-  const padNumber = textFact(pad?.number, value => String(value));
-  const padId = textFact(pad?.primitiveId, value => String(value));
+function netPadOwner(pad, components) {
   const ownerIds = [pad?.componentPrimitiveId, pad?.parentComponentPrimitiveId]
     .map(observedComponentId);
   const validIds = ownerIds.filter(identity => identity.id).map(identity => identity.id);
   const uniqueOwnerIds = new Set(validIds);
-  let owner = '器件归属未知';
-  if (uniqueOwnerIds.size === 1 && !ownerIds.some(identity => identity.invalid)) {
-    const [ownerId] = uniqueOwnerIds;
-    const matches = components.filter(component => observedComponentId(component?.primitiveId).id === ownerId);
-    if (matches.length === 1) {
-      const designator = textFact(matches[0].designator, value => String(value));
-      owner = designator === '未知' ? '位号未知' : designator;
-    }
+  if (uniqueOwnerIds.size !== 1 || ownerIds.some(identity => identity.invalid)) {
+    return { label: '器件归属未知', componentPrimitiveId: null };
   }
-  return `${owner} · Pad ${padNumber}（ID ${padId}）`;
+  const [ownerId] = uniqueOwnerIds;
+  const matches = components.filter(component => observedComponentId(component?.primitiveId).id === ownerId);
+  if (matches.length !== 1) return { label: '器件归属未知', componentPrimitiveId: null };
+  const designator = textFact(matches[0].designator, value => String(value));
+  return {
+    label: designator === '未知' ? '器件位号未知' : designator,
+    componentPrimitiveId: ownerId,
+  };
 }
 
 const copperPrimitiveLabels = Object.freeze({

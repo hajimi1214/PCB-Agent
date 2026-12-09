@@ -115,7 +115,7 @@
         </div>
         <div class="net-browser component-row">
           <h3>Net 清单</h3>
-          <p id="net-browser-note" class="message">显示当前 PCB 或当前原理图页实际返回的网络；PCB 范围按已观测 Pad Net 原值列物理 Pad，不推断逻辑 Pin→Pad。</p>
+          <p id="net-browser-note" class="message">显示当前 PCB 或当前原理图页实际返回的网络；PCB 范围按已观测 Pad Net 原值列物理 Pad。已知归属可定位到器件中心示意，不表示 Pad 坐标、逻辑 Pin→Pad 或电气连通。</p>
           <div class="preview-search">
             <label for="net-filter">筛选 Net 名称</label>
             <input id="net-filter" type="search" autocomplete="off" spellcheck="false" placeholder="输入完整或部分网络名">
@@ -153,7 +153,7 @@
         </div>
       </section>
 
-      <section class="card preview-card" aria-labelledby="preview-heading">
+      <section id="preview-card" class="card preview-card" aria-labelledby="preview-heading">
         <div class="eyebrow">READ-ONLY PCB POSITION PREVIEW</div>
         <h2 id="preview-heading">PCB 位置与朝向示意</h2>
         <p id="pcb-preview-status" class="message" role="status">尚未读取 PCB。</p>
@@ -167,7 +167,7 @@
         <div id="pcb-preview-details" class="preview-details" aria-live="polite">
           <p class="empty">选择器件后显示已观测字段。</p>
         </div>
-        <p class="preview-note">示意只绘制已观测的器件中心和旋转方向；不代表板框、封装、Pad、走线、层信息或准确比例。坐标和角度使用 API 原值。</p>
+        <p class="preview-note">示意只绘制已观测的器件中心和旋转方向；Net→Pad 定位也只选中器件中心，不代表 Pad 坐标、板框、封装、走线、层信息或准确比例。坐标和角度使用 API 原值。</p>
       </section>
 
       <section class="card kernel-card" aria-labelledby="kernel-heading">

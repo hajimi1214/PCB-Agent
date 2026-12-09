@@ -63,6 +63,10 @@ footer { margin: 14px 2px 0; color: #7a8790; font-size: 11px; line-height: 1.5; 
 .component-row { border-top: 1px solid #edf1f4; padding: 12px 0; }
 .component-row h3 { display: inline; margin: 0 10px 0 0; font-size: 13px; }
 .component-row > small { color: #75818a; }
+.pad-net-rows { display: grid; gap: 6px; padding-left: 18px; }
+.pad-net-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pad-net-row span { min-width: 0; overflow-wrap: anywhere; }
+.pad-net-focus { flex: none; padding: 5px 8px; font-size: 11px; }
 .inventory-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
 .inventory-cell { display: grid; gap: 3px; min-width: 0; color: #2f3d47; font-size: 12px; overflow-wrap: anywhere; }
 .inventory-label { color: #818d95; font-size: 10px; }

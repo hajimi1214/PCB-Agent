@@ -125,6 +125,20 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
     renderDetails();
   }
 
+  function selectComponentByPrimitiveId(primitiveId) {
+    const matches = model.components.flatMap((component, index) =>
+      component.row?.primitiveId?.status === 'observed' && component.row.primitiveId.value === primitiveId
+        ? [index] : []);
+    if (matches.length !== 1) return false;
+    selectedIndex = matches[0];
+    filterValue = '';
+    if (searchInput) searchInput.value = '';
+    updateMarkerState();
+    renderDetails();
+    markers[selectedIndex]?.focus?.();
+    return true;
+  }
+
   function updateMarkerState() {
     const matchingCount = model.components.filter(filterMatches).length;
     markers.forEach((marker, markerIndex) => {
@@ -269,5 +283,5 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
 
   searchInput?.addEventListener('input', updateSearch);
 
-  return { render, clear };
+  return { render, clear, selectComponentByPrimitiveId };
 }

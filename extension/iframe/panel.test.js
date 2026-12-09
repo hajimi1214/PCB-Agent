@@ -51,6 +51,10 @@ function factValue(grid, label) {
   return grid.children[index + 1];
 }
 
+function deepText(element) {
+  return [element?.textContent || '', ...(element?.children || []).map(deepText)].join(' ');
+}
+
 let importedPanel;
 let panelNodes;
 
@@ -332,6 +336,13 @@ test('panel exposes read-only capture and disables native writes without host at
   const previousEda = globalThis.eda;
   let writeCount = 0;
   let focusedDocumentType = 3;
+  const nativePad = {
+    getState_PrimitiveId: () => 'pad-u1-gnd',
+    getState_ParentComponentPrimitiveId: () => 'component-1',
+    getState_PadNumber: () => '1',
+    getState_Net: () => 'GND',
+    getState_Layer: () => 1,
+  };
   const component = {
     getState_PrimitiveId: () => 'component-1',
     getState_Designator: () => 'U1',
@@ -344,7 +355,7 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_Layer: () => 1,
     getState_ComponentType: () => 'IC',
     getState_PrimitiveLock: () => true,
-    async getAllPins() { return []; },
+    async getAllPins() { return [nativePad]; },
   };
   const api = {
     dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
@@ -360,7 +371,7 @@ test('panel exposes read-only capture and disables native writes without host at
       async getAll() { return [component]; },
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
     },
-    pcb_PrimitivePad: { async getAll() { return []; } },
+    pcb_PrimitivePad: { async getAll() { return [nativePad]; } },
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
     pcb_Layer: { async getAllLayers() { return [
       { id: 1, name: 'Top', type: 'SIGNAL', layerStatus: 1 },
@@ -401,6 +412,24 @@ test('panel exposes read-only capture and disables native writes without host at
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     assert.equal(nodes.get('pcb-preview').children.length, 1);
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
+    const gndRow = nodes.get('net-inventory').children.find(row => row.children[0]?.textContent === 'GND');
+    assert.ok(gndRow, 'The captured GND Net row should be rendered.');
+    const gndPads = gndRow.children.find(child => child.className === 'object-list'
+      && child.children.some(grandchild => grandchild.className === 'pad-net-rows'));
+    assert.ok(gndPads, 'The GND row should list its observed physical Pad.');
+    const gndPadRow = gndPads.children.find(child => child.className === 'pad-net-rows').children[0];
+    const locateU1 = gndPadRow.children.find(child => child.textContent === '定位器件中心');
+    assert.ok(locateU1, 'A uniquely owned Pad should provide device-centre navigation.');
+    const previewSearch = nodes.get('pcb-preview-search');
+    previewSearch.value = 'missing';
+    previewSearch.listeners.get('input')();
+    assert.match(nodes.get('pcb-preview-status').textContent, /未找到匹配位号/);
+    await locateU1.click();
+    assert.equal(previewSearch.value, '', 'Pad navigation clears the preview search.');
+    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
+    assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
+    assert.match(nodes.get('pcb-preview-status').textContent, /选择该器件中心；此示意不表示 Pad 坐标/);
+    assert.match(html, /Net→Pad 定位也只选中器件中心/);
     const componentFacts = nodes.get('inventory').children[0].children.find(child => child.className === 'inventory-grid');
     assert.equal(factValue(componentFacts, '镜像（API 原值）').textContent, 'false');
     assert.equal(factValue(componentFacts, '锁定状态').textContent, '已锁定');
@@ -581,13 +610,19 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
     const rows = panelNodes.get('net-inventory').children;
     const dataRow = rows.find(row => row.className === 'component-row' && row.children[0]?.textContent === 'DATA');
     assert.ok(dataRow, 'The DATA network row should be rendered.');
-    const dataText = dataRow.children.map(child => child.textContent).join(' ');
+    const dataText = deepText(dataRow);
     assert.match(dataText, /pad-a/);
     assert.match(dataText, /pad-b/);
     assert.equal((dataText.match(/Pad 1/g) || []).length, 2, 'Duplicate Pad numbers remain separate physical entries.');
     assert.match(dataText, /U1/);
     assert.match(dataText, /器件归属未知/);
     assert.doesNotMatch(dataText, /pad-other-net/, 'A different but prefix-matching net must not leak into DATA.');
+    const padRows = dataRow.children.find(child => child.className === 'object-list'
+      && child.children.some(grandchild => grandchild.className === 'pad-net-rows'))
+      .children.find(child => child.className === 'pad-net-rows').children;
+    assert.ok(padRows[0].children.some(child => child.textContent === '定位器件中心'));
+    assert.ok(!padRows[1].children.some(child => child.textContent === '定位器件中心'),
+      'A Pad with unknown owner must not offer navigation.');
 
     const note = panelNodes.get('net-browser-note').textContent;
     assert.match(note, /已捕获物理 Pad/);

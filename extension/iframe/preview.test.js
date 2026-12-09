@@ -38,8 +38,9 @@ const documentRef = {
 
 function fact(value) { return { status: 'observed', value, reason: null }; }
 function unknown(reason = 'not_observed') { return { status: 'unknown', value: null, reason }; }
-function component(designator, x, y, rotation = 0) {
+function component(designator, x, y, rotation = 0, primitiveId = null) {
   return {
+    primitiveId: primitiveId === null ? unknown('component_identity_unavailable') : fact(primitiveId),
     designator: fact(designator), x: fact(x), y: fact(y), rotation: fact(rotation),
     mirror: fact(false), layer: fact(1),
   };
@@ -128,4 +129,34 @@ test('designator search highlights matches without hiding devices and clears on 
   assert.doesNotMatch(status.textContent, /未找到匹配位号/);
   assert.equal(search.value, '');
   assert.equal(svg.children.length, 0);
+});
+
+test('Pad navigation selects only one observed component identity and clears designator search', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const details = new Element('details');
+  const search = new Element('search');
+  const preview = createPcbPreview({ svg, status, details, search, documentRef });
+
+  preview.render(snapshot(3, 'pcb-1', [
+    component('U1', 1, 2, 0, 'component-1'),
+    component('R2', 8, 9, 90, 'component-2'),
+  ]));
+  search.value = 'r2';
+  search.listeners.get('input')();
+  assert.equal(svg.children[1].getAttribute('class').includes('match'), true);
+  assert.equal(preview.selectComponentByPrimitiveId('component-1'), true);
+  assert.equal(search.value, '');
+  assert.match(details.textContent, /U1/);
+  assert.match(details.textContent, /X 1/);
+  assert.match(status.textContent, /仅显示.*器件中心与旋转方向/);
+  assert.match(svg.children[0].getAttribute('class'), /selected/);
+  assert.doesNotMatch(svg.children[1].getAttribute('class'), /dimmed/);
+
+  preview.render(snapshot(3, 'pcb-2', [
+    component('U1', 1, 2, 0, 'duplicate-id'),
+    component('U2', 8, 9, 0, 'duplicate-id'),
+  ]));
+  assert.equal(preview.selectComponentByPrimitiveId('duplicate-id'), false);
+  assert.equal(preview.selectComponentByPrimitiveId('missing-id'), false);
 });
