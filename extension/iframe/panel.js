@@ -28,6 +28,9 @@ const netFilter = byId('net-filter');
 const stageSchematicPinPadButton = byId('stage-schematic-pin-pad');
 const buildPinPadCandidatesButton = byId('build-pin-pad-candidates');
 const exportPinPadCandidatesCsvButton = byId('export-pin-pad-candidates-csv');
+const pinPadCandidateFilterInput = byId('pin-pad-candidate-filter');
+const pinPadCandidateStatusFilter = byId('pin-pad-candidate-status-filter');
+const pinPadCandidateFilterStatus = byId('pin-pad-candidate-filter-status');
 const kernelOrigin = globalThis.location?.origin;
 byId('kernel-origin').textContent = typeof kernelOrigin === 'string' && kernelOrigin.length > 0
   ? kernelOrigin : '未知';
@@ -1836,6 +1839,9 @@ function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel)
 function resetPinPadCandidateReport(message) {
   currentPinPadCandidateReport = null;
   exportPinPadCandidatesCsvButton.disabled = true;
+  pinPadCandidateFilterInput.disabled = true;
+  pinPadCandidateStatusFilter.disabled = true;
+  pinPadCandidateFilterStatus.textContent = '冲突筛选仅列出已观测冲突；未知不代表无冲突。';
   byId('pin-pad-candidate-status').textContent = message;
   byId('pin-pad-candidate-report').replaceChildren();
 }
@@ -1859,18 +1865,46 @@ function candidateStatusLabel(status) {
   })[status] || `候选状态：${status || 'unknown'}`;
 }
 
+function pinPadCandidateRowMatches(row, query, selectedStatus) {
+  const conflicts = Array.isArray(row?.conflicts) ? row.conflicts : [];
+  const facts = [row?.componentDesignator, row?.pin?.primitiveId, row?.pin?.componentPrimitiveId,
+    row?.pin?.number, row?.pin?.name, row?.pin?.net, row?.pin?.noConnect, row?.pad?.primitiveId,
+    row?.pad?.componentPrimitiveId, row?.pad?.parentComponentPrimitiveId, row?.pad?.number, row?.pad?.net];
+  const hasUnknown = row?.status === 'unknown' || row?.netStatus === 'unknown' ||
+    facts.some(fact => fact?.status !== 'observed');
+  const statusMatches = selectedStatus === 'all' ||
+    selectedStatus === 'conflict' && (row?.netStatus === 'mismatch' || conflicts.length > 0) ||
+    selectedStatus === 'unknown' && hasUnknown ||
+    ['candidate', 'ambiguous', 'unmatched'].includes(selectedStatus) && row?.status === selectedStatus;
+  if (!statusMatches) return false;
+  if (!query) return true;
+  const reasons = Array.isArray(row?.reasons) ? row.reasons : [row?.reason];
+  const searchableText = value => value && typeof value === 'object' && Object.hasOwn(value, 'status')
+    ? factValueText(value) : value ?? '';
+  const searchable = [row?.componentDesignator, row?.pin?.primitiveId, row?.pin?.number, row?.pin?.name,
+    row?.pin?.net, row?.pad?.primitiveId, row?.pad?.number, row?.pad?.net, row?.status, row?.netStatus,
+    ...conflicts, ...reasons].map(searchableText).join(' ').toLowerCase();
+  return searchable.includes(query);
+}
+
 function renderPinPadCandidateReport(report) {
   currentPinPadCandidateReport = report && typeof report === 'object' ? report : null;
   exportPinPadCandidatesCsvButton.disabled = !currentPinPadCandidateReport;
+  const available = report?.status === 'available';
+  pinPadCandidateFilterInput.disabled = !available;
+  pinPadCandidateStatusFilter.disabled = !available;
   const status = byId('pin-pad-candidate-status');
   const container = byId('pin-pad-candidate-report');
   container.replaceChildren();
   if (report?.status !== 'available') {
     status.textContent = `无法生成 Pin—Pad 候选报告：${report?.reason || 'capture_or_target_unavailable'}。`;
+    pinPadCandidateFilterStatus.textContent = '冲突筛选仅列出已观测冲突；未知不代表无冲突。';
     return;
   }
   const summary = report.summary || {};
-  status.textContent = `候选 ${summary.candidateCount ?? '未知'} · 歧义 ${summary.ambiguousCount ?? '未知'} · 冲突 ${summary.conflictCount ?? '未知'} · 未匹配 ${summary.unmatchedCount ?? '未知'}。所有候选均未确认绑定。`;
+  const rows = Array.isArray(report.rows) ? report.rows : [];
+  const unknownCount = rows.filter(row => row?.status === 'unknown' || row?.netStatus === 'unknown').length;
+  status.textContent = `候选 ${summary.candidateCount ?? '未知'} · 歧义 ${summary.ambiguousCount ?? '未知'} · 已观测冲突 ${summary.conflictCount ?? '未知'} · 未匹配 ${summary.unmatchedCount ?? '未知'} · Net 状态未知 ${unknownCount}。所有候选均未确认绑定；未知不代表无冲突。`;
   const coverage = report.coverage || {};
   const coverageNote = document.createElement('p');
   coverageNote.className = 'message';
@@ -1879,15 +1913,30 @@ function renderPinPadCandidateReport(report) {
   coverageNote.textContent = `捕获范围：原理图 Pin ${pinCoverage?.status || 'unknown'}${pinCoverage?.reason ? `（${pinCoverage.reason}）` : ''}；PCB Pad ${padCoverage?.status || 'unknown'}${padCoverage?.reason ? `（${padCoverage.reason}）` : ''}。覆盖不完整时，缺行不表示不存在。`;
   container.append(coverageNote);
 
-  const rows = Array.isArray(report.rows) ? report.rows : [];
   if (!rows.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
     empty.textContent = '当前两份捕获没有可列出的 Pin—Pad 对照行；这不是绑定成功或零连接的结论。';
     container.append(empty);
+    pinPadCandidateFilterStatus.textContent = '报告没有可列出的 Pin—Pad 对照行；这不是绑定成功或零连接的结论。';
     return;
   }
-  for (const row of rows.slice(0, 300)) {
+  const query = pinPadCandidateFilterInput.value.trim().toLowerCase();
+  const selectedStatus = pinPadCandidateStatusFilter.value || 'all';
+  const filteredRows = rows.filter(row => pinPadCandidateRowMatches(row, query, selectedStatus));
+  const shownRows = filteredRows.slice(0, 300);
+  const filterName = ({ all: '全部', candidate: '候选', ambiguous: '歧义', unmatched: '未匹配', conflict: '冲突', unknown: '未知' })[selectedStatus]
+    || '全部';
+  const searchText = query ? `、搜索“${pinPadCandidateFilterInput.value.trim()}”` : '';
+  pinPadCandidateFilterStatus.textContent = `当前筛选“${filterName}”${searchText}：显示 ${shownRows.length} / ${filteredRows.length} 条；原报告共 ${rows.length} 条。冲突筛选仅列出已观测冲突，未知不代表无冲突。`;
+  if (!filteredRows.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '当前状态与搜索条件没有匹配行；筛选结果不改变完整报告。';
+    container.append(empty);
+    return;
+  }
+  for (const row of shownRows) {
     const article = document.createElement('article');
     article.className = 'component-row';
     const heading = document.createElement('h4');
@@ -1912,10 +1961,10 @@ function renderPinPadCandidateReport(report) {
     }
     container.append(article);
   }
-  if (rows.length > 300) {
+  if (filteredRows.length > 300) {
     const cap = document.createElement('p');
     cap.className = 'message';
-    cap.textContent = `仅显示前 300 条候选报告行，共 ${rows.length} 条。`;
+    cap.textContent = `当前筛选匹配 ${filteredRows.length} 条，仅显示前 300 条；完整 ${rows.length} 条报告仍可导出。`;
     container.append(cap);
   }
 }
@@ -3212,6 +3261,12 @@ exportConstraintRegionsCsvButton.addEventListener('click', exportCapturedConstra
 stageSchematicPinPadButton.addEventListener('click', stageCurrentSchematicForPinPadCandidates);
 buildPinPadCandidatesButton.addEventListener('click', buildCurrentPinPadCandidateReport);
 exportPinPadCandidatesCsvButton.addEventListener('click', exportPinPadCandidateReportCsv);
+pinPadCandidateFilterInput.addEventListener('input', () => {
+  if (currentPinPadCandidateReport) renderPinPadCandidateReport(currentPinPadCandidateReport);
+});
+pinPadCandidateStatusFilter.addEventListener('change', () => {
+  if (currentPinPadCandidateReport) renderPinPadCandidateReport(currentPinPadCandidateReport);
+});
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument, null, null));
 constraintRegionFilter.addEventListener('input', () => renderConstraintRegions(

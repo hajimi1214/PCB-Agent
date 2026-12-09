@@ -198,8 +198,22 @@
             <button id="build-pin-pad-candidates" type="button" disabled>与当前 PCB 生成候选</button>
             <button id="export-pin-pad-candidates-csv" type="button" class="secondary" disabled>导出候选 CSV</button>
           </div>
+          <div class="task-controls">
+            <label for="pin-pad-candidate-filter">搜索候选</label>
+            <input id="pin-pad-candidate-filter" type="search" placeholder="位号、编号、Net、ID 或原因" disabled>
+            <label for="pin-pad-candidate-status-filter">状态</label>
+            <select id="pin-pad-candidate-status-filter" disabled>
+              <option value="all">全部</option>
+              <option value="candidate">候选</option>
+              <option value="ambiguous">歧义</option>
+              <option value="unmatched">未匹配</option>
+              <option value="conflict">冲突</option>
+              <option value="unknown">未知</option>
+            </select>
+          </div>
           <p id="pin-pad-candidate-source" class="message" role="status" aria-live="polite">尚未暂存原理图页；捕获仅保留在此面板内存中。</p>
           <p id="pin-pad-candidate-status" class="message" role="status" aria-live="polite">候选报告尚未生成。</p>
+          <p id="pin-pad-candidate-filter-status" class="message" role="status" aria-live="polite">冲突筛选仅列出已观测冲突；未知不代表无冲突。</p>
           <p id="pin-pad-candidate-export-message" class="message" role="status" aria-live="polite">导出包含全部报告行及 coverage/unknown；候选未确认绑定，不含价格或替换建议。</p>
           <div id="pin-pad-candidate-report" class="inventory" aria-live="polite"></div>
         </div>
