@@ -34,7 +34,14 @@ function pcbApi(globalRotation) {
       { id: 3, name: 'Inner1', type: 'PLANE', layerStatus: 2 },
       { id: 4, name: 'Inner2', type: 'PLANE', layerStatus: 0 },
       { id: 2, name: 'Bottom', type: 'SIGNAL', layerStatus: 1 },
-    ] },
+    ], getStackup: async () => ({
+      totalThickness: '1.6', unit: 'mm', layers: [
+        { layerId: 1, layerName: 'Top', layerType: 'SIGNAL', kind: 'copper', material: 'Copper',
+          thickness: '0.035', permittivity: '4.2', lossTangent: '0.02', isKeepIsland: false, zIndex: 0 },
+        { layerId: 2, layerName: 'Core', layerType: 'DIELECTRIC', kind: 'dielectric', material: 'FR-4',
+          thickness: '1.53', permittivity: '4.2', lossTangent: '0.02', isKeepIsland: false, zIndex: 1 },
+      ],
+    }) },
     pcb_PrimitiveLine: { getAll: async () => [{
       getState_PrimitiveId: () => 'line-1', getState_Net: () => 'GND', getState_Layer: () => 1,
       getState_StartX: () => 10, getState_StartY: () => 20, getState_EndX: () => 30, getState_EndY: () => 40,
@@ -249,6 +256,13 @@ test('component primitive lock stays unknown when the installed getter is missin
 
 test('capture PCB layers, used copper count, route primitives, and vias from read APIs', async () => {
   const snapshot = await captureCurrentScope(pcbApi(-90));
+  assert.deepEqual(snapshot.statistics.physicalStackup, {
+    status: 'observed', value: { layerCount: 2, totalThickness: '1.6', unit: 'mm' }, reason: null,
+  });
+  assert.equal(snapshot.details.stackup.status, 'observed');
+  assert.equal(snapshot.details.stackup.value.layers.value[0].zIndex.value, 0);
+  assert.equal(snapshot.details.stackup.value.layers.value[1].kind.value, 'dielectric');
+  assert.equal(snapshot.details.stackup.value.layers.value[1].permittivity.value, '4.2');
   assert.deepEqual(snapshot.statistics.copperLayers, {
     status: 'observed', value: { count: 3, scope: 'current_pcb_document' }, reason: null,
   });
@@ -292,6 +306,31 @@ test('capture PCB layers, used copper count, route primitives, and vias from rea
   assert.deepEqual(rows[9].complexPolygonSource.value, [[100, 200, 'L', 300, 400], ['CIRCLE', 500, 600, 80]]);
 });
 
+test('physical stackup preserves missing documented fields as unknown', async () => {
+  const api = pcbApi(-90);
+  api.pcb_Layer.getStackup = async () => ({
+    totalThickness: '1.6', unit: 'mm', layers: [{
+      layerId: 1, layerName: 'Top', layerType: 'SIGNAL', kind: 'copper', material: 'Copper',
+      thickness: '0.035', lossTangent: '0.02', isKeepIsland: false, zIndex: 0,
+    }],
+  });
+  const snapshot = await captureCurrentScope(api);
+  assert.equal(snapshot.details.stackup.status, 'observed');
+  assert.equal(snapshot.details.stackup.value.layers.value[0].permittivity.status, 'unknown');
+  assert.equal(snapshot.details.stackup.value.layers.value[0].permittivity.reason, 'property_missing:permittivity');
+  assert.equal(snapshot.statistics.physicalStackup.status, 'unknown');
+  assert.equal(snapshot.statistics.physicalStackup.reason, 'stackup_fields_incomplete');
+});
+
+test('physical stackup API errors stay unknown', async () => {
+  const api = pcbApi(-90);
+  api.pcb_Layer.getStackup = async () => { throw new Error('beta_api_unavailable'); };
+  const snapshot = await captureCurrentScope(api);
+  assert.equal(snapshot.statistics.physicalStackup.status, 'unknown');
+  assert.equal(snapshot.statistics.physicalStackup.reason, 'stackup_read_failed');
+  assert.equal(snapshot.details.stackup.reason, 'stackup_read_failed');
+});
+
 test('missing PCB structure APIs stay unknown instead of assuming a standard stackup', async () => {
   const api = pcbApi(-90);
   delete api.pcb_Layer;
@@ -304,6 +343,9 @@ test('missing PCB structure APIs stay unknown instead of assuming a standard sta
   delete api.pcb_PrimitiveRegion;
   const snapshot = await captureCurrentScope(api);
   assert.equal(snapshot.statistics.copperLayers.status, 'unknown');
+  assert.equal(snapshot.statistics.physicalStackup.status, 'unknown');
+  assert.equal(snapshot.statistics.physicalStackup.reason, 'api_missing:pcb_Layer.getStackup');
+  assert.equal(snapshot.details.stackup.status, 'unknown');
   assert.equal(snapshot.statistics.trackPrimitives.status, 'unknown');
   assert.equal(snapshot.statistics.vias.status, 'unknown');
   assert.equal(snapshot.statistics.boardOutlines.status, 'unknown');

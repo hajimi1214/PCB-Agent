@@ -38,6 +38,8 @@
 
 ## 当前 G1 开发状态
 
+2026-12-09 新增 PCB 物理叠层只读捕获：面板尝试调用 Pro 4.1.126 Beta `pcb_Layer.getStackup()`，展示 API 原始层序、材料、厚度和介电字段；缺字段/异常保持 unknown。捕获与面板定向测试 22/22 通过，但没有真实宿主调用，PCB-IR V1 尚无法表达总厚度、介电参数、层 kind 和保持孤岛字段，因此其叠层 coverage 仍为 unknown。此切片尚需构建入当前 `.eext` 并在安装后实测。
+
 近期新增面板 Origin 展示切片已通过 `panel.test.js` 定向测试 12/12，并确认新 `.eext` 包含 `iframe/index.html` 和 Origin 读取逻辑；包 SHA-256 为 `55cf695fc362b06b5a6ae72da838a62c89c604a53583fd75a989897cf2788fb7`。该值来自本次软件构建，不表示真实 Pro IFrame Origin 或宿主 IPC 已验证。两个许可明确的 EAGLE 开发样本也已在被 Git 忽略的 `local/g1-samples/` 固定提交并完成 XML 静态解析；样本细节只在本机清单，待进入隔离 Pro 工程后再做真实捕获。门槛 10 仍未完成。
 
 截至 2026-12-09，近期软件切片已提交至 G1 分支：`845fd5a` 增加按需运行的原生 PCB DRC 及面板明细（DRC runner/panel 定向测试 16/16，通过构建并确认 `.eext` 含 DRC 模块）；`008e76d` 增加分页读取和展示 PCB ratline（reader/panel 定向测试 16/16）。随后发现 `008e76d` 的包未包含 `ratlines.js`，提交 `36c1b6b` 修复扩展包和 CI 的文件清单；修复后 `.eext` 构建为 12 项并确认同时包含 DRC 与 ratline 模块，面板定向测试 11/11 通过。`ed78ec4` 更新 README，说明这些只读工具的用法和限制。提交 `dbdcb91` 增加用户手动导出本地 PCB-IR V1 JSON，`panel.test.js` 定向测试 11/11 通过；提交 `83370d7` 增加线段胶囊体与多边形区域（含洞区）的确定性关系计算，`test_geometry.py` 定向测试 27 项通过。提交 `2fc323b` 将 `geometry.evaluate` 接入认证 IPC 与面板 JSON 试算；Python `protocol` 定向测试 11 项、`service` 定向测试 21 项及面板/契约 Node 定向测试 27 项通过，`.eext` 构建含 12 项成员。图形输入由用户提供，并非当前工程捕获图元。该提交的 Actions run [48238593536](https://github.com/hajimi1214/PCB-Agent/actions/runs/48238593536) 查询时 Ubuntu 成功、Windows 仍在运行。提交 `927b073` 补充重连后恢复几何任务的定向断言，并使台账与远端 `codex/g1-native-plugin` 当前提交一致；其 Node 定向测试随后为 27/27。最新本地 `.eext` 构建为 12 项、SHA-256 `28e9dcbaed39153d5d7157a761eececd4b17c25a13f84b205648949e93cf63b3`。这些仍是软件 IPC/面板测试与打包验证，尚未在嘉立创 EDA 真实宿主中验证；几何关系计算不等同于 DRC 或铜几何连通。因缺少可信 IFrame 会话/工程绑定，原生写入仍保持 fail-closed；G1 验收门槛状态不变，整体仍 **IN PROGRESS**。

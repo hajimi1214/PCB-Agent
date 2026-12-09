@@ -1291,6 +1291,7 @@ function renderSnapshot(snapshot) {
   setCount('board-outlines', 'board-outlines-scope', snapshot.statistics.boardOutlines);
   setCount('copper-pours', 'copper-pours-scope', snapshot.statistics.copperPours);
   renderCopperLayerInventory(snapshot.statistics.copperLayers, snapshot.details?.layers);
+  renderPhysicalStackup(snapshot.details?.stackup);
   const nc = snapshot.statistics.explicitNoConnects;
   byId('no-connects').textContent = nc?.status === 'observed' ? String(nc.value.count) : '未知';
   byId('no-connects').title = nc?.reason || '';
@@ -1444,6 +1445,7 @@ function clearCapturedSnapshot(message) {
   byId('inventory-scope').textContent = '未知范围';
   byId('inventory-scope').className = 'pill neutral';
   renderCopperLayerInventory(missing, []);
+  renderPhysicalStackup(missing);
   renderNetInventory(missing, undefined, null, [], []);
   renderCopperPrimitiveInventory(undefined, null);
   renderPouredCopperInventory(missing, undefined, null);
@@ -1481,6 +1483,49 @@ function renderCopperLayerInventory(fact, layerRows) {
     row.textContent = `${name} · ${type} · ${status}`;
     list.append(row);
   }
+}
+
+function renderPhysicalStackup(fact) {
+  const list = byId('physical-stackup-layers');
+  const note = byId('physical-stackup-note');
+  list.replaceChildren();
+  if (fact?.status !== 'observed' || !fact.value || typeof fact.value !== 'object') {
+    note.textContent = fact?.reason || '物理叠层未知。';
+    return;
+  }
+
+  const detail = fact.value;
+  const raw = value => typeof value === 'string' ? value : String(value);
+  const totalThickness = detail.totalThickness?.status === 'observed'
+    ? raw(detail.totalThickness.value) : `未知（${detail.totalThickness?.reason || '未观测'}）`;
+  const unit = detail.unit?.status === 'observed'
+    ? raw(detail.unit.value) : `未知（${detail.unit?.reason || '未观测'}）`;
+  const layers = detail.layers?.status === 'observed' && Array.isArray(detail.layers.value)
+    ? detail.layers.value : null;
+  note.textContent = `Beta API 原值 · 总厚度 ${totalThickness} ${unit} · 图层 ${layers ? layers.length : '未知'}`;
+  if (!layers) {
+    const row = document.createElement('li');
+    row.textContent = `图层清单未知（${detail.layers?.reason || '未观测'}）`;
+    list.append(row);
+    return;
+  }
+
+  const fields = [
+    ['layerId', 'ID'], ['layerName', '名称'], ['layerType', '类型'], ['kind', '类别'],
+    ['material', '材料'], ['thickness', '厚度'], ['permittivity', '介电常数'],
+    ['lossTangent', '损耗角正切'], ['isKeepIsland', 'KeepIsland'], ['zIndex', 'zIndex'],
+  ];
+  layers.forEach((layer, index) => {
+    const row = document.createElement('li');
+    const values = fields.map(([key, label]) => {
+      const value = layer?.[key];
+      const shown = value?.status === 'observed'
+        ? raw(value.value) : `未知（${value?.reason || '未观测'}）`;
+      return `${label} ${shown}`;
+    });
+    row.textContent = `返回顺序 ${index + 1} · ${values.join(' · ')}`;
+    list.append(row);
+  });
 }
 
 const taskStatusText = Object.freeze({

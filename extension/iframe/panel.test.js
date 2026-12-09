@@ -101,6 +101,11 @@ test('authentication failure state callback immediately disables the real task c
     pcb_PrimitiveComponent: { async getAll() { return []; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return []; } },
+    pcb_Layer: { async getStackup() { return {
+      totalThickness: '1.6', unit: 'mm', layers: [{ layerId: 1, layerName: 'Top', layerType: 'SIGNAL',
+        kind: 'copper', material: 'Copper', thickness: '0.035', permittivity: '4.2',
+        lossTangent: '0.02', isKeepIsland: false, zIndex: 0 }],
+    }; } },
     pcb_Document: { async getRatlines() { return { items: [], hasMore: false, total: 0 }; } },
     sys_Storage: {
       async getExtensionUserConfig(key) { return structuredClone(storageValues.get(key)); },
@@ -159,6 +164,8 @@ test('authentication failure state callback immediately disables the real task c
     panelNodes = nodes;
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     assert.equal(nodes.get('kernel-origin').textContent, 'https://extension.example');
+    assert.match(nodes.get('physical-stackup-note').textContent, /Beta API 原值 · 总厚度 1\.6 mm · 图层 1/);
+    assert.match(nodes.get('physical-stackup-layers').children[0].textContent, /名称 Top.*厚度 0\.035.*介电常数 4\.2.*zIndex 0/);
     assert.equal(nodes.get('submit-ir').disabled, true);
     nodes.get('pairing-token').value = 'short';
     await nodes.get('connect-kernel').click();

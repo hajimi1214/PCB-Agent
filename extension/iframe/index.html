@@ -59,6 +59,12 @@
           <p id="pcb-layer-note" class="message">尚未读取 PCB 图层。</p>
           <ul id="pcb-layers" class="object-list" aria-live="polite"></ul>
         </div>
+        <div class="layer-inventory">
+          <strong>当前 PCB 物理叠层 <span class="pill neutral">Beta API</span></strong>
+          <p id="physical-stackup-note" class="message">尚未读取物理叠层。</p>
+          <ul id="physical-stackup-layers" class="object-list" aria-live="polite"></ul>
+          <p class="message">仅展示嘉立创 EDA API 返回的原值；不验证板厂叠层、阻抗、DRC 或制造合规。该 API 为 Beta，读取失败或缺失字段均保留为未知。</p>
+        </div>
         <div class="drc-panel">
           <div class="section-heading">
             <div>

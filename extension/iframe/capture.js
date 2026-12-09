@@ -41,8 +41,9 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       copperPours: { ...field, scope: 'current_document' },
       pouredCopperRegions: { ...field, scope: 'current_document' },
       constraintRegions: { ...field, scope: 'current_document' },
+      physicalStackup: { ...field },
     },
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], stackup: unknown(reason), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
     diagnostics: [reason],
   };
 }
@@ -102,7 +103,8 @@ async function captureSchematic(api, projectUuid, pageUuid, schematicUuid) {
     copperPours: unknown('not_applicable_without_pcb_document'),
     pouredCopperRegions: unknown('not_applicable_without_pcb_document'),
     constraintRegions: unknown('not_applicable_without_pcb_document'),
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+    physicalStackup: unknown('not_applicable_without_pcb_document'),
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], stackup: unknown('not_applicable_without_pcb_document'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
   });
   if (!hasApi(api, 'sch_PrimitiveComponent', 'getAll')) return unavailable('api_missing:sch_PrimitiveComponent.getAll');
 
@@ -305,7 +307,8 @@ async function captureSchematic(api, projectUuid, pageUuid, schematicUuid) {
       copperPours: unknown('not_applicable_without_pcb_document'),
       pouredCopperRegions: unknown('not_applicable_without_pcb_document'),
       constraintRegions: unknown('not_applicable_without_pcb_document'),
-      details: { components, pins, pads: [], nets: schematicNets, layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+      physicalStackup: unknown('not_applicable_without_pcb_document'),
+      details: { components, pins, pads: [], nets: schematicNets, layers: [], stackup: unknown('not_applicable_without_pcb_document'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
     };
   } catch {
     return unavailable('schematic_capture_failed');
@@ -423,13 +426,14 @@ async function capturePcb(api) {
     physicalPads: unknown('api_missing:pcb_PrimitivePad.getAll'),
     nets: unknown('api_missing:pcb_Net.getAllNets'),
     copperLayers: unknown('api_missing:pcb_Layer.getAllLayers'),
+    physicalStackup: unknown('api_missing:pcb_Layer.getStackup'),
     trackPrimitives: unknown('api_missing:pcb_PrimitiveLine.getAll_or_pcb_PrimitiveArc.getAll'),
     vias: unknown('api_missing:pcb_PrimitiveVia.getAll'),
     boardOutlines: unknown('api_missing:pcb_PrimitivePolyline.getAll'),
     copperPours: unknown('api_missing:pcb_PrimitivePour.getAll'),
     pouredCopperRegions: unknown('api_missing:pcb_PrimitivePoured.getAll'),
     constraintRegions: unknown('api_missing:pcb_PrimitiveRegion.getAll'),
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
   };
   let nativeComponents = null;
   const componentIds = new Set();
@@ -569,6 +573,33 @@ async function capturePcb(api) {
     }
   } else {
     result.copperLayers = unknown('api_missing:pcb_Layer.getAllLayers');
+  }
+
+  if (hasApi(api, 'pcb_Layer', 'getStackup')) {
+    try {
+      const stackup = await api.pcb_Layer.getStackup();
+      if (!stackup || typeof stackup !== 'object' || !Array.isArray(stackup.layers)) {
+        throw new Error('invalid_stackup');
+      }
+      const layerFields = ['layerId', 'layerName', 'layerType', 'kind', 'material', 'thickness',
+        'permittivity', 'lossTangent', 'isKeepIsland', 'zIndex'];
+      const detail = {
+        totalThickness: readPlain(stackup, 'totalThickness'),
+        unit: readPlain(stackup, 'unit'),
+        layers: observed(stackup.layers.map(layer => Object.fromEntries(
+          layerFields.map(field => [field, readPlain(layer, field)]),
+        ))),
+      };
+      result.details.stackup = observed(detail);
+      const complete = detail.totalThickness.status === 'observed' && detail.unit.status === 'observed' &&
+        detail.layers.value.every(layer => layerFields.every(field => layer[field].status === 'observed'));
+      result.physicalStackup = complete
+        ? observed({ layerCount: stackup.layers.length, totalThickness: detail.totalThickness.value, unit: detail.unit.value })
+        : unknown('stackup_fields_incomplete');
+    } catch {
+      result.details.stackup = unknown('stackup_read_failed');
+      result.physicalStackup = unknown('stackup_read_failed');
+    }
   }
 
   const trackApisPresent = hasApi(api, 'pcb_PrimitiveLine', 'getAll') && hasApi(api, 'pcb_PrimitiveArc', 'getAll');
@@ -768,8 +799,9 @@ export async function captureCurrentScope(api) {
         copperPours: none,
         pouredCopperRegions: none,
         constraintRegions: none,
+        physicalStackup: none,
         explicitNoConnects: none,
-        details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+        details: { components: [], pins: [], pads: [], nets: [], layers: [], stackup: none, copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
       };
     }
 
@@ -798,6 +830,7 @@ export async function captureCurrentScope(api) {
         copperPours: facts.copperPours,
         pouredCopperRegions: facts.pouredCopperRegions,
         constraintRegions: facts.constraintRegions,
+        physicalStackup: facts.physicalStackup ?? unknown('not_applicable_without_pcb_document'),
         explicitNoConnects: facts.explicitNoConnects ?? unknown('only_available_on_current_schematic_page'),
       },
       details: facts.details,
