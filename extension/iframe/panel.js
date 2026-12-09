@@ -437,7 +437,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
 
   note.textContent = documentType === 1
     ? '范围为当前原理图页；Wire 计数来自页 UUID 匹配的网络信息。仅将已观测且名称完全相同的逻辑 Pin 显示在唯一 Net 行下；清单可能不完整，且不表示 Pin→Pad 映射。'
-    : '范围为当前 PCB；Length 保留 API 返回字段。按 Pad 原始 Net 名精确列出已捕获物理 Pad；捕获可能不完整，不推导逻辑 Pin→Pad，也不表示连通或 DRC。可从唯一 Net 跳转筛选对应名称的铜图元。';
+    : '范围为当前 PCB；Length 保留 API 返回字段。按 Pad 原始 Net 名精确列出已捕获物理 Pad；捕获可能不完整，不推导逻辑 Pin→Pad，也不表示连通或 DRC。可筛选对应名称的铜图元，或重新读取飞线并按此名称筛选。';
 
   if (!Array.isArray(rows)) {
     count.textContent = statistic?.status === 'observed'
@@ -615,6 +615,19 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
           byId('copper-primitives').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
         });
         copperAction.append(filterButton);
+
+        const ratlineButton = document.createElement('button');
+        ratlineButton.type = 'button';
+        ratlineButton.className = 'secondary';
+        ratlineButton.textContent = '读取并筛选此 Net 飞线';
+        ratlineButton.disabled = !isCapturedPcbTarget(lastSnapshot) || ratlinesRunning;
+        ratlineButton.addEventListener('click', async () => {
+          if (ratlineButton.disabled) return;
+          ratlineButton.disabled = true;
+          await readCurrentPcbRatlines(netName);
+          ratlineButton.disabled = !isCapturedPcbTarget(lastSnapshot) || ratlinesRunning;
+        });
+        copperAction.append(ratlineButton);
         article.append(copperAction);
       }
     }
@@ -1417,7 +1430,7 @@ async function runCurrentPcbDrc() {
   }
 }
 
-async function readCurrentPcbRatlines() {
+async function readCurrentPcbRatlines(netNameFilter = null) {
   if (ratlinesRunning || refreshButton.getAttribute('aria-busy') === 'true') return;
   const api = globalThis.eda;
   const snapshot = lastSnapshot;
@@ -1468,6 +1481,8 @@ async function readCurrentPcbRatlines() {
         rows: result.rows,
       },
     };
+    selectedRatlineNet = netNameFilter;
+    ratlineFilter.value = '';
     exportRatlinesButton.disabled = false;
     exportRatlinesCsvButton.disabled = false;
 
@@ -1479,6 +1494,7 @@ async function readCurrentPcbRatlines() {
       : `飞线读取不完整；当前显示 ${result.rows.length} 条，计数不能作为零飞线结论。`;
 
     renderRatlineCapture();
+    if (netNameFilter) byId('ratline-net-groups').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   } catch (error) {
     resetRatlineResult(`飞线读取失败：${error instanceof Error ? error.message : '结果未知'}。`);
   } finally {
