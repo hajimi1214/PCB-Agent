@@ -14,6 +14,7 @@ import { buildSchematicNcCsv } from './schematic-nc-csv.js';
 import { buildComponentRollup } from './component-rollup.js';
 import { buildComponentRollupCsv } from './component-rollup-csv.js';
 import { buildPinPadCandidateReport } from './pin-pad-candidates.js';
+import { buildPinPadCandidateCsv } from './pin-pad-candidate-csv.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -26,6 +27,7 @@ const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
 const stageSchematicPinPadButton = byId('stage-schematic-pin-pad');
 const buildPinPadCandidatesButton = byId('build-pin-pad-candidates');
+const exportPinPadCandidatesCsvButton = byId('export-pin-pad-candidates-csv');
 const kernelOrigin = globalThis.location?.origin;
 byId('kernel-origin').textContent = typeof kernelOrigin === 'string' && kernelOrigin.length > 0
   ? kernelOrigin : '未知';
@@ -104,6 +106,7 @@ let modelTasks = null;
 let currentPcbIr = null;
 let candidateSchematicSnapshot = null;
 let candidateSchematicCapturedAt = null;
+let currentPinPadCandidateReport = null;
 
 function showMessage(text, tone = 'neutral') {
   byId('message').textContent = text;
@@ -1831,6 +1834,8 @@ function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel)
 }
 
 function resetPinPadCandidateReport(message) {
+  currentPinPadCandidateReport = null;
+  exportPinPadCandidatesCsvButton.disabled = true;
   byId('pin-pad-candidate-status').textContent = message;
   byId('pin-pad-candidate-report').replaceChildren();
 }
@@ -1855,6 +1860,8 @@ function candidateStatusLabel(status) {
 }
 
 function renderPinPadCandidateReport(report) {
+  currentPinPadCandidateReport = report && typeof report === 'object' ? report : null;
+  exportPinPadCandidatesCsvButton.disabled = !currentPinPadCandidateReport;
   const status = byId('pin-pad-candidate-status');
   const container = byId('pin-pad-candidate-report');
   container.replaceChildren();
@@ -1929,6 +1936,23 @@ function buildCurrentPinPadCandidateReport() {
   } catch {
     resetPinPadCandidateReport('无法生成候选报告：输入捕获格式无效或不完整。');
   }
+}
+
+function exportPinPadCandidateReportCsv() {
+  const report = currentPinPadCandidateReport;
+  if (exportPinPadCandidatesCsvButton.disabled || !report) return;
+  const csv = buildPinPadCandidateCsv(report, candidateSchematicSnapshot, lastSnapshot);
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-pin-pad-candidates.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const rowCount = Array.isArray(report.rows) ? report.rows.length : 0;
+  byId('pin-pad-candidate-export-message').textContent =
+    `已导出 ${rowCount} 条候选对照记录（含全部报告行，不受面板显示上限影响）；候选未确认绑定，不含价格。`;
 }
 
 function renderSnapshot(snapshot) {
@@ -3187,6 +3211,7 @@ exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPr
 exportConstraintRegionsCsvButton.addEventListener('click', exportCapturedConstraintRegionsCsv);
 stageSchematicPinPadButton.addEventListener('click', stageCurrentSchematicForPinPadCandidates);
 buildPinPadCandidatesButton.addEventListener('click', buildCurrentPinPadCandidateReport);
+exportPinPadCandidatesCsvButton.addEventListener('click', exportPinPadCandidateReportCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument, null, null));
 constraintRegionFilter.addEventListener('input', () => renderConstraintRegions(

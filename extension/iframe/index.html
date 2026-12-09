@@ -196,9 +196,11 @@
           <div class="task-controls">
             <button id="stage-schematic-pin-pad" type="button" class="secondary" disabled>暂存当前原理图页</button>
             <button id="build-pin-pad-candidates" type="button" disabled>与当前 PCB 生成候选</button>
+            <button id="export-pin-pad-candidates-csv" type="button" class="secondary" disabled>导出候选 CSV</button>
           </div>
           <p id="pin-pad-candidate-source" class="message" role="status" aria-live="polite">尚未暂存原理图页；捕获仅保留在此面板内存中。</p>
           <p id="pin-pad-candidate-status" class="message" role="status" aria-live="polite">候选报告尚未生成。</p>
+          <p id="pin-pad-candidate-export-message" class="message" role="status" aria-live="polite">导出包含全部报告行及 coverage/unknown；候选未确认绑定，不含价格或替换建议。</p>
           <div id="pin-pad-candidate-report" class="inventory" aria-live="polite"></div>
         </div>
         <div class="copper-primitive-browser">

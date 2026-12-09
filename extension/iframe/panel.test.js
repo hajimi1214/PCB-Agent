@@ -476,6 +476,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedLayerInventoryCsv;
   let exportedPhysicalStackupCsv;
   let exportedConstraintRegionsCsv;
+  let exportedPinPadCandidateCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
@@ -491,6 +492,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'physical-stackup-csv') exportedPhysicalStackupCsv = blob.arrayBuffer();
     else if (exportKind === 'constraint-regions-csv') exportedConstraintRegionsCsv = blob.arrayBuffer();
     else if (exportKind === 'component-rollup-csv') exportedComponentRollupCsv = blob.arrayBuffer();
+    else if (exportKind === 'pin-pad-candidates-csv') exportedPinPadCandidateCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
   };
@@ -1319,6 +1321,22 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(deepText(candidateReport), /Pin Net SDA · Pad ID pad-u1-gnd · Pad Net SDA · Net 对照 名称一致/);
     assert.match(deepText(candidateReport), /候选均未确认绑定|候选/);
     assert.match(deepText(candidateReport), /覆盖不完整时，缺行不表示不存在/);
+    const candidateCsvButton = nodes.get('export-pin-pad-candidates-csv');
+    assert.equal(candidateCsvButton.disabled, false);
+    exportKind = 'pin-pad-candidates-csv';
+    await candidateCsvButton.click();
+    const candidateCsv = new TextDecoder().decode(new Uint8Array(await exportedPinPadCandidateCsv));
+    assert.match(candidateCsv, /pcb-agent-pin-pad-candidates\/1,candidate,available,,unconfirmed_candidate_only/);
+    assert.match(candidateCsv, /U1,schematic-pin-1.*pad-u1-gnd/);
+    assert.match(candidateCsv, /ambiguous,match,/);
+    assert.match(candidateCsv, /unconfirmed_candidate_only/);
+    assert.equal(candidateCsv.split('\r\n').filter(Boolean).length, 5,
+      'CSV exports every compared schematic Pin row, including unmatched Pins.');
+    assert.match(nodes.get('pin-pad-candidate-export-message').textContent, /4 条候选对照记录.*不受面板显示上限影响.*未确认绑定/);
+    const candidateCsvDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-pin-pad-candidates.csv');
+    assert.ok(candidateCsvDownload);
+    assert.equal(candidateCsvDownload.clickCount, 1);
     candidateMappingMode = false;
     focusedDocumentType = 1;
     await nodes.get('refresh').click();

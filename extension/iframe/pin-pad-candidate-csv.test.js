@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildPinPadCandidateCsv } from './pin-pad-candidate-csv.js';
+
+const observed = value => ({ status: 'observed', value });
+const unknown = reason => ({ status: 'unknown', value: null, reason });
+
+function target(documentType, uuid) {
+  return {
+    project: observed({ uuid: 'project-1' }),
+    currentDocument: observed({ documentType, uuid }),
+    board: observed({ identity: observed('board-1') }),
+  };
+}
+
+function candidate(index) {
+  return {
+    status: 'ambiguous',
+    reason: 'multiple_pad_candidates',
+    componentDesignator: observed(index === 0 ? '=U1' : `U${index}`),
+    pin: {
+      primitiveId: observed(`pin-${index}`), componentPrimitiveId: observed('sch-component-1'),
+      number: observed(String(index)), name: unknown('pin_name_not_captured'),
+      net: observed('GND'), noConnect: observed(false),
+    },
+    pad: {
+      primitiveId: observed(`pad-${index}`), componentPrimitiveId: observed('pcb-component-1'),
+      parentComponentPrimitiveId: observed('pcb-component-1'), number: observed(String(index)),
+      net: unknown('pad_net_not_captured'),
+    },
+    netStatus: 'unknown', conflicts: ['explicit_nc_pad_connected'], reasons: ['multiple_pad_candidates', '=formula_reason'],
+  };
+}
+
+function report(rows = [candidate(0)]) {
+  return {
+    status: 'available', reason: null,
+    coverage: {
+      schematicPins: { status: 'observed', reason: null, reportedCount: 301, capturedCount: 301, complete: true },
+      pcbPads: { status: 'unknown', reason: 'pad_read_partial', reportedCount: 400, capturedCount: 301, complete: false },
+    },
+    summary: { candidateCount: 0, ambiguousCount: rows.length, unmatchedCount: 0, conflictCount: 0 },
+    rows,
+  };
+}
+
+test('exports candidate evidence and coverage as formula-safe CSV without promoting bindings', () => {
+  const csv = buildPinPadCandidateCsv(report(), target(1, 'schematic-1'), target(3, 'pcb-1'));
+  assert.deepEqual([...Buffer.from(csv).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+  assert.match(csv, /pcb-agent-pin-pad-candidates\/1,candidate,available,,unconfirmed_candidate_only/);
+  assert.match(csv, /,observed,,301,301,true,unknown,pad_read_partial,400,301,false,/);
+  assert.match(csv, /,'=U1,pin-0,sch-component-1,0,UNKNOWN:pin_name_not_captured,GND,false/);
+  assert.match(csv, /pad-0,pcb-component-1,pcb-component-1,0,UNKNOWN:pad_net_not_captured,ambiguous,unknown,explicit_nc_pad_connected/);
+  assert.match(csv, /multiple_pad_candidates;=formula_reason/);
+  assert.match(csv, /unconfirmed_candidate_only/);
+  assert.doesNotMatch(csv, /unit_price|stock_quantity|binding_confirmed/);
+  assert.ok(csv.endsWith('\r\n'));
+});
+
+test('exports every candidate row regardless of the panel display cap', () => {
+  const csv = buildPinPadCandidateCsv(report(Array.from({ length: 301 }, (_, index) => candidate(index))),
+    target(1, 'schematic-1'), target(3, 'pcb-1'));
+  const rows = csv.replace(/^\uFEFF/, '').trimEnd().split('\r\n');
+  assert.equal(rows.length, 302);
+  assert.match(rows.at(-1), /pad-300/);
+});
+
+test('unavailable reports retain reason and coverage in a summary row', () => {
+  const unavailable = {
+    status: 'unavailable', reason: 'board_identity_unknown',
+    coverage: { schematicPins: { status: 'unknown', reason: 'pin_capture_failed', reportedCount: null, capturedCount: 0, complete: false } },
+    summary: { candidateCount: 0, ambiguousCount: 0, unmatchedCount: 0, conflictCount: 0 }, rows: [],
+  };
+  const csv = buildPinPadCandidateCsv(unavailable, target(1, 'schematic-1'), target(3, 'pcb-1'));
+  assert.match(csv, /pcb-agent-pin-pad-candidates\/1,summary,unavailable,board_identity_unknown,unconfirmed_candidate_only/);
+  assert.match(csv, /unknown,pin_capture_failed,UNKNOWN:reported_count_unavailable,0,false/);
+});
