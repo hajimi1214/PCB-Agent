@@ -277,6 +277,9 @@
         </details>
         <div class="status-row"><span>任务状态</span><span id="task-state" class="pill neutral">尚无任务</span></div>
         <p id="task-message" class="message" role="status">需要先读取工程身份并连接本地计算内核。</p>
+        <h3>计算任务进度</h3>
+        <p class="message">仅展示本地计算内核的任务事件，不代表发生了 EDA 编辑或工程修改。</p>
+        <ol id="task-event-timeline" class="diagnostic-list" aria-live="polite"></ol>
         <div class="status-row"><span>模型结论</span><span id="task-conclusion" class="pill neutral">尚无可判定结果</span></div>
         <p id="task-conclusion-note" class="message">模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。</p>
         <p id="task-diagnostic-counts" class="message">错误/警告数量尚不可判定。</p>

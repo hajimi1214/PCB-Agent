@@ -1807,6 +1807,39 @@ function renderDiagnosticSummary(result) {
   }
 }
 
+const taskEventLabels = Object.freeze({
+  accepted: '内核已接受',
+  running: '内核开始计算',
+  cancel_requested: '已请求取消',
+  cancelled: '内核已取消',
+  succeeded: '内核计算完成',
+  failed: '内核计算失败',
+});
+
+function renderTaskEventTimeline(active) {
+  const list = byId('task-event-timeline');
+  list.replaceChildren();
+  if (!active) return;
+  const events = Array.isArray(active.events) ? active.events : [];
+  if (!events.length) {
+    const empty = document.createElement('li');
+    empty.textContent = '该任务暂无已记录事件。';
+    list.append(empty);
+    return;
+  }
+  for (const event of events) {
+    const sequence = Number.isSafeInteger(event?.sequence) && event.sequence > 0
+      ? String(event.sequence) : '未知';
+    const eventType = typeof event?.event_type === 'string' ? event.event_type : '';
+    const label = taskEventLabels[eventType] || (eventType ? `未知事件（${eventType.slice(0, 64)}）` : '事件类型未知');
+    const occurredAt = typeof event?.occurred_at === 'string' && !Number.isNaN(Date.parse(event.occurred_at))
+      ? new Date(event.occurred_at).toLocaleString('zh-CN') : '时间未知';
+    const item = document.createElement('li');
+    item.textContent = `事件 ${sequence} · ${label} · ${occurredAt}`;
+    list.append(item);
+  }
+}
+
 export function renderTaskState(state) {
   state = {
     ready: modelTasks?.ready ?? false,
@@ -1825,6 +1858,7 @@ export function renderTaskState(state) {
   byId('task-message').textContent = state.error || storageMessage || (active
     ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256 ? `${active.inputSha256.slice(0, 16)}…` : '重启后未保存'} · 事件 ${active.lastSequence}`
     : state.ready === false ? '正在恢复本地任务记录…' : '需要先读取工程身份并连接本地计算内核。');
+  renderTaskEventTimeline(active);
   const result = !state.busy && !state.error && active?.status === 'succeeded' && active.result
     ? active.result : null;
   const conclusion = byId('task-conclusion');
@@ -1853,9 +1887,14 @@ export function renderTaskState(state) {
     : '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
   renderDiagnosticSummary(geometryTask ? null : result);
 
+  const eventReceipt = Array.isArray(active?.events) ? active.events.map(event => ({
+    sequence: Number.isSafeInteger(event?.sequence) ? event.sequence : null,
+    event_type: typeof event?.event_type === 'string' ? event.event_type : null,
+    occurred_at: typeof event?.occurred_at === 'string' ? event.occurred_at : null,
+  })) : null;
   const receipt = result
     ? { result_sha256: active.resultSha256, result }
-    : active?.error ?? active?.events ?? null;
+    : active?.error ?? eventReceipt;
   byId('task-result').textContent = receipt ? JSON.stringify(receipt, null, 2) : '尚无任务结果。';
   byId('submit-ir').disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||

@@ -1607,18 +1607,44 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.equal(failedModelJson.result.identity_sha256_revalidated, false);
     assert.equal(failedModelJson.result.identity_caveat, 'current declaration is scoped to the observed API capture');
 
-    render(task('task-2', 'running', null));
+    const progressTask = {
+      ...task('task-2', 'running', null),
+      events: [
+        { sequence: 1, event_type: 'accepted', occurred_at: '2026-12-10T01:00:00.000Z', payload: { sensitive: 'hidden-data' } },
+        { sequence: 2, event_type: 'running', occurred_at: '2026-12-10T01:00:01.000Z', payload: { detail: 'hidden-progress-data' } },
+        { sequence: 3, event_type: 'future_event', occurred_at: 'invalid-time', payload: { detail: 'hidden-future-data' } },
+      ],
+    };
+    render(progressTask);
+    const timeline = nodes.get('task-event-timeline');
+    const progress = timeline.children.map(item => item.textContent);
+    assert.equal(progress.length, 3);
+    assert.match(progress[0], /事件 1 · 内核已接受/);
+    assert.match(progress[1], /事件 2 · 内核开始计算/);
+    assert.match(progress[2], /事件 3 · 未知事件（future_event） · 时间未知/);
+    assert.deepEqual(progress.map(row => Number(row.match(/事件 (\d+)/)?.[1])), [1, 2, 3],
+      'Timeline preserves authenticated event sequence order.');
+    assert.doesNotMatch(progress.join('\n'), /hidden-data|hidden-progress-data|hidden-future-data/);
+    assert.doesNotMatch(nodes.get('task-result').textContent, /hidden-data|hidden-progress-data|hidden-future-data/);
     assert.equal(nodes.get('task-conclusion').textContent, '尚无可判定结果');
     assert.equal(nodes.get('task-diagnostics').children.length, 0);
     assert.doesNotMatch(nodes.get('task-result').textContent, /duplicate_component_reference/);
 
-    render(task('task-2', 'succeeded', { valid: true, diagnostics: [] }));
+    render(task('task-3', 'running', null));
+    assert.equal(timeline.children.length, 1);
+    assert.equal(timeline.children[0].textContent, '该任务暂无已记录事件。');
+    assert.doesNotMatch(timeline.children.map(item => item.textContent).join('\n'), /内核已接受|future_event/);
+
+    render(task('task-3', 'succeeded', { valid: true, diagnostics: [] }));
     assert.equal(nodes.get('task-state').className, 'pill neutral');
     assert.equal(nodes.get('task-conclusion').textContent, '结构/语义校验通过');
     assert.equal(nodes.get('task-conclusion').className, 'pill good');
     assert.match(nodes.get('task-conclusion-note').textContent, /不代表 SCH\/PCB 连接一致、DRC、制造或功能通过/);
     assert.match(nodes.get('task-conclusion-note').textContent, /不认证当前 EDA 会话、焦点文档或工程路径/);
     assert.equal(JSON.parse(nodes.get('task-result').textContent).result.valid, true);
+
+    render(null);
+    assert.equal(nodes.get('task-event-timeline').children.length, 0, 'Clearing the active task clears its event timeline.');
 
     render({ ...task('task-geometry', 'succeeded', {
       relation: 'contains', reason: null, scope: 'geometry_only_not_drc',
@@ -1630,11 +1656,14 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     });
     assert.equal(nodes.get('task-diagnostics').children.length, 0);
 
-    const missingResultTask = { ...task('task-3', 'succeeded', null), events: [{ sequence: 3, status: 'succeeded' }] };
+    const missingResultTask = { ...task('task-4', 'succeeded', null), events: [{ sequence: 3, status: 'succeeded', payload: { secret: 'hidden' } }] };
     render(missingResultTask);
     assert.equal(nodes.get('task-conclusion').textContent, '尚无可判定结果');
     assert.equal(nodes.get('task-diagnostic-counts').textContent, '错误/警告数量尚不可判定。');
-    assert.deepEqual(JSON.parse(nodes.get('task-result').textContent), [{ sequence: 3, status: 'succeeded' }]);
+    assert.deepEqual(JSON.parse(nodes.get('task-result').textContent), [
+      { sequence: 3, event_type: null, occurred_at: null },
+    ]);
+    assert.doesNotMatch(nodes.get('task-result').textContent, /secret|hidden/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
