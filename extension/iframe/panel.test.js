@@ -359,6 +359,11 @@ test('panel exposes read-only capture and disables native writes without host at
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
+  const previousCreateObjectURL = URL.createObjectURL;
+  const previousRevokeObjectURL = URL.revokeObjectURL;
+  let exportedDrcJson;
+  URL.createObjectURL = blob => { exportedDrcJson = blob.text(); return 'blob:drc-export'; };
+  URL.revokeObjectURL = () => {};
   let writeCount = 0;
   let drcCalls = 0;
   let focusedDocumentType = 3;
@@ -416,8 +421,8 @@ test('panel exposes read-only capture and disables native writes without host at
       drcCalls += 1;
       assert.deepEqual(options, { includeGroups: true });
       return {
-        state: 'failed', totalCount: 2, failedItems: 0, checkedAt: 1234,
-        groups: [{ name: '间距', count: 2 }],
+        state: 'failed', totalCount: 3, failedItems: 0, checkedAt: 1234,
+        groups: [{ name: '间距', count: 3 }],
         violations: [{
           ruleName: '间距', errorType: 'clearance', explanation: '<script>raw</script>', globalIndex: 'v1',
           layerIds: [1], position: { x: 10, y: 20 }, obj1: 'pad-u1-gnd', obj1Type: 'pad',
@@ -484,9 +489,11 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Unused · SIGNAL · 未使用/);
     assert.equal(nodes.get('run-pcb-drc').disabled, false);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, false);
+    assert.equal(nodes.get('export-drc').disabled, true);
     await nodes.get('run-pcb-drc').click();
     assert.equal(nodes.get('drc-result-state').textContent, '存在违规');
-    assert.equal(nodes.get('drc-total-count').textContent, '2');
+    assert.equal(nodes.get('drc-total-count').textContent, '3');
+    assert.equal(nodes.get('export-drc').disabled, false);
     assert.equal(nodes.get('drc-violations').children[0].children[2].textContent, '<script>raw</script>');
     const drcFilter = nodes.get('drc-filter');
     const filterDrcRows = () => nodes.get('drc-violations').children.filter(row => row.className === 'component-row');
@@ -497,8 +504,14 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(filterDrcRows().length, 1);
     assert.match(deepText(filterDrcRows()[0]), /v1/);
     assert.doesNotMatch(deepText(filterDrcRows()[0]), /v2/);
-    assert.equal(nodes.get('drc-total-count').textContent, '2', 'Filtering details must preserve the native DRC total.');
-    assert.match(nodes.get('drc-filter-status').textContent, /匹配 1\/2 项；DRC 总数 2 项/);
+    assert.equal(nodes.get('drc-total-count').textContent, '3', 'Filtering details must preserve the native DRC total.');
+    assert.match(nodes.get('drc-filter-status').textContent, /匹配 1\/2 项；DRC 总数 3 项/);
+    await nodes.get('export-drc').click();
+    const exportedDrc = JSON.parse(await exportedDrcJson);
+    assert.equal(exportedDrc.totalCount, 3);
+    assert.equal(exportedDrc.violations.length, 2, 'Export contains all captured details, regardless of the active search filter.');
+    assert.equal(exportedDrc.violationsTruncated, true);
+    assert.match(nodes.get('drc-export-message').textContent, /若有截断.*不含全部违规明细/);
     drcFilter.value = '';
     drcFilter.listeners.get('input')();
     assert.equal(filterDrcRows().length, 2, 'Clearing the filter restores all captured violations.');
@@ -546,6 +559,7 @@ test('panel exposes read-only capture and disables native writes without host at
     await nodes.get('refresh').click();
     assert.equal(nodes.get('run-pcb-drc').disabled, true);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, true);
+    assert.equal(nodes.get('export-drc').disabled, true);
     assert.equal(nodes.get('ratline-total').textContent, '未知');
     assert.equal(nodes.get('ratline-rows').children.length, 1);
     assert.match(nodes.get('ratline-rows').children[0].textContent, /尚无飞线数据/);
@@ -560,6 +574,8 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(clearedDetails, /没有可选择/);
     assert.doesNotMatch(clearedDetails, /U1/);
   } finally {
+    URL.createObjectURL = previousCreateObjectURL;
+    URL.revokeObjectURL = previousRevokeObjectURL;
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
   }

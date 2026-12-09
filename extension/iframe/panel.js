@@ -20,6 +20,7 @@ const netFilter = byId('net-filter');
 const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
 const drcFilter = byId('drc-filter');
+const exportDrcButton = byId('export-drc');
 const submitGeometryButton = byId('submit-geometry');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
 const pcbPreview = createPcbPreview({
@@ -837,6 +838,8 @@ function resetRatlineResult(message, count = '未知') {
 
 function resetDrcResult(message, label = '尚未检查') {
   currentDrcResult = null;
+  exportDrcButton.disabled = true;
+  byId('drc-export-message').textContent = '导出只包含插件已捕获的 DRC 数据；明细可能不完整。';
   drcFilter.value = '';
   byId('drc-status').textContent = message;
   byId('drc-result-state').textContent = label;
@@ -866,6 +869,7 @@ function drcStateLabel(state) {
 
 function renderDrcResult(result) {
   currentDrcResult = result;
+  exportDrcButton.disabled = false;
   const label = drcStateLabel(result.state);
   byId('drc-status').textContent = result.state === 'passed'
     ? 'EDA 原生 DRC 返回通过；这不代表其他工程质量门槛通过。'
@@ -1538,6 +1542,19 @@ function exportLocalPcbIr() {
   byId('ir-preview-message').textContent = '已触发 PCB-IR JSON 本地下载；文件保留已观测值与 unknown，不修改 EDA。';
 }
 
+function exportCapturedDrc() {
+  if (!currentDrcResult) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(currentDrcResult, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-captured-drc.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('drc-export-message').textContent = '已导出插件捕获的原始 DRC JSON（不受搜索筛选影响）；若有截断，文件不含全部违规明细。';
+}
+
 async function connectKernel() {
   const api = globalThis.eda;
   const tokenInput = byId('pairing-token');
@@ -1599,6 +1616,7 @@ byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTa
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
 submitGeometryButton.addEventListener('click', submitGeometryTask);
 runPcbDrcButton.addEventListener('click', runCurrentPcbDrc);
+exportDrcButton.addEventListener('click', exportCapturedDrc);
 readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));

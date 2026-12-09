@@ -81,6 +81,10 @@
             <input id="drc-filter" type="search" autocomplete="off" spellcheck="false" placeholder="规则、图层、对象 ID 或说明">
           </div>
           <p id="drc-filter-status" class="message" role="status" aria-live="polite">尚未读取 DRC 明细。</p>
+          <div class="task-controls">
+            <button id="export-drc" type="button" class="secondary" disabled>导出已捕获 DRC JSON</button>
+          </div>
+          <p id="drc-export-message" class="message" role="status" aria-live="polite">导出只包含插件已捕获的 DRC 数据；明细可能不完整。</p>
           <div id="drc-violations" class="inventory" aria-live="polite">
             <p class="empty">尚无 DRC 明细。</p>
           </div>
