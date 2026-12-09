@@ -1827,6 +1827,21 @@ function renderDiagnosticSummary(result) {
     item.textContent = `级别 ${text(diagnostic?.level)} · 代码 ${text(diagnostic?.code)} · 实体类型 ${text(diagnostic?.entity_type)}`
       + ` · 实体 ID ${entityId}`
       + (typeof diagnostic?.message === 'string' ? ` · ${diagnostic.message}` : '');
+    if (diagnostic?.entity_type === 'component' && entityId !== '未提供') {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'secondary component-focus';
+      locate.textContent = '定位位置示意';
+      locate.addEventListener('click', () => {
+        if (pcbPreview.selectComponentByPrimitiveId(entityId)) {
+          byId('pcb-preview-status').textContent = '已定位到对应器件中心位置示意；不表示实际 EDA 选择、封装轮廓或焊盘坐标。';
+          byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        } else {
+          byId('pcb-preview-status').textContent = '诊断实体 ID 未唯一匹配当前已观测 PCB 器件，无法定位。';
+        }
+      });
+      item.append(locate);
+    }
     list.append(item);
   }
 }

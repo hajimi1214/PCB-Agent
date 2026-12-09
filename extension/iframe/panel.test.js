@@ -344,6 +344,38 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.match(readFileSync(new URL('./index.html', import.meta.url), 'utf8'), /id="submit-ir"[^>]*>提交校验任务/);
     assert.equal(button.disabled, false);
 
+    let previewScrolls = 0;
+    panelNodes.get('preview-card').scrollIntoView = () => { previewScrolls += 1; };
+    const diagnosticTask = entityId => ({
+      taskId: 'diagnostic-locator', status: 'succeeded', taskType: 'model.validate', events: [],
+      result: { valid: false, diagnostics: [{ level: 'error', code: 'reference_invalid',
+        entity_type: 'component', entity_id: entityId, message: '器件引用无效' }] },
+    });
+    importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
+      active: diagnosticTask('preview-component'), error: null });
+    const diagnostic = panelNodes.get('task-diagnostics').children[0];
+    const locate = diagnostic.children.find(child => child.textContent === '定位位置示意');
+    assert.ok(locate);
+    await locate.click();
+    assert.match(panelNodes.get('pcb-preview-status').textContent, /已定位到对应器件中心位置示意/);
+    assert.match(deepText(panelNodes.get('pcb-preview-details')), /U1/);
+    assert.equal(previewScrolls, 1);
+
+    importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
+      active: diagnosticTask('missing-component'), error: null });
+    const unmatched = panelNodes.get('task-diagnostics').children[0].children.find(
+      child => child.textContent === '定位位置示意');
+    await unmatched.click();
+    assert.match(panelNodes.get('pcb-preview-status').textContent, /未唯一匹配.*无法定位/);
+    assert.equal(previewScrolls, 1, 'An unmatched diagnostic ID must not move the preview.');
+
+    importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
+      active: { ...diagnosticTask(null), result: { valid: false, diagnostics: [
+        { level: 'error', code: 'reference_invalid', entity_type: 'component', message: '无实体 ID' },
+      ] } }, error: null });
+    assert.equal(panelNodes.get('task-diagnostics').children[0].children.length, 0,
+      'A component diagnostic without an entity ID must not offer navigation.');
+
     globalThis.eda.dmt_Project.getCurrentProjectInfo = async () => { throw new Error('capture_failed'); };
     await button.click();
     assert.equal(panelNodes.get('ir-preview-json').textContent, '预览生成失败。');
