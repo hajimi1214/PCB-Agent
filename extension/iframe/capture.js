@@ -18,6 +18,21 @@ function readPlain(object, property) {
   return observed(value);
 }
 
+function readLibraryIdentity(component, getter, prefix) {
+  const identity = read(component, getter);
+  const fields = [['Uuid', 'uuid'], ['LibraryUuid', 'libraryUuid'], ['Name', 'name']];
+  return Object.fromEntries(fields.map(([suffix, key]) => {
+    const fieldName = `${prefix}${suffix}`;
+    if (identity.status !== 'observed') return [fieldName, unknown(identity.reason)];
+    const value = identity.value;
+    if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, key)) {
+      return [fieldName, unknown(`value_missing:${getter}.${key}`)];
+    }
+    if (typeof value[key] !== 'string') return [fieldName, unknown(`value_invalid:${getter}.${key}`)];
+    return [fieldName, observed(value[key])];
+  }));
+}
+
 function hasApi(api, group, method) {
   return typeof api?.[group]?.[method] === 'function';
 }
@@ -87,6 +102,13 @@ function componentRow(component) {
     layer: read(component, 'getState_Layer'),
     primitiveLock: read(component, 'getState_PrimitiveLock'),
     componentType: read(component, 'getState_ComponentType'),
+    ...readLibraryIdentity(component, 'getState_Component', 'libraryComponent'),
+    ...readLibraryIdentity(component, 'getState_Footprint', 'footprint'),
+    manufacturer: read(component, 'getState_Manufacturer'),
+    manufacturerId: read(component, 'getState_ManufacturerId'),
+    supplier: read(component, 'getState_Supplier'),
+    supplierId: read(component, 'getState_SupplierId'),
+    otherProperty: read(component, 'getState_OtherProperty'),
   };
 }
 

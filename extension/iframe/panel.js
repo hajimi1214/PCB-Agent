@@ -406,6 +406,15 @@ export function renderInventory(snapshot) {
     addCell(facts, '镜像（API 原值）', component.mirror, value => String(value));
     addCell(facts, '锁定状态', component.primitiveLock, value =>
       value === true ? '已锁定' : value === false ? '未锁定' : '未知');
+    addCell(facts, '器件库名称', component.libraryComponentName, value => String(value));
+    addCell(facts, '器件库 UUID', component.libraryComponentUuid, value => String(value));
+    addCell(facts, '封装库名称', component.footprintName, value => String(value));
+    addCell(facts, '封装 UUID', component.footprintUuid, value => String(value));
+    addCell(facts, '制造商', component.manufacturer, value => String(value));
+    addCell(facts, '制造商编号', component.manufacturerId, value => String(value));
+    addCell(facts, '供应商', component.supplier, value => String(value));
+    addCell(facts, '供应商编号', component.supplierId, value => String(value));
+    addCell(facts, '其它器件属性（API 原值）', component.otherProperty, value => JSON.stringify(value));
     article.append(facts);
 
     const pins = key === null ? [] : pinsByComponent.get(key) || [];

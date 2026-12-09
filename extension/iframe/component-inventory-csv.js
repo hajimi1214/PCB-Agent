@@ -3,6 +3,12 @@ const COMPONENT_FIELDS = [
   ['component_name', 'name'], ['component_unique_id', 'uniqueId'], ['x', 'x'], ['y', 'y'],
   ['rotation', 'rotation'], ['mirror', 'mirror'], ['layer', 'layer'],
   ['primitive_lock', 'primitiveLock'], ['component_type', 'componentType'],
+  ['library_component_library_uuid', 'libraryComponentLibraryUuid'],
+  ['library_component_uuid', 'libraryComponentUuid'], ['library_component_name', 'libraryComponentName'],
+  ['footprint_library_uuid', 'footprintLibraryUuid'], ['footprint_uuid', 'footprintUuid'],
+  ['footprint_name', 'footprintName'], ['manufacturer', 'manufacturer'],
+  ['manufacturer_id', 'manufacturerId'], ['supplier', 'supplier'], ['supplier_id', 'supplierId'],
+  ['other_properties_json', 'otherProperty'],
 ];
 const COMPONENT_COLUMNS = COMPONENT_FIELDS.map(([column]) => column);
 
@@ -42,7 +48,11 @@ function objectField(objectFact, key, missingReason) {
 }
 
 function componentField(component, key) {
-  return factValue(component?.[key], `component_${key}_unavailable`);
+  const value = factValue(component?.[key], `component_${key}_unavailable`);
+  if (key === 'otherProperty' && value !== '' && !String(value).startsWith('UNKNOWN:')) {
+    try { return JSON.stringify(value); } catch { return 'UNKNOWN:component_other_properties_not_serializable'; }
+  }
+  return value;
 }
 
 function inventoryMetadata(snapshot, capturedAt) {
@@ -54,7 +64,7 @@ function inventoryMetadata(snapshot, capturedAt) {
   const time = typeof capturedAt === 'string' && capturedAt.length > 0
     ? capturedAt : unknown('capture_time_unavailable');
   return [
-    'pcb-agent-component-inventory/1',
+    'pcb-agent-component-inventory/2',
     null,
     objectField(snapshot?.project, 'uuid', 'project_identity_unavailable'),
     objectField(document, 'uuid', 'document_identity_unavailable'),
@@ -75,8 +85,7 @@ function inventoryMetadata(snapshot, capturedAt) {
 
 /**
  * Serialize only the component facts captured by the extension.
- * This is an inventory export, not a complete BOM: no package, part number,
- * manufacturer, pricing, stock, or Pin-to-Pad relationship is inferred.
+ * This is not a complete BOM: no price, stock, or Pin-to-Pad relationship is inferred.
  */
 export function buildComponentInventoryCsv(snapshot, capturedAt) {
   const metadata = inventoryMetadata(snapshot, capturedAt);

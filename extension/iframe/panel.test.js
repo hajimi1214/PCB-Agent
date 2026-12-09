@@ -182,6 +182,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent, /名称 Top.*厚度 0\.035.*介电常数 4\.2.*zIndex 0/);
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent,
       /介电常数 4\.2（API 类型 string）.*损耗角正切 0\.02（API 类型 string）/);
+    assert.match(deepText(nodes.get('inventory')),
+      /器件库名称.*MCU device.*封装库名称.*LQFP-48.*制造商.*Example Semi.*制造商编号.*EX-123.*供应商.*JLC.*其它器件属性（API 原值）.*STM32/);
     assert.equal(nodes.get('submit-ir').disabled, true);
     nodes.get('pairing-token').value = 'short';
     await nodes.get('connect-kernel').click();
@@ -512,6 +514,13 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_PrimitiveId: () => 'component-1',
     getState_Designator: () => 'U1',
     getState_Name: () => 'Panel fixture',
+    getState_Component: () => ({ libraryUuid: 'device-library', uuid: 'device-123', name: 'MCU device' }),
+    getState_Footprint: () => ({ libraryUuid: 'footprint-library', uuid: 'fp-456', name: 'LQFP-48' }),
+    getState_Manufacturer: () => 'Example Semi',
+    getState_ManufacturerId: () => 'EX-123',
+    getState_Supplier: () => 'JLC',
+    getState_SupplierId: () => 'JLC-456',
+    getState_OtherProperty: () => ({ Value: 'STM32', Voltage: '3.3V' }),
     getState_UniqueId: () => 'component-1-unique',
     getState_X: () => 12.5,
     getState_Y: () => 20.25,
@@ -781,7 +790,7 @@ test('panel exposes read-only capture and disables native writes without host at
     const componentCsvBytes = new Uint8Array(await exportedComponentInventoryCsv);
     assert.deepEqual([...componentCsvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
     const componentCsv = new TextDecoder().decode(componentCsvBytes);
-    assert.match(componentCsv, /pcb-agent-component-inventory\/1/);
+    assert.match(componentCsv, /pcb-agent-component-inventory\/2/);
     assert.match(componentCsv, /component-1,U1,Panel fixture/);
     assert.match(componentCsv, /component-1-unique/);
     assert.match(nodes.get('component-inventory-export-message').textContent, /不受搜索筛选影响/);

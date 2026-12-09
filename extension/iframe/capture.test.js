@@ -254,6 +254,36 @@ test('component primitive lock stays unknown when the installed getter is missin
   assert.equal(snapshot.details.components[0].primitiveLock.reason, 'api_missing:getState_PrimitiveLock');
 });
 
+test('PCB component capture preserves library identities and BOM attributes as individual facts', async () => {
+  const api = pcbApi(-90);
+  const [component] = await api.pcb_PrimitiveComponent.getAll();
+  Object.assign(component, {
+    getState_Component: () => ({ libraryUuid: 'device-lib', uuid: 'device-uuid', name: 'Device' }),
+    getState_Footprint: () => ({ libraryUuid: 'footprint-lib', uuid: 'footprint-uuid' }),
+    getState_Manufacturer: () => 'Example Semiconductor',
+    getState_ManufacturerId: () => 'EX-123',
+    getState_Supplier: () => 'JLCPCB',
+    getState_OtherProperty: () => ({ Value: '10k', Tolerance: '1%', Power: '0.1W' }),
+  });
+  delete component.getState_SupplierId;
+  api.pcb_PrimitiveComponent.getAll = async () => [component];
+
+  const snapshot = await captureCurrentScope(api);
+  const row = snapshot.details.components[0];
+  assert.equal(snapshot.status, 'observed', 'A missing optional library attribute must not fail component capture.');
+  assert.deepEqual(row.libraryComponentUuid, { status: 'observed', value: 'device-uuid', reason: null });
+  assert.deepEqual(row.libraryComponentLibraryUuid, { status: 'observed', value: 'device-lib', reason: null });
+  assert.deepEqual(row.libraryComponentName, { status: 'observed', value: 'Device', reason: null });
+  assert.deepEqual(row.footprintUuid, { status: 'observed', value: 'footprint-uuid', reason: null });
+  assert.deepEqual(row.footprintLibraryUuid, { status: 'observed', value: 'footprint-lib', reason: null });
+  assert.deepEqual(row.footprintName, { status: 'unknown', value: null, reason: 'value_missing:getState_Footprint.name' });
+  assert.equal(row.manufacturer.value, 'Example Semiconductor');
+  assert.equal(row.manufacturerId.value, 'EX-123');
+  assert.equal(row.supplier.value, 'JLCPCB');
+  assert.deepEqual(row.supplierId, { status: 'unknown', value: null, reason: 'api_missing:getState_SupplierId' });
+  assert.deepEqual(row.otherProperty.value, { Value: '10k', Tolerance: '1%', Power: '0.1W' });
+});
+
 test('capture PCB layers, used copper count, route primitives, and vias from read APIs', async () => {
   const snapshot = await captureCurrentScope(pcbApi(-90));
   assert.deepEqual(snapshot.statistics.physicalStackup, {
