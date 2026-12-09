@@ -191,6 +191,8 @@
             <input id="copper-primitive-filter" type="search" autocomplete="off" spellcheck="false" placeholder="输入 line、过孔、图元 ID、网络名或层号">
           </div>
           <p id="copper-primitive-count" class="message">尚未读取 PCB 图元。</p>
+          <button id="export-copper-primitives-csv" type="button" class="secondary" disabled>导出已捕获铜图元 CSV</button>
+          <p id="copper-primitive-export-message" class="message" role="status" aria-live="polite">导出使用当前 PCB 快照全部已捕获行，不受筛选与列表显示上限影响；坐标和尺寸单位未知。</p>
           <div id="copper-primitives" class="inventory" aria-live="polite">
             <p class="empty">读取 PCB 后显示实际捕获到的走线、过孔、板框折线和覆铜边框。</p>
           </div>

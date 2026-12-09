@@ -37,6 +37,7 @@ const exportNetInventoryCsvButton = byId('export-net-inventory-csv');
 const exportComponentInventoryCsvButton = byId('export-component-inventory-csv');
 const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
+const exportCopperPrimitivesCsvButton = byId('export-copper-primitives-csv');
 const compareNetNamesButton = byId('compare-net-names');
 const submitGeometryButton = byId('submit-geometry');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
@@ -1482,6 +1483,8 @@ function renderSnapshot(snapshot) {
     snapshot.project?.status !== 'observed' || snapshot.currentDocument?.status !== 'observed' ||
     snapshot.currentDocument.value?.documentType !== 1 || !Array.isArray(snapshot.details?.pins);
   exportLayerInventoryCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.layers);
+  exportCopperPrimitivesCsvButton.disabled = !isCapturedPcbTarget(snapshot) ||
+    !Array.isArray(snapshot.details?.copperPrimitives);
   resetNetNameComparison(isCapturedPcbTarget(snapshot)
     ? '当前 PCB 尚未与关联原理图比较 Net 名称。'
     : '当前焦点不是可确认的 PCB；Net 名称比较不适用。');
@@ -1659,6 +1662,7 @@ function clearCapturedSnapshot(message) {
   exportComponentInventoryCsvButton.disabled = true;
   exportSchematicPinNetCsvButton.disabled = true;
   exportLayerInventoryCsvButton.disabled = true;
+  exportCopperPrimitivesCsvButton.disabled = true;
   resetNetNameComparison('当前工程数据不可用；请重新读取后再比较。');
   resetRatlineResult('当前工程数据不可用；请重新读取后再获取飞线。');
   resetDrcResult('当前工程数据不可用；请重新读取后再运行 DRC。', '未知');
@@ -2339,6 +2343,76 @@ function exportCapturedLayerInventoryCsv() {
     `已导出本次捕获的 ${layers.length} 条图层记录；保留原始 ID、名称、类型、状态及 unknown 字段，不触发新的 EDA 读取。`;
 }
 
+function exportCapturedCopperPrimitivesCsv() {
+  const snapshot = lastSnapshot;
+  if (!isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.copperPrimitives)) return;
+  const primitives = snapshot.details.copperPrimitives;
+  const statistics = snapshot.statistics || {};
+  const columns = [
+    'schema_id', 'row_type', 'project_uuid', 'board_identity', 'schematic_uuid', 'pcb_uuid', 'captured_at',
+    'primitive_rows_captured',
+    'track_inventory_status', 'track_inventory_reason', 'track_count_reported',
+    'via_inventory_status', 'via_inventory_reason', 'via_count_reported',
+    'board_outline_inventory_status', 'board_outline_inventory_reason', 'board_outline_count_reported',
+    'copper_pour_inventory_status', 'copper_pour_inventory_reason', 'copper_pour_count_reported',
+    'coordinate_unit', 'width_unit', 'primitive_kind', 'primitive_id', 'net', 'layer',
+    'start_x_raw', 'start_y_raw', 'end_x_raw', 'end_y_raw', 'x_raw', 'y_raw',
+    'line_width_raw', 'arc_angle_raw', 'hole_diameter_raw', 'diameter_raw', 'via_type',
+    'blind_via_rule', 'pour_fill_method', 'pour_name', 'polygon_source_json', 'complex_polygon_source_json',
+  ];
+  const coverage = key => {
+    const fact = statistics[key];
+    return [fact?.status || 'unknown', fact?.reason || '', csvCount(fact)];
+  };
+  const metadata = [
+    'pcb-agent-copper-primitive-capture/1', null, snapshot.project.value.uuid,
+    csvFact(snapshot.board.value.identity), csvFact(snapshot.board.value.schematicUuid),
+    csvFact(snapshot.board.value.pcbUuid), lastSnapshotCapturedAt || 'UNKNOWN:capture_time_unavailable',
+    primitives.length,
+    ...coverage('trackPrimitives'), ...coverage('vias'),
+    ...coverage('boardOutlines'), ...coverage('copperPours'),
+    'UNKNOWN:coordinate_unit_not_verified', 'UNKNOWN:width_unit_not_verified',
+  ];
+  const fieldFor = (primitive, key, applicable) => applicable.includes(key) ? csvFact(primitive?.[key]) : '';
+  const scalarFields = [
+    ['net', 'net'], ['layer', 'layer'], ['startX', 'start_x_raw'], ['startY', 'start_y_raw'],
+    ['endX', 'end_x_raw'], ['endY', 'end_y_raw'], ['x', 'x_raw'], ['y', 'y_raw'],
+    ['lineWidth', 'line_width_raw'], ['arcAngle', 'arc_angle_raw'],
+    ['holeDiameter', 'hole_diameter_raw'], ['diameter', 'diameter_raw'],
+    ['viaType', 'via_type'], ['blindViaRule', 'blind_via_rule'],
+    ['pourFillMethod', 'pour_fill_method'], ['pourName', 'pour_name'],
+  ];
+  const applicableFields = {
+    line: ['net', 'layer', 'startX', 'startY', 'endX', 'endY', 'lineWidth'],
+    arc: ['net', 'layer', 'startX', 'startY', 'endX', 'endY', 'lineWidth', 'arcAngle'],
+    via: ['net', 'layer', 'x', 'y', 'holeDiameter', 'diameter', 'viaType', 'blindViaRule'],
+    board_outline: ['net', 'layer', 'lineWidth'],
+    copper_pour: ['net', 'layer', 'lineWidth', 'pourFillMethod', 'pourName'],
+  };
+  const rows = primitives.length ? primitives.map(primitive => {
+    const kind = primitive?.kind;
+    const applicable = applicableFields[kind] || [];
+    const fields = scalarFields.map(([key]) => fieldFor(primitive, key, applicable));
+    fields.push(
+      kind === 'board_outline' ? csvJsonFact(primitive?.polygonSource) : '',
+      kind === 'copper_pour' ? csvJsonFact(primitive?.complexPolygonSource) : '',
+    );
+    return [...metadata.slice(0, 1), 'primitive', ...metadata.slice(2),
+      kind || 'UNKNOWN:primitive_kind_unavailable', csvFact(primitive?.primitiveId), ...fields];
+  }) : [[...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(columns.length - metadata.length).fill('')]];
+  const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-copper-primitives.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('copper-primitive-export-message').textContent =
+    `已导出当前快照中的 ${primitives.length} 条铜图元；保留原始值和 unknown，不受筛选或显示上限影响，坐标及尺寸单位未知。`;
+}
+
 async function connectKernel() {
   const api = globalThis.eda;
   const tokenInput = byId('pairing-token');
@@ -2417,6 +2491,7 @@ exportNetInventoryCsvButton.addEventListener('click', exportCapturedNetInventory
 exportComponentInventoryCsvButton.addEventListener('click', exportCapturedComponentInventoryCsv);
 exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematicPinNetCsv);
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
+exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPrimitivesCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
 netFilter.addEventListener('input', () => renderNetInventory(

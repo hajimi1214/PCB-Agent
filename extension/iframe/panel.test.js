@@ -419,6 +419,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedRatlineCsv;
   let exportedPadNetCsv;
   let exportedNetInventoryCsv;
+  let exportedCopperPrimitivesCsv;
   let exportedComponentInventoryCsv;
   let exportedSchematicPinNetCsv;
   let exportedLayerInventoryCsv;
@@ -430,6 +431,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'ratlines-csv') exportedRatlineCsv = blob.arrayBuffer();
     else if (exportKind === 'pad-net') exportedPadNetCsv = blob.arrayBuffer();
     else if (exportKind === 'net-inventory-csv') exportedNetInventoryCsv = blob.arrayBuffer();
+    else if (exportKind === 'copper-primitives-csv') exportedCopperPrimitivesCsv = blob.arrayBuffer();
     else if (exportKind === 'schematic-pin-net-csv') exportedSchematicPinNetCsv = blob.arrayBuffer();
     else if (exportKind === 'layer-inventory-csv') exportedLayerInventoryCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
@@ -441,6 +443,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let ratlineReads = 0;
   let netReads = 0;
   let layerReads = 0;
+  let copperPrimitiveReads = 0;
   let schematicNetReads = 0;
   let focusedDocumentType = 3;
   const nativePad = {
@@ -566,11 +569,46 @@ test('panel exposes read-only capture and disables native writes without host at
         { id: '=1+1', name: 'Formula', type: 'CUSTOM', layerStatus: 2 },
       ];
     } },
-    pcb_PrimitiveLine: { async getAll() { return [{}]; } },
-    pcb_PrimitiveArc: { async getAll() { return [{}]; } },
-    pcb_PrimitiveVia: { async getAll() { return [{}]; } },
-    pcb_PrimitivePolyline: { async getAll(_net, layer) { return layer === 11 ? [{}, {}] : []; } },
-    pcb_PrimitivePour: { async getAll() { return [{}, {}, {}]; } },
+    pcb_PrimitiveLine: { async getAll() {
+      copperPrimitiveReads += 1;
+      return [{
+        getState_PrimitiveId: () => '=trace-1', getState_Net: () => 'USB_D+', getState_Layer: () => 1,
+        getState_StartX: () => 10, getState_StartY: () => 20, getState_EndX: () => 30, getState_EndY: () => 40,
+        getState_LineWidth: () => 8,
+      }];
+    } },
+    pcb_PrimitiveArc: { async getAll() {
+      copperPrimitiveReads += 1;
+      return [{
+        getState_PrimitiveId: () => 'arc-1', getState_Net: () => 'GND', getState_Layer: () => 2,
+        getState_StartX: () => 1, getState_StartY: () => 2, getState_EndX: () => 3, getState_EndY: () => 4,
+        getState_LineWidth: () => 6, getState_ArcAngle: () => 90,
+      }];
+    } },
+    pcb_PrimitiveVia: { async getAll() {
+      copperPrimitiveReads += 1;
+      return [{
+        getState_PrimitiveId: () => 'via-1', getState_Net: () => 'GND', getState_X: () => 5, getState_Y: () => 6,
+        getState_Diameter: () => 20, getState_ViaType: () => 'through',
+      }];
+    } },
+    pcb_PrimitivePolyline: { async getAll(_net, layer) {
+      copperPrimitiveReads += 1;
+      return layer === 11 ? [
+        { getState_PrimitiveId: () => 'outline-1', getState_Layer: () => 11, getState_LineWidth: () => 5,
+          getState_Polygon: () => ({ getSource: () => [100, 200, 'L', 300, 400] }) },
+        {},
+      ] : [];
+    } },
+    pcb_PrimitivePour: { async getAll() {
+      copperPrimitiveReads += 1;
+      return [
+        { getState_PrimitiveId: () => 'pour-1', getState_Net: () => 'GND', getState_Layer: () => 1,
+          getState_LineWidth: () => 8, getState_PourFillMethod: () => 'solid', getState_PourName: () => '=ZONE',
+          getState_ComplexPolygon: () => ({ getSource: () => [10, 20, 'L', 30, 40] }) },
+        {}, {},
+      ];
+    } },
     pcb_Drc: { async checkDetailed(options) {
       drcCalls += 1;
       assert.deepEqual(options, { includeGroups: true });
@@ -760,6 +798,36 @@ test('panel exposes read-only capture and disables native writes without host at
       'Formula-like captured layer values are escaped in CSV.');
     assert.match(layerLines[1], /pcb-agent-layer-inventory-capture\/1,layer,panel-project,panel-project\/panel-schematic\/panel-pcb,panel-schematic,panel-pcb,/);
     assert.equal(layerReads, 1, 'Layer CSV export reuses the snapshot without rereading EDA.');
+    const copperExport = nodes.get('export-copper-primitives-csv');
+    assert.equal(copperExport.disabled, false);
+    const copperFilter = nodes.get('copper-primitive-filter');
+    copperFilter.value = 'USB_D+';
+    copperFilter.listeners.get('input')();
+    assert.equal(nodes.get('copper-primitives').children.length, 1,
+      'The active filter shows only the matching trace before export.');
+    const capturedPrimitiveReadCount = copperPrimitiveReads;
+    exportKind = 'copper-primitives-csv';
+    await copperExport.click();
+    const copperCsv = new TextDecoder().decode(await exportedCopperPrimitivesCsv).replace(/^\uFEFF/, '');
+    const copperLines = copperCsv.trimEnd().split('\r\n');
+    assert.equal(copperLines.length, 9, 'CSV contains the header and all eight captured copper primitives.');
+    assert.match(copperLines[0], /primitive_rows_captured,track_inventory_status,track_inventory_reason,track_count_reported/);
+    assert.match(copperLines[0], /coordinate_unit,width_unit,primitive_kind,primitive_id/);
+    assert.match(copperLines[1], /pcb-agent-copper-primitive-capture\/1,primitive,panel-project/);
+    assert.ok(copperCsv.includes('UNKNOWN:coordinate_unit_not_verified,UNKNOWN:width_unit_not_verified'));
+    assert.ok(copperCsv.includes(",line,'=trace-1,USB_D+,1,10,20,30,40,,,8,"),
+      'Formula-like IDs are escaped while raw line coordinates and width are retained.');
+    assert.ok(copperCsv.includes('arc,arc-1,GND,2,1,2,3,4,,,6,90,'),
+      'Arc fields are retained in their matching columns.');
+    assert.ok(copperCsv.includes('via,via-1,GND,UNKNOWN:layer_not_exposed_by_current_api'));
+    assert.ok(copperCsv.includes('UNKNOWN:api_missing:getState_HoleDiameter,20,through,'),
+      'Unknown Via fields remain explicit while observed Via fields are retained.');
+    assert.ok(copperCsv.includes('"[100,200,""L"",300,400]"'),
+      'Board outline source is serialized as raw JSON with CSV quoting.');
+    assert.ok(copperCsv.includes("'=ZONE"), 'Formula-like copper pour names are escaped.');
+    assert.equal(copperPrimitiveReads, capturedPrimitiveReadCount,
+      'Copper primitive CSV export reuses the current snapshot without rereading EDA.');
+    assert.match(nodes.get('copper-primitive-export-message').textContent, /不受筛选或显示上限影响/);
     assert.equal(nodes.get('run-pcb-drc').disabled, false);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, false);
     assert.equal(nodes.get('export-drc').disabled, true);
