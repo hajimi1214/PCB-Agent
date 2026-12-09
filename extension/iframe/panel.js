@@ -773,7 +773,7 @@ function addCopperPrimitiveFields(fields, primitive) {
   }
 }
 
-function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = null) {
+function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = null, primitiveIdFilter = null) {
   const list = byId('copper-primitives');
   const count = byId('copper-primitive-count');
   currentCopperPrimitives = rows;
@@ -802,11 +802,14 @@ function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = n
   }
 
   const query = String(copperPrimitiveFilter.value || '').trim().toLowerCase();
-  const scoped = netNameFilter === null ? rows : rows.filter(row => row?.net?.status === 'observed' &&
-    row.net.value === netNameFilter);
+  const scoped = rows.filter(row => (netNameFilter === null ||
+      (row?.net?.status === 'observed' && row.net.value === netNameFilter)) &&
+    (primitiveIdFilter === null || observedSearchValue(row?.primitiveId) === primitiveIdFilter));
   const matching = scoped.filter(row => primitiveMatches(row, query));
   const visible = matching.slice(0, 200);
-  count.textContent = `${netNameFilter === null ? '本次捕获明细' : `Net ${netNameFilter} 铜图元`}` +
+  const filterLabel = primitiveIdFilter !== null ? `对象 ${primitiveIdFilter} 铜图元`
+    : netNameFilter === null ? '本次捕获明细' : `Net ${netNameFilter} 铜图元`;
+  count.textContent = `${filterLabel}` +
     `匹配 ${matching.length} / ${scoped.length} 条${matching.length > visible.length ? `；显示前 ${visible.length} 条` : ''}`;
   if (matching.length === 0) {
     const empty = document.createElement('p');
@@ -1320,6 +1323,7 @@ function renderDrcViolations(result) {
     explanation.textContent = violation.explanation;
     article.append(explanation);
     appendDrcPadNavigation(article, violation);
+    appendDrcCopperNavigation(article, violation);
     violations.append(article);
   }
   if (result.violationsTruncated || result.totalCount > result.violations.length) {
@@ -1357,6 +1361,29 @@ function appendDrcPadNavigation(article, violation) {
       } else {
         byId('pcb-preview-status').textContent = '该 DRC Pad 对象没有可观测器件位置示意，无法定位。';
       }
+    });
+    article.append(button);
+  }
+}
+
+function appendDrcCopperNavigation(article, violation) {
+  const primitives = Array.isArray(lastSnapshot?.details?.copperPrimitives)
+    ? lastSnapshot.details.copperPrimitives : [];
+  for (const objectKey of ['obj1', 'obj2']) {
+    const primitiveId = violation?.[objectKey];
+    if (typeof primitiveId !== 'string' || primitiveId.length === 0) continue;
+    const matches = primitives.filter(row => row?.primitiveId?.status === 'observed' &&
+      row.primitiveId.value === primitiveId);
+    if (matches.length !== 1) continue;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = `筛选 ${objectKey} 捕获铜图元`;
+    button.addEventListener('click', () => {
+      copperPrimitiveFilter.value = '';
+      renderCopperPrimitiveInventory(primitives, lastSnapshot.currentDocument, null, primitiveId);
+      byId('copper-primitives').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     });
     article.append(button);
   }
@@ -2627,7 +2654,7 @@ exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematic
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
 exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPrimitivesCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
-  currentCopperPrimitives, currentCopperPrimitiveDocument, null));
+  currentCopperPrimitives, currentCopperPrimitiveDocument, null, null));
 netFilter.addEventListener('input', () => renderNetInventory(
   currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents, currentNetPins,
   currentLogicalPinCoverage, currentExplicitNoConnectCoverage, currentNetCopperPrimitives));

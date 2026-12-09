@@ -669,7 +669,7 @@ test('panel exposes read-only capture and disables native writes without host at
           obj2: 'unowned-pad', obj2Type: 'pad',
         }, {
           ruleName: '间距', errorType: '=1+1', explanation: 'second captured violation', globalIndex: 'v2',
-          layerIds: [1], position: { x: 30, y: 40 }, obj1: 'other-pad', obj1Type: 'pad',
+          layerIds: [1], position: { x: 30, y: 40 }, obj1: '=trace-1', obj1Type: 'line',
           obj2: '', obj2Type: '',
         }],
       };
@@ -929,6 +929,13 @@ test('panel exposes read-only capture and disables native writes without host at
     drcFilter.listeners.get('input')();
     assert.equal(filterDrcRows().length, 2, 'Clearing the filter restores all captured violations.');
     assert.equal(drcCalls, 1, 'Typing and clearing the filter must not rerun native DRC.');
+    const traceViolation = filterDrcRows().find(row => deepText(row).includes('second captured violation'));
+    const traceNavigation = traceViolation.children.find(child => child.textContent === '筛选 obj1 捕获铜图元');
+    assert.ok(traceNavigation, 'A DRC object with a unique captured copper primitive ID offers navigation.');
+    await traceNavigation.click();
+    assert.equal(nodes.get('copper-primitives').children.length, 1);
+    assert.match(deepText(nodes.get('copper-primitives').children[0]), /=trace-1/);
+    assert.match(nodes.get('copper-primitive-count').textContent, /对象 =trace-1 铜图元匹配 1 \/ 1 条/);
     const drcViolation = nodes.get('drc-violations').children.find(row => row.className === 'component-row');
     assert.ok(drcViolation, 'The native DRC violation row should be rendered.');
     const locateButtons = drcViolation.children.filter(child => child.className === 'secondary');
