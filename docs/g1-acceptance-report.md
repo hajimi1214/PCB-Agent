@@ -46,6 +46,8 @@
 
 2026-12-10 新增三个已推送的面板排错入口：`90f2224` 从唯一 Net 行按精确名称筛选捕获铜图元；`3ee4b33` 从 Net 行重新读取当前 PCB 飞线并筛选该 Net；`e404eda` 在 DRC 对象 ID 唯一匹配已捕获铜图元时提供直接筛选。对应 `panel.test.js` 定向测试 13/13 通过，`.eext` 软件构建包含 17 项资源（80,032 bytes，SHA-256 `45933ae5aa15640289d9fa4afa0df83c38cec23d8b1d6d4328099a2c8534f5d0`）。这些是自动化面板/API fixture 与软件打包证据，尚未在嘉立创 EDA Pro 宿主安装或运行；没有证明真实工程读取、DRC 定位或铜几何连通，G1 状态仍为 **IN PROGRESS**。
 
+随后三个 G1 面板功能切片已推送至 `codex/g1-native-plugin`：`c856a84` 增加原理图 Pin—PCB Pad 未确认候选对照，并将 Board、coverage、重复候选、Net/NC 冲突及 unknown 分开显示；候选引擎定向测试 5/5、面板测试 16/16，`.eext` 构建包含 20 项资源。`90ac462` 增加候选报告 CSV，全量导出 coverage、unknown、理由与冲突并防护公式文本；CSV 和面板定向测试 19/19，`.eext` 为 22 项资源。`1b5eb41` 增加候选搜索及状态筛选；搜索先作用于完整报告再限制可见 300 行，冲突筛选只列明已观测冲突且导出不受筛选影响；面板测试 16/16、扩展构建成功，`.eext` 为 22 项资源。以上均为自动化软件与打包验证；未在真实 EDA 宿主验证，候选不是 Pin—Pad binding，G1 强制门槛状态没有变化。
+
 G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unknown、`.elibu` opaque、Source/disk 不等价、DRC/铜连通/制造/功能未知等历史限制继续保留，见[G0 报告](g0-acceptance-report.md)和[G0 能力矩阵](api-capability-matrix.md)。项目许可证尚未选择；选项见[许可证方案比较](license-options.md)。
 
 ## 赛事补充对齐（不改变以上 12 项门槛）
