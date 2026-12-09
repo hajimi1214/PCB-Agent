@@ -9,7 +9,7 @@ from .service import KernelServer, KernelTaskError
 
 
 class KernelRunner:
-    def __init__(self, origin: str = "https://client", *, port: int = 49_621):
+    def __init__(self, origin: str = "", *, port: int = 49_621):
         self.origin = origin
         self.port = port
         self.events: Queue = Queue()
@@ -63,7 +63,7 @@ class KernelLauncher:
         ttk.Label(frame, text="启动本地确定性计算内核（model.validate、geometry.evaluate）；不会启动或控制 EDA。",
                   wraplength=520).grid(sticky="w", pady=(10, 12))
 
-        self.origin = tk.StringVar(value="https://client")
+        self.origin = tk.StringVar(value="")
         ttk.Label(frame, text="允许连接的 EDA Origin").grid(sticky="w")
         self.origin_entry = ttk.Entry(frame, textvariable=self.origin, width=64)
         self.origin_entry.grid(sticky="ew", pady=(4, 0))
@@ -87,7 +87,14 @@ class KernelLauncher:
     def start(self):
         if self.runner is not None:
             return
-        self.runner = KernelRunner(self.origin.get().strip())
+        origin = self.origin.get().strip()
+        if not origin:
+            self.status.set("请先从插件面板复制当前 IFrame Origin 并粘贴到此处，再启动内核。")
+            return
+        if origin == "null":
+            self.status.set("当前 IFrame Origin 为 null（不透明来源），本机内核无法接受；请在提供可信非 null Origin 的扩展环境中使用。")
+            return
+        self.runner = KernelRunner(origin)
         self.token = None
         self.start_button.configure(state="disabled")
         self.copy_button.configure(state="disabled")
