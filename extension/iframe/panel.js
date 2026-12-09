@@ -87,6 +87,7 @@ let currentTaskReceipt = null;
 let selectedRatlineNet = null;
 let drcRunning = false;
 let ratlinesRunning = false;
+let selectedDrcRule = null;
 let kernel = null;
 let modelTasks = null;
 let currentPcbIr = null;
@@ -1246,6 +1247,7 @@ function renderRatlineCapture() {
 
 function resetDrcResult(message, label = '尚未检查') {
   currentDrcResult = null;
+  selectedDrcRule = null;
   exportDrcButton.disabled = true;
   exportDrcCsvButton.disabled = true;
   byId('drc-export-message').textContent = '导出只包含插件已捕获的 DRC 数据；明细可能不完整。';
@@ -1295,12 +1297,27 @@ function renderDrcResult(result) {
   byId('drc-checked-at').textContent = Number.isSafeInteger(result.checkedAt) && result.checkedAt >= 0
     ? new Date(result.checkedAt).toLocaleString('zh-CN') : 'API 未提供';
 
+  renderDrcGroups(result);
+  renderDrcViolations(result);
+}
+
+function renderDrcGroups(result) {
   const groups = byId('drc-groups');
   groups.replaceChildren();
   if (Array.isArray(result.groups) && result.groups.length) {
     for (const group of result.groups) {
       const item = document.createElement('li');
-      item.textContent = `${group.name}：${group.count}`;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = `${group.name}：${group.count}${selectedDrcRule === group.name ? ' · 已筛选' : ''}`;
+      button.setAttribute('aria-pressed', String(selectedDrcRule === group.name));
+      button.addEventListener('click', () => {
+        selectedDrcRule = selectedDrcRule === group.name ? null : group.name;
+        renderDrcGroups(currentDrcResult);
+        renderDrcViolations(currentDrcResult);
+      });
+      item.append(button);
       groups.append(item);
     }
     if (result.groupsTruncated) {
@@ -1313,14 +1330,13 @@ function renderDrcResult(result) {
     item.textContent = 'API 未返回分组统计。';
     groups.append(item);
   }
-
-  renderDrcViolations(result);
 }
 
 function renderDrcViolations(result) {
   const violations = byId('drc-violations');
   const query = drcFilter.value.trim().toLocaleLowerCase('zh-CN');
   const filtered = result.violations.slice(0, 200).filter(violation => {
+    if (selectedDrcRule !== null && violation.ruleName !== selectedDrcRule) return false;
     if (!query) return true;
     const position = violation.position;
     return [
@@ -1330,12 +1346,15 @@ function renderDrcViolations(result) {
     ].join(' ').toLocaleLowerCase('zh-CN').includes(query);
   });
   byId('drc-filter-status').textContent = `已捕获明细匹配 ${filtered.length}/${result.violations.length} 项；DRC 总数 ${result.totalCount} 项。` +
+    (selectedDrcRule !== null ? ` 规则筛选：${selectedDrcRule}。` : '') +
+    (query ? ` 文本筛选：“${drcFilter.value.trim()}”。` : '') +
     (query && filtered.length === 0 ? ' 无匹配项不代表没有其他违规。' : '');
   violations.replaceChildren();
   if (!filtered.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = query ? '已捕获的 DRC 明细中没有匹配项。'
+    empty.textContent = query || selectedDrcRule !== null
+      ? '当前筛选条件下没有匹配的已捕获 DRC 明细；若结果截断，可能仍有未显示违规。'
       : result.totalCount === 0 ? 'DRC 未返回违规项。' : '当前没有可展示的违规明细。';
     violations.append(empty);
   }

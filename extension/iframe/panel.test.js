@@ -662,13 +662,13 @@ test('panel exposes read-only capture and disables native writes without host at
       assert.deepEqual(options, { includeGroups: true });
       return {
         state: 'failed', totalCount: 3, failedItems: 0, checkedAt: 1234,
-        groups: [{ name: '间距', count: 3 }],
+        groups: [{ name: '间距', count: 2 }, { name: '间距扩展', count: 1 }],
         violations: [{
           ruleName: '间距', errorType: 'clearance', explanation: '<script>raw</script>', globalIndex: 'v1',
           layerIds: [1], position: { x: 10, y: 20 }, obj1: 'pad-u1-gnd', obj1Type: 'pad',
           obj2: 'unowned-pad', obj2Type: 'pad',
         }, {
-          ruleName: '间距', errorType: '=1+1', explanation: 'second captured violation', globalIndex: 'v2',
+          ruleName: '间距扩展', errorType: '=1+1', explanation: 'second captured violation', globalIndex: 'v2',
           layerIds: [1], position: { x: 30, y: 40 }, obj1: '=trace-1', obj1Type: 'line',
           obj2: '', obj2Type: '',
         }],
@@ -900,6 +900,29 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.doesNotMatch(deepText(filterDrcRows()[0]), /v2/);
     assert.equal(nodes.get('drc-total-count').textContent, '3', 'Filtering details must preserve the native DRC total.');
     assert.match(nodes.get('drc-filter-status').textContent, /匹配 1\/2 项；DRC 总数 3 项/);
+    const drcRuleButton = ruleName => nodes.get('drc-groups').children
+      .map(item => item.children[0])
+      .find(button => button?.textContent.startsWith(ruleName));
+    const spacingExtension = drcRuleButton('间距扩展');
+    assert.ok(spacingExtension, 'Captured native rule groups should be interactive.');
+    assert.equal(spacingExtension.getAttribute('aria-pressed'), 'false');
+    await spacingExtension.click();
+    assert.equal(filterDrcRows().length, 0, 'The exact rule filter combines with the current text filter.');
+    assert.equal(nodes.get('drc-total-count').textContent, '3', 'Selecting a group does not change native totals.');
+    assert.equal(nodes.get('drc-failed-items').textContent, '0', 'Selecting a group does not change failed rule count.');
+    assert.match(nodes.get('drc-filter-status').textContent, /规则筛选：间距扩展.*文本筛选：“v1”/);
+    drcFilter.value = 'second';
+    drcFilter.listeners.get('input')();
+    assert.equal(filterDrcRows().length, 1, 'Text search narrows the selected rule group.');
+    assert.match(deepText(filterDrcRows()[0]), /v2/);
+    drcFilter.value = '';
+    drcFilter.listeners.get('input')();
+    assert.equal(filterDrcRows().length, 1, 'Clearing text search retains the selected rule group.');
+    assert.equal(drcRuleButton('间距扩展').getAttribute('aria-pressed'), 'true');
+    await drcRuleButton('间距扩展').click();
+    assert.equal(filterDrcRows().length, 2, 'Clicking the selected group again clears its filter.');
+    assert.equal(drcRuleButton('间距扩展').getAttribute('aria-pressed'), 'false');
+    assert.equal(drcCalls, 1, 'Rule-group filtering does not rerun native DRC.');
     exportKind = 'drc';
     await nodes.get('export-drc').click();
     const exportedDrc = JSON.parse(await exportedDrcJson);
@@ -919,8 +942,8 @@ test('panel exposes read-only capture and disables native writes without host at
       'CSV neutralizes formula-like DRC text with the same protection as Pad-Net export.');
     assert.match(downloadedDrcCsv, /UNKNOWN:not_returned/,
       'Omitted optional DRC values are explicit in the export.');
-    assert.equal(downloadedDrcCsv.match(/\r\n/g)?.length, 5,
-      'CSV contains a summary, one group and both captured violations, regardless of the active filter.');
+    assert.equal(downloadedDrcCsv.match(/\r\n/g)?.length, 6,
+      'CSV contains a summary, both rule groups and both captured violations, regardless of the active filter.');
     assert.match(nodes.get('drc-export-message').textContent, /3.*不受搜索筛选影响/);
     const drcCsvDownload = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-captured-drc.csv');
     assert.ok(drcCsvDownload);
