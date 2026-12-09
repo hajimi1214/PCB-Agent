@@ -69,6 +69,10 @@ function netRows(snapshot) {
   return Array.isArray(snapshot.details?.nets) ? snapshot.details.nets : [];
 }
 
+function layerRows(snapshot) {
+  return Array.isArray(snapshot.details?.layers) ? snapshot.details.layers : [];
+}
+
 /**
  * Convert the explicitly observed capture subset to PCB-IR V1.
  *
@@ -375,6 +379,50 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     ? partialCoverage(padRows(snapshot).length, mappedPadIds.size,
       'standalone_or_unknown_owner_pads_cannot_be_attached_to_a_component_record')
     : unknownCoverage('pcb_physical_pads_not_read_without_switching_focus');
+  const mappedLayers = [];
+  const layerIds = new Set();
+  const reportedCopperLayerCount = snapshot.statistics.copperLayers?.status === 'observed'
+    ? snapshot.statistics.copperLayers.value?.count : null;
+  let layerInventoryComplete = Number.isInteger(reportedCopperLayerCount) && reportedCopperLayerCount >= 0;
+  if (isPcb) {
+    for (const [index, row] of layerRows(snapshot).entries()) {
+      const id = row.id?.status === 'observed' && ['string', 'number'].includes(typeof row.id.value)
+        ? String(row.id.value) : '';
+      if (!id || layerIds.has(id)) {
+        layerInventoryComplete = false;
+        continue;
+      }
+      layerIds.add(id);
+      const type = row.type?.status === 'observed' && typeof row.type.value === 'string' ? row.type.value : null;
+      const layerStatus = row.layerStatus?.status === 'observed' ? row.layerStatus.value : null;
+      mappedLayers.push({
+        layer_id: id,
+        name: observedString(row.name, evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'name'))),
+        kind: type ? factObserved(type, evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'type'))) : factUnknown('layer_type_not_observed'),
+        copper: type
+          ? factObserved(type === 'SIGNAL' || type === 'PLANE', evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'type')))
+          : factUnknown('layer_type_not_observed'),
+        enabled: [0, 1, 2].includes(layerStatus)
+          ? factObserved(layerStatus !== 0, evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'layerStatus')))
+          : factUnknown('layer_status_not_observed'),
+        frame_id: factUnknown('layer_coordinate_frame_not_read'),
+        evidence_refs: [evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'id'))],
+      });
+      if (!type || !['SIGNAL', 'PLANE', 'SILKSCREEN', 'SOLDER_MASK', 'PASTE_MASK', 'ASSEMBLY', 'OTHER', 'CUSTOM'].includes(type) ||
+        ![0, 1, 2].includes(layerStatus)) layerInventoryComplete = false;
+    }
+    if (mappedLayers.length !== layerRows(snapshot).length) layerInventoryComplete = false;
+    const observedCopperLayerCount = mappedLayers.filter(layer =>
+      layer.copper.status === 'observed' && layer.copper.value === true &&
+      layer.enabled.status === 'observed' && layer.enabled.value === true).length;
+    if (observedCopperLayerCount !== reportedCopperLayerCount) layerInventoryComplete = false;
+  }
+  const layerCoverage = !isPcb
+    ? unknownCoverage('layer_inventory_not_read_without_pcb_focus')
+    : layerInventoryComplete
+      ? exactCoverage(mappedLayers.length)
+      : partialCoverage(layerRows(snapshot).length || null, mappedLayers.length,
+        'layer_inventory_or_layer_identity_incomplete');
 
   const board = {
     board_id: boardId,
@@ -384,7 +432,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     frames: [],
     components: mappedBoardComponents,
     nets,
-    layers: [],
+    layers: mappedLayers,
     stackup: [],
     primitives: [],
     bindings: [],
@@ -394,7 +442,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       frames: unknownCoverage('coordinate_frames_not_read'),
       components: boardComponentsCoverage,
       nets: boardNetCoverage,
-      layers: unknownCoverage('layer_inventory_not_read'),
+      layers: layerCoverage,
       stackup: unknownCoverage('physical_stackup_not_read'),
       primitives: unknownCoverage('board_outline_tracks_vias_and_regions_not_read'),
       bindings: unknownCoverage('logical_pin_to_physical_pad_binding_not_provided_by_current_capture'),

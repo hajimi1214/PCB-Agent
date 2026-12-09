@@ -235,6 +235,14 @@ test('panel exposes read-only capture and disables native writes without host at
     },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
+    pcb_Layer: { async getAllLayers() { return [
+      { id: 1, name: 'Top', type: 'SIGNAL', layerStatus: 1 },
+      { id: 3, name: 'Inner', type: 'PLANE', layerStatus: 1 },
+      { id: 4, name: 'Unused', type: 'SIGNAL', layerStatus: 0 },
+    ]; } },
+    pcb_PrimitiveLine: { async getAll() { return [{}]; } },
+    pcb_PrimitiveArc: { async getAll() { return [{}]; } },
+    pcb_PrimitiveVia: { async getAll() { return [{}]; } },
     sys_Storage: {
       async getExtensionUserConfig() { return undefined; },
       async setExtensionUserConfig() { throw new Error('write_must_not_run'); },
@@ -251,6 +259,11 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(html, /官方 API 未提供可验证的宿主 session 与工程路径绑定/);
     assert.ok(nodes.has('edit-message'));
     assert.match(nodes.get('inventory').children[0].children[0].textContent, /U1/);
+    assert.equal(nodes.get('copper-layers').textContent, '2');
+    assert.equal(nodes.get('track-primitives').textContent, '2');
+    assert.equal(nodes.get('vias').textContent, '1');
+    assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Top · SIGNAL · 显示/);
+    assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Unused · SIGNAL · 未使用/);
     assert.equal(nodes.has('edit-host-session'), false);
     assert.equal(nodes.has('edit-native-index'), false);
     assert.equal(nodes.has('edit-check'), false);
@@ -261,6 +274,8 @@ test('panel exposes read-only capture and disables native writes without host at
 
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
+    assert.equal(nodes.get('copper-layers').textContent, '未知');
+    assert.match(nodes.get('pcb-layer-note').textContent, /not_applicable|unknown|未知/);
     assert.match(nodes.get('pcb-preview-status').textContent, /当前焦点不是 PCB/);
     assert.equal(nodes.get('pcb-preview').children.length, 0);
     const clearedDetails = nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' ');
@@ -406,6 +421,7 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.equal(nodes.get('task-conclusion').textContent, '结构/语义校验通过');
     assert.equal(nodes.get('task-conclusion').className, 'pill good');
     assert.match(nodes.get('task-conclusion-note').textContent, /不代表 SCH\/PCB 连接一致、DRC、制造或功能通过/);
+    assert.match(nodes.get('task-conclusion-note').textContent, /不认证当前 EDA 会话、焦点文档或工程路径/);
     assert.equal(JSON.parse(nodes.get('task-result').textContent).result.valid, true);
 
     const missingResultTask = { ...task('task-3', 'succeeded', null), events: [{ sequence: 3, status: 'succeeded' }] };

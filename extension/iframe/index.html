@@ -40,6 +40,9 @@
         <article class="card stat"><span>逻辑 Pin</span><strong id="pins">未知</strong><small id="pins-scope">当前文档</small></article>
         <article class="card stat"><span>物理 Pad</span><strong id="pads">未知</strong><small id="pads-scope">当前文档</small></article>
         <article class="card stat"><span>Net</span><strong id="nets">未知</strong><small id="nets-scope">当前文档</small></article>
+        <article class="card stat"><span>铜层</span><strong id="copper-layers">未知</strong><small id="copper-layers-scope">当前 PCB</small></article>
+        <article class="card stat"><span>走线图元</span><strong id="track-primitives">未知</strong><small id="track-primitives-scope">当前 PCB</small></article>
+        <article class="card stat"><span>过孔</span><strong id="vias">未知</strong><small id="vias-scope">当前 PCB</small></article>
       </section>
 
       <section class="card status-card" aria-labelledby="coverage-heading">
@@ -47,6 +50,11 @@
         <h2 id="coverage-heading">读取状态</h2>
         <div class="status-row"><span>显式 NC</span><span id="no-connects" class="pill neutral">未知</span></div>
         <div class="status-row"><span>工程数据完整度</span><span id="coverage" class="pill neutral">尚未读取</span></div>
+        <div class="layer-inventory">
+          <strong>当前 PCB 图层</strong>
+          <p id="pcb-layer-note" class="message">尚未读取 PCB 图层。</p>
+          <ul id="pcb-layers" class="object-list" aria-live="polite"></ul>
+        </div>
         <p id="message" class="message" role="status">读取操作只访问当前焦点文档，不会自动打开或切换原理图页、PCB 或工程。</p>
       </section>
 
@@ -105,7 +113,7 @@
         <div class="status-row"><span>任务状态</span><span id="task-state" class="pill neutral">尚无任务</span></div>
         <p id="task-message" class="message" role="status">需要先读取工程身份并连接本地计算内核。</p>
         <div class="status-row"><span>模型结论</span><span id="task-conclusion" class="pill neutral">尚无可判定结果</span></div>
-        <p id="task-conclusion-note" class="message">模型通过仅表示当前焦点文档 PCB-IR 结构/语义校验；不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。</p>
+        <p id="task-conclusion-note" class="message">模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。</p>
         <p id="task-diagnostic-counts" class="message">错误/警告数量尚不可判定。</p>
         <ul id="task-diagnostics" class="diagnostic-list" aria-live="polite"></ul>
         <details class="task-details">

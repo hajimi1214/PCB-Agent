@@ -28,6 +28,15 @@ function pcbApi(globalRotation) {
     }] },
     pcb_PrimitivePad: { getAll: async () => [pad(globalRotation)] },
     pcb_Net: { getAllNets: async () => [{ net: 'GND' }] },
+    pcb_Layer: { getAllLayers: async () => [
+      { id: 1, name: 'Top', type: 'SIGNAL', layerStatus: 1 },
+      { id: 3, name: 'Inner1', type: 'PLANE', layerStatus: 2 },
+      { id: 4, name: 'Inner2', type: 'PLANE', layerStatus: 0 },
+      { id: 2, name: 'Bottom', type: 'SIGNAL', layerStatus: 1 },
+    ] },
+    pcb_PrimitiveLine: { getAll: async () => [{}, {}] },
+    pcb_PrimitiveArc: { getAll: async () => [{}] },
+    pcb_PrimitiveVia: { getAll: async () => [{}] },
   };
 }
 
@@ -38,4 +47,27 @@ test('reconcile native pad angle rounding without accepting a changed angle', as
   assert.equal(snapshot.details.pads[0].rotation.value, -90.00000000000001);
   const changed = await captureCurrentScope(pcbApi(-89.999));
   assert.equal(changed.statistics.physicalPads.status, 'unknown');
+});
+
+test('capture PCB layers, used copper count, route primitives, and vias from read APIs', async () => {
+  const snapshot = await captureCurrentScope(pcbApi(-90));
+  assert.deepEqual(snapshot.statistics.copperLayers, {
+    status: 'observed', value: { count: 3, scope: 'current_pcb_document' }, reason: null,
+  });
+  assert.deepEqual(snapshot.statistics.trackPrimitives.value, { count: 3, scope: 'current_pcb_document' });
+  assert.deepEqual(snapshot.statistics.vias.value, { count: 1, scope: 'current_pcb_document' });
+  assert.equal(snapshot.details.layers.length, 4);
+  assert.equal(snapshot.details.layers[2].layerStatus.value, 0);
+});
+
+test('missing PCB structure APIs stay unknown instead of assuming a standard stackup', async () => {
+  const api = pcbApi(-90);
+  delete api.pcb_Layer;
+  delete api.pcb_PrimitiveLine;
+  delete api.pcb_PrimitiveArc;
+  delete api.pcb_PrimitiveVia;
+  const snapshot = await captureCurrentScope(api);
+  assert.equal(snapshot.statistics.copperLayers.status, 'unknown');
+  assert.equal(snapshot.statistics.trackPrimitives.status, 'unknown');
+  assert.equal(snapshot.statistics.vias.status, 'unknown');
 });

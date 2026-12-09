@@ -269,11 +269,15 @@ function renderSnapshot(snapshot) {
   setCount('pins', 'pins-scope', snapshot.statistics.logicalPins);
   setCount('pads', 'pads-scope', snapshot.statistics.physicalPads);
   setCount('nets', 'nets-scope', snapshot.statistics.nets);
+  setCount('copper-layers', 'copper-layers-scope', snapshot.statistics.copperLayers);
+  setCount('track-primitives', 'track-primitives-scope', snapshot.statistics.trackPrimitives);
+  setCount('vias', 'vias-scope', snapshot.statistics.vias);
+  renderCopperLayerInventory(snapshot.statistics.copperLayers, snapshot.details?.layers);
   const nc = snapshot.statistics.explicitNoConnects;
   byId('no-connects').textContent = nc?.status === 'observed' ? String(nc.value.count) : '未知';
   byId('no-connects').title = nc?.reason || '';
 
-  const unknownCount = Object.values(snapshot.statistics).filter(value => value.status !== 'observed').length;
+  const unknownCount = Object.values(snapshot.statistics).filter(value => value?.status !== 'observed').length;
   byId('coverage').textContent = unknownCount === 0 ? '本范围完整' : `${unknownCount} 项未知 / 不适用`;
   byId('coverage').className = unknownCount === 0 ? 'pill good' : 'pill neutral';
   const docType = snapshot.currentDocument?.status === 'observed' ? snapshot.currentDocument.value.documentType : null;
@@ -281,6 +285,36 @@ function renderSnapshot(snapshot) {
   showMessage(`已读取${scope}可观测字段。该统计只覆盖当前焦点文档；未知值不作推断。`, 'good');
   renderInventory(snapshot);
   pcbPreview.render(snapshot);
+}
+
+function renderCopperLayerInventory(fact, layerRows) {
+  const list = byId('pcb-layers');
+  const note = byId('pcb-layer-note');
+  list.replaceChildren();
+  if (fact?.status !== 'observed') {
+    note.textContent = fact?.reason || '图层信息未知。';
+    return;
+  }
+  if (!Array.isArray(layerRows)) {
+    note.textContent = '已读取图层数量，但没有可展示的图层明细。';
+    return;
+  }
+  note.textContent = layerRows.length ? '显示 API 返回的图层名称、类型与使用状态。' : 'API 未返回图层行。';
+  const factText = (value, missing) => value?.status === 'observed' ? value.value : missing;
+  for (const layer of layerRows) {
+    const row = document.createElement('li');
+    const nameValue = factText(layer?.name, '名称未知');
+    const name = typeof nameValue === 'string' && nameValue.length ? nameValue : '名称未知';
+    const typeValue = factText(layer?.type, '类型未知');
+    const type = typeof typeValue === 'string' && typeValue.length ? typeValue : '类型未知';
+    const rawStatus = factText(layer?.layerStatus, null);
+    const status = rawStatus === 0 ? '未使用'
+      : rawStatus === 1 ? '显示'
+        : rawStatus === 2 ? '隐藏'
+          : rawStatus === null ? '状态未知' : String(rawStatus);
+    row.textContent = `${name} · ${type} · ${status}`;
+    list.append(row);
+  }
 }
 
 const taskStatusText = Object.freeze({
@@ -347,7 +381,7 @@ export function renderTaskState(state) {
     conclusion.textContent = '尚无可判定结果';
     conclusion.className = 'pill neutral';
   }
-  byId('task-conclusion-note').textContent = '模型通过仅表示当前焦点文档 PCB-IR 结构/语义校验；不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
+  byId('task-conclusion-note').textContent = '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
   renderDiagnosticSummary(result);
 
   const receipt = result

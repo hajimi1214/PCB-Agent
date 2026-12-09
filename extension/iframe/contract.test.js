@@ -52,11 +52,17 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     logicalPins: observed({ count: 1, scope: 'current_schematic_page' }),
     physicalPads: unknown('not_applicable_without_pcb_document'),
     nets: unknown('schematic_netlist_not_read'), explicitNoConnects: observed({ count: 0, scope: 'current_schematic_page' }),
+    copperLayers: unknown('not_applicable_without_pcb_document'),
+    trackPrimitives: unknown('not_applicable_without_pcb_document'),
+    vias: unknown('not_applicable_without_pcb_document'),
   } : {
     components: observed({ count: 1, scope: 'current_pcb_document' }),
     logicalPins: unknown('pin_to_pad_mapping_not_provided'),
     physicalPads: observed({ count: 1, scope: 'current_pcb_document' }),
     nets: observed({ count: 1, scope: 'current_pcb_document' }),
+    copperLayers: observed({ count: 3, scope: 'current_pcb_document' }),
+    trackPrimitives: observed({ count: 12, scope: 'current_pcb_document' }),
+    vias: observed({ count: 2, scope: 'current_pcb_document' }),
     explicitNoConnects: unknown('schematic_pages_not_read'),
   };
   const snapshot = {
@@ -72,6 +78,12 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     details: {
       components: [component], pins: isSchematic ? [pin] : [],
       pads: isSchematic ? [] : [pad], nets: isSchematic ? [] : [{ name: observed('GND'), length: unknown('length_not_read') }],
+      layers: isSchematic ? [] : [
+        { id: observed(1), name: observed('Top'), type: observed('SIGNAL'), layerStatus: observed(1) },
+        { id: observed(3), name: observed('Inner1'), type: observed('PLANE'), layerStatus: observed(2) },
+        { id: observed(4), name: observed('Inner2'), type: observed('PLANE'), layerStatus: observed(0) },
+        { id: observed(2), name: observed('Bottom'), type: observed('SIGNAL'), layerStatus: observed(1) },
+      ],
     },
     diagnostics: [],
   };
@@ -211,12 +223,15 @@ test('capture projection retains unknown engineering facts and passes the Python
     assert.equal(target.documents[0].source_sha256, null);
     assert.match(target.documents[0].capture_sha256, /^[0-9a-f]{64}$/);
     const board = ir.project.boards[0];
-    assert.equal(board.coverage.layers.status, 'unknown');
+    assert.equal(board.coverage.layers.status, kind === 'pcb' ? 'complete' : 'unknown');
     assert.equal(board.coverage.frames.status, 'unknown');
     assert.equal(board.coverage.constraints.status, 'unknown');
     assert.equal(board.coverage.bindings.status, 'unknown');
     assert.equal(board.coverage.primitives.status, 'unknown');
     if (kind === 'pcb') {
+      assert.equal(board.layers.length, 4);
+      assert.equal(board.layers[1].enabled.value, true);
+      assert.equal(board.layers[2].enabled.value, false);
       assert.equal(board.components[0].pose.status, 'unknown');
       assert.equal(board.components[0].pads[0].shape.kind.status, 'unknown');
       assert.equal(board.components[0].pads[0].local_position.status, 'unknown');

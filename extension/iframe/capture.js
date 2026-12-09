@@ -34,8 +34,11 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       logicalPins: { ...field, scope: 'current_document' },
       physicalPads: { ...field, scope: 'current_document' },
       nets: { ...field, scope: 'current_document' },
+      copperLayers: { ...field, scope: 'current_document' },
+      trackPrimitives: { ...field, scope: 'current_document' },
+      vias: { ...field, scope: 'current_document' },
     },
-    details: { components: [], pins: [], pads: [], nets: [] },
+    details: { components: [], pins: [], pads: [], nets: [], layers: [] },
     diagnostics: [reason],
   };
 }
@@ -87,7 +90,10 @@ async function captureSchematic(api) {
     logicalPins: unknown(reason),
     physicalPads: unknown('not_applicable_without_pcb_document'),
     nets: unknown('schematic_netlist_not_parsed_by_this_capture'),
-    details: { components: [], pins: [], pads: [], nets: [] },
+    copperLayers: unknown('not_applicable_without_pcb_document'),
+    trackPrimitives: unknown('not_applicable_without_pcb_document'),
+    vias: unknown('not_applicable_without_pcb_document'),
+    details: { components: [], pins: [], pads: [], nets: [], layers: [] },
   });
   if (!hasApi(api, 'sch_PrimitiveComponent', 'getAll')) return unavailable('api_missing:sch_PrimitiveComponent.getAll');
 
@@ -210,7 +216,10 @@ async function capturePcb(api) {
     logicalPins: unknown('pin_to_pad_mapping_not_provided_by_this_api'),
     physicalPads: unknown('api_missing:pcb_PrimitivePad.getAll'),
     nets: unknown('api_missing:pcb_Net.getAllNets'),
-    details: { components: [], pins: [], pads: [], nets: [] },
+    copperLayers: unknown('api_missing:pcb_Layer.getAllLayers'),
+    trackPrimitives: unknown('api_missing:pcb_PrimitiveLine.getAll_or_pcb_PrimitiveArc.getAll'),
+    vias: unknown('api_missing:pcb_PrimitiveVia.getAll'),
+    details: { components: [], pins: [], pads: [], nets: [], layers: [] },
   };
   let nativeComponents = null;
   const componentIds = new Set();
@@ -324,6 +333,62 @@ async function capturePcb(api) {
     }
   }
 
+  if (hasApi(api, 'pcb_Layer', 'getAllLayers')) {
+    try {
+      const layers = await api.pcb_Layer.getAllLayers();
+      if (!Array.isArray(layers)) throw new Error('invalid_layer_inventory');
+      result.details.layers = layers.map(layer => ({
+        id: readPlain(layer, 'id'),
+        name: readPlain(layer, 'name'),
+        type: readPlain(layer, 'type'),
+        layerStatus: readPlain(layer, 'layerStatus'),
+      }));
+      const recognized = result.details.layers.every(layer =>
+        layer.type.status === 'observed' &&
+        ['SIGNAL', 'PLANE', 'SILKSCREEN', 'SOLDER_MASK', 'PASTE_MASK', 'ASSEMBLY', 'OTHER', 'CUSTOM'].includes(layer.type.value) &&
+        layer.layerStatus.status === 'observed' && [0, 1, 2].includes(layer.layerStatus.value));
+      result.copperLayers = recognized
+        ? observed({
+          count: result.details.layers.filter(layer =>
+            ['SIGNAL', 'PLANE'].includes(layer.type.value) && layer.layerStatus.value !== 0).length,
+          scope: 'current_pcb_document',
+        })
+        : unknown('layer_type_or_status_unrecognized');
+    } catch {
+      result.copperLayers = unknown('layer_inventory_read_failed');
+    }
+  } else {
+    result.copperLayers = unknown('api_missing:pcb_Layer.getAllLayers');
+  }
+
+  const trackApisPresent = hasApi(api, 'pcb_PrimitiveLine', 'getAll') && hasApi(api, 'pcb_PrimitiveArc', 'getAll');
+  if (trackApisPresent) {
+    try {
+      const [lines, arcs] = await Promise.all([
+        api.pcb_PrimitiveLine.getAll(),
+        api.pcb_PrimitiveArc.getAll(),
+      ]);
+      if (!Array.isArray(lines) || !Array.isArray(arcs)) throw new Error('invalid_track_inventory');
+      result.trackPrimitives = observed({ count: lines.length + arcs.length, scope: 'current_pcb_document' });
+    } catch {
+      result.trackPrimitives = unknown('track_inventory_read_failed');
+    }
+  } else {
+    result.trackPrimitives = unknown('api_missing:pcb_PrimitiveLine.getAll_or_pcb_PrimitiveArc.getAll');
+  }
+
+  if (hasApi(api, 'pcb_PrimitiveVia', 'getAll')) {
+    try {
+      const vias = await api.pcb_PrimitiveVia.getAll();
+      if (!Array.isArray(vias)) throw new Error('invalid_via_inventory');
+      result.vias = observed({ count: vias.length, scope: 'current_pcb_document' });
+    } catch {
+      result.vias = unknown('via_inventory_read_failed');
+    }
+  } else {
+    result.vias = unknown('api_missing:pcb_PrimitiveVia.getAll');
+  }
+
   return result;
 }
 
@@ -379,8 +444,11 @@ export async function captureCurrentScope(api) {
         logicalPins: none,
         physicalPads: none,
         nets: none,
+        copperLayers: none,
+        trackPrimitives: none,
+        vias: none,
         explicitNoConnects: none,
-        details: { components: [], pins: [], pads: [], nets: [] },
+        details: { components: [], pins: [], pads: [], nets: [], layers: [] },
       };
     }
 
@@ -402,6 +470,9 @@ export async function captureCurrentScope(api) {
         logicalPins: facts.logicalPins,
         physicalPads: facts.physicalPads,
         nets: facts.nets,
+        copperLayers: facts.copperLayers,
+        trackPrimitives: facts.trackPrimitives,
+        vias: facts.vias,
         explicitNoConnects: facts.explicitNoConnects ?? unknown('only_available_on_current_schematic_page'),
       },
       details: facts.details,
