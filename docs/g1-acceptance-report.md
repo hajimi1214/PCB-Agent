@@ -44,6 +44,8 @@
 
 截至 2026-12-09，近期软件切片已提交至 G1 分支：`845fd5a` 增加按需运行的原生 PCB DRC 及面板明细（DRC runner/panel 定向测试 16/16，通过构建并确认 `.eext` 含 DRC 模块）；`008e76d` 增加分页读取和展示 PCB ratline（reader/panel 定向测试 16/16）。随后发现 `008e76d` 的包未包含 `ratlines.js`，提交 `36c1b6b` 修复扩展包和 CI 的文件清单；修复后 `.eext` 构建为 12 项并确认同时包含 DRC 与 ratline 模块，面板定向测试 11/11 通过。`ed78ec4` 更新 README，说明这些只读工具的用法和限制。提交 `dbdcb91` 增加用户手动导出本地 PCB-IR V1 JSON，`panel.test.js` 定向测试 11/11 通过；提交 `83370d7` 增加线段胶囊体与多边形区域（含洞区）的确定性关系计算，`test_geometry.py` 定向测试 27 项通过。提交 `2fc323b` 将 `geometry.evaluate` 接入认证 IPC 与面板 JSON 试算；Python `protocol` 定向测试 11 项、`service` 定向测试 21 项及面板/契约 Node 定向测试 27 项通过，`.eext` 构建含 12 项成员。图形输入由用户提供，并非当前工程捕获图元。该提交的 Actions run [48238593536](https://github.com/hajimi1214/PCB-Agent/actions/runs/48238593536) 查询时 Ubuntu 成功、Windows 仍在运行。提交 `927b073` 补充重连后恢复几何任务的定向断言，并使台账与远端 `codex/g1-native-plugin` 当前提交一致；其 Node 定向测试随后为 27/27。最新本地 `.eext` 构建为 12 项、SHA-256 `28e9dcbaed39153d5d7157a761eececd4b17c25a13f84b205648949e93cf63b3`。这些仍是软件 IPC/面板测试与打包验证，尚未在嘉立创 EDA 真实宿主中验证；几何关系计算不等同于 DRC 或铜几何连通。因缺少可信 IFrame 会话/工程绑定，原生写入仍保持 fail-closed；G1 验收门槛状态不变，整体仍 **IN PROGRESS**。
 
+2026-12-10 新增三个已推送的面板排错入口：`90f2224` 从唯一 Net 行按精确名称筛选捕获铜图元；`3ee4b33` 从 Net 行重新读取当前 PCB 飞线并筛选该 Net；`e404eda` 在 DRC 对象 ID 唯一匹配已捕获铜图元时提供直接筛选。对应 `panel.test.js` 定向测试 13/13 通过，`.eext` 软件构建包含 17 项资源（80,032 bytes，SHA-256 `45933ae5aa15640289d9fa4afa0df83c38cec23d8b1d6d4328099a2c8534f5d0`）。这些是自动化面板/API fixture 与软件打包证据，尚未在嘉立创 EDA Pro 宿主安装或运行；没有证明真实工程读取、DRC 定位或铜几何连通，G1 状态仍为 **IN PROGRESS**。
+
 G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unknown、`.elibu` opaque、Source/disk 不等价、DRC/铜连通/制造/功能未知等历史限制继续保留，见[G0 报告](g0-acceptance-report.md)和[G0 能力矩阵](api-capability-matrix.md)。项目许可证尚未选择；选项见[许可证方案比较](license-options.md)。
 
 ## 赛事补充对齐（不改变以上 12 项门槛）
