@@ -310,18 +310,20 @@ test('capture projection retains unknown engineering facts and passes the Python
 });
 
 test('physical stackup projection preserves API rows, field evidence and unknown units', async () => {
-  const makeLayer = (layerId, layerName, zIndex) => ({
+  const makeLayer = (layerId, layerName, zIndex, permittivity = observed(4.2), lossTangent = observed(0.02)) => ({
     layerId, layerName: observed(layerName), layerType: observed('SIGNAL'), kind: observed('copper'),
-    material: observed('Copper'), thickness: observed(0.035), permittivity: observed(4.2),
-    lossTangent: observed(0.02), isKeepIsland: observed(false), zIndex: observed(zIndex),
+    material: observed('Copper'), thickness: observed(0.035), permittivity,
+    lossTangent, isKeepIsland: observed(false), zIndex: observed(zIndex),
   });
   const snapshot = captureSnapshot('pcb');
   snapshot.details.stackup = observed({
     totalThickness: observed(1.6), unit: observed('mm'),
     layers: observed([
       makeLayer(observed('native-id'), 'Top', 0),
-      makeLayer(observed('native-id'), 'Core', 1),
-      makeLayer(unknown('native_id_missing'), 'Bottom', 2),
+      makeLayer(observed('native-id'), 'Core', 1, observed('4.2'), observed('0.02')),
+      makeLayer(unknown('native_id_missing'), 'Bottom', 2,
+        unknown('permittivity_not_returned'), unknown('loss_tangent_not_returned')),
+      makeLayer(observed('native-type-check'), 'Type check', 3, observed(false), observed(null)),
     ]),
   });
   const target = await targetForSnapshot(snapshot);
@@ -330,18 +332,29 @@ test('physical stackup projection preserves API rows, field evidence and unknown
   const stackup = board.physical_stackup.value;
 
   assert.equal(board.coverage.stackup.status, 'unknown');
-  assert.deepEqual(board.coverage.physical_stackup, { status: 'complete', expected: 3, observed: 3, omitted_reason: null });
+  assert.deepEqual(board.coverage.physical_stackup, { status: 'complete', expected: 4, observed: 4, omitted_reason: null });
   assert.deepEqual(stackup.total_thickness.value, { value: '1.6', unit: 'mm' });
   assert.equal(stackup.raw_total_thickness.value, '1.6');
   assert.equal(stackup.raw_total_thickness_type.value, 'number');
-  assert.deepEqual(stackup.layers.map(layer => layer.array_index), [0, 1, 2]);
-  assert.deepEqual(stackup.layers.map(layer => layer.native_layer_id.value ?? null), ['native-id', 'native-id', null]);
+  assert.deepEqual(stackup.layers.map(layer => layer.array_index), [0, 1, 2, 3]);
+  assert.deepEqual(stackup.layers.map(layer => layer.native_layer_id.value ?? null),
+    ['native-id', 'native-id', null, 'native-type-check']);
   assert.equal(stackup.layers[2].native_layer_id.status, 'unknown');
   assert.equal(stackup.layers[2].native_layer_id.evidence_refs[0].field_path,
     '/details/stackup/value/layers/2/layerId');
   assert.deepEqual(stackup.layers[0].thickness.value, { value: '0.035', unit: 'mm' });
   assert.equal(stackup.layers[0].raw_thickness_type.value, 'number');
   assert.deepEqual(stackup.layers[0].permittivity.value, '4.2');
+  assert.deepEqual(stackup.layers[0].raw_permittivity_type.value, 'number');
+  assert.deepEqual(stackup.layers[0].raw_loss_tangent_type.value, 'number');
+  assert.deepEqual(stackup.layers[1].raw_permittivity_type.value, 'string');
+  assert.deepEqual(stackup.layers[1].raw_loss_tangent_type.value, 'string');
+  assert.equal(stackup.layers[2].raw_permittivity_type.status, 'unknown');
+  assert.equal(stackup.layers[2].raw_loss_tangent_type.status, 'unknown');
+  assert.equal(stackup.layers[3].raw_permittivity_type.value, 'boolean');
+  assert.equal(stackup.layers[3].raw_loss_tangent_type.value, 'null');
+  assert.equal(stackup.layers[3].permittivity.status, 'unknown');
+  assert.equal(stackup.layers[3].loss_tangent.status, 'unknown');
   assert.deepEqual(stackup.layers[0].evidence_refs[0].field_path, '/details/stackup/value/layers/0');
   assert.deepEqual(stackup.layers[0].thickness.evidence_refs[0].field_path,
     '/details/stackup/value/layers/0/thickness');

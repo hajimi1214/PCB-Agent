@@ -669,7 +669,11 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         raw_thickness_type: rawTypeFact(row.thickness, thicknessEvidence, 'stackup_layer_thickness_not_observed'),
         thickness: physicalLengthFact(row.thickness, capturedStackup.unit, thicknessEvidence),
         permittivity: rawDecimalFact(row.permittivity, permittivityEvidence),
+        raw_permittivity_type: rawTypeFact(row.permittivity, permittivityEvidence,
+          'stackup_permittivity_not_observed'),
         loss_tangent: rawDecimalFact(row.lossTangent, lossTangentEvidence),
+        raw_loss_tangent_type: rawTypeFact(row.lossTangent, lossTangentEvidence,
+          'stackup_loss_tangent_not_observed'),
         is_keep_island: observedBoolean(row.isKeepIsland, field('isKeepIsland')),
         z_index: row.zIndex?.status === 'observed' && Number.isSafeInteger(row.zIndex.value)
           ? factObserved(row.zIndex.value, field('zIndex'))

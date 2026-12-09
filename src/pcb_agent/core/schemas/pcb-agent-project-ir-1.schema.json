@@ -4230,6 +4230,26 @@
           "items": {
             "$ref": "#/$defs/EvidenceRef"
           }
+        },
+        "raw_permittivity_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raw_loss_tangent_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

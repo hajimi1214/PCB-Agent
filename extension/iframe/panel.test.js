@@ -243,6 +243,11 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
+  const previousCreateObjectURL = URL.createObjectURL;
+  const previousRevokeObjectURL = URL.revokeObjectURL;
+  let exportedIrJson;
+  URL.createObjectURL = blob => { exportedIrJson = blob.text(); return 'blob:ir-export'; };
+  URL.revokeObjectURL = () => {};
   let projectReads = 0;
   globalThis.document = panelDocument(panelNodes);
   globalThis.eda = {
@@ -271,7 +276,14 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     }]; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return []; } },
-    pcb_Layer: { async getAllLayers() { return []; } },
+    pcb_Layer: {
+      async getAllLayers() { return []; },
+      async getStackup() { return {
+        totalThickness: 1.6, unit: 'mm', layers: [{ layerId: 1, layerName: 'Top', layerType: 'SIGNAL',
+          kind: 'copper', material: 'Copper', thickness: 0.035, permittivity: 4.2,
+          lossTangent: 0.02, isKeepIsland: false, zIndex: 0 }],
+      }; },
+    },
     pcb_PrimitiveLine: { async getAll() { return []; } },
     pcb_PrimitiveArc: { async getAll() { return []; } },
     pcb_PrimitiveVia: { async getAll() { return []; } },
@@ -288,6 +300,8 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.equal(model.project.identity.native_id, 'preview-project');
     assert.equal(model.project.boards[0].identity.native_id, 'preview-project/preview-schematic/preview-pcb');
     assert.equal(model.project.boards[0].coverage.primitives.status, 'partial');
+    assert.equal(model.project.boards[0].physical_stackup.value.layers[0].raw_permittivity_type.value, 'number');
+    assert.match(deepText(panelNodes.get('ir-coverage-report')), /Beta API 物理叠层：complete/);
     const coverageReport = deepText(panelNodes.get('ir-coverage-report'));
     assert.match(coverageReport, /coordinate_frames_not_read/);
     assert.match(coverageReport, /physical_stackup_not_read/);
@@ -299,6 +313,9 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     const exportButton = panelNodes.get('export-ir');
     assert.equal(exportButton.disabled, false);
     await exportButton.click();
+    const downloadedIr = JSON.parse(await exportedIrJson);
+    assert.deepEqual(downloadedIr.project.boards[0].physical_stackup,
+      model.project.boards[0].physical_stackup);
     const download = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-project-ir-v1.json');
     assert.ok(download);
     assert.match(download.href, /^blob:/);
@@ -323,6 +340,8 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
+    URL.createObjectURL = previousCreateObjectURL;
+    URL.revokeObjectURL = previousRevokeObjectURL;
   }
 });
 

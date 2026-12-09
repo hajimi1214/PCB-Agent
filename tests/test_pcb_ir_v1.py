@@ -239,17 +239,19 @@ class PcbIrV1Tests(unittest.TestCase):
         row_a = PhysicalStackupLayer(
             0, observed("native-copper-id"), observed("Top"), observed("SIGNAL"), observed("copper"), observed("Copper"),
             observed("0.035"), observed("number"), observed(quantity("0.035")), observed(Decimal("4.2")),
-            observed(Decimal("0.02")), observed(False), observed(0), (E,),
+            observed(Decimal("0.02")), observed(False), observed(0), (E,), observed("number"), observed("string"),
         )
         row_b = PhysicalStackupLayer(
             1, observed("native-copper-id"), observed("Core"), observed("DIELECTRIC"), observed("dielectric"), observed("FR-4"),
             observed("1.53"), observed("string"), observed(quantity("1.53")), unknown("permittivity_not_returned"),
             unknown("loss_tangent_not_returned"), observed(False), observed(0), (E,),
+            unknown("permittivity_not_observed"), unknown("loss_tangent_not_observed"),
         )
         row_c = PhysicalStackupLayer(
             2, unknown("native_layer_id_not_returned"), observed("Bottom"), observed("SIGNAL"), observed("copper"), observed("Copper"),
             observed("0.035"), observed("number"), observed(quantity("0.035")), observed(Decimal("4.2")),
             observed(Decimal("0.02")), observed(False), unknown("z_index_not_returned"), (E,),
+            observed("boolean"), observed("null"),
         )
         stackup = PhysicalStackup(
             observed("mm"), observed("1.6"), observed("string"), observed(quantity("1.6")), (row_a, row_b, row_c), (E,),
@@ -279,6 +281,11 @@ class PcbIrV1Tests(unittest.TestCase):
         self.assertEqual(layers[2].z_index.status, EvidenceStatus.UNKNOWN)
         self.assertEqual(layers[1].kind.value, "dielectric")
         self.assertEqual(layers[1].permittivity.status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(layers[0].raw_permittivity_type.value, "number")
+        self.assertEqual(layers[0].raw_loss_tangent_type.value, "string")
+        self.assertEqual(layers[1].raw_permittivity_type.status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(layers[2].raw_permittivity_type.value, "boolean")
+        self.assertEqual(layers[2].raw_loss_tangent_type.value, "null")
         self.assertEqual(layers[0].raw_thickness_type.value, "number")
         self.assertEqual(layers[0].thickness.value, quantity("0.035"))
         self.assertEqual(decoded.project.boards[0].layers[0].layer_id, "TOP-CU")
@@ -293,6 +300,7 @@ class PcbIrV1Tests(unittest.TestCase):
             0, observed("copper-top"), observed("Top"), observed("SIGNAL"), observed("copper"), observed("Copper"),
             observed("63"), observed("number"), unknown("unsupported_native_unit"), unknown("permittivity_not_returned"),
             unknown("loss_tangent_not_returned"), unknown("keep_island_not_returned"), observed(0), (E,),
+            unknown("permittivity_not_observed"), unknown("loss_tangent_not_observed"),
         )
         stackup = PhysicalStackup(
             observed("thou"), observed("1600"), observed("number"), unknown("unsupported_native_unit"), (layer,), (E,),

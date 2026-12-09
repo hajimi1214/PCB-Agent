@@ -1321,6 +1321,7 @@ function clearIrPreview(message) {
 const coverageLabels = {
   boards: 'Board', schematics: '原理图文档', symbols: '符号库', devices: '器件库', footprints: '封装库',
   pages: '页面', components: '器件', pins: '逻辑 Pin', nets: 'Net', layers: '图层', stackup: '物理叠层',
+  physical_stackup: 'Beta API 物理叠层',
   frames: '坐标框架', primitives: 'PCB 铜/机械图元', bindings: '逻辑 Pin→物理 Pad 绑定',
   no_connects: '显式 NC', constraints: '约束区域', pads: '物理 Pad',
 };

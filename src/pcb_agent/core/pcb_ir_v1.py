@@ -330,6 +330,8 @@ class PhysicalStackupLayer:
     is_keep_island: Fact[bool]
     z_index: Fact[int]
     evidence_refs: tuple[EvidenceRef, ...]
+    raw_permittivity_type: Fact[str] | None = field(default=None, metadata={"omit_none": True})
+    raw_loss_tangent_type: Fact[str] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
