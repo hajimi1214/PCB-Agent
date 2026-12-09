@@ -44,6 +44,7 @@ footer { margin: 14px 2px 0; color: #7a8790; font-size: 11px; line-height: 1.5; 
 .component-rollup-table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 11px; }
 .component-rollup-table th, .component-rollup-table td { padding: 6px 7px; border-top: 1px solid #e3e9ed; text-align: left; overflow-wrap: anywhere; }
 .component-rollup-table th { color: #74818b; font-weight: 600; }
+.component-rollup-unclassified { margin: 6px 0 0; padding-left: 20px; color: #687680; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
 .preview-search { display: flex; align-items: center; gap: 9px; margin-top: 10px; color: #596872; font-size: 12px; }
 .preview-search input { flex: 1; min-width: 0; border: 1px solid #cad5dc; border-radius: 5px; padding: 8px 9px; font: inherit; }
 .preview-search input:focus { outline: 2px solid #76b6ca; border-color: #267c96; }

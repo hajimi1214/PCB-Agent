@@ -235,6 +235,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('nets').textContent, '未知');
     assert.equal(nodes.get('net-inventory').children.length, 0);
     assert.equal(nodes.get('submit-ir').disabled, true);
+    assert.equal(nodes.get('export-component-rollup-csv').disabled, true);
     api.dmt_Project.getCurrentProjectInfo = readProject;
     await nodes.get('refresh').click();
     assert.equal(nodes.get('submit-ir').disabled, false);
@@ -469,6 +470,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedNetInventoryCsv;
   let exportedCopperPrimitivesCsv;
   let exportedComponentInventoryCsv;
+  let exportedComponentRollupCsv;
   let exportedSchematicPinNetCsv;
   let exportedSchematicNcCsv;
   let exportedLayerInventoryCsv;
@@ -484,6 +486,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'schematic-pin-net-csv') exportedSchematicPinNetCsv = blob.arrayBuffer();
     else if (exportKind === 'schematic-nc-csv') exportedSchematicNcCsv = blob.arrayBuffer();
     else if (exportKind === 'layer-inventory-csv') exportedLayerInventoryCsv = blob.arrayBuffer();
+    else if (exportKind === 'component-rollup-csv') exportedComponentRollupCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
   };
@@ -712,7 +715,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(deepText(nodes.get('inventory')),
       /器件库名称.*MCU device.*封装库名称.*LQFP-48.*制造商.*Example Semi.*制造商编号.*EX-123.*供应商.*JLC.*其它器件属性（API 原值）.*STM32/);
     const capturedRollup = nodes.get('component-rollup');
-    assert.match(deepText(capturedRollup), /API 报告 1，已捕获明细 1；数量与明细行相符/);
+    assert.match(deepText(capturedRollup), /API 报告 1，已捕获明细 1，可归并器件库\+封装身份组 1；数量与明细行相符/);
     assert.equal(capturedRollup.children.find(child => child.className === 'component-rollup-table').children[1]
       .children[0].children[2].textContent, '1');
     assert.equal(nodes.get('pcb-preview').children.length, 1);
@@ -802,6 +805,20 @@ test('panel exposes read-only capture and disables native writes without host at
       element.download === 'pcb-agent-component-inventory.csv');
     assert.ok(componentCsvDownload);
     assert.equal(componentCsvDownload.clickCount, 1);
+    const componentRollupExportButton = nodes.get('export-component-rollup-csv');
+    assert.equal(componentRollupExportButton.disabled, false);
+    exportKind = 'component-rollup-csv';
+    await componentRollupExportButton.click();
+    const componentRollupCsv = new TextDecoder().decode(new Uint8Array(await exportedComponentRollupCsv));
+    assert.match(componentRollupCsv, /pcb-agent-component-rollup\/1/);
+    assert.match(componentRollupCsv, /device_footprint_group/);
+    assert.match(componentRollupCsv, /not_connected,not_connected,not_evaluated/);
+    assert.match(nodes.get('component-rollup-export-message').textContent,
+      /当前捕获器件的数量汇总.*不含实时价格、库存或兼容性/);
+    const componentRollupCsvDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-component-rollup.csv');
+    assert.ok(componentRollupCsvDownload);
+    assert.equal(componentRollupCsvDownload.clickCount, 1);
     componentFilter.value = '';
     componentFilter.listeners.get('input')();
     netFilter.value = '';
@@ -1265,12 +1282,14 @@ test('panel exposes read-only capture and disables native writes without host at
       },
     });
     const rollup = nodes.get('component-rollup');
-    assert.match(deepText(rollup), /API 报告 3，已捕获明细 3；数量与明细行相符/);
+    assert.match(deepText(rollup), /API 报告 3，已捕获明细 3，可归并器件库\+封装身份组 1；数量与明细行相符/);
     const rollupRows = rollup.children.find(child => child.className === 'component-rollup-table').children[1].children;
     assert.equal(rollupRows.length, 1);
     assert.equal(rollupRows[0].children[2].textContent, '2');
     assert.equal(rollupRows[0].children[3].textContent, 'U1、U2');
-    assert.match(deepText(rollup), /1 个已捕获器件.*身份不完整而未归并/);
+    assert.match(deepText(rollup), /1 个已捕获器件因身份不完整而未归并/);
+    assert.match(deepText(rollup), /U3：device_library_uuid_device_library_missing/);
+    assert.match(deepText(rollup), /真实价格、库存和兼容性尚未接入/);
   } finally {
     URL.createObjectURL = previousCreateObjectURL;
     URL.revokeObjectURL = previousRevokeObjectURL;

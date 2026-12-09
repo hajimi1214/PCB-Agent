@@ -56,6 +56,7 @@ async function main() {
     'iframe/schematic-pin-net-csv.js',
     'iframe/schematic-nc-csv.js',
     'iframe/component-rollup.js',
+    'iframe/component-rollup-csv.js',
     'dist/index.js',
   ];
   for (const relativePath of packageFiles) {

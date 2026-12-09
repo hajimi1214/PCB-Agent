@@ -12,6 +12,7 @@ import { buildComponentInventoryCsv } from './component-inventory-csv.js';
 import { buildSchematicPinNetCsv } from './schematic-pin-net-csv.js';
 import { buildSchematicNcCsv } from './schematic-nc-csv.js';
 import { buildComponentRollup } from './component-rollup.js';
+import { buildComponentRollupCsv } from './component-rollup-csv.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -57,6 +58,7 @@ const exportDrcCsvButton = byId('export-drc-csv');
 const exportPadNetCsvButton = byId('export-pad-net-csv');
 const exportNetInventoryCsvButton = byId('export-net-inventory-csv');
 const exportComponentInventoryCsvButton = byId('export-component-inventory-csv');
+const exportComponentRollupCsvButton = byId('export-component-rollup-csv');
 const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
@@ -468,7 +470,7 @@ function renderComponentRollup(snapshot) {
   const coverage = rollup.coverageStatus === 'observed'
     ? rollup.reportedCount === rollup.capturedCount ? '数量与明细行相符' : 'API 数与明细行不一致'
     : `覆盖未知 · ${rollup.coverageReason || 'component_inventory_incomplete'}`;
-  summary.textContent = `器件数量摘要（${scope}）：API 报告 ${reported}，已捕获明细 ${captured}；${coverage}。仅按已观测器件库和封装 UUID 完全匹配归并，不是采购 BOM，不含价格或兼容性结论。`;
+  summary.textContent = `器件数量摘要（${scope}）：API 报告 ${reported}，已捕获明细 ${captured}，可归并器件库+封装身份组 ${rollup.groups.length}；${coverage}。仅按已观测身份完全匹配归并，不是采购 BOM；真实价格、库存和兼容性尚未接入。`;
   container.append(summary);
 
   if (rollup.groups.length) {
@@ -507,8 +509,17 @@ function renderComponentRollup(snapshot) {
   if (rollup.unclassifiedCount) {
     const note = document.createElement('p');
     note.className = 'empty';
-    note.textContent = `${rollup.unclassifiedCount} 个已捕获器件因器件库或封装身份不完整而未归并；可在下方逐项查看原始事实与 unknown 原因。`;
+    note.textContent = `${rollup.unclassifiedCount} 个已捕获器件因身份不完整而未归并：`;
     container.append(note);
+    const reasons = document.createElement('ul');
+    reasons.className = 'component-rollup-unclassified';
+    for (const item of rollup.unclassified) {
+      const row = document.createElement('li');
+      const reference = item.reference || `明细 ${item.componentIndex + 1}`;
+      row.textContent = `${reference}：${item.reasons.join('；')}`;
+      reasons.append(row);
+    }
+    container.append(reasons);
   } else if (rollup.capturedCount === 0) {
     const note = document.createElement('p');
     note.className = 'empty';
@@ -1783,6 +1794,7 @@ function renderSnapshot(snapshot) {
   exportComponentInventoryCsvButton.disabled = snapshot?.status !== 'observed' ||
     snapshot.project?.status !== 'observed' || snapshot.currentDocument?.status !== 'observed' ||
     !Array.isArray(snapshot.details?.components);
+  exportComponentRollupCsvButton.disabled = exportComponentInventoryCsvButton.disabled;
   exportSchematicPinNetCsvButton.disabled = snapshot?.status !== 'observed' ||
     snapshot.project?.status !== 'observed' || snapshot.currentDocument?.status !== 'observed' ||
     snapshot.currentDocument.value?.documentType !== 1 || !Array.isArray(snapshot.details?.pins);
@@ -1970,6 +1982,7 @@ function clearCapturedSnapshot(message) {
   exportPadNetCsvButton.disabled = true;
   exportNetInventoryCsvButton.disabled = true;
   exportComponentInventoryCsvButton.disabled = true;
+  exportComponentRollupCsvButton.disabled = true;
   exportSchematicPinNetCsvButton.disabled = true;
   exportSchematicNcCsvButton.disabled = true;
   exportLayerInventoryCsvButton.disabled = true;
@@ -2597,6 +2610,21 @@ function exportCapturedComponentInventoryCsv() {
     `已导出本次捕获的 ${components.length} 条器件记录；导出不受搜索筛选影响，不包含推测的料号或价格。`;
 }
 
+function exportCapturedComponentRollupCsv() {
+  if (exportComponentRollupCsvButton.disabled || !lastSnapshot) return;
+  const csv = buildComponentRollupCsv(lastSnapshot, lastSnapshotCapturedAt);
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-component-rollup.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('component-rollup-export-message').textContent =
+    '已导出当前捕获器件的数量汇总；不含实时价格、库存或兼容性结论。';
+}
+
 function exportCapturedSchematicPinNetCsv() {
   if (exportSchematicPinNetCsvButton.disabled || !lastSnapshot) return;
   const pins = Array.isArray(lastSnapshot.details?.pins) ? lastSnapshot.details.pins : [];
@@ -2892,6 +2920,7 @@ clearRatlineFilterButton.addEventListener('click', () => {
 exportPadNetCsvButton.addEventListener('click', exportCapturedPadNetCsv);
 exportNetInventoryCsvButton.addEventListener('click', exportCapturedNetInventoryCsv);
 exportComponentInventoryCsvButton.addEventListener('click', exportCapturedComponentInventoryCsv);
+exportComponentRollupCsvButton.addEventListener('click', exportCapturedComponentRollupCsv);
 exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematicPinNetCsv);
 exportSchematicNcCsvButton.addEventListener('click', exportCapturedSchematicNcCsv);
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);

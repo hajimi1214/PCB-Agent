@@ -40,6 +40,9 @@ PACKAGE_FILES = (
     "iframe/net-name-compare.js",
     "iframe/component-inventory-csv.js",
     "iframe/schematic-pin-net-csv.js",
+    "iframe/schematic-nc-csv.js",
+    "iframe/component-rollup.js",
+    "iframe/component-rollup-csv.js",
     "dist/index.js",
 )
 EXTENSION_SOURCE_FILES = PACKAGE_FILES[:-1] + ("src/index.ts",)
