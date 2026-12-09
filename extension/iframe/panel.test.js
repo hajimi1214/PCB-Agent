@@ -35,6 +35,11 @@ const panelDocument = nodes => ({
   createElementNS: () => new Element(),
 });
 
+function factValue(grid, label) {
+  const index = grid.children.findIndex(child => child.textContent === label);
+  return grid.children[index + 1];
+}
+
 let importedPanel;
 let panelNodes;
 
@@ -289,6 +294,7 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_Mirror: () => false,
     getState_Layer: () => 1,
     getState_ComponentType: () => 'IC',
+    getState_PrimitiveLock: () => true,
     async getAllPins() { return []; },
   };
   const api = {
@@ -329,6 +335,9 @@ test('panel exposes read-only capture and disables native writes without host at
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     assert.equal(nodes.get('pcb-preview').children.length, 1);
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
+    const componentFacts = nodes.get('inventory').children[0].children.find(child => child.className === 'inventory-grid');
+    assert.equal(factValue(componentFacts, '镜像（API 原值）').textContent, 'false');
+    assert.equal(factValue(componentFacts, '锁定状态').textContent, '已锁定');
     assert.match(html, /id="edit-state"[^>]*>已禁用</);
     assert.match(html, /官方 API 未提供可验证的宿主 session 与工程路径绑定/);
     assert.ok(nodes.has('edit-message'));
@@ -376,13 +385,16 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
     const unknown = { status: 'unknown', value: null, reason: 'not_observed' };
     const components = ['A', 'B'].map(designator => ({
       primitiveId: unknown, designator: observed(designator), name: unknown,
-      x: unknown, y: unknown, rotation: unknown, layer: unknown,
+      x: unknown, y: unknown, rotation: unknown, mirror: observed(false), layer: unknown,
+      primitiveLock: { status: 'unknown', reason: 'lock_api_missing' },
     })).concat([{
       primitiveId: observed('component-1'), designator: observed('C1'), name: unknown,
-      x: unknown, y: unknown, rotation: unknown, layer: unknown,
+      x: unknown, y: unknown, rotation: unknown, mirror: observed(true), layer: unknown,
+      primitiveLock: observed(false),
     }, ...['D1', 'D2'].map(designator => ({
       primitiveId: observed('duplicate-id'), designator: observed(designator), name: unknown,
-      x: unknown, y: unknown, rotation: unknown, layer: unknown,
+      x: unknown, y: unknown, rotation: unknown, mirror: unknown, layer: unknown,
+      primitiveLock: unknown,
     }))]);
     const pins = [
       { componentPrimitiveId: unknown, number: observed('1'), name: observed('VCC'), noConnect: unknown },
@@ -413,6 +425,9 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
     const unknownComponents = inventoryRows.filter(row => row.className === 'component-row'
       && row.children[1]?.textContent === '未知');
     assert.equal(unknownComponents.length, 2);
+    const unknownLock = factValue(unknownComponents[0].children.find(child => child.className === 'inventory-grid'), '锁定状态');
+    assert.equal(unknownLock.textContent, '未知');
+    assert.equal(unknownLock.title, 'lock_api_missing');
     assert.ok(unknownComponents.every(row => row.children.every(child =>
       !(child.className === 'object-list' && child.textContent.startsWith('逻辑 Pin：')))));
     assert.ok(unknownComponents.every(row => row.children.every(child =>

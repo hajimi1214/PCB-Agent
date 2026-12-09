@@ -213,6 +213,9 @@ export function renderInventory(snapshot) {
     addCell(facts, '坐标 Y', component.y, value => String(value));
     addCell(facts, '旋转', component.rotation, value => `${value}°`);
     addCell(facts, '层', component.layer, value => String(value));
+    addCell(facts, '镜像（API 原值）', component.mirror, value => String(value));
+    addCell(facts, '锁定状态', component.primitiveLock, value =>
+      value === true ? '已锁定' : value === false ? '未锁定' : '未知');
     article.append(facts);
 
     const pins = key === null ? [] : pinsByComponent.get(key) || [];

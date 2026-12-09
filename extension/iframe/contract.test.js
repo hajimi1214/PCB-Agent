@@ -35,7 +35,8 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
   const component = {
     primitiveId: observed('component-1'), designator: observed('U1'), name: observed('Example'),
     uniqueId: unknown('library_identity_not_read'), x: observed(100), y: observed(200),
-    rotation: observed(90), mirror: unknown('mirror_not_read'), layer: observed(1), componentType: unknown('type_not_read'),
+    rotation: observed(90), mirror: unknown('mirror_not_read'), layer: observed(1),
+    primitiveLock: observed(true), componentType: unknown('type_not_read'),
   };
   const pin = {
     componentPrimitiveId: observed('component-1'), primitiveId: observed('pin-1'), number: observed('1'),
@@ -266,6 +267,9 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.deepEqual(board.constraints[0].value.value.rule_type.value, [2, 5]);
       assert.equal(board.constraints[0].value.value.region_name.status, 'unknown');
       assert.deepEqual(board.constraints[0].value.value.polygon_source.value, ['R', 100, 200, 300, 400, 0, 0]);
+      assert.equal(board.components[0].locked.status, 'observed');
+      assert.equal(board.components[0].locked.value, true);
+      assert.equal(board.components[0].fixed.status, 'unknown');
       assert.equal(board.components[0].pose.status, 'unknown');
       assert.equal(board.components[0].pads[0].shape.kind.status, 'unknown');
       assert.equal(board.components[0].pads[0].local_position.status, 'unknown');

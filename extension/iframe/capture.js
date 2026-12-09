@@ -84,6 +84,7 @@ function componentRow(component) {
     rotation: read(component, 'getState_Rotation'),
     mirror: read(component, 'getState_Mirror'),
     layer: read(component, 'getState_Layer'),
+    primitiveLock: read(component, 'getState_PrimitiveLock'),
     componentType: read(component, 'getState_ComponentType'),
   };
 }

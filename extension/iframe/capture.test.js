@@ -24,6 +24,7 @@ function pcbApi(globalRotation) {
     dmt_Board: { getAllBoardsInfo: async () => [{ name: 'Board', parentProjectUuid: 'project', pcb: { uuid: 'pcb' }, schematic: { uuid: 'sch' } }] },
     pcb_PrimitiveComponent: { getAll: async () => [{
       getState_PrimitiveId: () => 'component-1',
+      getState_PrimitiveLock: () => true,
       getAllPins: async () => [pad(-90.00000000000001)],
     }] },
     pcb_PrimitivePad: { getAll: async () => [pad(globalRotation)] },
@@ -91,6 +92,16 @@ test('reconcile native pad angle rounding without accepting a changed angle', as
   assert.equal(changed.statistics.physicalPads.status, 'unknown');
 });
 
+test('component primitive lock stays unknown when the installed getter is missing', async () => {
+  const api = pcbApi(-90);
+  const [component] = await api.pcb_PrimitiveComponent.getAll();
+  delete component.getState_PrimitiveLock;
+  api.pcb_PrimitiveComponent.getAll = async () => [component];
+  const snapshot = await captureCurrentScope(api);
+  assert.equal(snapshot.details.components[0].primitiveLock.status, 'unknown');
+  assert.equal(snapshot.details.components[0].primitiveLock.reason, 'api_missing:getState_PrimitiveLock');
+});
+
 test('capture PCB layers, used copper count, route primitives, and vias from read APIs', async () => {
   const snapshot = await captureCurrentScope(pcbApi(-90));
   assert.deepEqual(snapshot.statistics.copperLayers, {
@@ -102,6 +113,9 @@ test('capture PCB layers, used copper count, route primitives, and vias from rea
   assert.deepEqual(snapshot.statistics.copperPours.value, { count: 1, scope: 'current_pcb_document' });
   assert.equal(snapshot.details.layers.length, 4);
   assert.equal(snapshot.details.layers[2].layerStatus.value, 0);
+  assert.deepEqual(snapshot.details.components[0].primitiveLock, {
+    status: 'observed', value: true, reason: null,
+  });
   assert.deepEqual(snapshot.statistics.pouredCopperRegions, {
     status: 'observed', value: { count: 1, scope: 'current_pcb_document', fillCount: 2 }, reason: null,
   });
