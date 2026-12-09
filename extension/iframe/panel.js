@@ -1398,6 +1398,7 @@ function appendDrcPadNavigation(article, violation) {
     const matches = pads.filter(pad => pad?.primitiveId?.status === 'observed' &&
       pad.primitiveId.value === primitiveId);
     if (matches.length !== 1) continue;
+    appendDrcPadNetNavigation(article, matches[0]);
     const owner = netPadOwner(matches[0], components);
     if (!owner.componentPrimitiveId) continue;
 
@@ -1415,6 +1416,31 @@ function appendDrcPadNavigation(article, violation) {
     });
     article.append(button);
   }
+}
+
+function appendDrcPadNetNavigation(article, pad) {
+  if (currentNetDocument?.status !== 'observed' || currentNetDocument.value?.documentType !== 3 ||
+    !Array.isArray(currentNets)) return;
+  const netName = pad?.net?.status === 'observed' && typeof pad.net.value === 'string'
+    ? pad.net.value : null;
+  if (!netName) return;
+  const matchingNets = currentNets.filter(row => row?.name?.status === 'observed' &&
+    row.name.value === netName);
+  if (matchingNets.length !== 1) return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.textContent = '查看该 Pad 所属 Net';
+  button.addEventListener('click', () => {
+    selectedNetName = netName;
+    netFilter.value = netName;
+    renderNetInventory(currentNetStatistic, currentNets, currentNetDocument, currentNetPads,
+      currentNetComponents, currentNetPins, currentLogicalPinCoverage,
+      currentExplicitNoConnectCoverage, currentNetCopperPrimitives);
+    byId('net-inventory').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  });
+  article.append(button);
 }
 
 function appendDrcCopperNavigation(article, violation) {

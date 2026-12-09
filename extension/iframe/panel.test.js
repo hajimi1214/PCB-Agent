@@ -962,9 +962,18 @@ test('panel exposes read-only capture and disables native writes without host at
     const drcViolation = nodes.get('drc-violations').children.find(row => row.className === 'component-row');
     assert.ok(drcViolation, 'The native DRC violation row should be rendered.');
     const locateButtons = drcViolation.children.filter(child => child.className === 'secondary');
-    assert.equal(locateButtons.length, 1, 'Only the uniquely mapped Pad should provide navigation.');
-    assert.match(locateButtons[0].textContent, /定位.*器件中心/);
-    await locateButtons[0].click();
+    const padNetButton = locateButtons.find(button => button.textContent === '查看该 Pad 所属 Net');
+    const componentLocateButton = locateButtons.find(button => /定位.*器件中心/.test(button.textContent));
+    assert.ok(padNetButton, 'A uniquely matched DRC Pad with a unique observed Net offers Net details.');
+    assert.ok(componentLocateButton, 'Only the uniquely mapped Pad provides component preview navigation.');
+    padNetButton.click();
+    assert.equal(nodes.get('net-inventory').children.length, 1,
+      'The DRC Pad shortcut uses exact Net matching rather than a substring search.');
+    assert.equal(nodes.get('net-inventory').children[0].children[0].textContent, 'GND');
+    assert.match(deepText(nodes.get('net-inventory').children[0]), /pad-u1-gnd/);
+    nodes.get('net-filter').value = '';
+    nodes.get('net-filter').listeners.get('input')();
+    await componentLocateButton.click();
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
     assert.match(nodes.get('pcb-preview-status').textContent, /不表示 Pad 几何.*不是 DRC 自动修复/);
