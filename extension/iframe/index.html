@@ -212,6 +212,15 @@
         <div class="constraint-region-browser component-row">
           <h3>禁布 / 约束区域图元</h3>
           <p id="constraint-region-note" class="message">显示区域对象 API 原值；规则类型编号不作语义推断，原始轮廓不解析为几何或约束效果。</p>
+          <div class="preview-search">
+            <label for="constraint-region-filter">筛选 ID、图层、规则值、区域名或锁定状态</label>
+            <input id="constraint-region-filter" type="search" autocomplete="off" spellcheck="false" placeholder="输入 API 原值或 unknown 原因">
+          </div>
+          <p id="constraint-region-filter-status" class="message" role="status" aria-live="polite">读取 PCB 后可筛选已捕获区域。</p>
+          <div class="task-controls">
+            <button id="export-constraint-regions-csv" type="button" class="secondary" disabled>导出已捕获约束区域 CSV</button>
+          </div>
+          <p id="constraint-region-export-message" class="message" role="status" aria-live="polite">导出当前快照全部区域原始字段与 unknown；不表示 DRC 或制造合规。</p>
           <div id="constraint-regions" class="inventory" aria-live="polite">
             <p class="empty">尚未读取禁布 / 约束区域图元。</p>
           </div>

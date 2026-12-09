@@ -63,6 +63,8 @@ const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
 const exportCopperPrimitivesCsvButton = byId('export-copper-primitives-csv');
+const constraintRegionFilter = byId('constraint-region-filter');
+const exportConstraintRegionsCsvButton = byId('export-constraint-regions-csv');
 const compareNetNamesButton = byId('compare-net-names');
 const submitGeometryButton = byId('submit-geometry');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
@@ -1030,6 +1032,7 @@ function renderConstraintRegions(statistic, rows, currentDocument) {
   const count = byId('constraint-region-count');
   const scope = byId('constraint-region-scope');
   const note = byId('constraint-region-note');
+  const filterStatus = byId('constraint-region-filter-status');
   const list = byId('constraint-regions');
   list.replaceChildren();
 
@@ -1037,12 +1040,14 @@ function renderConstraintRegions(statistic, rows, currentDocument) {
     count.textContent = '未知';
     scope.textContent = '当前文档状态未知';
     note.textContent = '当前无法确认焦点文档，区域图元保持未知。';
+    filterStatus.textContent = '当前文档身份未知；区域明细不可筛选。';
     return;
   }
   if (currentDocument.value?.documentType !== 3) {
     count.textContent = '不适用';
     scope.textContent = '当前焦点不是 PCB';
     note.textContent = 'PCB 区域图元只适用于当前 PCB 焦点。';
+    filterStatus.textContent = '当前焦点不是 PCB；区域明细不适用。';
     return;
   }
 
@@ -1057,8 +1062,18 @@ function renderConstraintRegions(statistic, rows, currentDocument) {
     note.textContent = statistic?.status === 'observed'
       ? `API 统计为 ${statistic.value.count} 个区域图元；对象明细未捕获。`
       : statistic?.reason || '区域图元库存未知。';
+    filterStatus.textContent = '区域对象明细未知；无法筛选。';
     return;
   }
+  note.textContent = '规则类型、图层和锁定状态按 API 原值显示；Polygon source 按需展开，不推断区域几何、约束效果、DRC 或制造合规。';
+  const query = String(constraintRegionFilter.value || '').trim().toLowerCase();
+  const searchableFields = ['primitiveId', 'layer', 'ruleType', 'regionName', 'lineWidth', 'primitiveLock', 'polygonSource'];
+  const matching = rows.filter(region => searchableFields.some(field =>
+    factValueText(region?.[field]).toLowerCase().includes(query)));
+  const visible = matching.slice(0, 200);
+  filterStatus.textContent = query
+    ? `筛选匹配 ${matching.length} / ${rows.length} 条${matching.length > visible.length ? `；显示前 ${visible.length} 条` : ''}。字段均为 API 原值，unknown 可按原因搜索。`
+    : `捕获明细 ${rows.length} 条${rows.length > visible.length ? `；显示前 ${visible.length} 条` : ''}。可按 API 原值或 unknown 原因筛选。`;
   if (rows.length === 0) {
     note.textContent = statistic?.status === 'observed'
       ? `API 返回 ${statistic.value.count} 个区域图元；明细行 ${rows.length} 个。`
@@ -1069,9 +1084,15 @@ function renderConstraintRegions(statistic, rows, currentDocument) {
     list.append(empty);
     return;
   }
+  if (matching.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '没有匹配的区域图元。';
+    list.append(empty);
+    return;
+  }
 
-  note.textContent = '规则类型、图层和锁定状态按 API 原值显示；Polygon source 按需展开，不推断区域几何、约束效果、DRC 或制造合规。';
-  for (const region of rows.slice(0, 200)) {
+  for (const region of visible) {
     const article = document.createElement('article');
     article.className = 'component-row';
     const heading = document.createElement('h3');
@@ -1099,10 +1120,10 @@ function renderConstraintRegions(statistic, rows, currentDocument) {
     article.append(sourceDetails);
     list.append(article);
   }
-  if (rows.length > 200) {
+  if (matching.length > visible.length) {
     const cap = document.createElement('p');
     cap.className = 'message';
-    cap.textContent = `仅显示前 200 个区域图元，共捕获 ${rows.length} 个。`;
+    cap.textContent = `仅显示前 200 个匹配区域图元，共匹配 ${matching.length} 条、捕获 ${rows.length} 条。`;
     list.append(cap);
   }
 }
@@ -1806,6 +1827,8 @@ function renderSnapshot(snapshot) {
   exportLayerInventoryCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.layers);
   exportCopperPrimitivesCsvButton.disabled = !isCapturedPcbTarget(snapshot) ||
     !Array.isArray(snapshot.details?.copperPrimitives);
+  exportConstraintRegionsCsvButton.disabled = !isCapturedPcbTarget(snapshot) ||
+    !Array.isArray(snapshot.details?.constraintRegions);
   resetNetNameComparison(isCapturedPcbTarget(snapshot)
     ? '当前 PCB 尚未与关联原理图比较 Net 名称。'
     : '当前焦点不是可确认的 PCB；Net 名称比较不适用。');
@@ -1991,6 +2014,7 @@ function clearCapturedSnapshot(message) {
   exportSchematicNcCsvButton.disabled = true;
   exportLayerInventoryCsvButton.disabled = true;
   exportCopperPrimitivesCsvButton.disabled = true;
+  exportConstraintRegionsCsvButton.disabled = true;
   resetNetNameComparison('当前工程数据不可用；请重新读取后再比较。');
   resetRatlineResult('当前工程数据不可用；请重新读取后再获取飞线。');
   resetDrcResult('当前工程数据不可用；请重新读取后再运行 DRC。', '未知');
@@ -2848,6 +2872,43 @@ function exportCapturedCopperPrimitivesCsv() {
     `已导出当前快照中的 ${primitives.length} 条铜图元；保留原始值和 unknown，不受筛选或显示上限影响，坐标及尺寸单位未知。`;
 }
 
+function exportCapturedConstraintRegionsCsv() {
+  const snapshot = lastSnapshot;
+  if (exportConstraintRegionsCsvButton.disabled || !isCapturedPcbTarget(snapshot)) return;
+  const regions = snapshot.details.constraintRegions;
+  if (!Array.isArray(regions)) return;
+  const coverage = snapshot.statistics?.constraintRegions;
+  const columns = [
+    'schema_id', 'row_type', 'project_uuid', 'board_identity', 'schematic_uuid', 'pcb_uuid', 'captured_at',
+    'region_inventory_status', 'region_inventory_reason', 'region_count_reported', 'region_rows_captured',
+    'primitive_id', 'layer_raw', 'rule_type_raw', 'region_name', 'line_width_raw', 'primitive_lock_raw',
+    'polygon_source_json',
+  ];
+  const metadata = [
+    'pcb-agent-constraint-region-capture/1', null, snapshot.project.value.uuid,
+    csvFact(snapshot.board.value.identity), csvFact(snapshot.board.value.schematicUuid),
+    csvFact(snapshot.board.value.pcbUuid), lastSnapshotCapturedAt || 'UNKNOWN:capture_time_unavailable',
+    coverage?.status || 'unknown', coverage?.reason || '', csvCount(coverage), regions.length,
+  ];
+  const rows = regions.length ? regions.map(region => [
+    ...metadata.slice(0, 1), 'region', ...metadata.slice(2),
+    csvFact(region?.primitiveId), csvFact(region?.layer), csvFact(region?.ruleType),
+    csvFact(region?.regionName), csvFact(region?.lineWidth), csvFact(region?.primitiveLock),
+    csvJsonFact(region?.polygonSource),
+  ]) : [[...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(columns.length - metadata.length).fill('')]];
+  const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-constraint-region-capture.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('constraint-region-export-message').textContent =
+    `已导出本次捕获的 ${regions.length} 条区域原始记录，保留 unknown，不受筛选或显示上限影响；不表示 DRC 或制造合规。`;
+}
+
 async function connectKernel() {
   const api = globalThis.eda;
   const tokenInput = byId('pairing-token');
@@ -2931,8 +2992,11 @@ exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematic
 exportSchematicNcCsvButton.addEventListener('click', exportCapturedSchematicNcCsv);
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
 exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPrimitivesCsv);
+exportConstraintRegionsCsvButton.addEventListener('click', exportCapturedConstraintRegionsCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument, null, null));
+constraintRegionFilter.addEventListener('input', () => renderConstraintRegions(
+  lastSnapshot?.statistics?.constraintRegions, lastSnapshot?.details?.constraintRegions, lastSnapshot?.currentDocument));
 netFilter.addEventListener('input', () => {
   selectedNetName = null;
   renderNetInventory(

@@ -474,6 +474,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedSchematicPinNetCsv;
   let exportedSchematicNcCsv;
   let exportedLayerInventoryCsv;
+  let exportedConstraintRegionsCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
@@ -486,6 +487,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'schematic-pin-net-csv') exportedSchematicPinNetCsv = blob.arrayBuffer();
     else if (exportKind === 'schematic-nc-csv') exportedSchematicNcCsv = blob.arrayBuffer();
     else if (exportKind === 'layer-inventory-csv') exportedLayerInventoryCsv = blob.arrayBuffer();
+    else if (exportKind === 'constraint-regions-csv') exportedConstraintRegionsCsv = blob.arrayBuffer();
     else if (exportKind === 'component-rollup-csv') exportedComponentRollupCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
@@ -497,6 +499,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let netReads = 0;
   let layerReads = 0;
   let copperPrimitiveReads = 0;
+  let constraintRegionReads = 0;
   let schematicNetReads = 0;
   let focusedDocumentType = 3;
   const nativePad = {
@@ -676,6 +679,16 @@ test('panel exposes read-only capture and disables native writes without host at
           getState_LineWidth: () => 8, getState_PourFillMethod: () => 'solid', getState_PourName: () => '=ZONE',
           getState_ComplexPolygon: () => ({ getSource: () => [10, 20, 'L', 30, 40] }) },
         {}, {},
+      ];
+    } },
+    pcb_PrimitiveRegion: { async getAll() {
+      constraintRegionReads += 1;
+      return [
+        { getState_PrimitiveId: () => '=region-1', getState_Layer: () => 11, getState_RuleType: () => 2,
+          getState_RegionName: () => '=KEEP_OUT', getState_LineWidth: () => 5, getState_PrimitiveLock: () => false,
+          getState_ComplexPolygon: () => ({ getSource: () => [100, 200, 'L', 300, 400] }) },
+        { getState_PrimitiveId: () => 'region-2', getState_Layer: () => 12, getState_RuleType: () => 5,
+          getState_LineWidth: () => 8, getState_PrimitiveLock: () => true },
       ];
     } },
     pcb_Drc: { async checkDetailed(options) {
@@ -922,6 +935,36 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(copperPrimitiveReads, capturedPrimitiveReadCount,
       'Copper primitive CSV export reuses the current snapshot without rereading EDA.');
     assert.match(nodes.get('copper-primitive-export-message').textContent, /不受筛选或显示上限影响/);
+    const constraintRegionExport = nodes.get('export-constraint-regions-csv');
+    assert.equal(constraintRegionExport.disabled, false);
+    const constraintRegionFilter = nodes.get('constraint-region-filter');
+    constraintRegionFilter.value = 'keep_out';
+    constraintRegionFilter.listeners.get('input')();
+    assert.equal(nodes.get('constraint-regions').children.length, 1,
+      'Searching a raw region name filters the visible captured region rows.');
+    assert.match(nodes.get('constraint-region-filter-status').textContent, /匹配 1 \/ 2 条/);
+    constraintRegionFilter.value = 'no-such-region';
+    constraintRegionFilter.listeners.get('input')();
+    assert.equal(nodes.get('constraint-regions').children[0].className, 'empty');
+    assert.match(nodes.get('constraint-region-filter-status').textContent, /匹配 0 \/ 2 条/);
+    const capturedRegionReadCount = constraintRegionReads;
+    exportKind = 'constraint-regions-csv';
+    await constraintRegionExport.click();
+    const constraintRegionCsv = new TextDecoder().decode(new Uint8Array(await exportedConstraintRegionsCsv)).replace(/^\uFEFF/, '');
+    const constraintRegionLines = constraintRegionCsv.trimEnd().split('\r\n');
+    assert.equal(constraintRegionLines.length, 3,
+      'CSV includes every captured region row even when the active filter matches none.');
+    assert.match(constraintRegionLines[0], /region_inventory_status,region_inventory_reason,region_count_reported,region_rows_captured/);
+    assert.match(constraintRegionLines[1], /pcb-agent-constraint-region-capture\/1,region,panel-project/);
+    assert.ok(constraintRegionCsv.includes("'=region-1"), 'Formula-like captured region IDs are escaped.');
+    assert.ok(constraintRegionCsv.includes("'=KEEP_OUT"), 'Formula-like observed region names are escaped.');
+    assert.ok(constraintRegionCsv.includes('UNKNOWN:api_missing:getState_RegionName'),
+      'Missing captured region names remain explicit unknowns in CSV.');
+    assert.ok(constraintRegionCsv.includes('"[100,200,""L"",300,400]"'),
+      'The CSV retains the captured raw polygon source as JSON without geometric interpretation.');
+    assert.equal(constraintRegionReads, capturedRegionReadCount,
+      'CSV export reuses the captured snapshot without rereading EDA.');
+    assert.match(nodes.get('constraint-region-export-message').textContent, /不受筛选或显示上限影响.*不表示 DRC 或制造合规/);
     assert.equal(nodes.get('run-pcb-drc').disabled, false);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, false);
     assert.equal(nodes.get('export-drc').disabled, true);
@@ -1194,6 +1237,8 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('export-drc-csv').disabled, true);
     assert.equal(nodes.get('compare-net-names').disabled, true);
     assert.equal(nodes.get('export-pad-net-csv').disabled, true);
+    assert.equal(nodes.get('export-constraint-regions-csv').disabled, true,
+      'Constraint-region CSV is disabled when the current snapshot is not a PCB.');
     assert.equal(nodes.get('export-component-inventory-csv').disabled, false,
       'A captured schematic component inventory remains exportable.');
     const schematicPinNetExport = nodes.get('export-schematic-pin-net-csv');
