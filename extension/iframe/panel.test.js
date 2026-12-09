@@ -453,6 +453,10 @@ test('panel exposes read-only capture and disables native writes without host at
     async getAllPins() { return [nativePad]; },
   };
   const unknownPad = { getState_PrimitiveId: () => 'pad-unknown-net' };
+  const formulaPad = {
+    getState_PrimitiveId: () => 'pad-formula',
+    getState_Net: () => '=1+1',
+  };
   const api = {
     dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
     dmt_SelectControl: { async getCurrentDocumentInfo() {
@@ -472,7 +476,7 @@ test('panel exposes read-only capture and disables native writes without host at
       async getAll() { return [component]; },
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
     },
-    pcb_PrimitivePad: { async getAll() { return [nativePad, unknownPad]; } },
+    pcb_PrimitivePad: { async getAll() { return [nativePad, unknownPad, formulaPad]; } },
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
     pcb_Layer: { async getAllLayers() { return [
       { id: 1, name: 'Top', type: 'SIGNAL', layerStatus: 1 },
@@ -544,10 +548,12 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(downloadedPadNetCsv, /"1,""A"/);
     assert.match(downloadedPadNetCsv, /,GND,/,
       'Export retains the captured GND pad even when the UI filter hides its Net.');
+    assert.match(downloadedPadNetCsv, /,'=1\+1,/,
+      'CSV prefixes formula-like EDA text so spreadsheet apps treat it as text.');
     assert.match(downloadedPadNetCsv, /UNKNOWN:api_missing:getState_Net/);
     assert.match(downloadedPadNetCsv, /UNKNOWN:component_owner_unresolved/);
     assert.match(downloadedPadNetCsv, /pcb-agent-pad-net-capture\/1/);
-    assert.equal(downloadedPadNetCsv.match(/\r\n/g)?.length, 3, 'CSV contains both captured Pad rows plus a header.');
+    assert.equal(downloadedPadNetCsv.match(/\r\n/g)?.length, 4, 'CSV contains all captured Pad rows plus a header.');
     assert.match(nodes.get('pad-net-export-message').textContent, /不受搜索筛选影响/);
     const csvDownload = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-pad-net-capture.csv');
     assert.ok(csvDownload);
