@@ -30,7 +30,7 @@
 | 精确 Device 文件与索引验证 | `SYS_FileManager.getDeviceFileByDeviceUuid` 签名、下载库权限要求已查询；`getDocumentSource`无参，批量搜索排除工程库 | 8/8 `.elibz2`取得后，集成验证器重读原始库观察、文件动作与归档，核验精确目标、摘要和 `device2.json` 关联；最终 `/2` 完整比较PASS，3默认/5原理图显式覆盖分别保留 | 本目标 `device-file-index/1` 路线通过；`.elibu`保留opaque，原getter失败、owner和generic Pin→Pad unknown不变 |
 | Source API 与格式 | Source 类/方法逐项查询；V3 格式包含日志、DOCHEAD、ticket/client 和删除记录 | 固定动作 `capture_document_source_bytes` 只读捕获目标PCB与page Source。与原生磁盘section记录不等价：PCB live/disk 365/320行，磁盘META1/LAYER60，live LAYER89/RULE_SELECTOR20；page live/disk 568/690行，磁盘META1/ELE_PLACEHOLDER121 | 获取已观察，完整序列化等价为false且差异解释待研究；不宣称任一侧损坏。G0另行核验声明一致及全部19磁盘文件未变，未把这两种表示等价作为门槛 |
 | PCB 保存与独立重开 | save/import/change 方法签名可查；持久化和ready barrier文档可查 | 原始save返回true、前后19文件清单/大小/SHA一致；联合验收复核旧会话close、新独立会话open、精确路径/ready和当前19文件，确认新旧会话不同及重开后完整 `/2` PASS | 联合验收的save/reopen均true；采集runner自身仍为false，不混用两类回执 |
-| 多层板与设计约束 | Layer、Stackup 和 Rule 对象方法有安装端文档；API/规则研究记录版本和适用条件 | 未在目标迁移板上读取/修改叠层或约束 | 文档级；工程值 unknown |
+| 多层板与设计约束 | Pro 4.1.126 的 `PCB_Layer.getStackup()` 为无参异步 Beta API，返回含 `layers`、`totalThickness`、`unit` 的 `IPCB_Stackup`；层声明 `zIndex`、`kind`、材料、厚度、介电常数、损耗角正切等字段 | 本次只查询安装端 `doc api`；未在真实扩展/工程调用，故返回值、单位、权限和失败形态均未实测。既有 G0 工程没有叠层捕获 | 官方签名可查；Beta 能力仍未知，未读取的工程参数必须保留 unknown。Layer 清单不能替代物理叠层 |
 | 自动布线与过孔 | 旧版和当前文档含 routing job/state/signature；新 engineConfig 语义需按本机版本核验 | 本次未启动真实 route job | 未验证；本轮 G0 不需要改变布线 |
 | DRC 与 ratline | DRC cached/fresh 方法、完整结果、ratline 分页与job状态可查询 | 本次未对迁移目标运行fresh DRC，也未捕获当前ratline | unknown，非本阶段G0声明迁移门槛；零飞线、DRC、铜连通和制造各自验收 |
 | 铺铜、制造导出 | 铜区和Gerber/BOM/坐标/网表导出方法可查询；结构检查条件见API研究 | 本次未对目标运行操作或导出 | unknown，非本阶段G0退出门槛；工程G0 PASS不证明制造或功能通过 |
