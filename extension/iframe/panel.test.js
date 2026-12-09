@@ -360,6 +360,7 @@ test('panel exposes read-only capture and disables native writes without host at
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
   let writeCount = 0;
+  let drcCalls = 0;
   let focusedDocumentType = 3;
   const nativePad = {
     getState_PrimitiveId: () => 'pad-u1-gnd',
@@ -412,14 +413,19 @@ test('panel exposes read-only capture and disables native writes without host at
     pcb_PrimitivePolyline: { async getAll(_net, layer) { return layer === 11 ? [{}, {}] : []; } },
     pcb_PrimitivePour: { async getAll() { return [{}, {}, {}]; } },
     pcb_Drc: { async checkDetailed(options) {
+      drcCalls += 1;
       assert.deepEqual(options, { includeGroups: true });
       return {
-        state: 'failed', totalCount: 1, failedItems: 0, checkedAt: 1234,
-        groups: [{ name: '间距', count: 1 }],
+        state: 'failed', totalCount: 2, failedItems: 0, checkedAt: 1234,
+        groups: [{ name: '间距', count: 2 }],
         violations: [{
           ruleName: '间距', errorType: 'clearance', explanation: '<script>raw</script>', globalIndex: 'v1',
           layerIds: [1], position: { x: 10, y: 20 }, obj1: 'pad-u1-gnd', obj1Type: 'pad',
           obj2: 'unowned-pad', obj2Type: 'pad',
+        }, {
+          ruleName: '间距', errorType: 'clearance', explanation: 'second captured violation', globalIndex: 'v2',
+          layerIds: [1], position: { x: 30, y: 40 }, obj1: 'other-pad', obj1Type: 'pad',
+          obj2: '', obj2Type: '',
         }],
       };
     } },
@@ -480,8 +486,23 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('read-pcb-ratlines').disabled, false);
     await nodes.get('run-pcb-drc').click();
     assert.equal(nodes.get('drc-result-state').textContent, '存在违规');
-    assert.equal(nodes.get('drc-total-count').textContent, '1');
+    assert.equal(nodes.get('drc-total-count').textContent, '2');
     assert.equal(nodes.get('drc-violations').children[0].children[2].textContent, '<script>raw</script>');
+    const drcFilter = nodes.get('drc-filter');
+    const filterDrcRows = () => nodes.get('drc-violations').children.filter(row => row.className === 'component-row');
+    assert.equal(filterDrcRows().length, 2);
+    assert.equal(drcCalls, 1);
+    drcFilter.value = 'v1';
+    drcFilter.listeners.get('input')();
+    assert.equal(filterDrcRows().length, 1);
+    assert.match(deepText(filterDrcRows()[0]), /v1/);
+    assert.doesNotMatch(deepText(filterDrcRows()[0]), /v2/);
+    assert.equal(nodes.get('drc-total-count').textContent, '2', 'Filtering details must preserve the native DRC total.');
+    assert.match(nodes.get('drc-filter-status').textContent, /匹配 1\/2 项；DRC 总数 2 项/);
+    drcFilter.value = '';
+    drcFilter.listeners.get('input')();
+    assert.equal(filterDrcRows().length, 2, 'Clearing the filter restores all captured violations.');
+    assert.equal(drcCalls, 1, 'Typing and clearing the filter must not rerun native DRC.');
     const drcViolation = nodes.get('drc-violations').children.find(row => row.className === 'component-row');
     assert.ok(drcViolation, 'The native DRC violation row should be rendered.');
     const locateButtons = drcViolation.children.filter(child => child.className === 'secondary');

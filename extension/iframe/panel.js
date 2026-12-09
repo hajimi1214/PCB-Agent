@@ -19,6 +19,7 @@ const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
 const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
+const drcFilter = byId('drc-filter');
 const submitGeometryButton = byId('submit-geometry');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
 const pcbPreview = createPcbPreview({
@@ -34,6 +35,7 @@ let currentNetStatistic;
 let currentNetPads = [];
 let currentNetComponents = [];
 let currentNetDocument = null;
+let currentDrcResult = null;
 let drcRunning = false;
 let ratlinesRunning = false;
 let kernel = null;
@@ -834,6 +836,8 @@ function resetRatlineResult(message, count = '未知') {
 }
 
 function resetDrcResult(message, label = '尚未检查') {
+  currentDrcResult = null;
+  drcFilter.value = '';
   byId('drc-status').textContent = message;
   byId('drc-result-state').textContent = label;
   byId('drc-result-state').className = 'pill neutral';
@@ -841,6 +845,7 @@ function resetDrcResult(message, label = '尚未检查') {
   byId('drc-failed-items').textContent = '未知';
   byId('drc-checked-at').textContent = '未知';
   byId('drc-groups').replaceChildren();
+  byId('drc-filter-status').textContent = '尚未读取 DRC 明细。';
   byId('drc-violations').replaceChildren();
   const empty = document.createElement('p');
   empty.className = 'empty';
@@ -860,6 +865,7 @@ function drcStateLabel(state) {
 }
 
 function renderDrcResult(result) {
+  currentDrcResult = result;
   const label = drcStateLabel(result.state);
   byId('drc-status').textContent = result.state === 'passed'
     ? 'EDA 原生 DRC 返回通过；这不代表其他工程质量门槛通过。'
@@ -894,15 +900,32 @@ function renderDrcResult(result) {
     groups.append(item);
   }
 
+  renderDrcViolations(result);
+}
+
+function renderDrcViolations(result) {
   const violations = byId('drc-violations');
+  const query = drcFilter.value.trim().toLocaleLowerCase('zh-CN');
+  const filtered = result.violations.slice(0, 200).filter(violation => {
+    if (!query) return true;
+    const position = violation.position;
+    return [
+      violation.ruleName, violation.errorType, violation.explanation, violation.globalIndex,
+      violation.layerIds.join(' '), position.x, position.y,
+      violation.obj1, violation.obj1Type, violation.obj2 || '', violation.obj2Type || '',
+    ].join(' ').toLocaleLowerCase('zh-CN').includes(query);
+  });
+  byId('drc-filter-status').textContent = `已捕获明细匹配 ${filtered.length}/${result.violations.length} 项；DRC 总数 ${result.totalCount} 项。` +
+    (query && filtered.length === 0 ? ' 无匹配项不代表没有其他违规。' : '');
   violations.replaceChildren();
-  if (!result.violations.length) {
+  if (!filtered.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = result.totalCount === 0 ? 'DRC 未返回违规项。' : '当前没有可展示的违规明细。';
+    empty.textContent = query ? '已捕获的 DRC 明细中没有匹配项。'
+      : result.totalCount === 0 ? 'DRC 未返回违规项。' : '当前没有可展示的违规明细。';
     violations.append(empty);
   }
-  for (const violation of result.violations.slice(0, 200)) {
+  for (const violation of filtered) {
     const article = document.createElement('article');
     article.className = 'component-row';
     const heading = document.createElement('h3');
@@ -927,6 +950,10 @@ function renderDrcResult(result) {
     violations.append(cap);
   }
 }
+
+drcFilter.addEventListener('input', () => {
+  if (currentDrcResult) renderDrcViolations(currentDrcResult);
+});
 
 function appendDrcPadNavigation(article, violation) {
   const pads = Array.isArray(lastSnapshot?.details?.pads) ? lastSnapshot.details.pads : [];

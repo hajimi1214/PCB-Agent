@@ -76,6 +76,11 @@
             <strong>分组统计</strong>
             <ul id="drc-groups" class="object-list" aria-live="polite"></ul>
           </div>
+          <div class="preview-search">
+            <label for="drc-filter">搜索已返回的违规明细</label>
+            <input id="drc-filter" type="search" autocomplete="off" spellcheck="false" placeholder="规则、图层、对象 ID 或说明">
+          </div>
+          <p id="drc-filter-status" class="message" role="status" aria-live="polite">尚未读取 DRC 明细。</p>
           <div id="drc-violations" class="inventory" aria-live="polite">
             <p class="empty">尚无 DRC 明细。</p>
           </div>
