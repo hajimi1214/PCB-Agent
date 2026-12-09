@@ -6,12 +6,15 @@ import { createPcbPreview } from './preview.js';
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
 const inventory = byId('inventory');
+const copperPrimitiveFilter = byId('copper-primitive-filter');
 const pcbPreview = createPcbPreview({
   svg: byId('pcb-preview'),
   status: byId('pcb-preview-status'),
   details: byId('pcb-preview-details'),
 });
 let lastSnapshot = null;
+let currentCopperPrimitives;
+let currentCopperPrimitiveDocument = null;
 let kernel = null;
 let modelTasks = null;
 
@@ -169,8 +172,12 @@ export function renderInventory(snapshot) {
     groupPinsByComponent(components, snapshot.details?.pins || []);
   const { byComponent: padsByComponent, unassociated: unassociatedPads } =
     groupPadsByComponent(components, snapshot.details?.pads || []);
+  const copperPrimitives = snapshot.details?.copperPrimitives;
+  const copperPrimitiveRows = Array.isArray(copperPrimitives) ? copperPrimitives : [];
+  renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
 
-  const anyRows = components.length || pinsByComponent.size || unassociatedPins.length || padsByComponent.size || unassociatedPads.length || snapshot.details?.nets?.length;
+  const anyRows = components.length || pinsByComponent.size || unassociatedPins.length || padsByComponent.size ||
+    unassociatedPads.length || snapshot.details?.nets?.length || copperPrimitiveRows.length;
   if (!anyRows) {
     const empty = document.createElement('p');
     empty.className = 'empty';
@@ -239,6 +246,130 @@ export function renderInventory(snapshot) {
     nets.className = 'object-list';
     nets.textContent = `Net：${snapshot.details.nets.map(net => textFact(net.name, value => value)).join('、')}`;
     inventory.append(nets);
+  }
+}
+
+const copperPrimitiveLabels = Object.freeze({
+  line: '直线走线',
+  arc: '圆弧走线',
+  via: '过孔',
+  board_outline: '板框折线',
+  copper_pour: '覆铜边框',
+});
+
+function observedSearchValue(fact) {
+  return fact?.status === 'observed' && (typeof fact.value === 'string' || typeof fact.value === 'number')
+    ? String(fact.value) : '';
+}
+
+function primitiveMatches(row, query) {
+  if (!query) return true;
+  return [
+    row?.kind,
+    copperPrimitiveLabels[row?.kind],
+    observedSearchValue(row?.primitiveId),
+    observedSearchValue(row?.net),
+    observedSearchValue(row?.layer),
+  ].some(value => typeof value === 'string' && value.toLowerCase().includes(query));
+}
+
+function addCopperPrimitiveFields(fields, primitive) {
+  const addPrimitiveCell = (row, label, fact, formatter = value => String(value)) => {
+    const cell = document.createElement('div');
+    cell.className = 'inventory-cell';
+    const caption = document.createElement('span');
+    caption.className = 'inventory-label';
+    caption.textContent = label;
+    const value = document.createElement('span');
+    if (fact?.status === 'observed') value.textContent = formatter(fact.value);
+    else {
+      const reason = typeof fact?.reason === 'string' && fact.reason.length ? fact.reason : '未观测';
+      value.textContent = `未知 · ${reason}`;
+      value.title = reason;
+    }
+    cell.append(caption, value);
+    row.append(cell);
+  };
+  const netText = value => value === '' ? '""（API 原值）' : String(value);
+  addPrimitiveCell(fields, 'Primitive ID', primitive.primitiveId);
+  if (primitive.kind === 'line' || primitive.kind === 'arc') {
+    addPrimitiveCell(fields, 'Net', primitive.net, netText);
+    addPrimitiveCell(fields, 'Layer', primitive.layer);
+    addPrimitiveCell(fields, '起点 X · API 原值', primitive.startX);
+    addPrimitiveCell(fields, '起点 Y · API 原值', primitive.startY);
+    addPrimitiveCell(fields, '终点 X · API 原值', primitive.endX);
+    addPrimitiveCell(fields, '终点 Y · API 原值', primitive.endY);
+    addPrimitiveCell(fields, '线宽 · API 原值', primitive.lineWidth);
+    if (primitive.kind === 'arc') addPrimitiveCell(fields, '弧角 · API 原值', primitive.arcAngle);
+  } else if (primitive.kind === 'via') {
+    addPrimitiveCell(fields, 'Net', primitive.net, netText);
+    addPrimitiveCell(fields, 'Layer', primitive.layer);
+    addPrimitiveCell(fields, 'X · API 原值', primitive.x);
+    addPrimitiveCell(fields, 'Y · API 原值', primitive.y);
+    addPrimitiveCell(fields, '孔径 · API 原值', primitive.holeDiameter);
+    addPrimitiveCell(fields, '外径 · API 原值', primitive.diameter);
+    if (primitive.viaType !== undefined) addPrimitiveCell(fields, '过孔类型', primitive.viaType);
+    if (primitive.blindViaRule !== undefined) addPrimitiveCell(fields, '盲埋孔规则', primitive.blindViaRule);
+  } else if (primitive.kind === 'board_outline') {
+    addPrimitiveCell(fields, 'Net', primitive.net, netText);
+    addPrimitiveCell(fields, 'Layer', primitive.layer);
+    addPrimitiveCell(fields, '线宽 · API 原值', primitive.lineWidth);
+  } else if (primitive.kind === 'copper_pour') {
+    addPrimitiveCell(fields, 'Net', primitive.net, netText);
+    addPrimitiveCell(fields, 'Layer', primitive.layer);
+    addPrimitiveCell(fields, '边框线宽 · API 原值', primitive.lineWidth);
+    if (primitive.pourFillMethod !== undefined) addPrimitiveCell(fields, '填充方法', primitive.pourFillMethod);
+    if (primitive.pourName !== undefined) addPrimitiveCell(fields, '名称', primitive.pourName);
+  }
+}
+
+function renderCopperPrimitiveInventory(rows, currentDocument) {
+  const list = byId('copper-primitives');
+  const count = byId('copper-primitive-count');
+  currentCopperPrimitives = rows;
+  currentCopperPrimitiveDocument = currentDocument;
+  list.replaceChildren();
+
+  if (currentDocument?.status !== 'observed' || currentDocument.value?.documentType !== 3) {
+    count.textContent = '当前焦点不是 PCB；板级铜图元不适用。';
+    return;
+  }
+  if (!Array.isArray(rows)) {
+    count.textContent = '铜图元明细未捕获；请参考上方统计，列表空白不表示对象不存在。';
+    return;
+  }
+  if (rows.length === 0) {
+    count.textContent = '捕获明细 0 条；请结合上方对象统计判断，空列表本身不证明采集完整。';
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '当前捕获未返回铜图元明细。';
+    list.append(empty);
+    return;
+  }
+
+  const query = String(copperPrimitiveFilter.value || '').trim().toLowerCase();
+  const matching = rows.filter(row => primitiveMatches(row, query));
+  const visible = matching.slice(0, 200);
+  count.textContent = `本次捕获明细匹配 ${matching.length} / ${rows.length} 条${matching.length > visible.length ? `；显示前 ${visible.length} 条` : ''}`;
+  if (matching.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '没有匹配的铜图元。';
+    list.append(empty);
+    return;
+  }
+
+  for (const primitive of visible) {
+    const article = document.createElement('article');
+    article.className = 'component-row';
+    const heading = document.createElement('h3');
+    heading.textContent = copperPrimitiveLabels[primitive?.kind] || `对象类型未知 · ${String(primitive?.kind ?? 'unknown')}`;
+    article.append(heading);
+    const fields = document.createElement('div');
+    fields.className = 'inventory-grid';
+    addCopperPrimitiveFields(fields, primitive || {});
+    article.append(fields);
+    list.append(article);
   }
 }
 
@@ -440,6 +571,8 @@ async function readCurrentDocument() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   refreshButton.setAttribute('aria-busy', 'true');
   pcbPreview.clear('正在重新读取当前文档…');
+  renderCopperPrimitiveInventory(undefined, null);
+  byId('copper-primitive-count').textContent = '正在重新读取当前文档…';
   showMessage('读取当前 EDA 工程、焦点文档和支持的数据对象…');
   try {
     const api = globalThis.eda;
@@ -454,6 +587,8 @@ async function readCurrentDocument() {
   } catch (error) {
     lastSnapshot = null;
     pcbPreview.clear('读取失败；当前 PCB 预览已清除。');
+    renderCopperPrimitiveInventory(undefined, null);
+    byId('copper-primitive-count').textContent = '读取失败；旧 PCB 图元明细已清除。';
     const message = error instanceof Error ? error.message : '读取失败，错误详情未知。';
     showMessage(message, 'bad');
   } finally {
@@ -507,5 +642,7 @@ refreshButton.addEventListener('click', readCurrentDocument);
 byId('submit-ir').addEventListener('click', () => runTaskAction(() => modelTasks.submit(lastSnapshot)));
 byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTasks.refresh()));
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
+copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
+  currentCopperPrimitives, currentCopperPrimitiveDocument));
 renderTaskState({ busy: false, active: null, error: null });
 readCurrentDocument();

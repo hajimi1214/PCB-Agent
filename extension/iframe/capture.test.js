@@ -34,11 +34,29 @@ function pcbApi(globalRotation) {
       { id: 4, name: 'Inner2', type: 'PLANE', layerStatus: 0 },
       { id: 2, name: 'Bottom', type: 'SIGNAL', layerStatus: 1 },
     ] },
-    pcb_PrimitiveLine: { getAll: async () => [{}, {}] },
-    pcb_PrimitiveArc: { getAll: async () => [{}] },
-    pcb_PrimitiveVia: { getAll: async () => [{}] },
-    pcb_PrimitivePolyline: { getAll: async (_net, layer) => layer === 11 ? [{}, {}] : [] },
-    pcb_PrimitivePour: { getAll: async () => [{}] },
+    pcb_PrimitiveLine: { getAll: async () => [{
+      getState_PrimitiveId: () => 'line-1', getState_Net: () => 'GND', getState_Layer: () => 1,
+      getState_StartX: () => 10, getState_StartY: () => 20, getState_EndX: () => 30, getState_EndY: () => 40,
+      getState_LineWidth: () => 6,
+    }, {}] },
+    pcb_PrimitiveArc: { getAll: async () => [{
+      getState_PrimitiveId: () => 'arc-1', getState_Net: () => 'CLK', getState_Layer: () => 2,
+      getState_StartX: () => 50, getState_StartY: () => 60, getState_EndX: () => 70, getState_EndY: () => 80,
+      getState_LineWidth: () => 8, getState_ArcAngle: () => 45,
+    }] },
+    pcb_PrimitiveVia: { getAll: async () => [{
+      getState_PrimitiveId: () => 'via-1', getState_Net: () => 'GND', getState_X: () => 90, getState_Y: () => 100,
+      getState_HoleDiameter: () => 20, getState_Diameter: () => 40, getState_ViaType: () => 0,
+      getState_DesignRuleBlindViaName: () => null,
+    }] },
+    pcb_PrimitivePolyline: { getAll: async (_net, layer) => layer === 11 ? [{
+      getState_PrimitiveId: () => 'outline-1', getState_Net: () => '', getState_Layer: () => 11,
+      getState_LineWidth: () => 5,
+    }, {}] : [] },
+    pcb_PrimitivePour: { getAll: async () => [{
+      getState_PrimitiveId: () => 'pour-1', getState_Net: () => 'GND', getState_Layer: () => 1,
+      getState_LineWidth: () => 6, getState_PourFillMethod: () => 'solid', getState_PourName: () => 'GND plane',
+    }] },
   };
 }
 
@@ -62,6 +80,13 @@ test('capture PCB layers, used copper count, route primitives, and vias from rea
   assert.deepEqual(snapshot.statistics.copperPours.value, { count: 1, scope: 'current_pcb_document' });
   assert.equal(snapshot.details.layers.length, 4);
   assert.equal(snapshot.details.layers[2].layerStatus.value, 0);
+  const rows = snapshot.details.copperPrimitives;
+  assert.deepEqual(rows.map(row => row.kind), ['line', 'line', 'arc', 'via', 'board_outline', 'board_outline', 'copper_pour']);
+  assert.equal(rows[0].startX.value, 10);
+  assert.equal(rows[2].arcAngle.value, 45);
+  assert.equal(rows[3].layer.status, 'unknown');
+  assert.equal(rows[3].blindViaRule.value, null);
+  assert.equal(rows.at(-1).pourName.value, 'GND plane');
 });
 
 test('missing PCB structure APIs stay unknown instead of assuming a standard stackup', async () => {

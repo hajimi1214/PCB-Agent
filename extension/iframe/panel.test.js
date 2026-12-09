@@ -372,6 +372,81 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
   }
 });
 
+test('PCB primitive inventory filters facts and caps visible rows without hiding unknowns', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const contents = node => [node.textContent, ...node.children.map(contents)].join(' ');
+    const observed = value => ({ status: 'observed', value, reason: null });
+    const unknown = reason => ({ status: 'unknown', value: null, reason });
+    const rows = [
+      { kind: 'line', primitiveId: observed('trace-1'), net: observed('USB_D+'), layer: observed(1),
+        startX: observed(10), startY: unknown('start_y_getter_missing'), endX: observed(30), endY: observed(40), lineWidth: observed(10) },
+      { kind: 'arc', primitiveId: observed('arc-2'), net: observed('GND'), layer: observed(2),
+        startX: observed(1), startY: observed(2), endX: observed(3), endY: observed(4), lineWidth: observed(8), arcAngle: observed(90) },
+      { kind: 'via', primitiveId: observed('via-3'), net: observed('GND'), layer: unknown('via_spans_multiple_layers'),
+        x: observed(5), y: observed(6), holeDiameter: unknown('hole_getter_missing'), diameter: observed(20) },
+      { kind: 'board_outline', primitiveId: observed('outline-1'), net: unknown('not_applicable'), layer: observed(11), lineWidth: observed(5) },
+      { kind: 'copper_pour', primitiveId: observed('pour-1'), net: observed('GND'), layer: observed(1),
+        lineWidth: unknown('pour_line_width_missing'), pourFillMethod: observed('solid'), pourName: unknown('pour_name_missing') },
+    ];
+    importedPanel.renderInventory({
+      currentDocument: { status: 'observed', value: { documentType: 3 } },
+      details: { components: [], pins: [], pads: [], nets: [], copperPrimitives: rows },
+    });
+    const list = panelNodes.get('copper-primitives');
+    const filter = panelNodes.get('copper-primitive-filter');
+    const count = panelNodes.get('copper-primitive-count');
+    assert.equal(list.children.length, 5);
+    assert.match(contents(list.children[0]), /直线走线/);
+    assert.match(contents(list.children[0]), /未知 · start_y_getter_missing/);
+    assert.match(contents(list.children[2]), /未知 · via_spans_multiple_layers/);
+    assert.match(contents(list.children[2]), /未知 · hole_getter_missing/);
+
+    filter.value = 'USB_D+';
+    filter.listeners.get('input')();
+    assert.equal(list.children.length, 1);
+    assert.match(contents(list.children[0]), /trace-1/);
+    assert.equal(count.textContent, '本次捕获明细匹配 1 / 5 条');
+
+    filter.value = '圆弧走线';
+    filter.listeners.get('input')();
+    assert.equal(list.children.length, 1);
+    assert.match(contents(list.children[0]), /arc-2/);
+
+    filter.value = 'outline-1';
+    filter.listeners.get('input')();
+    assert.equal(list.children.length, 1);
+    assert.match(contents(list.children[0]), /板框折线/);
+
+    filter.value = '2';
+    filter.listeners.get('input')();
+    assert.equal(list.children.length, 1);
+    assert.match(contents(list.children[0]), /arc-2/);
+
+    filter.value = '';
+    const manyRows = Array.from({ length: 205 }, (_, index) => ({
+      kind: 'line', primitiveId: observed(`trace-${index}`), net: observed('N'), layer: observed(1),
+    }));
+    importedPanel.renderInventory({
+      currentDocument: { status: 'observed', value: { documentType: 3 } },
+      details: { components: [], pins: [], pads: [], nets: [], copperPrimitives: manyRows },
+    });
+    assert.equal(list.children.length, 200);
+    assert.equal(count.textContent, '本次捕获明细匹配 205 / 205 条；显示前 200 条');
+
+    importedPanel.renderInventory({
+      currentDocument: { status: 'observed', value: { documentType: 1 } },
+      details: { components: [], pins: [], pads: [], nets: [], copperPrimitives: rows },
+    });
+    assert.equal(list.children.length, 0);
+    assert.match(count.textContent, /不是 PCB/);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('task execution status is separate from PCB-IR result and clears stale diagnostics', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));

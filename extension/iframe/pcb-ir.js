@@ -69,6 +69,10 @@ function netRows(snapshot) {
   return Array.isArray(snapshot.details?.nets) ? snapshot.details.nets : [];
 }
 
+function copperPrimitiveRows(snapshot) {
+  return Array.isArray(snapshot.details?.copperPrimitives) ? snapshot.details.copperPrimitives : [];
+}
+
 function layerRows(snapshot) {
   return Array.isArray(snapshot.details?.layers) ? snapshot.details.layers : [];
 }
@@ -423,6 +427,51 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       ? exactCoverage(mappedLayers.length)
       : partialCoverage(layerRows(snapshot).length || null, mappedLayers.length,
         'layer_inventory_or_layer_identity_incomplete');
+  const mappedBoardPrimitives = [];
+  const primitiveIds = new Set();
+  const primitiveKindByCaptureKind = {
+    line: 'track', arc: 'arc', via: 'via', board_outline: 'board_outline', copper_pour: 'copper_region',
+  };
+  const netIdByName = new Map(nets.map(net => [net.name.value, net.net_id]));
+  for (const [index, row] of copperPrimitiveRows(snapshot).entries()) {
+    const primitiveId = usableNativeId(row.primitiveId);
+    const kind = primitiveKindByCaptureKind[row.kind];
+    if (!isPcb || !primitiveId || !kind || primitiveIds.has(primitiveId)) continue;
+    primitiveIds.add(primitiveId);
+    const primitiveEvidence = evidence(documentType, documentInfo.uuid,
+      apiFieldPath('copperPrimitives', index, 'primitiveId'));
+    const rawLayerId = row.layer?.status === 'observed' && ['string', 'number'].includes(typeof row.layer.value)
+      ? String(row.layer.value) : null;
+    const layerId = rawLayerId && layerIds.has(rawLayerId) ? rawLayerId : null;
+    const netName = row.net?.status === 'observed' && typeof row.net.value === 'string' && row.net.value
+      ? row.net.value : null;
+    const netId = netName && !duplicateNetNames.has(netName) ? netIdByName.get(netName) : null;
+    mappedBoardPrimitives.push({
+      primitive_id: primitiveId,
+      kind,
+      geometry: factUnknown('native_geometry_captured_for_display_but_coordinate_units_and_board_frame_are_unverified'),
+      layer_ids: layerId
+        ? factObserved([layerId], evidence(documentType, documentInfo.uuid, apiFieldPath('copperPrimitives', index, 'layer')))
+        : factUnknown('primitive_layer_not_resolved_to_observed_board_layer'),
+      net_id: netId
+        ? factObserved({ net_id: netId }, evidence(documentType, documentInfo.uuid, apiFieldPath('copperPrimitives', index, 'net')))
+        : factUnknown('primitive_net_not_resolved_to_one_unique_observed_net'),
+      evidence_refs: [primitiveEvidence],
+    });
+  }
+  const primitiveInventoryFacts = ['trackPrimitives', 'vias', 'boardOutlines', 'copperPours']
+    .map(key => snapshot.statistics[key]);
+  const primitiveInventoriesObserved = primitiveInventoryFacts.filter(fact => fact?.status === 'observed');
+  const knownPrimitiveCount = primitiveInventoriesObserved.reduce((sum, fact) => sum + fact.value.count, 0);
+  const allPrimitiveInventoriesObserved = primitiveInventoriesObserved.length === primitiveInventoryFacts.length;
+  const primitiveCoverage = !isPcb
+    ? unknownCoverage('board_primitives_not_read_without_pcb_focus')
+    : !primitiveInventoriesObserved.length
+      ? unknownCoverage('board_primitive_inventory_unavailable')
+      : partialCoverage(null, mappedBoardPrimitives.length,
+        !allPrimitiveInventoriesObserved || mappedBoardPrimitives.length !== knownPrimitiveCount
+          ? 'some_supported_primitive_inventory_or_identity_is_incomplete'
+          : 'other_board_primitive_categories_not_enumerated');
 
   const board = {
     board_id: boardId,
@@ -434,7 +483,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     nets,
     layers: mappedLayers,
     stackup: [],
-    primitives: [],
+    primitives: mappedBoardPrimitives,
     bindings: [],
     no_connects: schematicNoConnects,
     constraints: [],
@@ -444,7 +493,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       nets: boardNetCoverage,
       layers: layerCoverage,
       stackup: unknownCoverage('physical_stackup_not_read'),
-      primitives: unknownCoverage('board_outline_tracks_vias_and_regions_not_read'),
+      primitives: primitiveCoverage,
       bindings: unknownCoverage('logical_pin_to_physical_pad_binding_not_provided_by_current_capture'),
       no_connects: noConnectCoverage,
       constraints: unknownCoverage('design_rules_and_manufacturing_constraints_not_read'),

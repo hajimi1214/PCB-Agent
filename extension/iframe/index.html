@@ -71,6 +71,18 @@
         <div id="inventory" class="inventory" aria-live="polite">
           <p class="empty">读取后显示当前文档实际可访问的对象；未知字段不补值。</p>
         </div>
+        <div class="copper-primitive-browser">
+          <h3>PCB 铜图元明细</h3>
+          <p class="message">显示只读 API 捕获的原始字段值；坐标单位/坐标框架仍可能未知。这些明细不代表 DRC、连通、板框闭合或覆铜完成。</p>
+          <div class="preview-search">
+            <label for="copper-primitive-filter">筛选类型、ID、Net 或 Layer</label>
+            <input id="copper-primitive-filter" type="search" autocomplete="off" spellcheck="false" placeholder="输入 line、过孔、图元 ID、网络名或层号">
+          </div>
+          <p id="copper-primitive-count" class="message">尚未读取 PCB 图元。</p>
+          <div id="copper-primitives" class="inventory" aria-live="polite">
+            <p class="empty">读取 PCB 后显示实际捕获到的走线、过孔、板框折线和覆铜边框。</p>
+          </div>
+        </div>
       </section>
 
       <section class="card preview-card" aria-labelledby="preview-heading">

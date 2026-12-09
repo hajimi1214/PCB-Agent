@@ -55,14 +55,18 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     copperLayers: unknown('not_applicable_without_pcb_document'),
     trackPrimitives: unknown('not_applicable_without_pcb_document'),
     vias: unknown('not_applicable_without_pcb_document'),
+    boardOutlines: unknown('not_applicable_without_pcb_document'),
+    copperPours: unknown('not_applicable_without_pcb_document'),
   } : {
     components: observed({ count: 1, scope: 'current_pcb_document' }),
     logicalPins: unknown('pin_to_pad_mapping_not_provided'),
     physicalPads: observed({ count: 1, scope: 'current_pcb_document' }),
     nets: observed({ count: 1, scope: 'current_pcb_document' }),
     copperLayers: observed({ count: 3, scope: 'current_pcb_document' }),
-    trackPrimitives: observed({ count: 12, scope: 'current_pcb_document' }),
-    vias: observed({ count: 2, scope: 'current_pcb_document' }),
+    trackPrimitives: observed({ count: 2, scope: 'current_pcb_document' }),
+    vias: observed({ count: 1, scope: 'current_pcb_document' }),
+    boardOutlines: observed({ count: 1, scope: 'current_pcb_document' }),
+    copperPours: observed({ count: 1, scope: 'current_pcb_document' }),
     explicitNoConnects: unknown('schematic_pages_not_read'),
   };
   const snapshot = {
@@ -83,6 +87,16 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
         { id: observed(3), name: observed('Inner1'), type: observed('PLANE'), layerStatus: observed(2) },
         { id: observed(4), name: observed('Inner2'), type: observed('PLANE'), layerStatus: observed(0) },
         { id: observed(2), name: observed('Bottom'), type: observed('SIGNAL'), layerStatus: observed(1) },
+      ],
+      copperPrimitives: isSchematic ? [] : [
+        { kind: 'line', primitiveId: observed('line-1'), net: observed('GND'), layer: observed(1),
+          startX: observed(10), startY: observed(20), endX: observed(30), endY: observed(40), lineWidth: observed(6) },
+        { kind: 'arc', primitiveId: observed('arc-1'), net: observed('CLK'), layer: observed(2),
+          startX: observed(50), startY: observed(60), endX: observed(70), endY: observed(80), lineWidth: observed(8), arcAngle: observed(45) },
+        { kind: 'via', primitiveId: observed('via-1'), net: observed('GND'), layer: unknown('via_layer_span_not_exposed_by_current_api'),
+          x: observed(90), y: observed(100), holeDiameter: observed(20), diameter: observed(40) },
+        { kind: 'board_outline', primitiveId: observed('outline-1'), net: unknown('net_not_observed'), layer: observed(11), lineWidth: observed(5) },
+        { kind: 'copper_pour', primitiveId: observed('pour-1'), net: observed('GND'), layer: observed(1), lineWidth: observed(6) },
       ],
     },
     diagnostics: [],
@@ -227,11 +241,17 @@ test('capture projection retains unknown engineering facts and passes the Python
     assert.equal(board.coverage.frames.status, 'unknown');
     assert.equal(board.coverage.constraints.status, 'unknown');
     assert.equal(board.coverage.bindings.status, 'unknown');
-    assert.equal(board.coverage.primitives.status, 'unknown');
+    assert.equal(board.coverage.primitives.status, kind === 'pcb' ? 'partial' : 'unknown');
     if (kind === 'pcb') {
       assert.equal(board.layers.length, 4);
       assert.equal(board.layers[1].enabled.value, true);
       assert.equal(board.layers[2].enabled.value, false);
+      assert.deepEqual(board.primitives.map(item => item.kind), ['track', 'arc', 'via', 'board_outline', 'copper_region']);
+      assert.equal(board.primitives[0].geometry.status, 'unknown');
+      assert.equal(board.primitives[0].layer_ids.value[0], '1');
+      assert.equal(board.primitives[0].net_id.value.net_id, 'net:GND');
+      assert.equal(board.primitives[2].layer_ids.status, 'unknown');
+      assert.equal(board.coverage.primitives.status, 'partial');
       assert.equal(board.components[0].pose.status, 'unknown');
       assert.equal(board.components[0].pads[0].shape.kind.status, 'unknown');
       assert.equal(board.components[0].pads[0].local_position.status, 'unknown');

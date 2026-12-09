@@ -40,7 +40,7 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       boardOutlines: { ...field, scope: 'current_document' },
       copperPours: { ...field, scope: 'current_document' },
     },
-    details: { components: [], pins: [], pads: [], nets: [], layers: [] },
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [] },
     diagnostics: [reason],
   };
 }
@@ -97,7 +97,7 @@ async function captureSchematic(api) {
     vias: unknown('not_applicable_without_pcb_document'),
     boardOutlines: unknown('not_applicable_without_pcb_document'),
     copperPours: unknown('not_applicable_without_pcb_document'),
-    details: { components: [], pins: [], pads: [], nets: [], layers: [] },
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [] },
   });
   if (!hasApi(api, 'sch_PrimitiveComponent', 'getAll')) return unavailable('api_missing:sch_PrimitiveComponent.getAll');
 
@@ -165,7 +165,7 @@ async function captureSchematic(api) {
       vias: unknown('not_applicable_without_pcb_document'),
       boardOutlines: unknown('not_applicable_without_pcb_document'),
       copperPours: unknown('not_applicable_without_pcb_document'),
-      details: { components, pins, pads: [], nets: [], layers: [] },
+      details: { components, pins, pads: [], nets: [], layers: [], copperPrimitives: [] },
     };
   } catch {
     return unavailable('schematic_capture_failed');
@@ -187,6 +187,16 @@ function padRow(pad, componentPrimitiveId = null) {
     rotation: read(pad, 'getState_Rotation'),
     shape: read(pad, 'getState_Pad'),
     hole: read(pad, 'getState_Hole'),
+  };
+}
+
+function copperPrimitiveRow(kind, primitive, fields) {
+  return {
+    kind,
+    primitiveId: read(primitive, 'getState_PrimitiveId'),
+    ...Object.fromEntries(fields.map(([key, getter]) => [
+      key, getter ? read(primitive, getter) : unknown(`${key}_not_exposed_by_current_api`),
+    ])),
   };
 }
 
@@ -230,7 +240,7 @@ async function capturePcb(api) {
     vias: unknown('api_missing:pcb_PrimitiveVia.getAll'),
     boardOutlines: unknown('api_missing:pcb_PrimitivePolyline.getAll'),
     copperPours: unknown('api_missing:pcb_PrimitivePour.getAll'),
-    details: { components: [], pins: [], pads: [], nets: [], layers: [] },
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [] },
   };
   let nativeComponents = null;
   const componentIds = new Set();
@@ -380,6 +390,17 @@ async function capturePcb(api) {
         api.pcb_PrimitiveArc.getAll(),
       ]);
       if (!Array.isArray(lines) || !Array.isArray(arcs)) throw new Error('invalid_track_inventory');
+      result.details.copperPrimitives.push(
+        ...lines.map(item => copperPrimitiveRow('line', item, [
+          ['net', 'getState_Net'], ['layer', 'getState_Layer'], ['startX', 'getState_StartX'],
+          ['startY', 'getState_StartY'], ['endX', 'getState_EndX'], ['endY', 'getState_EndY'], ['lineWidth', 'getState_LineWidth'],
+        ])),
+        ...arcs.map(item => copperPrimitiveRow('arc', item, [
+          ['net', 'getState_Net'], ['layer', 'getState_Layer'], ['startX', 'getState_StartX'],
+          ['startY', 'getState_StartY'], ['endX', 'getState_EndX'], ['endY', 'getState_EndY'],
+          ['lineWidth', 'getState_LineWidth'], ['arcAngle', 'getState_ArcAngle'],
+        ])),
+      );
       result.trackPrimitives = observed({ count: lines.length + arcs.length, scope: 'current_pcb_document' });
     } catch {
       result.trackPrimitives = unknown('track_inventory_read_failed');
@@ -392,6 +413,11 @@ async function capturePcb(api) {
     try {
       const vias = await api.pcb_PrimitiveVia.getAll();
       if (!Array.isArray(vias)) throw new Error('invalid_via_inventory');
+      result.details.copperPrimitives.push(...vias.map(item => copperPrimitiveRow('via', item, [
+        ['net', 'getState_Net'], ['layer', null], ['x', 'getState_X'], ['y', 'getState_Y'],
+        ['holeDiameter', 'getState_HoleDiameter'], ['diameter', 'getState_Diameter'], ['viaType', 'getState_ViaType'],
+        ['blindViaRule', 'getState_DesignRuleBlindViaName'],
+      ])));
       result.vias = observed({ count: vias.length, scope: 'current_pcb_document' });
     } catch {
       result.vias = unknown('via_inventory_read_failed');
@@ -405,6 +431,9 @@ async function capturePcb(api) {
       // BOARD_OUTLINE is layer 11 in the official Pro API enum.
       const outlines = await api.pcb_PrimitivePolyline.getAll(undefined, 11);
       if (!Array.isArray(outlines)) throw new Error('invalid_board_outline_inventory');
+      result.details.copperPrimitives.push(...outlines.map(item => copperPrimitiveRow('board_outline', item, [
+        ['net', 'getState_Net'], ['layer', 'getState_Layer'], ['lineWidth', 'getState_LineWidth'],
+      ])));
       result.boardOutlines = observed({ count: outlines.length, scope: 'current_pcb_document' });
     } catch {
       result.boardOutlines = unknown('board_outline_inventory_read_failed');
@@ -417,6 +446,10 @@ async function capturePcb(api) {
     try {
       const pours = await api.pcb_PrimitivePour.getAll();
       if (!Array.isArray(pours)) throw new Error('invalid_copper_pour_inventory');
+      result.details.copperPrimitives.push(...pours.map(item => copperPrimitiveRow('copper_pour', item, [
+        ['net', 'getState_Net'], ['layer', 'getState_Layer'], ['lineWidth', 'getState_LineWidth'],
+        ['pourFillMethod', 'getState_PourFillMethod'], ['pourName', 'getState_PourName'],
+      ])));
       result.copperPours = observed({ count: pours.length, scope: 'current_pcb_document' });
     } catch {
       result.copperPours = unknown('copper_pour_inventory_read_failed');
@@ -486,7 +519,7 @@ export async function captureCurrentScope(api) {
         boardOutlines: none,
         copperPours: none,
         explicitNoConnects: none,
-        details: { components: [], pins: [], pads: [], nets: [], layers: [] },
+        details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [] },
       };
     }
 
