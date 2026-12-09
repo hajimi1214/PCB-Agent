@@ -1513,15 +1513,16 @@ function renderPhysicalStackup(fact) {
 
   const fields = [
     ['layerId', 'ID'], ['layerName', '名称'], ['layerType', '类型'], ['kind', '类别'],
-    ['material', '材料'], ['thickness', '厚度'], ['permittivity', '介电常数'],
-    ['lossTangent', '损耗角正切'], ['isKeepIsland', 'KeepIsland'], ['zIndex', 'zIndex'],
+    ['material', '材料'], ['thickness', '厚度'], ['permittivity', '介电常数', true],
+    ['lossTangent', '损耗角正切', true], ['isKeepIsland', 'KeepIsland'], ['zIndex', 'zIndex'],
   ];
   layers.forEach((layer, index) => {
     const row = document.createElement('li');
-    const values = fields.map(([key, label]) => {
+    const values = fields.map(([key, label, showRawType]) => {
       const value = layer?.[key];
       const shown = value?.status === 'observed'
-        ? raw(value.value) : `未知（${value?.reason || '未观测'}）`;
+        ? `${raw(value.value)}${showRawType ? `（API 类型 ${typeof value.value}）` : ''}`
+        : `未知（${value?.reason || '未观测'}）`;
       return `${label} ${shown}`;
     });
     row.textContent = `返回顺序 ${index + 1} · ${values.join(' · ')}`;

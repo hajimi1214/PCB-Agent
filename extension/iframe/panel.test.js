@@ -166,6 +166,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('kernel-origin').textContent, 'https://extension.example');
     assert.match(nodes.get('physical-stackup-note').textContent, /Beta API 原值 · 总厚度 1\.6 mm · 图层 1/);
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent, /名称 Top.*厚度 0\.035.*介电常数 4\.2.*zIndex 0/);
+    assert.match(nodes.get('physical-stackup-layers').children[0].textContent,
+      /介电常数 4\.2（API 类型 string）.*损耗角正切 0\.02（API 类型 string）/);
     assert.equal(nodes.get('submit-ir').disabled, true);
     nodes.get('pairing-token').value = 'short';
     await nodes.get('connect-kernel').click();
