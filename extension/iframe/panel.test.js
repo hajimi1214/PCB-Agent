@@ -415,10 +415,12 @@ test('panel exposes read-only capture and disables native writes without host at
   const previousRevokeObjectURL = URL.revokeObjectURL;
   let exportedDrcJson;
   let exportedRatlineJson;
+  let exportedPadNetCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
-    else exportedRatlineJson = blob.text();
+    else if (exportKind === 'ratlines') exportedRatlineJson = blob.text();
+    else exportedPadNetCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
   };
   URL.revokeObjectURL = () => {};
@@ -429,7 +431,7 @@ test('panel exposes read-only capture and disables native writes without host at
   const nativePad = {
     getState_PrimitiveId: () => 'pad-u1-gnd',
     getState_ParentComponentPrimitiveId: () => 'component-1',
-    getState_PadNumber: () => '1',
+    getState_PadNumber: () => '1,"A',
     getState_Net: () => 'GND',
     getState_Layer: () => 1,
     getState_X: () => 6.25,
@@ -450,6 +452,7 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_PrimitiveLock: () => true,
     async getAllPins() { return [nativePad]; },
   };
+  const unknownPad = { getState_PrimitiveId: () => 'pad-unknown-net' };
   const api = {
     dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
     dmt_SelectControl: { async getCurrentDocumentInfo() {
@@ -469,7 +472,7 @@ test('panel exposes read-only capture and disables native writes without host at
       async getAll() { return [component]; },
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
     },
-    pcb_PrimitivePad: { async getAll() { return [nativePad]; } },
+    pcb_PrimitivePad: { async getAll() { return [nativePad, unknownPad]; } },
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
     pcb_Layer: { async getAllLayers() { return [
       { id: 1, name: 'Top', type: 'SIGNAL', layerStatus: 1 },
@@ -525,6 +528,32 @@ test('panel exposes read-only capture and disables native writes without host at
     const nativePadFacts = gndPadRow.children.find(child => child.className === 'pad-net-facts');
     assert.match(nativePadFacts.textContent, /原始 API：X 6\.25 · Y -4\.5 · 旋转 90 · Layer 1/);
     assert.match(nativePadFacts.textContent, /坐标单位与参考框架未验证/);
+    const exportPadNetCsv = nodes.get('export-pad-net-csv');
+    assert.equal(exportPadNetCsv.disabled, false);
+    const netFilter = nodes.get('net-filter');
+    netFilter.value = 'VCC';
+    netFilter.listeners.get('input')();
+    assert.equal(nodes.get('net-inventory').children.some(row => row.children[0]?.textContent === 'GND'), false,
+      'The active Net search hides GND before exporting.');
+    exportKind = 'pad-net';
+    await exportPadNetCsv.click();
+    const csvBytes = new Uint8Array(await exportedPadNetCsv);
+    assert.deepEqual([...csvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf], 'CSV includes a UTF-8 BOM for spreadsheet apps.');
+    const downloadedPadNetCsv = new TextDecoder().decode(csvBytes);
+    assert.match(downloadedPadNetCsv, /^schema_id,row_type,/);
+    assert.match(downloadedPadNetCsv, /"1,""A"/);
+    assert.match(downloadedPadNetCsv, /,GND,/,
+      'Export retains the captured GND pad even when the UI filter hides its Net.');
+    assert.match(downloadedPadNetCsv, /UNKNOWN:api_missing:getState_Net/);
+    assert.match(downloadedPadNetCsv, /UNKNOWN:component_owner_unresolved/);
+    assert.match(downloadedPadNetCsv, /pcb-agent-pad-net-capture\/1/);
+    assert.equal(downloadedPadNetCsv.match(/\r\n/g)?.length, 3, 'CSV contains both captured Pad rows plus a header.');
+    assert.match(nodes.get('pad-net-export-message').textContent, /不受搜索筛选影响/);
+    const csvDownload = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-pad-net-capture.csv');
+    assert.ok(csvDownload);
+    assert.equal(csvDownload.clickCount, 1);
+    netFilter.value = '';
+    netFilter.listeners.get('input')();
     const locateU1 = gndPadRow.children.find(child => child.textContent === '定位器件中心');
     assert.ok(locateU1, 'A uniquely owned Pad should provide device-centre navigation.');
     const previewSearch = nodes.get('pcb-preview-search');
@@ -575,6 +604,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.doesNotMatch(deepText(filterDrcRows()[0]), /v2/);
     assert.equal(nodes.get('drc-total-count').textContent, '3', 'Filtering details must preserve the native DRC total.');
     assert.match(nodes.get('drc-filter-status').textContent, /匹配 1\/2 项；DRC 总数 3 项/);
+    exportKind = 'drc';
     await nodes.get('export-drc').click();
     const exportedDrc = JSON.parse(await exportedDrcJson);
     assert.equal(exportedDrc.totalCount, 3);
@@ -643,6 +673,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('export-ratlines').disabled, true);
     assert.equal(nodes.get('export-drc').disabled, true);
     assert.equal(nodes.get('compare-net-names').disabled, true);
+    assert.equal(nodes.get('export-pad-net-csv').disabled, true);
     assert.equal(nodes.get('ratline-total').textContent, '未知');
     assert.equal(nodes.get('ratline-rows').children.length, 1);
     assert.match(nodes.get('ratline-rows').children[0].textContent, /尚无飞线数据/);

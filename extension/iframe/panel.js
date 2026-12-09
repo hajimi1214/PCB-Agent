@@ -26,6 +26,7 @@ const readPcbRatlinesButton = byId('read-pcb-ratlines');
 const exportRatlinesButton = byId('export-ratlines');
 const drcFilter = byId('drc-filter');
 const exportDrcButton = byId('export-drc');
+const exportPadNetCsvButton = byId('export-pad-net-csv');
 const compareNetNamesButton = byId('compare-net-names');
 const submitGeometryButton = byId('submit-geometry');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
@@ -35,6 +36,7 @@ const pcbPreview = createPcbPreview({
   details: byId('pcb-preview-details'),
 });
 let lastSnapshot = null;
+let lastSnapshotCapturedAt = null;
 let currentCopperPrimitives;
 let currentCopperPrimitiveDocument = null;
 let currentNets;
@@ -1276,6 +1278,8 @@ function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel)
 function renderSnapshot(snapshot) {
   clearIrPreview('工程数据已刷新；可重新生成本地预览。');
   lastSnapshot = snapshot;
+  lastSnapshotCapturedAt = new Date().toISOString();
+  exportPadNetCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.pads);
   resetNetNameComparison(isCapturedPcbTarget(snapshot)
     ? '当前 PCB 尚未与关联原理图比较 Net 名称。'
     : '当前焦点不是可确认的 PCB；Net 名称比较不适用。');
@@ -1447,6 +1451,8 @@ function renderPcbIrCoverage(model) {
 function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   lastSnapshot = null;
+  lastSnapshotCapturedAt = null;
+  exportPadNetCsvButton.disabled = true;
   resetNetNameComparison('当前工程数据不可用；请重新读取后再比较。');
   resetRatlineResult('当前工程数据不可用；请重新读取后再获取飞线。');
   resetDrcResult('当前工程数据不可用；请重新读取后再运行 DRC。', '未知');
@@ -1848,6 +1854,67 @@ function exportCapturedRatlines() {
     : '已导出当前不完整飞线捕获；文件明确保留 truncated 状态，不可据此判断零飞线。';
 }
 
+function csvCell(value) {
+  const text = value === null || value === undefined ? '' : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function csvFact(fact) {
+  if (fact?.status !== 'observed') return `UNKNOWN:${fact?.reason || 'not_observed'}`;
+  return fact.value === null || fact.value === undefined ? '' : String(fact.value);
+}
+
+function csvCount(fact) {
+  return fact?.status === 'observed' && Number.isSafeInteger(fact.value?.count)
+    ? String(fact.value.count) : `UNKNOWN:${fact?.reason || 'inventory_count_unavailable'}`;
+}
+
+function exportCapturedPadNetCsv() {
+  const snapshot = lastSnapshot;
+  if (!isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.pads)) return;
+  const padCoverage = snapshot.statistics?.physicalPads;
+  const netCoverage = snapshot.statistics?.nets;
+  const pads = snapshot.details.pads;
+  const components = Array.isArray(snapshot.details.components) ? snapshot.details.components : [];
+  const columns = [
+    'schema_id', 'row_type', 'project_uuid', 'document_uuid', 'board_uuid', 'captured_at',
+    'pad_inventory_status', 'pad_inventory_reason', 'pad_count_reported',
+    'net_inventory_status', 'net_inventory_reason', 'net_count_reported',
+    'pad_primitive_id', 'component_primitive_id', 'parent_component_primitive_id', 'component_designator',
+    'pad_number', 'net_name', 'layer', 'x', 'y', 'rotation',
+  ];
+  const metadata = [
+    'pcb-agent-pad-net-capture/1', null, snapshot.project.value.uuid, snapshot.currentDocument.value.uuid,
+    csvFact(snapshot.board.value.pcbUuid), lastSnapshotCapturedAt || 'UNKNOWN:capture_time_unavailable',
+    padCoverage?.status || 'unknown', padCoverage?.reason || '', csvCount(padCoverage),
+    netCoverage?.status || 'unknown', netCoverage?.reason || '', csvCount(netCoverage),
+  ];
+  const padRows = pads.length ? pads : [null];
+  const rows = padRows.map(pad => {
+    if (!pad) return [...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(10).fill('')];
+    const owner = netPadOwner(pad, components);
+    const designator = owner.componentPrimitiveId
+      ? components.find(component => observedComponentId(component?.primitiveId).id === owner.componentPrimitiveId)?.designator
+      : null;
+    return [
+      ...metadata.slice(0, 1), 'pad', ...metadata.slice(2),
+      csvFact(pad.primitiveId), owner.componentPrimitiveId || 'UNKNOWN:component_owner_unresolved',
+      csvFact(pad.parentComponentPrimitiveId), designator ? csvFact(designator) : 'UNKNOWN:component_designator_unavailable',
+      csvFact(pad.number), csvFact(pad.net), csvFact(pad.layer), csvFact(pad.x), csvFact(pad.y), csvFact(pad.rotation),
+    ];
+  });
+  const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-pad-net-capture.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('pad-net-export-message').textContent = `已导出本次捕获的 ${pads.length} 条 Pad 记录；文件保留覆盖状态和未知字段，不受搜索筛选影响，也不表示 Pin→Pad 映射或电气连通。`;
+}
+
 async function connectKernel() {
   const api = globalThis.eda;
   const tokenInput = byId('pairing-token');
@@ -1913,6 +1980,7 @@ exportDrcButton.addEventListener('click', exportCapturedDrc);
 compareNetNamesButton.addEventListener('click', compareCurrentPcbNetNames);
 readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
 exportRatlinesButton.addEventListener('click', exportCapturedRatlines);
+exportPadNetCsvButton.addEventListener('click', exportCapturedPadNetCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
 netFilter.addEventListener('input', () => renderNetInventory(

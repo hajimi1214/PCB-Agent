@@ -140,6 +140,10 @@
             <input id="net-filter" type="search" autocomplete="off" spellcheck="false" placeholder="Net、位号、Pad ID / 编号或坐标">
           </div>
           <p id="net-browser-count" class="message">尚未读取网络。</p>
+          <div class="task-controls">
+            <button id="export-pad-net-csv" type="button" class="secondary" disabled>导出捕获的 Pad—Net CSV</button>
+          </div>
+          <p id="pad-net-export-message" class="message" role="status" aria-live="polite">导出当前捕获的 PCB Pad 原始字段；搜索筛选不影响导出，未知字段会明确标记。</p>
           <div id="net-inventory" class="inventory" aria-live="polite">
             <p class="empty">读取当前文档后显示 API 返回的 Net 清单。</p>
           </div>
