@@ -32,11 +32,13 @@
 | 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成 | 当前官方 API 证据没有可信宿主 session/path attestation；手填绑定入口、服务端登记 RPC 和未打包的历史模拟执行器均已移除。真实写入保持 fail-closed，待可信官方绑定能力或负责人解决该限制后再验收 |
 | 8 | 修改后保存并独立会话重新打开验证 | 未完成 | G0 原项目保存/重开证据不能证明本次 G1 修改闭环；需对 G1 写后隔离工程重新保存、重开和比较 |
 | 9 | G0 回归核心门槛保持通过 | **PASS（冻结证据 + 本地软件回归）** | 精确基线 CI run 47910697464 两平台成功；G1 分支当前 Windows Python 268 通过、1 合理 skip 和 Node 固定动作 235/235。G0 真实工程 14/84/96/19/8、原生保存、独立重开和 19 文件完整性仍见[G0 报告](g0-acceptance-report.md)，本轮未写原板。G1 双平台 CI run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 已 SUCCESS（Windows、Ubuntu）；G0 真实工程门槛仍按冻结报告证据 |
-| 10 | 至少两个新增、特征不同的真实工程读取与范围验收 | 未完成 | 尚未确认案例来源、许可、使用授权、真实读取回执、适用范围和差异/unknown；不得用示例 JSON 代替 |
+| 10 | 至少两个新增、特征不同的真实工程读取与范围验收 | 未完成（样本已准备） | 已取得 Adafruit MacroPad RP2040 rev D（CC BY-SA 3.0）和 SparkFun Thing Plus RP2040（硬件 CC BY-SA 4.0）的 EAGLE `.sch/.brd` 文件，固定来源提交、许可副本、文件 SHA-256 和 `known-development` 盲测排除状态记录在本机忽略目录 `local/g1-samples/`。Python 标准库 XML 静态解析分别得到 board element/signal 99/79 与 134/62；这只证明输入 XML 可解析，不是 Pro 导入、插件读取或适用范围验收。尚缺 Pro 4.1.126 隔离工程导入、插件读取回执及字段范围核对，因此门槛未通过；CAD 不进入 Git、扩展包或盲测集。 |
 | 11 | Windows 和 Ubuntu G1 软件 CI 通过 | **PASS（远端 workflow）** | G1 workflow 已覆盖 Python、Node、扩展构建与结构、协议/模型/几何、wheel 安装、三案例和发布扫描，并增加包复现性断言；本地 Windows 检查通过；run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 的 Windows 和 Ubuntu job 均成功；具体测试统计仍以 workflow 日志为准，未从摘要页推断 |
 | 12 | 真实插件演示、安装包和工程证据 | 未完成 | 尚无真实插件运行截图/视频、可下载验收 `.eext` 或完整可复现工程验证证据 |
 
 ## 当前 G1 开发状态
+
+近期新增面板 Origin 展示切片已通过 `panel.test.js` 定向测试 12/12，并确认新 `.eext` 包含 `iframe/index.html` 和 Origin 读取逻辑；包 SHA-256 为 `55cf695fc362b06b5a6ae72da838a62c89c604a53583fd75a989897cf2788fb7`。该值来自本次软件构建，不表示真实 Pro IFrame Origin 或宿主 IPC 已验证。两个许可明确的 EAGLE 开发样本也已在被 Git 忽略的 `local/g1-samples/` 固定提交并完成 XML 静态解析；样本细节只在本机清单，待进入隔离 Pro 工程后再做真实捕获。门槛 10 仍未完成。
 
 截至 2026-12-09，近期软件切片已提交至 G1 分支：`845fd5a` 增加按需运行的原生 PCB DRC 及面板明细（DRC runner/panel 定向测试 16/16，通过构建并确认 `.eext` 含 DRC 模块）；`008e76d` 增加分页读取和展示 PCB ratline（reader/panel 定向测试 16/16）。随后发现 `008e76d` 的包未包含 `ratlines.js`，提交 `36c1b6b` 修复扩展包和 CI 的文件清单；修复后 `.eext` 构建为 12 项并确认同时包含 DRC 与 ratline 模块，面板定向测试 11/11 通过。`ed78ec4` 更新 README，说明这些只读工具的用法和限制。提交 `dbdcb91` 增加用户手动导出本地 PCB-IR V1 JSON，`panel.test.js` 定向测试 11/11 通过；提交 `83370d7` 增加线段胶囊体与多边形区域（含洞区）的确定性关系计算，`test_geometry.py` 定向测试 27 项通过。提交 `2fc323b` 将 `geometry.evaluate` 接入认证 IPC 与面板 JSON 试算；Python `protocol` 定向测试 11 项、`service` 定向测试 21 项及面板/契约 Node 定向测试 27 项通过，`.eext` 构建含 12 项成员。图形输入由用户提供，并非当前工程捕获图元。该提交的 Actions run [48238593536](https://github.com/hajimi1214/PCB-Agent/actions/runs/48238593536) 查询时 Ubuntu 成功、Windows 仍在运行。提交 `927b073` 补充重连后恢复几何任务的定向断言，并使台账与远端 `codex/g1-native-plugin` 当前提交一致；其 Node 定向测试随后为 27/27。最新本地 `.eext` 构建为 12 项、SHA-256 `28e9dcbaed39153d5d7157a761eececd4b17c25a13f84b205648949e93cf63b3`。这些仍是软件 IPC/面板测试与打包验证，尚未在嘉立创 EDA 真实宿主中验证；几何关系计算不等同于 DRC 或铜几何连通。因缺少可信 IFrame 会话/工程绑定，原生写入仍保持 fail-closed；G1 验收门槛状态不变，整体仍 **IN PROGRESS**。
 
