@@ -72,6 +72,13 @@ function pcbApi(globalRotation) {
         { id: 'fill-b', lineWidth: 4, fill: false, path: { getSource: () => [['CIRCLE', 500, 600, 80]] } },
       ],
     }] },
+    pcb_PrimitiveRegion: { getAll: async () => [{
+      getState_PrimitiveId: () => 'region-1', getState_Layer: () => 1, getState_RuleType: () => [2, 5],
+      getState_RegionName: () => 'keepout-1', getState_LineWidth: () => 10, getState_PrimitiveLock: () => true,
+      getState_ComplexPolygon: () => ({ getSource: () => ['R', 1000, 2000, 500, 300, 0, 0] }),
+    }, {
+      getState_PrimitiveId: () => 'region-2', getState_Layer: () => 11,
+    }] },
   };
 }
 
@@ -98,6 +105,15 @@ test('capture PCB layers, used copper count, route primitives, and vias from rea
   assert.deepEqual(snapshot.statistics.pouredCopperRegions, {
     status: 'observed', value: { count: 1, scope: 'current_pcb_document', fillCount: 2 }, reason: null,
   });
+  assert.deepEqual(snapshot.statistics.constraintRegions, {
+    status: 'observed', value: { count: 2, scope: 'current_pcb_document' }, reason: null,
+  });
+  assert.deepEqual(snapshot.details.constraintRegions[0].ruleType.value, [2, 5]);
+  assert.equal(snapshot.details.constraintRegions[0].regionName.value, 'keepout-1');
+  assert.equal(snapshot.details.constraintRegions[0].primitiveLock.value, true);
+  assert.deepEqual(snapshot.details.constraintRegions[0].polygonSource.value, ['R', 1000, 2000, 500, 300, 0, 0]);
+  assert.equal(snapshot.details.constraintRegions[1].ruleType.status, 'unknown');
+  assert.equal(snapshot.details.constraintRegions[1].polygonSource.status, 'unknown');
   assert.equal(snapshot.details.pouredCopperRegions[0].pourPrimitiveId.value, 'pour-1');
   assert.deepEqual(snapshot.details.pouredCopperRegions[0].fills.value.map(fill => fill.id.value), ['fill-a', 'fill-b']);
   assert.deepEqual(snapshot.details.pouredCopperRegions[0].fills.value[0].pathSource.value, [[100, 200, 'L', 300, 400]]);
@@ -126,6 +142,7 @@ test('missing PCB structure APIs stay unknown instead of assuming a standard sta
   delete api.pcb_PrimitivePolyline;
   delete api.pcb_PrimitivePour;
   delete api.pcb_PrimitivePoured;
+  delete api.pcb_PrimitiveRegion;
   const snapshot = await captureCurrentScope(api);
   assert.equal(snapshot.statistics.copperLayers.status, 'unknown');
   assert.equal(snapshot.statistics.trackPrimitives.status, 'unknown');
@@ -135,5 +152,9 @@ test('missing PCB structure APIs stay unknown instead of assuming a standard sta
   assert.deepEqual(snapshot.statistics.pouredCopperRegions, {
     status: 'unknown', value: null, reason: 'api_missing:pcb_PrimitivePoured.getAll',
   });
+  assert.deepEqual(snapshot.statistics.constraintRegions, {
+    status: 'unknown', value: null, reason: 'api_missing:pcb_PrimitiveRegion.getAll',
+  });
   assert.deepEqual(snapshot.details.pouredCopperRegions, []);
+  assert.deepEqual(snapshot.details.constraintRegions, []);
 });

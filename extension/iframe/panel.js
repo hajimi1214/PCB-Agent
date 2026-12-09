@@ -178,13 +178,15 @@ export function renderInventory(snapshot) {
   renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
   renderPouredCopperInventory(snapshot.statistics?.pouredCopperRegions,
     snapshot.details?.pouredCopperRegions, snapshot.currentDocument);
+  renderConstraintRegions(snapshot.statistics?.constraintRegions,
+    snapshot.details?.constraintRegions, snapshot.currentDocument);
 
   const anyRows = components.length || pinsByComponent.size || unassociatedPins.length || padsByComponent.size ||
     unassociatedPads.length || snapshot.details?.nets?.length || copperPrimitiveRows.length;
   if (!anyRows) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = '当前 API 未返回可展示的对象；对应统计状态保留为未知。';
+    empty.textContent = '主对象列表为空；PCB 图层、铜图元、覆铜与区域对象请见各自明细。';
     inventory.append(empty);
     return;
   }
@@ -412,7 +414,89 @@ function renderCopperPrimitiveInventory(rows, currentDocument) {
 
 function factValueText(fact) {
   if (fact?.status !== 'observed') return `未知 · ${fact?.reason || '未观测'}`;
-  return fact.value === null ? 'null' : String(fact.value);
+  return fact.value !== null && typeof fact.value === 'object'
+    ? JSON.stringify(fact.value) : String(fact.value);
+}
+
+function renderConstraintRegions(statistic, rows, currentDocument) {
+  const count = byId('constraint-region-count');
+  const scope = byId('constraint-region-scope');
+  const note = byId('constraint-region-note');
+  const list = byId('constraint-regions');
+  list.replaceChildren();
+
+  if (currentDocument?.status !== 'observed') {
+    count.textContent = '未知';
+    scope.textContent = '当前文档状态未知';
+    note.textContent = '当前无法确认焦点文档，区域图元保持未知。';
+    return;
+  }
+  if (currentDocument.value?.documentType !== 3) {
+    count.textContent = '不适用';
+    scope.textContent = '当前焦点不是 PCB';
+    note.textContent = 'PCB 区域图元只适用于当前 PCB 焦点。';
+    return;
+  }
+
+  if (statistic?.status === 'observed') {
+    count.textContent = String(statistic.value.count);
+    scope.textContent = '当前 PCB 区域图元';
+  } else {
+    count.textContent = '未知';
+    scope.textContent = statistic?.reason || 'unknown';
+  }
+  if (!Array.isArray(rows)) {
+    note.textContent = statistic?.status === 'observed'
+      ? `API 统计为 ${statistic.value.count} 个区域图元；对象明细未捕获。`
+      : statistic?.reason || '区域图元库存未知。';
+    return;
+  }
+  if (rows.length === 0) {
+    note.textContent = statistic?.status === 'observed'
+      ? `API 返回 ${statistic.value.count} 个区域图元；明细行 ${rows.length} 个。`
+      : '区域明细为空；对象统计仍未知。';
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '当前捕获没有返回区域图元明细。';
+    list.append(empty);
+    return;
+  }
+
+  note.textContent = '规则类型、图层和锁定状态按 API 原值显示；Polygon source 按需展开，不推断区域几何、约束效果、DRC 或制造合规。';
+  for (const region of rows.slice(0, 200)) {
+    const article = document.createElement('article');
+    article.className = 'component-row';
+    const heading = document.createElement('h3');
+    heading.textContent = `区域图元 ${factValueText(region?.primitiveId)}`;
+    article.append(heading);
+    const metadata = document.createElement('p');
+    metadata.className = 'object-list';
+    metadata.textContent = `Layer · API 原值：${factValueText(region?.layer)} · RuleType · API 原值：${factValueText(region?.ruleType)} · RegionName · API 原值：${factValueText(region?.regionName)} · LineWidth · API 原值：${factValueText(region?.lineWidth)} · PrimitiveLock · API 原值：${factValueText(region?.primitiveLock)}`;
+    article.append(metadata);
+
+    const sourceDetails = document.createElement('details');
+    sourceDetails.className = 'raw-source-details';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Polygon source · API 原值 · 展开查看';
+    const source = document.createElement('pre');
+    source.className = 'task-result';
+    source.textContent = '展开后加载原始 API 值。';
+    sourceDetails.addEventListener('toggle', () => {
+      if (sourceDetails.open && source.textContent === '展开后加载原始 API 值。') {
+        source.textContent = region?.polygonSource?.status === 'observed'
+          ? JSON.stringify(region.polygonSource.value, null, 2) : factValueText(region?.polygonSource);
+      }
+    });
+    sourceDetails.append(summary, source);
+    article.append(sourceDetails);
+    list.append(article);
+  }
+  if (rows.length > 200) {
+    const cap = document.createElement('p');
+    cap.className = 'message';
+    cap.textContent = `仅显示前 200 个区域图元，共捕获 ${rows.length} 个。`;
+    list.append(cap);
+  }
 }
 
 function renderPouredCopperInventory(statistic, rows, currentDocument) {
@@ -575,7 +659,7 @@ function clearCapturedSnapshot(message) {
     ['components', 'components-scope'], ['pins', 'pins-scope'], ['pads', 'pads-scope'], ['nets', 'nets-scope'],
     ['copper-layers', 'copper-layers-scope'], ['track-primitives', 'track-primitives-scope'], ['vias', 'vias-scope'],
     ['board-outlines', 'board-outlines-scope'], ['copper-pours', 'copper-pours-scope'],
-    ['poured-copper-count', 'poured-copper-scope'],
+    ['poured-copper-count', 'poured-copper-scope'], ['constraint-region-count', 'constraint-region-scope'],
   ]) setCount(id, scopeId, missing);
   byId('no-connects').textContent = '未知';
   byId('no-connects').title = message;
@@ -591,6 +675,7 @@ function clearCapturedSnapshot(message) {
   renderCopperLayerInventory(missing, []);
   renderCopperPrimitiveInventory(undefined, null);
   renderPouredCopperInventory(missing, undefined, null);
+  renderConstraintRegions(missing, undefined, null);
   pcbPreview.clear(message);
   clearIrPreview(message);
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });

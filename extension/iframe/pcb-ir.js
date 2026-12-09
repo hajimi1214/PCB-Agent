@@ -77,6 +77,16 @@ function layerRows(snapshot) {
   return Array.isArray(snapshot.details?.layers) ? snapshot.details.layers : [];
 }
 
+function constraintRegionRows(snapshot) {
+  return Array.isArray(snapshot.details?.constraintRegions) ? snapshot.details.constraintRegions : [];
+}
+
+function capturedFact(fact, evidence) {
+  return fact?.status === 'observed'
+    ? factObserved(fact.value, evidence)
+    : factUnknown(fact?.reason || 'native_value_not_observed');
+}
+
 /**
  * Convert the explicitly observed capture subset to PCB-IR V1.
  *
@@ -473,6 +483,49 @@ export async function buildCapturePcbIrV1(snapshot, target) {
           ? 'some_supported_primitive_inventory_or_identity_is_incomplete'
           : 'other_board_primitive_categories_not_enumerated');
 
+  const nativeConstraintRows = constraintRegionRows(snapshot);
+  const regionStatistic = snapshot.statistics?.constraintRegions;
+  const uniqueRegionRows = [];
+  const regionIdCounts = new Map();
+  for (const row of nativeConstraintRows) {
+    const id = usableNativeId(row.primitiveId);
+    if (id) regionIdCounts.set(id, (regionIdCounts.get(id) || 0) + 1);
+  }
+  for (const [index, row] of nativeConstraintRows.entries()) {
+    const nativeId = usableNativeId(row.primitiveId);
+    if (!nativeId || regionIdCounts.get(nativeId) !== 1) continue;
+    const regionEvidence = evidence(documentType, documentInfo.uuid,
+      apiFieldPath('constraintRegions', index, 'primitiveId'));
+    const rawField = field => capturedFact(row[field], evidence(documentType, documentInfo.uuid,
+      apiFieldPath('constraintRegions', index, field)));
+    uniqueRegionRows.push({
+      constraint_id: `region:${nativeId}`,
+      kind: factObserved('opaque', regionEvidence),
+      value: factObserved({
+        rule_type: rawField('ruleType'),
+        layer: rawField('layer'),
+        region_name: rawField('regionName'),
+        line_width: rawField('lineWidth'),
+        primitive_lock: rawField('primitiveLock'),
+        polygon_source: rawField('polygonSource'),
+      }, regionEvidence),
+      applicability: factUnknown('region_rule_applicability_not_verified'),
+      evidence_refs: [regionEvidence],
+    });
+  }
+  const allRegionIdsUnique = uniqueRegionRows.length === nativeConstraintRows.length;
+  const regionCount = regionStatistic?.status === 'observed' ? regionStatistic.value?.count : null;
+  const constraintsCoverage = !isPcb
+    ? unknownCoverage('constraint_regions_not_read_without_pcb_focus')
+    : !Number.isInteger(regionCount) || regionCount < 0
+      ? uniqueRegionRows.length
+        ? partialCoverage(null, uniqueRegionRows.length, 'constraint_region_inventory_count_unknown')
+        : unknownCoverage(regionStatistic?.reason || 'constraint_region_inventory_not_read')
+      : Array.isArray(snapshot.details?.constraintRegions) && regionCount === nativeConstraintRows.length && allRegionIdsUnique
+        ? exactCoverage(uniqueRegionRows.length)
+        : partialCoverage(regionCount, uniqueRegionRows.length,
+          allRegionIdsUnique ? 'constraint_region_rows_incomplete' : 'constraint_region_identity_incomplete');
+
   const board = {
     board_id: boardId,
     identity: nativeIdentity('board_relationship', boardNativeId),
@@ -486,7 +539,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     primitives: mappedBoardPrimitives,
     bindings: [],
     no_connects: schematicNoConnects,
-    constraints: [],
+    constraints: uniqueRegionRows,
     coverage: {
       frames: unknownCoverage('coordinate_frames_not_read'),
       components: boardComponentsCoverage,
@@ -496,7 +549,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       primitives: primitiveCoverage,
       bindings: unknownCoverage('logical_pin_to_physical_pad_binding_not_provided_by_current_capture'),
       no_connects: noConnectCoverage,
-      constraints: unknownCoverage('design_rules_and_manufacturing_constraints_not_read'),
+      constraints: constraintsCoverage,
       pads: boardPadCoverage,
     },
     evidence_refs: [boardEvidence],

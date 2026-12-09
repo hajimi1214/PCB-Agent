@@ -133,6 +133,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('components').textContent, '未知');
     assert.equal(nodes.get('poured-copper-count').textContent, '未知');
     assert.equal(nodes.get('poured-copper-regions').children.length, 0);
+    assert.equal(nodes.get('constraint-region-count').textContent, '未知');
+    assert.equal(nodes.get('constraint-regions').children.length, 0);
     assert.equal(nodes.get('submit-ir').disabled, true);
     api.dmt_Project.getCurrentProjectInfo = readProject;
     await nodes.get('refresh').click();
@@ -571,6 +573,53 @@ test('generated copper fill stays separate from its border and shows observed re
     source.listeners.get('toggle')();
     assert.match(contents(source), /"R"/);
     assert.match(panelNodes.get('poured-copper-note').textContent, /不推断几何、DRC 或连通/);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
+test('constraint region inventory keeps API rule values raw and clears for non-PCB focus', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const observed = value => ({ status: 'observed', value, reason: null });
+    const unknown = reason => ({ status: 'unknown', value: null, reason });
+    const contents = node => [node.textContent, ...node.children.map(contents)].join(' ');
+    importedPanel.renderInventory({
+      currentDocument: { status: 'observed', value: { documentType: 3 } },
+      statistics: { constraintRegions: observed({ count: 1, scope: 'current_pcb_document' }) },
+      details: {
+        components: [], pins: [], pads: [], nets: [], copperPrimitives: [], pouredCopperRegions: [],
+        constraintRegions: [{
+          primitiveId: observed('region-1'), layer: observed(1), ruleType: observed([2, 5]),
+          regionName: unknown('api_value_undefined:getState_RegionName'), lineWidth: observed(10),
+          primitiveLock: observed(false), polygonSource: observed(['R', 100, 200, 300, 400, 0, 0]),
+        }],
+      },
+    });
+    assert.equal(panelNodes.get('constraint-region-count').textContent, '1');
+    const list = panelNodes.get('constraint-regions');
+    assert.equal(list.children.length, 1);
+    assert.match(contents(list), /RuleType · API 原值：\[2,5\]/);
+    assert.match(contents(list), /RegionName · API 原值：未知 · api_value_undefined:getState_RegionName/);
+    const source = list.children[0].children.find(child => child.className === 'raw-source-details');
+    assert.ok(source);
+    assert.match(contents(source), /展开后加载原始 API 值/);
+    source.open = true;
+    source.listeners.get('toggle')();
+    assert.match(contents(source), /"R"/);
+    assert.match(panelNodes.get('constraint-region-note').textContent, /不推断区域几何、约束效果、DRC 或制造合规/);
+    assert.match(contents(panelNodes.get('inventory')), /主对象列表为空/);
+
+    importedPanel.renderInventory({
+      currentDocument: { status: 'observed', value: { documentType: 1 } },
+      statistics: { constraintRegions: unknown('not_applicable_without_pcb_document') },
+      details: { components: [], pins: [], pads: [], nets: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+    });
+    assert.equal(panelNodes.get('constraint-region-count').textContent, '不适用');
+    assert.equal(list.children.length, 0);
+    assert.match(panelNodes.get('constraint-region-note').textContent, /只适用于当前 PCB/);
   } finally {
     globalThis.document = previousDocument;
   }

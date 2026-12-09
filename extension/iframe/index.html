@@ -46,6 +46,7 @@
         <article class="card stat"><span>板框折线图元</span><strong id="board-outlines">未知</strong><small id="board-outlines-scope">当前 PCB</small></article>
         <article class="card stat"><span>覆铜边框</span><strong id="copper-pours">未知</strong><small id="copper-pours-scope">当前 PCB</small></article>
         <article class="card stat"><span>已生成覆铜填充图元 / 子区域</span><strong id="poured-copper-count">未知</strong><small id="poured-copper-scope">当前 PCB</small></article>
+        <article class="card stat"><span>禁布 / 约束区域图元</span><strong id="constraint-region-count">未知</strong><small id="constraint-region-scope">当前 PCB</small></article>
       </section>
 
       <section class="card status-card" aria-labelledby="coverage-heading">
@@ -89,6 +90,13 @@
             <div id="poured-copper-regions" class="inventory" aria-live="polite">
               <p class="empty">尚未读取已生成覆铜填充。</p>
             </div>
+          </div>
+        </div>
+        <div class="constraint-region-browser component-row">
+          <h3>禁布 / 约束区域图元</h3>
+          <p id="constraint-region-note" class="message">显示区域对象 API 原值；规则类型编号不作语义推断，原始轮廓不解析为几何或约束效果。</p>
+          <div id="constraint-regions" class="inventory" aria-live="polite">
+            <p class="empty">尚未读取禁布 / 约束区域图元。</p>
           </div>
         </div>
       </section>

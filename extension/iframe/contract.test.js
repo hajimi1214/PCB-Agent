@@ -57,6 +57,7 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     vias: unknown('not_applicable_without_pcb_document'),
     boardOutlines: unknown('not_applicable_without_pcb_document'),
     copperPours: unknown('not_applicable_without_pcb_document'),
+    constraintRegions: unknown('not_applicable_without_pcb_document'),
   } : {
     components: observed({ count: 1, scope: 'current_pcb_document' }),
     logicalPins: unknown('pin_to_pad_mapping_not_provided'),
@@ -67,6 +68,7 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     vias: observed({ count: 1, scope: 'current_pcb_document' }),
     boardOutlines: observed({ count: 1, scope: 'current_pcb_document' }),
     copperPours: observed({ count: 1, scope: 'current_pcb_document' }),
+    constraintRegions: observed({ count: 1, scope: 'current_pcb_document' }),
     explicitNoConnects: unknown('schematic_pages_not_read'),
   };
   const snapshot = {
@@ -98,6 +100,11 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
         { kind: 'board_outline', primitiveId: observed('outline-1'), net: unknown('net_not_observed'), layer: observed(11), lineWidth: observed(5) },
         { kind: 'copper_pour', primitiveId: observed('pour-1'), net: observed('GND'), layer: observed(1), lineWidth: observed(6) },
       ],
+      constraintRegions: isSchematic ? [] : [{
+        primitiveId: observed('region-1'), ruleType: observed([2, 5]), layer: observed(1),
+        regionName: unknown('api_value_undefined:getState_RegionName'), lineWidth: unknown('api_value_undefined:getState_LineWidth'),
+        primitiveLock: observed(false), polygonSource: observed(['R', 100, 200, 300, 400, 0, 0]),
+      }],
     },
     diagnostics: [],
   };
@@ -239,7 +246,7 @@ test('capture projection retains unknown engineering facts and passes the Python
     const board = ir.project.boards[0];
     assert.equal(board.coverage.layers.status, kind === 'pcb' ? 'complete' : 'unknown');
     assert.equal(board.coverage.frames.status, 'unknown');
-    assert.equal(board.coverage.constraints.status, 'unknown');
+    assert.equal(board.coverage.constraints.status, kind === 'pcb' ? 'complete' : 'unknown');
     assert.equal(board.coverage.bindings.status, 'unknown');
     assert.equal(board.coverage.primitives.status, kind === 'pcb' ? 'partial' : 'unknown');
     if (kind === 'pcb') {
@@ -252,6 +259,13 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.equal(board.primitives[0].net_id.value.net_id, 'net:GND');
       assert.equal(board.primitives[2].layer_ids.status, 'unknown');
       assert.equal(board.coverage.primitives.status, 'partial');
+      assert.equal(board.constraints.length, 1);
+      assert.equal(board.constraints[0].constraint_id, 'region:region-1');
+      assert.deepEqual(board.constraints[0].kind.value, 'opaque');
+      assert.equal(board.constraints[0].applicability.status, 'unknown');
+      assert.deepEqual(board.constraints[0].value.value.rule_type.value, [2, 5]);
+      assert.equal(board.constraints[0].value.value.region_name.status, 'unknown');
+      assert.deepEqual(board.constraints[0].value.value.polygon_source.value, ['R', 100, 200, 300, 400, 0, 0]);
       assert.equal(board.components[0].pose.status, 'unknown');
       assert.equal(board.components[0].pads[0].shape.kind.status, 'unknown');
       assert.equal(board.components[0].pads[0].local_position.status, 'unknown');
@@ -265,6 +279,25 @@ test('capture projection retains unknown engineering facts and passes the Python
     assert.equal(validation.status, 0, validation.stderr);
     assert.deepEqual(JSON.parse(validation.stdout), []);
   }
+});
+
+test('constraint coverage remains partial when region identities do not match the inventory', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.statistics.constraintRegions = observed({ count: 2, scope: 'current_pcb_document' });
+  snapshot.details.constraintRegions.push({
+    ...snapshot.details.constraintRegions[0], primitiveId: observed('region-1'),
+  });
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const board = ir.project.boards[0];
+
+  assert.equal(board.constraints.length, 0);
+  assert.deepEqual(board.coverage.constraints, {
+    status: 'partial', expected: 2, observed: 0, omitted_reason: 'constraint_region_identity_incomplete',
+  });
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
 });
 
 test('missing schematic pin rows cannot produce complete pin coverage', async () => {

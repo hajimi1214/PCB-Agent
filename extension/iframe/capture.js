@@ -40,8 +40,9 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       boardOutlines: { ...field, scope: 'current_document' },
       copperPours: { ...field, scope: 'current_document' },
       pouredCopperRegions: { ...field, scope: 'current_document' },
+      constraintRegions: { ...field, scope: 'current_document' },
     },
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [] },
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
     diagnostics: [reason],
   };
 }
@@ -99,7 +100,8 @@ async function captureSchematic(api) {
     boardOutlines: unknown('not_applicable_without_pcb_document'),
     copperPours: unknown('not_applicable_without_pcb_document'),
     pouredCopperRegions: unknown('not_applicable_without_pcb_document'),
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [] },
+    constraintRegions: unknown('not_applicable_without_pcb_document'),
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
   });
   if (!hasApi(api, 'sch_PrimitiveComponent', 'getAll')) return unavailable('api_missing:sch_PrimitiveComponent.getAll');
 
@@ -168,7 +170,8 @@ async function captureSchematic(api) {
       boardOutlines: unknown('not_applicable_without_pcb_document'),
       copperPours: unknown('not_applicable_without_pcb_document'),
       pouredCopperRegions: unknown('not_applicable_without_pcb_document'),
-      details: { components, pins, pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [] },
+      constraintRegions: unknown('not_applicable_without_pcb_document'),
+      details: { components, pins, pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
     };
   } catch {
     return unavailable('schematic_capture_failed');
@@ -291,7 +294,8 @@ async function capturePcb(api) {
     boardOutlines: unknown('api_missing:pcb_PrimitivePolyline.getAll'),
     copperPours: unknown('api_missing:pcb_PrimitivePour.getAll'),
     pouredCopperRegions: unknown('api_missing:pcb_PrimitivePoured.getAll'),
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [] },
+    constraintRegions: unknown('api_missing:pcb_PrimitiveRegion.getAll'),
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
   };
   let nativeComponents = null;
   const componentIds = new Set();
@@ -546,6 +550,27 @@ async function capturePcb(api) {
     result.pouredCopperRegions = unknown('api_missing:pcb_PrimitivePoured.getAll');
   }
 
+  if (hasApi(api, 'pcb_PrimitiveRegion', 'getAll')) {
+    try {
+      const regions = await api.pcb_PrimitiveRegion.getAll();
+      if (!Array.isArray(regions)) throw new Error('invalid_constraint_region_inventory');
+      result.details.constraintRegions = regions.map(region => ({
+        primitiveId: read(region, 'getState_PrimitiveId'),
+        layer: read(region, 'getState_Layer'),
+        ruleType: read(region, 'getState_RuleType'),
+        regionName: read(region, 'getState_RegionName'),
+        lineWidth: read(region, 'getState_LineWidth'),
+        primitiveLock: read(region, 'getState_PrimitiveLock'),
+        polygonSource: readPolygonSource(region, 'ComplexPolygon'),
+      }));
+      result.constraintRegions = observed({ count: regions.length, scope: 'current_pcb_document' });
+    } catch {
+      result.constraintRegions = unknown('constraint_region_inventory_read_failed');
+    }
+  } else {
+    result.constraintRegions = unknown('api_missing:pcb_PrimitiveRegion.getAll');
+  }
+
   return result;
 }
 
@@ -607,8 +632,9 @@ export async function captureCurrentScope(api) {
         boardOutlines: none,
         copperPours: none,
         pouredCopperRegions: none,
+        constraintRegions: none,
         explicitNoConnects: none,
-        details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [] },
+        details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
       };
     }
 
@@ -636,6 +662,7 @@ export async function captureCurrentScope(api) {
         boardOutlines: facts.boardOutlines,
         copperPours: facts.copperPours,
         pouredCopperRegions: facts.pouredCopperRegions,
+        constraintRegions: facts.constraintRegions,
         explicitNoConnects: facts.explicitNoConnects ?? unknown('only_available_on_current_schematic_page'),
       },
       details: facts.details,
