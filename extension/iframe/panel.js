@@ -1801,7 +1801,10 @@ function renderDiagnosticSummary(result) {
   for (const diagnostic of diagnostics) {
     const item = document.createElement('li');
     const text = value => typeof value === 'string' && value.length ? value : '未知';
+    const entityId = typeof diagnostic?.entity_id === 'string' && diagnostic.entity_id.length
+      ? diagnostic.entity_id : '未提供';
     item.textContent = `级别 ${text(diagnostic?.level)} · 代码 ${text(diagnostic?.code)} · 实体类型 ${text(diagnostic?.entity_type)}`
+      + ` · 实体 ID ${entityId}`
       + (typeof diagnostic?.message === 'string' ? ` · ${diagnostic.message}` : '');
     list.append(item);
   }

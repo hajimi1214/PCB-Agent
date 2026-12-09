@@ -1589,7 +1589,7 @@ test('task execution status is separate from PCB-IR result and clears stale diag
       identity_sha256_revalidated: false,
       identity_caveat: 'current declaration is scoped to the observed API capture',
       diagnostics: [
-      { level: 'error', code: 'duplicate_component_reference', entity_type: 'component', message: '模型诊断原文' },
+      { level: 'error', code: 'duplicate_component_reference', entity_type: 'component', entity_id: 'component:U1', message: '模型诊断原文' },
       { level: 'warning', code: 'unknown_metadata', entity_type: 'project' },
     ] }));
     assert.equal(nodes.get('task-state').textContent, '任务执行完成');
@@ -1598,8 +1598,8 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.equal(nodes.get('task-conclusion').className, 'pill bad');
     assert.equal(nodes.get('task-diagnostic-counts').textContent, '错误 1 · 警告 1');
     const diagnostics = nodes.get('task-diagnostics').children.map(item => item.textContent).join('\n');
-    assert.match(diagnostics, /级别 error · 代码 duplicate_component_reference · 实体类型 component/);
-    assert.match(diagnostics, /级别 warning · 代码 unknown_metadata · 实体类型 project/);
+    assert.match(diagnostics, /级别 error · 代码 duplicate_component_reference · 实体类型 component · 实体 ID component:U1/);
+    assert.match(diagnostics, /级别 warning · 代码 unknown_metadata · 实体类型 project · 实体 ID 未提供/);
     const failedModelJson = JSON.parse(nodes.get('task-result').textContent);
     assert.deepEqual(Object.keys(failedModelJson).sort(), ['result', 'result_sha256']);
     assert.equal(failedModelJson.result.valid, false);

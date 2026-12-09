@@ -124,6 +124,12 @@ def default_task_registry() -> TaskRegistry:
             _validate_model_target_binding(model, _target)
             diagnostics = validate_ir(model)
             has_errors = any(item.level.value == "error" for item in diagnostics)
+            diagnostic_rows = []
+            for item in diagnostics:
+                row = {"level": item.level.value, "code": item.code, "entity_type": item.entity_type}
+                if isinstance(item.entity_id, str) and item.entity_id:
+                    row["entity_id"] = item.entity_id
+                diagnostic_rows.append(row)
             return {
                 "valid": not has_errors,
                 "schema_id": model.schema_id,
@@ -131,10 +137,7 @@ def default_task_registry() -> TaskRegistry:
                 "input_target_claims_matched": True,
                 "identity_sha256_revalidated": False,
                 "identity_caveat": "The PCB-IR identities and evidence match the caller-supplied target claims; this does not authenticate the current EDA session, focused document, or project path.",
-                "diagnostics": [
-                    {"level": item.level.value, "code": item.code, "entity_type": item.entity_type}
-                    for item in diagnostics
-                ],
+                "diagnostics": diagnostic_rows,
                 "diagnostic_count": len(diagnostics),
             }
 

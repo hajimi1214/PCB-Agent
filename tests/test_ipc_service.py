@@ -537,7 +537,11 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         stale_digest = replace(typed_model, payload_sha256="0" * 64)
         invalid = await registry.run("model.validate", to_dict(stale_digest), target)
         self.assertFalse(invalid["valid"])
-        self.assertIn("payload_hash_mismatch", [row["code"] for row in invalid["diagnostics"]])
+        payload_hash_diagnostic = next(
+            row for row in invalid["diagnostics"] if row["code"] == "payload_hash_mismatch"
+        )
+        self.assertEqual(payload_hash_diagnostic["entity_type"], "project")
+        self.assertEqual(payload_hash_diagnostic["entity_id"], typed_model.project.project_id)
 
         variants = []
         changed = rehash_target({**target, "project": {**target["project"], "native_id": "wrong-project"}})
