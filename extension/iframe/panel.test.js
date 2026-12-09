@@ -510,6 +510,11 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_Rotation: () => 90,
     getState_Pad: () => ({ shape: '圆, <script>alert(1)</script>', width: 1.25 }),
     getState_Hole: () => null,
+    getState_PadType: () => 2,
+    getState_HoleOffsetX: () => 1.25,
+    getState_HoleOffsetY: () => -0.5,
+    getState_HoleRotation: () => 45,
+    getState_Metallization: () => true,
   };
   const component = {
     getState_PrimitiveId: () => 'component-1',
@@ -727,8 +732,9 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.ok(gndPads, 'The GND row should list its observed physical Pad.');
     const gndPadRow = gndPads.children.find(child => child.className === 'pad-net-rows').children[0];
     const nativePadFacts = gndPadRow.children.find(child => child.className === 'pad-net-facts');
-    assert.match(nativePadFacts.textContent, /原始 API：X 6\.25 · Y -4\.5 · 旋转 90 · Layer 1/);
-    assert.match(nativePadFacts.textContent, /坐标单位与参考框架未验证/);
+    assert.match(nativePadFacts.textContent,
+      /原始 API：X 6\.25 · Y -4\.5 · 旋转 90 · Layer 1 · Pad 类型 2 · 金属化 true · 孔偏移 X 1\.25 Y -0\.5 · 孔角 45/);
+    assert.match(nativePadFacts.textContent, /坐标、孔偏移单位与参考框架未验证/);
     const rawPadDetails = gndPadRow.children.find(child => child.className === 'pad-raw-geometry');
     assert.ok(rawPadDetails);
     assert.equal(rawPadDetails.children[1].textContent, 'Primitive ID：pad-u1-gnd');
@@ -749,6 +755,8 @@ test('panel exposes read-only capture and disables native writes without host at
     const downloadedPadNetCsv = new TextDecoder().decode(csvBytes);
     assert.match(downloadedPadNetCsv, /^schema_id,row_type,/);
     assert.deepEqual(downloadedPadNetCsv.split('\r\n')[0].split(',').slice(-2), ['shape_json', 'hole_json']);
+    assert.ok(downloadedPadNetCsv.includes(",6.25,'-4.5,90,2,1.25,'-0.5,45,true,\"{"),
+      'CSV includes the captured native pad type, formula-safe raw hole placement, and metallization values.');
     assert.ok(downloadedPadNetCsv.includes(',"{""shape"":""圆, <script>alert(1)</script>"",""width"":1.25}",null'),
       'CSV preserves the raw Pad shape JSON and a null hole value.');
     assert.ok(downloadedPadNetCsv.includes(',UNKNOWN:api_missing:getState_Pad,UNKNOWN:api_missing:getState_Hole\r\n'),
@@ -1498,7 +1506,8 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
     assert.ok(padRows[0].children.some(child => child.textContent === '定位器件中心'));
     assert.ok(!padRows[1].children.some(child => child.textContent === '定位器件中心'),
       'A Pad with unknown owner must not offer navigation.');
-    assert.match(padRows[0].children.find(child => child.className === 'pad-net-facts').textContent, /X 未知.*Y 未知.*旋转 未知.*Layer 未知/);
+    assert.match(padRows[0].children.find(child => child.className === 'pad-net-facts').textContent,
+      /X 未知.*Y 未知.*旋转 未知.*Layer 未知.*Pad 类型 未知.*金属化 未知.*孔偏移 X 未知 Y 未知/);
 
     const netCopperFilter = dataRow.children.flatMap(child => child.children || [])
       .find(child => child.textContent === '在铜图元明细中筛选此 Net');

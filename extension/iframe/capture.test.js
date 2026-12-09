@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { captureCurrentScope } from './capture.js';
 
+const observedFact = value => ({ status: 'observed', value, reason: null });
+
 function pad(rotation) {
   return {
     getState_PrimitiveId: () => 'pad-1',
@@ -14,6 +16,11 @@ function pad(rotation) {
     getState_Rotation: () => rotation,
     getState_Pad: () => ['RECT', 50, 40],
     getState_Hole: () => null,
+    getState_PadType: () => 0,
+    getState_HoleOffsetX: () => 1.25,
+    getState_HoleOffsetY: () => -0.5,
+    getState_HoleRotation: () => 90,
+    getState_Metallization: () => true,
   };
 }
 
@@ -242,6 +249,38 @@ test('reconcile native pad angle rounding without accepting a changed angle', as
   assert.equal(snapshot.details.pads[0].rotation.value, -90.00000000000001);
   const changed = await captureCurrentScope(pcbApi(-89.999));
   assert.equal(changed.statistics.physicalPads.status, 'unknown');
+});
+
+test('capture native pad type, hole placement, rotation, and metallization without unit conversion', async () => {
+  const snapshot = await captureCurrentScope(pcbApi(-90));
+  assert.deepEqual([
+    snapshot.details.pads[0].padType,
+    snapshot.details.pads[0].holeOffsetX,
+    snapshot.details.pads[0].holeOffsetY,
+    snapshot.details.pads[0].holeRotation,
+    snapshot.details.pads[0].metallization,
+  ], [
+    observedFact(0), observedFact(1.25), observedFact(-0.5), observedFact(90), observedFact(true),
+  ]);
+
+  const api = pcbApi(-90);
+  api.pcb_PrimitiveComponent.getAll = async () => [{
+    getState_PrimitiveId: () => 'component-1',
+    getState_PrimitiveLock: () => true,
+    getAllPins: async () => {
+    const value = pad(-90);
+    delete value.getState_Metallization;
+    return [value];
+    },
+  }];
+  api.pcb_PrimitivePad.getAll = async () => {
+    const value = pad(-90);
+    delete value.getState_Metallization;
+    return [value];
+  };
+  const missing = await captureCurrentScope(api);
+  assert.equal(missing.details.pads[0].metallization.status, 'unknown');
+  assert.equal(missing.details.pads[0].metallization.reason, 'api_missing:getState_Metallization');
 });
 
 test('component primitive lock stays unknown when the installed getter is missing', async () => {

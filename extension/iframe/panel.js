@@ -726,11 +726,12 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
               padRow.append(locate);
             }
             const rawValue = fact => fact?.status === 'observed' &&
-              (typeof fact.value === 'string' || (typeof fact.value === 'number' && Number.isFinite(fact.value)))
+              (typeof fact.value === 'string' || typeof fact.value === 'boolean' ||
+                (typeof fact.value === 'number' && Number.isFinite(fact.value)))
               ? String(fact.value) : '未知';
             const nativeFacts = document.createElement('small');
             nativeFacts.className = 'pad-net-facts';
-            nativeFacts.textContent = `原始 API：X ${rawValue(pad?.x)} · Y ${rawValue(pad?.y)} · 旋转 ${rawValue(pad?.rotation)} · Layer ${rawValue(pad?.layer)}；坐标单位与参考框架未验证。`;
+            nativeFacts.textContent = `原始 API：X ${rawValue(pad?.x)} · Y ${rawValue(pad?.y)} · 旋转 ${rawValue(pad?.rotation)} · Layer ${rawValue(pad?.layer)} · Pad 类型 ${rawValue(pad?.padType)} · 金属化 ${rawValue(pad?.metallization)} · 孔偏移 X ${rawValue(pad?.holeOffsetX)} Y ${rawValue(pad?.holeOffsetY)} · 孔角 ${rawValue(pad?.holeRotation)}；坐标、孔偏移单位与参考框架未验证。`;
             padRow.append(nativeFacts);
             appendPadRawGeometry(padRow, pad);
             padRows.append(padRow);
@@ -2671,7 +2672,8 @@ function exportCapturedPadNetCsv() {
     'pad_inventory_status', 'pad_inventory_reason', 'pad_count_reported',
     'net_inventory_status', 'net_inventory_reason', 'net_count_reported',
     'pad_primitive_id', 'component_primitive_id', 'parent_component_primitive_id', 'component_designator',
-    'pad_number', 'net_name', 'layer', 'x', 'y', 'rotation', 'shape_json', 'hole_json',
+    'pad_number', 'net_name', 'layer', 'x', 'y', 'rotation', 'pad_type_raw', 'hole_offset_x_raw',
+    'hole_offset_y_raw', 'hole_rotation_raw', 'metallization', 'shape_json', 'hole_json',
   ];
   const metadata = [
     'pcb-agent-pad-net-capture/1', null, snapshot.project.value.uuid, snapshot.currentDocument.value.uuid,
@@ -2681,7 +2683,7 @@ function exportCapturedPadNetCsv() {
   ];
   const padRows = pads.length ? pads : [null];
   const rows = padRows.map(pad => {
-    if (!pad) return [...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(12).fill('')];
+    if (!pad) return [...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(columns.length - metadata.length).fill('')];
     const owner = netPadOwner(pad, components);
     const designator = owner.componentPrimitiveId
       ? components.find(component => observedComponentId(component?.primitiveId).id === owner.componentPrimitiveId)?.designator
@@ -2691,7 +2693,8 @@ function exportCapturedPadNetCsv() {
       csvFact(pad.primitiveId), owner.componentPrimitiveId || 'UNKNOWN:component_owner_unresolved',
       csvFact(pad.parentComponentPrimitiveId), designator ? csvFact(designator) : 'UNKNOWN:component_designator_unavailable',
       csvFact(pad.number), csvFact(pad.net), csvFact(pad.layer), csvFact(pad.x), csvFact(pad.y), csvFact(pad.rotation),
-      csvJsonFact(pad.shape), csvJsonFact(pad.hole),
+      csvFact(pad.padType), csvFact(pad.holeOffsetX), csvFact(pad.holeOffsetY), csvFact(pad.holeRotation),
+      csvFact(pad.metallization), csvJsonFact(pad.shape), csvJsonFact(pad.hole),
     ];
   });
   const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;

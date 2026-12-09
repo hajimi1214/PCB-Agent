@@ -352,6 +352,11 @@ function padRow(pad, componentPrimitiveId = null) {
     rotation: read(pad, 'getState_Rotation'),
     shape: read(pad, 'getState_Pad'),
     hole: read(pad, 'getState_Hole'),
+    padType: read(pad, 'getState_PadType'),
+    holeOffsetX: read(pad, 'getState_HoleOffsetX'),
+    holeOffsetY: read(pad, 'getState_HoleOffsetY'),
+    holeRotation: read(pad, 'getState_HoleRotation'),
+    metallization: read(pad, 'getState_Metallization'),
   };
 }
 
@@ -426,7 +431,8 @@ function sameObservedPad(left, right) {
     }
     throw new Error('non_json_pad_value');
   };
-  const fields = ['parentComponentPrimitiveId', 'number', 'net', 'layer', 'x', 'y', 'rotation', 'shape', 'hole'];
+  const fields = ['parentComponentPrimitiveId', 'number', 'net', 'layer', 'x', 'y', 'rotation', 'shape', 'hole',
+    'padType', 'holeOffsetX', 'holeOffsetY', 'holeRotation', 'metallization'];
   return fields.every(field => {
     const a = left[field];
     const b = right[field];

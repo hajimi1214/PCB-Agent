@@ -130,9 +130,11 @@ def project_fixture() -> Project:
     nc_pin = Pin("PIN-2", observed("2"), unknown(), unknown(), observed(True), (E,))
     shape = PadShape(observed(ShapeKind.RECTANGLE), observed(quantity("1")), observed(quantity("1")), unknown(), unknown(), unknown())
     pad_a = PhysicalPad("PAD-A", observed("1"), observed(Point2D(quantity("0"), quantity("0"), "FP-FRAME")), observed(Decimal("0")), observed(False), shape,
-                        observed(NetReference("NET-1")), observed(("TOP-CU",)), observed(True), (E,))
+                        observed(NetReference("NET-1")), observed(("TOP-CU",)), observed(True), (E,), observed(0),
+                        observed(Decimal("0")), observed(Decimal("0")), observed(Decimal("0")))
     pad_b = PhysicalPad("PAD-B", observed("1"), observed(Point2D(quantity("2"), quantity("0"), "FP-FRAME")), observed(Decimal("0")), observed(False), shape,
-                        observed(NetReference("NET-1")), observed(("TOP-CU",)), observed(True), (E,))
+                        observed(NetReference("NET-1")), observed(("TOP-CU",)), observed(True), (E,), observed(0),
+                        observed(Decimal("0")), observed(Decimal("0")), observed(Decimal("0")))
     component = Component(
         "BC-1", ident("PCB_COMPONENT", "PCB-COMP-1"), observed("U1"), observed("SC-1"), observed(symbol_identity), observed(device_identity), observed(footprint_identity),
         observed(pose), observed(False), observed(False), (pin, nc_pin), (pad_a, pad_b),
@@ -180,7 +182,9 @@ def project_fixture() -> Project:
     footprint_pad = PhysicalPad(
         "FP-PAD-1", observed("1"), observed(Point2D(quantity("0"), quantity("0"), "FP-LOCAL")),
         observed(Decimal("0")), observed(False), shape, unknown("library_pad_has_no_instance_net"),
-        observed(("TOP-CU",)), observed(True), (E,),
+        observed(("TOP-CU",)), observed(True), (E,), observed(0),
+        unknown("hole_offset_unit_unverified"), unknown("hole_offset_unit_unverified"),
+        unknown("hole_rotation_not_observed"),
     )
     footprint = FootprintDefinition(
         "FOOTPRINT-1", footprint_identity, observed("FP-LOCAL"), (footprint_pad,), observed({}),
@@ -233,6 +237,14 @@ class PcbIrV1Tests(unittest.TestCase):
         geometry = board["primitives"][0]["geometry"]["value"]
         typed_holes = geometry.pop("holes")
         geometry["opaque_payload"] = {**typed_holes, "value": {"holes": []}}
+        for component in board["components"]:
+            for pad in component["pads"]:
+                for field_name in ("native_pad_type", "raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
+                    pad.pop(field_name, None)
+        for footprint in legacy_document["project"]["footprints"]:
+            for pad in footprint["pads"]:
+                for field_name in ("native_pad_type", "raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
+                    pad.pop(field_name, None)
         legacy_document["payload_sha256"] = legacy_digest
 
         decoded = decode_ir(json.dumps(legacy_document))

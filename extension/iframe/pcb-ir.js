@@ -145,6 +145,12 @@ function rawNativeIdFact(fact, evidence) {
     : factUnknown(fact?.reason || 'stackup_native_layer_id_not_observed', evidence);
 }
 
+function rawIntegerFact(fact, evidence, missingReason) {
+  return fact?.status === 'observed' && Number.isSafeInteger(fact.value)
+    ? factObserved(fact.value, evidence)
+    : factUnknown(fact?.reason || missingReason, evidence);
+}
+
 function rawValueFact(fact, evidence, missingReason) {
   if (fact?.status !== 'observed' || !['number', 'string'].includes(sourceType(fact.value))) {
     return factUnknown(fact?.reason || missingReason, evidence);
@@ -432,6 +438,15 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         if (!padId || mappedPadIds.has(padId)) continue;
         mappedPadIds.add(padId);
         const padEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'primitiveId'));
+        const nativePadType = rawIntegerFact(pad.padType,
+          evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'padType')),
+          'native_pad_type_not_observed');
+        const holeOffsetX = rawDecimalFact(pad.holeOffsetX,
+          evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'holeOffsetX')));
+        const holeOffsetY = rawDecimalFact(pad.holeOffsetY,
+          evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'holeOffsetY')));
+        const holeRotation = rawDecimalFact(pad.holeRotation,
+          evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'holeRotation')));
         const netName = pad.net?.status === 'observed' && typeof pad.net.value === 'string'
           ? pad.net.value : null;
         const resolvedNet = netName && knownNetGroups.has(netName) && !duplicateNetNames.has(netName)
@@ -456,7 +471,12 @@ export async function buildCapturePcbIrV1(snapshot, target) {
             ? factObserved({ net_id: resolvedNet }, evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'net')))
             : factUnknown('pad_net_not_resolved_to_one_unique_observed_net_name'),
           layer_ids: factUnknown('native_layer_identity_not_mapped'),
-          plated: factUnknown('pad_plating_state_not_read'),
+          plated: observedBoolean(pad.metallization,
+            evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'metallization'))),
+          native_pad_type: nativePadType,
+          raw_hole_offset_x: holeOffsetX,
+          raw_hole_offset_y: holeOffsetY,
+          raw_hole_rotation: holeRotation,
           evidence_refs: [padEvidence],
         });
         if (resolvedNet) knownNetGroups.get(netName).push({

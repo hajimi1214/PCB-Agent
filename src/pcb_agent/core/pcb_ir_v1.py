@@ -240,6 +240,11 @@ class PhysicalPad:
     layer_ids: Fact[tuple[str, ...]]
     plated: Fact[bool]
     evidence_refs: tuple[EvidenceRef, ...]
+    # None is reserved for older serialized PCB-IR V1 payloads predating these fields.
+    native_pad_type: Fact[int] | None = field(default=None, metadata={"omit_none": True})
+    raw_hole_offset_x: Fact[Decimal] | None = field(default=None, metadata={"omit_none": True})
+    raw_hole_offset_y: Fact[Decimal] | None = field(default=None, metadata={"omit_none": True})
+    raw_hole_rotation: Fact[Decimal] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1158,6 +1163,14 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 for pad in row.pads:
                     for field_name in ("pad_number", "local_position", "local_angle_degrees", "mirrored_x", "net_id", "layer_ids", "plated"):
                         _fact(out, getattr(pad, field_name), "footprint_pad", pad.pad_id, field_name)
+                    for field_name in ("native_pad_type", "raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
+                        if getattr(pad, field_name) is not None:
+                            _fact(out, getattr(pad, field_name), "footprint_pad", pad.pad_id, field_name)
+                    for field_name in ("raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
+                        fact = getattr(pad, field_name)
+                        if fact is not None and fact.value is not None and not fact.value.is_finite():
+                            _add(out, DiagnosticLevel.ERROR, "pad_native_value_nonfinite",
+                                 f"{field_name} must be finite when observed.", "footprint_pad", pad.pad_id)
                     if pad.local_position.value is not None and row.local_frame_id.value is not None and pad.local_position.value.frame_id != row.local_frame_id.value:
                         _add(out, DiagnosticLevel.ERROR, "footprint_pad_frame_mismatch", "Footprint pad local point must use its footprint definition frame.", "footprint_pad", pad.pad_id)
                     coordinate_unit = pad.local_position.value.x.unit if pad.local_position.value is not None else None
@@ -1427,8 +1440,17 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 if pin.explicit_no_connect.value is True and pin.net_id.value is not None and pin.net_id.value.net_id is not None:
                     _add(out, DiagnosticLevel.ERROR, "no_connect_net_conflict", "An explicitly NC pin cannot declare a connected net.", "pin", pin.pin_id)
             for pad in component.pads:
-                for field_name in ("pad_number", "local_position", "local_angle_degrees", "mirrored_x", "net_id", "layer_ids", "plated"):
+                for field_name in ("pad_number", "local_position", "local_angle_degrees", "mirrored_x", "net_id", "layer_ids",
+                                   "plated"):
                     _fact(out, getattr(pad, field_name), "physical_pad", pad.pad_id, field_name)
+                for field_name in ("native_pad_type", "raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
+                    if getattr(pad, field_name) is not None:
+                        _fact(out, getattr(pad, field_name), "physical_pad", pad.pad_id, field_name)
+                for field_name in ("raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
+                    fact = getattr(pad, field_name)
+                    if fact is not None and fact.value is not None and not fact.value.is_finite():
+                        _add(out, DiagnosticLevel.ERROR, "pad_native_value_nonfinite",
+                             f"{field_name} must be finite when observed.", "physical_pad", pad.pad_id)
                 if pad.local_position.value is not None:
                     if pad.local_position.value.frame_id in frames and frames[pad.local_position.value.frame_id].kind != FrameKind.FOOTPRINT_LOCAL:
                         _add(out, DiagnosticLevel.ERROR, "pad_local_frame_invalid", "Footprint pad position must be expressed in a footprint-local frame.", "physical_pad", pad.pad_id)

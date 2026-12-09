@@ -4303,6 +4303,46 @@
           "items": {
             "$ref": "#/$defs/EvidenceRef"
           }
+        },
+        "native_pad_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_int"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raw_hole_offset_x": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raw_hole_offset_y": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raw_hole_rotation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

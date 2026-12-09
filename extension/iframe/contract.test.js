@@ -47,6 +47,8 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     componentPrimitiveId: observed('component-1'), number: observed('1'), net: observed('GND'),
     layer: observed(1), x: observed(10), y: observed(20), rotation: observed(0),
     shape: unknown('shape_not_decoded'), hole: unknown('hole_not_decoded'),
+    padType: observed(1), holeOffsetX: observed('1.25'), holeOffsetY: observed('-0.5'),
+    holeRotation: observed(90), metallization: observed(true),
   };
   const statistics = isSchematic ? {
     components: observed({ count: 1, scope: 'current_schematic_page' }),
@@ -283,6 +285,22 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.equal(board.components[0].fixed.status, 'unknown');
       assert.equal(board.components[0].pose.status, 'unknown');
       assert.equal(board.components[0].pads[0].shape.kind.status, 'unknown');
+      assert.equal(board.components[0].pads[0].local_position.status, 'unknown');
+      assert.deepEqual(board.components[0].pads[0].native_pad_type, {
+        status: 'observed', value: 1,
+        evidence_refs: [{
+          artifact_sha256: target.documents[0].capture_sha256,
+          adapter_id: 'lceda', editor_version: 'unknown',
+          capture_id: `api-capture-${target.documents[0].capture_sha256.slice(0, 24)}`,
+          native_document: { adapter_id: 'lceda', document_type: 'pcb', native_id: 'pcb-document-1' },
+          field_path: '/details/pads/0/padType', native_object_id: null,
+        }], limitation_codes: [],
+      });
+      assert.equal(board.components[0].pads[0].plated.status, 'observed');
+      assert.equal(board.components[0].pads[0].plated.value, true);
+      assert.equal(board.components[0].pads[0].raw_hole_offset_x.value, '1.25');
+      assert.equal(board.components[0].pads[0].raw_hole_offset_y.value, '-0.5');
+      assert.equal(board.components[0].pads[0].raw_hole_rotation.value, '90');
       assert.equal(board.components[0].pads[0].local_position.status, 'unknown');
     } else {
       const schematicPin = ir.project.schematics[0].pages[0].components[0].pins[0];
