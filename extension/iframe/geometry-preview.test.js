@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createGeometryPreview } from './geometry-preview.js';
+
+class Element {
+  constructor(name = 'element') {
+    this.name = name;
+    this.attributes = new Map();
+    this.children = [];
+    this._textContent = '';
+  }
+
+  get textContent() { return this._textContent + this.children.map(child => child.textContent).join(''); }
+  set textContent(value) { this._textContent = String(value); this.replaceChildren(); }
+  setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  getAttribute(name) { return this.attributes.get(name) ?? null; }
+  removeAttribute(name) { this.attributes.delete(name); }
+  append(...children) { for (const child of children) { child.parentNode = this; this.children.push(child); } }
+  replaceChildren(...children) { this.children = []; this.append(...children); }
+}
+
+const documentRef = {
+  createElementNS: (_namespace, name) => new Element(name),
+};
+
+const validInput = {
+  a: { kind: 'capsule', start: ['2', '5'], end: ['8', '5'], radius: '1' },
+  b: { kind: 'polygon', outer: [['0', '0'], ['10', '0'], ['10', '10'], ['0', '10']], holes: [[['4', '4'], ['6', '4'], ['6', '6'], ['4', '6']]] },
+};
+
+test('renders a uniformly scaled capsule and evenodd polygon holes with a user-input label', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const preview = createGeometryPreview({ svg, status, documentRef });
+  assert.deepEqual(preview.render(validInput), { ok: true });
+  assert.equal(svg.getAttribute('viewBox'), '0 0 640 360');
+  assert.equal(svg.children.length, 3);
+  const polygon = svg.children.find(child => child.name === 'path');
+  const capsule = svg.children.find(child => child.name === 'line');
+  assert.equal(polygon.getAttribute('fill-rule'), 'evenodd');
+  assert.equal(capsule.getAttribute('stroke-linecap'), 'round');
+  assert.match(status.textContent, /示意，仅用户输入形状，不代表工程数据/);
+  assert.match(svg.textContent, /示意，仅用户输入形状，不代表工程数据/);
+});
+
+test('invalid, unsupported and out-of-range input clears old geometry', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const preview = createGeometryPreview({ svg, status, documentRef });
+  preview.render(validInput);
+  assert.equal(svg.children.length, 3);
+  const invalid = preview.render({ a: { kind: 'circle', center: ['0', '0'], radius: '1' }, b: validInput.b });
+  assert.equal(invalid.ok, false);
+  assert.equal(svg.children.length, 0);
+  assert.match(status.textContent, /不支持的形状类型/);
+  preview.render({ a: { ...validInput.a, start: ['Infinity', '0'] }, b: validInput.b });
+  assert.equal(svg.children.length, 0);
+  assert.match(status.textContent, /有限十进制数字/);
+  preview.render({ a: { ...validInput.a, radius: '1000000000001' }, b: validInput.b });
+  assert.equal(svg.children.length, 0);
+  assert.match(status.textContent, /超出可视化范围/);
+  preview.clear('读取失败；预览已清除。');
+  assert.equal(svg.children.length, 0);
+  assert.equal(status.textContent, '读取失败；预览已清除。');
+});
+

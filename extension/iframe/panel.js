@@ -5,6 +5,7 @@ import { createPcbPreview } from './preview.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
 import { runPcbDrc } from './drc.js';
 import { readPcbRatlines } from './ratlines.js';
+import { createGeometryPreview } from './geometry-preview.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -15,6 +16,7 @@ const netFilter = byId('net-filter');
 const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
 const submitGeometryButton = byId('submit-geometry');
+const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
 const pcbPreview = createPcbPreview({
   svg: byId('pcb-preview'),
   status: byId('pcb-preview-status'),
@@ -1302,6 +1304,7 @@ async function submitGeometryTask() {
     byId('geometry-result').textContent = '几何 JSON 顶层及 context 必须是对象。';
     return;
   }
+  geometryPreview.render(input);
   byId('geometry-result').textContent = '正在重新捕获当前 PCB 身份并提交几何试算…';
   try {
     const task = await modelTasks.submitInput(lastSnapshot, 'geometry.evaluate', async (_fresh, target) => ({
@@ -1313,6 +1316,18 @@ async function submitGeometryTask() {
     byId('geometry-result').textContent = error instanceof Error ? error.message : '几何试算提交失败。';
   }
 }
+
+byId('geometry-input').addEventListener('input', () => {
+  try {
+    geometryPreview.render(JSON.parse(byId('geometry-input').value));
+  } catch {
+    geometryPreview.clear('JSON 格式错误；请检查几何输入。');
+  }
+});
+queueMicrotask(() => {
+  try { geometryPreview.render(JSON.parse(byId('geometry-input').value)); }
+  catch { geometryPreview.clear('JSON 格式错误；请检查几何输入。'); }
+});
 
 function exportLocalPcbIr() {
   if (!currentPcbIr) return;

@@ -199,6 +199,8 @@
           <p class="message">编辑几何 JSON 后提交至本地确定性计算内核。示例坐标以 mm 表示，只是可编辑试算输入，不代表从当前工程提取的图元；提交时 Board ID 会替换为本次捕获目标。结果仅为几何关系，不是 DRC、铜连通或制造验证。</p>
           <label for="geometry-input">几何试算 JSON</label>
           <textarea id="geometry-input" class="task-result" spellcheck="false">{"operation":"relation","context":{"board_id":"example-board","frame_id":"board","unit":"mm"},"precision":{"quantum":"0.001","tolerance":"0","uncertainty":"0"},"a":{"kind":"capsule","start":["2","5"],"end":["8","5"],"radius":"1"},"b":{"kind":"polygon","outer":[["0","0"],["10","0"],["10","10"],["0","10"]],"holes":[]}}</textarea>
+          <p id="geometry-preview-status" class="message" role="status">示意预览仅依据用户输入的形状，不代表工程数据。</p>
+          <div class="preview-canvas"><svg id="geometry-preview" role="img" aria-label="用户输入几何形状示意"></svg></div>
           <div class="task-controls"><button id="submit-geometry" type="button" disabled>运行几何试算</button></div>
           <p id="geometry-result" class="message" role="status">编辑输入并连接内核后运行；可通过“读取任务状态”取得计算结果。</p>
         </details>

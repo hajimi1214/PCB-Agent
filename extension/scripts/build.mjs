@@ -49,6 +49,7 @@ async function main() {
     'iframe/tasks.js',
     'iframe/drc.js',
     'iframe/ratlines.js',
+    'iframe/geometry-preview.js',
     'dist/index.js',
   ];
   for (const relativePath of packageFiles) {
