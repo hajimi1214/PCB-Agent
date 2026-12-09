@@ -24,6 +24,8 @@ byId('kernel-origin').textContent = typeof kernelOrigin === 'string' && kernelOr
 const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
 const exportRatlinesButton = byId('export-ratlines');
+const ratlineFilter = byId('ratline-filter');
+const clearRatlineFilterButton = byId('clear-ratline-filter');
 const drcFilter = byId('drc-filter');
 const exportDrcButton = byId('export-drc');
 const exportPadNetCsvButton = byId('export-pad-net-csv');
@@ -47,6 +49,7 @@ let currentNetDocument = null;
 let netNameComparisonRunning = false;
 let currentDrcResult = null;
 let currentRatlineExport = null;
+let selectedRatlineNet = null;
 let drcRunning = false;
 let ratlinesRunning = false;
 let kernel = null;
@@ -927,7 +930,14 @@ async function compareCurrentPcbNetNames() {
 
 function resetRatlineResult(message, count = '未知') {
   currentRatlineExport = null;
+  selectedRatlineNet = null;
+  ratlineFilter.value = '';
   exportRatlinesButton.disabled = true;
+  clearRatlineFilterButton.disabled = true;
+  byId('ratline-summary-scope').textContent = '尚未读取';
+  byId('ratline-summary-note').textContent = '汇总只代表本次捕获到的飞线。';
+  byId('ratline-net-groups').replaceChildren();
+  byId('ratline-filter-status').textContent = '尚未读取飞线。';
   byId('ratline-export-message').textContent = '导出只包含本次已捕获飞线，并保留读取是否完整。';
   byId('ratline-status').textContent = message;
   byId('ratline-total').textContent = count;
@@ -937,6 +947,70 @@ function resetRatlineResult(message, count = '未知') {
   empty.textContent = '尚无飞线数据。';
   byId('ratline-rows').append(empty);
   updateRatlineButton();
+}
+
+function renderRatlineCapture() {
+  const capture = currentRatlineExport?.result;
+  const groupsElement = byId('ratline-net-groups');
+  const rowsElement = byId('ratline-rows');
+  const filterStatus = byId('ratline-filter-status');
+  groupsElement.replaceChildren();
+  rowsElement.replaceChildren();
+  if (!capture || !Array.isArray(capture.rows)) return;
+
+  const rows = capture.rows;
+  const groups = new Map();
+  for (const row of rows) groups.set(row.net, (groups.get(row.net) || 0) + 1);
+  const isComplete = capture.complete && !capture.truncated;
+  byId('ratline-summary-scope').textContent = isComplete ? '完整捕获' : '部分捕获';
+  byId('ratline-summary-scope').className = `pill ${isComplete ? 'good' : 'neutral'}`;
+  byId('ratline-summary-note').textContent = isComplete
+    ? '按 Net 统计本次完整捕获的飞线数；点击网络可筛选下方明细。'
+    : '读取不完整；以下是已捕获飞线数，不代表各 Net 的完整未连接数量。';
+
+  for (const [net, count] of [...groups].sort(([left], [right]) => left.localeCompare(right))) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `secondary${selectedRatlineNet === net ? ' active' : ''}`;
+    button.textContent = `${net} · 已捕获 ${count} 条`;
+    button.setAttribute('aria-pressed', String(selectedRatlineNet === net));
+    button.addEventListener('click', () => {
+      selectedRatlineNet = selectedRatlineNet === net ? null : net;
+      renderRatlineCapture();
+    });
+    groupsElement.append(button);
+  }
+
+  const query = typeof ratlineFilter.value === 'string' ? ratlineFilter.value.trim().toLowerCase() : '';
+  const visible = rows.filter(row => (!selectedRatlineNet || row.net === selectedRatlineNet) &&
+    (!query || [row.net, row.primitiveId, row.startId, row.endId]
+      .some(value => value.toLowerCase().includes(query))));
+  clearRatlineFilterButton.disabled = !selectedRatlineNet && !query;
+  filterStatus.textContent = `显示 ${visible.length} / ${rows.length} 条已捕获飞线` +
+    (selectedRatlineNet ? ` · Net ${selectedRatlineNet}` : '') +
+    (query ? ` · 搜索“${ratlineFilter.value.trim()}”` : '');
+
+  if (!visible.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = rows.length ? '没有匹配的已捕获飞线。' : '本次捕获没有飞线明细。';
+    rowsElement.append(empty);
+    return;
+  }
+  for (const row of visible) {
+    const article = document.createElement('article');
+    article.className = 'component-row';
+    const heading = document.createElement('h3');
+    heading.textContent = `网络 ${row.net} · 飞线 ${row.primitiveId}`;
+    article.append(heading);
+    const detail = document.createElement('p');
+    detail.className = 'object-list';
+    detail.textContent = `起点 ${row.startId} (${row.start.x}, ${row.start.y}) · 终点 ${row.endId} (${row.end.x}, ${row.end.y}) · 长度 ${row.length} · 锁定 ${row.locked ? '是' : '否'}`;
+    article.append(detail);
+    appendRatlineEndpointNavigation(article, row.startId, '起点');
+    appendRatlineEndpointNavigation(article, row.endId, '终点');
+    rowsElement.append(article);
+  }
 }
 
 function resetDrcResult(message, label = '尚未检查') {
@@ -1211,8 +1285,6 @@ async function readCurrentPcbRatlines() {
     };
     exportRatlinesButton.disabled = false;
 
-    const rows = byId('ratline-rows');
-    rows.replaceChildren();
     const total = Number.isSafeInteger(result.total) && result.total >= 0 ? result.total : result.rows.length;
     byId('ratline-total').textContent = result.complete && !result.truncated
       ? String(total) : `至少 ${result.rows.length} 条${Number.isSafeInteger(result.reportedTotal) ? `（API 总数 ${result.reportedTotal}）` : ''}`;
@@ -1220,26 +1292,7 @@ async function readCurrentPcbRatlines() {
       ? total === 0 ? 'API 完整读取当前 PCB，没有未连接网络飞线。' : `API 完整读取当前 PCB，共 ${total} 条飞线。`
       : `飞线读取不完整；当前显示 ${result.rows.length} 条，计数不能作为零飞线结论。`;
 
-    if (result.rows.length === 0) {
-      const empty = document.createElement('p');
-      empty.className = 'empty';
-      empty.textContent = result.complete && !result.truncated ? '当前没有飞线。' : '没有可展示的飞线明细。';
-      rows.append(empty);
-    }
-    for (const row of result.rows) {
-      const article = document.createElement('article');
-      article.className = 'component-row';
-      const heading = document.createElement('h3');
-      heading.textContent = `网络 ${row.net} · 飞线 ${row.primitiveId}`;
-      article.append(heading);
-      const detail = document.createElement('p');
-      detail.className = 'object-list';
-      detail.textContent = `起点 ${row.startId} (${row.start.x}, ${row.start.y}) · 终点 ${row.endId} (${row.end.x}, ${row.end.y}) · 长度 ${row.length} · 锁定 ${row.locked ? '是' : '否'}`;
-      article.append(detail);
-      appendRatlineEndpointNavigation(article, row.startId, '起点');
-      appendRatlineEndpointNavigation(article, row.endId, '终点');
-      rows.append(article);
-    }
+    renderRatlineCapture();
   } catch (error) {
     resetRatlineResult(`飞线读取失败：${error instanceof Error ? error.message : '结果未知'}。`);
   } finally {
@@ -1981,6 +2034,12 @@ exportDrcButton.addEventListener('click', exportCapturedDrc);
 compareNetNamesButton.addEventListener('click', compareCurrentPcbNetNames);
 readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
 exportRatlinesButton.addEventListener('click', exportCapturedRatlines);
+ratlineFilter.addEventListener('input', renderRatlineCapture);
+clearRatlineFilterButton.addEventListener('click', () => {
+  selectedRatlineNet = null;
+  ratlineFilter.value = '';
+  renderRatlineCapture();
+});
 exportPadNetCsvButton.addEventListener('click', exportCapturedPadNetCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));

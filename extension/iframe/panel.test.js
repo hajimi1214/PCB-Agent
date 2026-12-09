@@ -426,6 +426,7 @@ test('panel exposes read-only capture and disables native writes without host at
   URL.revokeObjectURL = () => {};
   let writeCount = 0;
   let drcCalls = 0;
+  let ratlineReads = 0;
   let schematicNetReads = 0;
   let focusedDocumentType = 3;
   const nativePad = {
@@ -506,10 +507,16 @@ test('panel exposes read-only capture and disables native writes without host at
       };
     } },
     pcb_Document: { async getRatlines(options) {
+      ratlineReads += 1;
       assert.deepEqual(options, { limit: 200 });
-      return { items: [{ primitiveId: 'ratline-1', net: 'GND', startId: 'pad-u1-gnd', endId: 'pad-2',
-        start: { x: 10, y: 20 }, end: { x: 30, y: 40 }, length: 28.28, locked: false }],
-      hasMore: false, total: 1 };
+      return { items: [
+        { primitiveId: 'ratline-1', net: 'GND', startId: 'pad-u1-gnd', endId: 'pad-2',
+          start: { x: 10, y: 20 }, end: { x: 30, y: 40 }, length: 28.28, locked: false },
+        { primitiveId: 'ratline-2', net: 'GND', startId: 'pad-3', endId: 'pad-4',
+          start: { x: 1, y: 2 }, end: { x: 3, y: 4 }, length: 2.82, locked: false },
+        { primitiveId: 'ratline-3', net: 'VCC', startId: 'pad-vcc', endId: 'pad-5',
+          start: { x: 5, y: 6 }, end: { x: 7, y: 8 }, length: 2.82, locked: true },
+      ], hasMore: false, total: 3 };
     } },
     sys_Storage: {
       async getExtensionUserConfig() { return undefined; },
@@ -631,11 +638,37 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
     assert.match(nodes.get('pcb-preview-status').textContent, /不表示 Pad 几何.*不是 DRC 自动修复/);
     await nodes.get('read-pcb-ratlines').click();
-    assert.equal(nodes.get('ratline-total').textContent, '1');
+    assert.equal(nodes.get('ratline-total').textContent, '3');
     assert.equal(nodes.get('export-ratlines').disabled, false);
-    assert.match(nodes.get('ratline-status').textContent, /完整读取当前 PCB，共 1 条飞线/);
+    assert.match(nodes.get('ratline-status').textContent, /完整读取当前 PCB，共 3 条飞线/);
     assert.match(nodes.get('ratline-rows').children[0].children[0].textContent, /网络 GND · 飞线 ratline-1/);
     assert.match(nodes.get('ratline-rows').children[0].children[1].textContent, /起点 pad-u1-gnd \(10, 20\).*终点 pad-2 \(30, 40\)/);
+    const netGroups = nodes.get('ratline-net-groups').children;
+    assert.equal(netGroups.length, 2);
+    let gndGroup = netGroups.find(button => button.textContent === 'GND · 已捕获 2 条');
+    const vccGroup = netGroups.find(button => button.textContent === 'VCC · 已捕获 1 条');
+    assert.ok(gndGroup);
+    assert.ok(vccGroup);
+    assert.equal(nodes.get('ratline-summary-scope').textContent, '完整捕获');
+    await gndGroup.click();
+    assert.equal(nodes.get('ratline-rows').children.length, 2);
+    assert.match(nodes.get('ratline-filter-status').textContent, /显示 2 \/ 3 条.*Net GND/);
+    const ratlineFilter = nodes.get('ratline-filter');
+    await vccGroup.click();
+    assert.equal(nodes.get('ratline-rows').children.length, 1);
+    assert.match(nodes.get('ratline-rows').children[0].children[0].textContent, /VCC/);
+    gndGroup = nodes.get('ratline-net-groups').children.find(button => button.textContent.startsWith('GND'));
+    await gndGroup.click();
+    ratlineFilter.value = 'pad-3';
+    ratlineFilter.listeners.get('input')();
+    assert.equal(nodes.get('ratline-rows').children.length, 1);
+    assert.match(nodes.get('ratline-rows').children[0].children[0].textContent, /ratline-2/);
+    ratlineFilter.value = 'pad-vcc';
+    ratlineFilter.listeners.get('input')();
+    assert.match(nodes.get('ratline-rows').children[0].textContent, /没有匹配/);
+    await nodes.get('clear-ratline-filter').click();
+    assert.equal(nodes.get('ratline-rows').children.length, 3);
+    assert.equal(ratlineReads, 1, 'Net grouping and text filtering reuse the captured result without rereading EDA.');
     const ratlineRow = nodes.get('ratline-rows').children[0];
     const endpointButtons = ratlineRow.children.filter(child => child.className === 'secondary');
     assert.equal(endpointButtons.length, 1, 'Only the uniquely mapped start Pad should provide navigation.');
@@ -644,6 +677,9 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
     assert.match(nodes.get('pcb-preview-status').textContent, /仅定位到器件中心.*不是端点\/Pad 几何、导线创建或修复/);
+    await nodes.get('ratline-net-groups').children.find(button => button.textContent.startsWith('GND')).click();
+    ratlineFilter.value = 'ratline-2';
+    ratlineFilter.listeners.get('input')();
     exportKind = 'ratlines';
     await nodes.get('export-ratlines').click();
     const exportedRatlines = JSON.parse(await exportedRatlineJson);
@@ -652,6 +688,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(exportedRatlines.target.pcb_uuid, 'panel-pcb');
     assert.equal(exportedRatlines.result.complete, true);
     assert.equal(exportedRatlines.result.truncated, false);
+    assert.equal(exportedRatlines.result.rows.length, 3, 'JSON export preserves every captured row despite active filters.');
     assert.equal(exportedRatlines.result.rows[0].primitiveId, 'ratline-1');
     assert.match(nodes.get('ratline-export-message').textContent, /完整读取/);
 
@@ -662,6 +699,9 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('export-ratlines').disabled, true);
     assert.equal(nodes.get('ratline-rows').children.length, 1);
     assert.match(nodes.get('ratline-status').textContent, /ratline_read_failed/);
+    assert.equal(nodes.get('ratline-net-groups').children.length, 0, 'Read failure clears stale Net summaries.');
+    assert.equal(nodes.get('ratline-filter').value, '');
+    assert.equal(nodes.get('clear-ratline-filter').disabled, true);
     assert.equal(nodes.has('edit-host-session'), false);
     assert.equal(nodes.has('edit-native-index'), false);
     assert.equal(nodes.has('edit-check'), false);
@@ -671,12 +711,40 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(writeCount, 0);
 
     api.pcb_Document.getRatlines = successfulRatlineReader;
+    nodes.get('ratline-filter').value = 'stale-query';
+    nodes.get('ratline-filter').listeners.get('input')();
+    let partialPage = 0;
+    api.pcb_Document.getRatlines = async options => {
+      partialPage += 1;
+      assert.equal(options.limit, 200);
+      return {
+        items: [{ primitiveId: `partial-${partialPage}`, net: 'SLOW', startId: `start-${partialPage}`,
+          endId: `end-${partialPage}`, start: { x: 0, y: 0 }, end: { x: 1, y: 1 }, length: 1.41, locked: false }],
+        hasMore: true,
+        nextCursor: `cursor-${partialPage}`,
+      };
+    };
     await nodes.get('read-pcb-ratlines').click();
+    assert.equal(partialPage, 5);
+    assert.equal(nodes.get('ratline-filter').value, '', 'A fresh capture resets the previous filter.');
+    assert.equal(nodes.get('ratline-summary-scope').textContent, '部分捕获');
+    assert.match(nodes.get('ratline-summary-note').textContent, /已捕获飞线数.*不代表.*完整未连接数量/);
+    assert.equal(nodes.get('ratline-net-groups').children[0].textContent, 'SLOW · 已捕获 5 条');
+    assert.match(nodes.get('ratline-status').textContent, /读取不完整/);
+    exportKind = 'ratlines';
+    await nodes.get('export-ratlines').click();
+    const exportedPartialRatlines = JSON.parse(await exportedRatlineJson);
+    assert.equal(exportedPartialRatlines.result.complete, false);
+    assert.equal(exportedPartialRatlines.result.truncated, true);
+    assert.equal(exportedPartialRatlines.result.rows.length, 5);
+
+    api.pcb_Document.getRatlines = successfulRatlineReader;
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
     assert.equal(nodes.get('run-pcb-drc').disabled, true);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, true);
     assert.equal(nodes.get('export-ratlines').disabled, true);
+    assert.equal(nodes.get('ratline-net-groups').children.length, 0);
     assert.equal(nodes.get('export-drc').disabled, true);
     assert.equal(nodes.get('compare-net-names').disabled, true);
     assert.equal(nodes.get('export-pad-net-csv').disabled, true);

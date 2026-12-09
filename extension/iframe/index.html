@@ -105,6 +105,17 @@
           </div>
           <p id="ratline-status" class="message" role="status" aria-live="polite">尚未读取当前 PCB 飞线。</p>
           <div class="status-row"><span>飞线数量</span><span id="ratline-total">未知</span></div>
+          <div class="ratline-net-summary">
+            <strong>按网络汇总 <span id="ratline-summary-scope" class="pill neutral">尚未读取</span></strong>
+            <p id="ratline-summary-note" class="message">汇总只代表本次捕获到的飞线。</p>
+            <div id="ratline-net-groups" class="task-controls" aria-label="按网络筛选已捕获飞线"></div>
+          </div>
+          <div class="preview-search">
+            <label for="ratline-filter">筛选 Net、飞线或端点 ID</label>
+            <input id="ratline-filter" type="search" autocomplete="off" spellcheck="false" placeholder="输入 Net、飞线 ID 或端点 ID">
+            <button id="clear-ratline-filter" type="button" class="secondary" disabled>清除筛选</button>
+          </div>
+          <p id="ratline-filter-status" class="message" role="status" aria-live="polite">尚未读取飞线。</p>
           <div class="task-controls">
             <button id="export-ratlines" type="button" class="secondary" disabled>导出已捕获飞线 JSON</button>
           </div>
