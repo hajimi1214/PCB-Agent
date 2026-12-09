@@ -1310,6 +1310,13 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
         { primitiveId: observed('pad-other-net'), number: observed('2'), net: observed('DATA_EXT'), componentPrimitiveId: observed('component-a'), shape: observed({ primitiveId: 'shape-other' }), hole: observed({ diameter: 0.3 }) },
       ],
       [{ primitiveId: observed('component-a'), designator: observed('U1') }],
+      [], null, null,
+      [
+        { kind: 'line', primitiveId: observed('trace-data'), net: observed('DATA'), layer: observed(1) },
+        { kind: 'via', primitiveId: observed('via-data'), net: observed('DATA'), layer: observed(1) },
+        { kind: 'arc', primitiveId: observed('trace-data-ext'), net: observed('DATA_EXT'), layer: observed(1) },
+        { kind: 'line', primitiveId: observed('trace-data-bus'), net: observed('DATA_BUS'), layer: observed(1) },
+      ],
     );
 
     const rows = panelNodes.get('net-inventory').children;
@@ -1340,6 +1347,16 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
     assert.ok(!padRows[1].children.some(child => child.textContent === '定位器件中心'),
       'A Pad with unknown owner must not offer navigation.');
     assert.match(padRows[0].children.find(child => child.className === 'pad-net-facts').textContent, /X 未知.*Y 未知.*旋转 未知.*Layer 未知/);
+
+    const netCopperFilter = dataRow.children.flatMap(child => child.children || [])
+      .find(child => child.textContent === '在铜图元明细中筛选此 Net');
+    assert.ok(netCopperFilter, 'A unique observed PCB Net offers a shortcut to its captured copper objects.');
+    netCopperFilter.listeners.get('click')();
+    const copperRows = panelNodes.get('copper-primitives').children;
+    assert.equal(copperRows.length, 2, 'Exact Net filtering excludes prefix-sharing Net names.');
+    assert.match(deepText(copperRows[0]), /trace-data/);
+    assert.match(deepText(copperRows[1]), /via-data/);
+    assert.match(panelNodes.get('copper-primitive-count').textContent, /Net DATA 铜图元匹配 2 \/ 2 条/);
 
     const filter = panelNodes.get('net-filter');
     filter.value = 'pad-b';

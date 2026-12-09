@@ -78,6 +78,7 @@ let currentNetPins = [];
 let currentLogicalPinCoverage = null;
 let currentExplicitNoConnectCoverage = null;
 let currentNetDocument = null;
+let currentNetCopperPrimitives = null;
 let netNameComparisonRunning = false;
 let currentDrcResult = null;
 let currentRatlineExport = null;
@@ -284,7 +285,7 @@ export function renderInventory(snapshot) {
   const copperPrimitiveRows = Array.isArray(copperPrimitives) ? copperPrimitives : [];
   renderNetInventory(snapshot.statistics?.nets, snapshot.details?.nets, snapshot.currentDocument,
     snapshot.details?.pads, components, snapshot.details?.pins,
-    snapshot.statistics?.logicalPins, snapshot.statistics?.explicitNoConnects);
+    snapshot.statistics?.logicalPins, snapshot.statistics?.explicitNoConnects, copperPrimitives);
   renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
   renderPouredCopperInventory(snapshot.statistics?.pouredCopperRegions,
     snapshot.details?.pouredCopperRegions, snapshot.currentDocument);
@@ -382,7 +383,7 @@ export function renderInventory(snapshot) {
 }
 
 export function renderNetInventory(statistic, rows, currentDocument, pads = [], components = [], pins = [],
-  logicalPinCoverage = null, explicitNoConnectCoverage = null) {
+  logicalPinCoverage = null, explicitNoConnectCoverage = null, copperPrimitives = null) {
   currentNets = rows;
   currentNetStatistic = statistic;
   currentNetPads = Array.isArray(pads) ? pads : [];
@@ -391,6 +392,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   currentLogicalPinCoverage = logicalPinCoverage;
   currentExplicitNoConnectCoverage = explicitNoConnectCoverage;
   currentNetDocument = currentDocument;
+  currentNetCopperPrimitives = Array.isArray(copperPrimitives) ? copperPrimitives : null;
   const list = byId('net-inventory');
   const note = byId('net-browser-note');
   const count = byId('net-browser-count');
@@ -435,7 +437,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
 
   note.textContent = documentType === 1
     ? '范围为当前原理图页；Wire 计数来自页 UUID 匹配的网络信息。仅将已观测且名称完全相同的逻辑 Pin 显示在唯一 Net 行下；清单可能不完整，且不表示 Pin→Pad 映射。'
-    : '范围为当前 PCB；Length 保留 API 返回字段。按 Pad 原始 Net 名精确列出已捕获物理 Pad；捕获可能不完整，不推导逻辑 Pin→Pad，也不表示连通或 DRC。';
+    : '范围为当前 PCB；Length 保留 API 返回字段。按 Pad 原始 Net 名精确列出已捕获物理 Pad；捕获可能不完整，不推导逻辑 Pin→Pad，也不表示连通或 DRC。可从唯一 Net 跳转筛选对应名称的铜图元。';
 
   if (!Array.isArray(rows)) {
     count.textContent = statistic?.status === 'observed'
@@ -597,6 +599,24 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
         }
       }
       article.append(padDetail);
+
+      if (netName && netNameCounts.get(netName) === 1) {
+        const copperAction = document.createElement('div');
+        copperAction.className = 'task-controls';
+        const filterButton = document.createElement('button');
+        filterButton.type = 'button';
+        filterButton.className = 'secondary';
+        filterButton.textContent = '在铜图元明细中筛选此 Net';
+        filterButton.disabled = !Array.isArray(currentNetCopperPrimitives);
+        filterButton.addEventListener('click', () => {
+          if (!Array.isArray(currentNetCopperPrimitives)) return;
+          copperPrimitiveFilter.value = '';
+          renderCopperPrimitiveInventory(currentNetCopperPrimitives, currentNetDocument, netName);
+          byId('copper-primitives').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        });
+        copperAction.append(filterButton);
+        article.append(copperAction);
+      }
     }
     list.append(article);
   }
@@ -740,7 +760,7 @@ function addCopperPrimitiveFields(fields, primitive) {
   }
 }
 
-function renderCopperPrimitiveInventory(rows, currentDocument) {
+function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = null) {
   const list = byId('copper-primitives');
   const count = byId('copper-primitive-count');
   currentCopperPrimitives = rows;
@@ -769,9 +789,12 @@ function renderCopperPrimitiveInventory(rows, currentDocument) {
   }
 
   const query = String(copperPrimitiveFilter.value || '').trim().toLowerCase();
-  const matching = rows.filter(row => primitiveMatches(row, query));
+  const scoped = netNameFilter === null ? rows : rows.filter(row => row?.net?.status === 'observed' &&
+    row.net.value === netNameFilter);
+  const matching = scoped.filter(row => primitiveMatches(row, query));
   const visible = matching.slice(0, 200);
-  count.textContent = `本次捕获明细匹配 ${matching.length} / ${rows.length} 条${matching.length > visible.length ? `；显示前 ${visible.length} 条` : ''}`;
+  count.textContent = `${netNameFilter === null ? '本次捕获明细' : `Net ${netNameFilter} 铜图元`}` +
+    `匹配 ${matching.length} / ${scoped.length} 条${matching.length > visible.length ? `；显示前 ${visible.length} 条` : ''}`;
   if (matching.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'empty';
@@ -2588,9 +2611,9 @@ exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematic
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
 exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPrimitivesCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
-  currentCopperPrimitives, currentCopperPrimitiveDocument));
+  currentCopperPrimitives, currentCopperPrimitiveDocument, null));
 netFilter.addEventListener('input', () => renderNetInventory(
   currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents, currentNetPins,
-  currentLogicalPinCoverage, currentExplicitNoConnectCoverage));
+  currentLogicalPinCoverage, currentExplicitNoConnectCoverage, currentNetCopperPrimitives));
 renderTaskState({ busy: false, active: null, error: null });
 readCurrentDocument();
