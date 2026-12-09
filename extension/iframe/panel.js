@@ -363,7 +363,11 @@ function renderCopperPrimitiveInventory(rows, currentDocument) {
   currentCopperPrimitiveDocument = currentDocument;
   list.replaceChildren();
 
-  if (currentDocument?.status !== 'observed' || currentDocument.value?.documentType !== 3) {
+  if (currentDocument?.status !== 'observed') {
+    count.textContent = '当前文档状态未知；PCB 铜图元不显示。';
+    return;
+  }
+  if (currentDocument.value?.documentType !== 3) {
     count.textContent = '当前焦点不是 PCB；板级铜图元不适用。';
     return;
   }
@@ -418,7 +422,13 @@ function renderPouredCopperInventory(statistic, rows, currentDocument) {
   const list = byId('poured-copper-regions');
   list.replaceChildren();
 
-  if (currentDocument?.status !== 'observed' || currentDocument.value?.documentType !== 3) {
+  if (currentDocument?.status !== 'observed') {
+    count.textContent = '未知';
+    scope.textContent = '当前文档状态未知';
+    note.textContent = '当前无法确认焦点文档，已生成覆铜填充保持未知。';
+    return;
+  }
+  if (currentDocument.value?.documentType !== 3) {
     count.textContent = '不适用';
     scope.textContent = '当前焦点不是 PCB';
     note.textContent = '已生成覆铜填充只适用于当前 PCB 焦点。';
@@ -546,12 +556,44 @@ function renderSnapshot(snapshot) {
   showMessage(`已读取${scope}可观测字段。该统计只覆盖当前焦点文档；未知值不作推断。`, 'good');
   renderInventory(snapshot);
   pcbPreview.render(snapshot);
+  renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
 }
 
 function clearIrPreview(message) {
   byId('ir-preview-json').textContent = '尚未生成预览。';
   byId('ir-preview-details').open = false;
   byId('ir-preview-message').textContent = message;
+}
+
+function clearCapturedSnapshot(message) {
+  const missing = { status: 'unknown', reason: 'capture_unavailable' };
+  lastSnapshot = null;
+  for (const id of ['project-friendly-name', 'project-name', 'project-id', 'document-id', 'board-name', 'board-id']) {
+    byId(id).textContent = '未知';
+  }
+  for (const [id, scopeId] of [
+    ['components', 'components-scope'], ['pins', 'pins-scope'], ['pads', 'pads-scope'], ['nets', 'nets-scope'],
+    ['copper-layers', 'copper-layers-scope'], ['track-primitives', 'track-primitives-scope'], ['vias', 'vias-scope'],
+    ['board-outlines', 'board-outlines-scope'], ['copper-pours', 'copper-pours-scope'],
+    ['poured-copper-count', 'poured-copper-scope'],
+  ]) setCount(id, scopeId, missing);
+  byId('no-connects').textContent = '未知';
+  byId('no-connects').title = message;
+  byId('coverage').textContent = '工程数据未知';
+  byId('coverage').className = 'pill neutral';
+  byId('inventory').replaceChildren();
+  const empty = document.createElement('p');
+  empty.className = 'empty';
+  empty.textContent = '当前工程数据不可用；请重新读取。';
+  byId('inventory').append(empty);
+  byId('inventory-scope').textContent = '未知范围';
+  byId('inventory-scope').className = 'pill neutral';
+  renderCopperLayerInventory(missing, []);
+  renderCopperPrimitiveInventory(undefined, null);
+  renderPouredCopperInventory(missing, undefined, null);
+  pcbPreview.clear(message);
+  clearIrPreview(message);
+  renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
 }
 
 function renderCopperLayerInventory(fact, layerRows) {
@@ -655,7 +697,9 @@ export function renderTaskState(state) {
     ? { result_sha256: active.resultSha256, result }
     : active?.error ?? active?.events ?? null;
   byId('task-result').textContent = receipt ? JSON.stringify(receipt, null, 2) : '尚无任务结果。';
-  byId('submit-ir').disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected || Boolean(active && !isFinishedTask(active.status));
+  byId('submit-ir').disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+    refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
+    Boolean(active && !isFinishedTask(active.status));
   byId('refresh-task').disabled = state.busy || !kernel?.connected || !active;
   byId('cancel-task').disabled = state.busy || !kernel?.connected || !active || isFinishedTask(active.status) || active.status === 'outcome_unknown' || active.status === 'cancel_requested';
 }
@@ -704,6 +748,7 @@ async function runTaskAction(action) {
 async function readCurrentDocument() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   refreshButton.setAttribute('aria-busy', 'true');
+  renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   pcbPreview.clear('正在重新读取当前文档…');
   renderCopperPrimitiveInventory(undefined, null);
   byId('copper-primitive-count').textContent = '正在重新读取当前文档…';
@@ -720,15 +765,12 @@ async function readCurrentDocument() {
       initializeModelTasks();
     }
   } catch (error) {
-    lastSnapshot = null;
-    pcbPreview.clear('读取失败；当前 PCB 预览已清除。');
-    renderCopperPrimitiveInventory(undefined, null);
-    byId('copper-primitive-count').textContent = '读取失败；旧 PCB 图元明细已清除。';
-    clearIrPreview('读取失败；旧 PCB-IR 预览已清除。');
+    clearCapturedSnapshot('读取失败；旧工程预览和统计已清除。');
     const message = error instanceof Error ? error.message : '读取失败，错误详情未知。';
     showMessage(message, 'bad');
   } finally {
     refreshButton.removeAttribute('aria-busy');
+    renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
 }
 
@@ -740,24 +782,29 @@ async function previewLocalPcbIr() {
   }
   refreshButton.setAttribute('aria-busy', 'true');
   button.disabled = true;
+  renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   clearIrPreview('正在只读捕获当前文档并生成 PCB-IR…');
+  let capturedFreshSnapshot = false;
   try {
     const api = globalThis.eda;
     if (!api) throw new Error('当前 IFrame 未发现嘉立创 EDA API。');
     const snapshot = await captureCurrentScope(api);
     if (snapshot.status !== 'observed') throw new Error(snapshot.diagnostics[0] || '当前工程数据不可用。');
     renderSnapshot(snapshot);
+    capturedFreshSnapshot = true;
     const target = await targetForSnapshot(snapshot);
     const model = await buildCapturePcbIrV1(snapshot, target);
     byId('ir-preview-json').textContent = JSON.stringify(model, null, 2);
     byId('ir-preview-details').open = true;
     byId('ir-preview-message').textContent = '本地 PCB-IR V1 已生成；unknown 与 partial 覆盖按捕获事实保留。没有连接内核或修改 EDA。';
   } catch (error) {
+    if (!capturedFreshSnapshot) clearCapturedSnapshot('预览读取失败；旧工程预览和统计已清除。');
     byId('ir-preview-json').textContent = '预览生成失败。';
     byId('ir-preview-message').textContent = error instanceof Error ? error.message : '本地 PCB-IR 生成失败。';
   } finally {
     button.disabled = false;
     refreshButton.removeAttribute('aria-busy');
+    renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
 }
 

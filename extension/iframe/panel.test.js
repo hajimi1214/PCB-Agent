@@ -126,6 +126,18 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('submit-ir').disabled, false);
     assert.equal(nodes.get('refresh-task').disabled, true);
 
+    const readProject = api.dmt_Project.getCurrentProjectInfo;
+    api.dmt_Project.getCurrentProjectInfo = async () => { throw new Error('capture_failed'); };
+    await nodes.get('refresh').click();
+    assert.equal(nodes.get('project-id').textContent, '未知');
+    assert.equal(nodes.get('components').textContent, '未知');
+    assert.equal(nodes.get('poured-copper-count').textContent, '未知');
+    assert.equal(nodes.get('poured-copper-regions').children.length, 0);
+    assert.equal(nodes.get('submit-ir').disabled, true);
+    api.dmt_Project.getCurrentProjectInfo = readProject;
+    await nodes.get('refresh').click();
+    assert.equal(nodes.get('submit-ir').disabled, false);
+
     tamperTaskResponse = true;
     await nodes.get('submit-ir').click();
     await waitFor(() => nodes.get('kernel-state').textContent === '未连接');
@@ -188,6 +200,10 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.equal(panelNodes.get('ir-preview-json').textContent, '预览生成失败。');
     assert.equal(details.open, false);
     assert.match(status.textContent, /current_document_capture_failed/);
+    assert.equal(panelNodes.get('project-id').textContent, '未知');
+    assert.equal(panelNodes.get('components').textContent, '未知');
+    assert.equal(panelNodes.get('copper-primitives').children.length, 0);
+    assert.equal(panelNodes.get('poured-copper-regions').children.length, 0);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
