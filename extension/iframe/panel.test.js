@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { deriveSessionKey, hmacSha256Hex, responseAuthMac } from './ipc.js';
+import { canonicalJson, deriveSessionKey, hmacSha256Hex, responseAuthMac, sha256Hex } from './ipc.js';
 
 class Element {
   constructor() {
@@ -73,6 +73,7 @@ test('authentication failure state callback immediately disables the real task c
   let sessionKey;
   let tamperTaskResponse = false;
   let responseCounter = 100;
+  const submittedTasks = [];
   const storageValues = new Map();
   const emitResponse = async (request, status, result) => {
     const response = {
@@ -121,7 +122,16 @@ test('authentication failure state callback immediately disables the real task c
           } else if (request.operation === 'health.get') {
             await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate'] });
           } else if (request.operation === 'task.submit') {
+            submittedTasks.push(request);
             await emitResponse(request, 'accepted', { task_id: request.task_id, status: 'accepted', request_sha256: 'a'.repeat(64) });
+          } else if (request.operation === 'task.status') {
+            const result = { relation: 'contains', reason: null, scope: 'geometry_only_not_drc' };
+            await emitResponse(request, 'succeeded', {
+              task_id: request.task_id, status: 'succeeded',
+              events: [{ protocol: 'pcb-agent-ipc/1', kind: 'event', message_id: '00000000-0000-0000-0000-000000000201',
+                task_id: request.task_id, sequence: 1, event_type: 'succeeded', occurred_at: '2026-12-09T00:00:00.000Z', payload: {} }],
+              last_sequence: 1, result, result_sha256: await sha256Hex(canonicalJson(result)),
+            });
           }
         })().catch(error => receive({ data: JSON.stringify({ in_reply_to: request.message_id, error: error.message }) }));
       },
@@ -141,7 +151,22 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('kernel-state').textContent, '已认证');
     assert.equal(nodes.get('pairing-token').value, '');
     assert.equal(nodes.get('submit-ir').disabled, false);
+    assert.equal(nodes.get('submit-geometry').disabled, false);
     assert.equal(nodes.get('refresh-task').disabled, true);
+
+    nodes.get('geometry-input').value = JSON.stringify({
+      operation: 'relation', context: { board_id: 'sample', frame_id: 'board', unit: 'mm' },
+      precision: { quantum: '0.001', tolerance: '0', uncertainty: '0' },
+      a: { kind: 'capsule', start: ['2', '5'], end: ['8', '5'], radius: '1' },
+      b: { kind: 'polygon', outer: [['0', '0'], ['10', '0'], ['10', '10'], ['0', '10']], holes: [] },
+    });
+    await nodes.get('submit-geometry').click();
+    assert.equal(submittedTasks.length, 1);
+    assert.equal(submittedTasks[0].payload.task_type, 'geometry.evaluate');
+    assert.equal(submittedTasks[0].payload.input.context.board_id, 'panel-project/panel-schematic/panel-pcb');
+    await nodes.get('refresh-task').click();
+    assert.equal(nodes.get('task-conclusion').textContent, '几何关系：contains');
+    assert.equal(JSON.parse(nodes.get('geometry-result').textContent).scope, 'geometry_only_not_drc');
 
     const readProject = api.dmt_Project.getCurrentProjectInfo;
     api.dmt_Project.getCurrentProjectInfo = async () => { throw new Error('capture_failed'); };
