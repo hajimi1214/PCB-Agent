@@ -240,15 +240,15 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
         with:
-          repository: easyeda/easyeda-api-sdk
-          ref: 53b8e442452a064418e84ed0abf91f789e3160e2
-          path: local/easyeda-api-sdk
-          # The pinned SDK manifest hashes source bytes; Windows CRLF conversion
-          # would change those bytes and fail the framework verification.
-          autocrlf: false
           persist-credentials: false
+      - name: Check out pinned official SDK without line-ending conversion
+        run: |
+          mkdir -p local
+          git -c core.autocrlf=false clone --filter=blob:none --no-checkout --no-tags --depth=1 https://github.com/easyeda/easyeda-api-sdk.git local/easyeda-api-sdk
+          git -C local/easyeda-api-sdk config core.autocrlf false
+          git -C local/easyeda-api-sdk fetch --depth=1 origin 53b8e442452a064418e84ed0abf91f789e3160e2
+          git -C local/easyeda-api-sdk checkout --detach 53b8e442452a064418e84ed0abf91f789e3160e2
       - uses: actions/setup-node@v4
         with:
           node-version: "20.17.0"
