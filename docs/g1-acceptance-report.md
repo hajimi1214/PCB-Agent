@@ -38,7 +38,7 @@
 
 ## 当前 G1 开发状态
 
-2026-12-09 新增 PCB 物理叠层只读捕获：面板尝试调用 Pro 4.1.126 Beta `pcb_Layer.getStackup()`，展示 API 原始层序、材料、厚度和介电字段；缺字段/异常保持 unknown。捕获与面板定向测试 22/22 通过，但没有真实宿主调用，PCB-IR V1 尚无法表达总厚度、介电参数、层 kind 和保持孤岛字段，因此其叠层 coverage 仍为 unknown。此切片尚需构建入当前 `.eext` 并在安装后实测。
+2026-12-09 新增 PCB 物理叠层只读捕获：面板尝试调用 Pro 4.1.126 Beta `pcb_Layer.getStackup()`，展示 API 原始层序、材料、厚度和介电字段；缺字段/异常保持 unknown。捕获与面板定向测试 22/22 通过，但没有真实宿主调用，PCB-IR V1 尚无法表达总厚度、介电参数、层 kind 和保持孤岛字段，因此其叠层 coverage 仍为 unknown。提交 `585bd559ba184221ee688283edbffb865a8d0e18` 已用官方 EasyEDA SDK 1.6.31（固定提交 `53b8e442452a064418e84ed0abf91f789e3160e2`）构建 15 项 `.eext`，66,858 字节，SHA-256 `af233f5cff8324a27922e980b55022f41a2ecfc2e3b1b81c146bdeab33bbdedb`；14 项源成员逐字节匹配，入口由 SDK 编译。安装/菜单/真实读取仍未验证，包和构建回执只保存在被忽略的 `local/g1-sdk-build-current-20261209-r2/`。
 
 近期新增面板 Origin 展示切片已通过 `panel.test.js` 定向测试 12/12，并确认新 `.eext` 包含 `iframe/index.html` 和 Origin 读取逻辑；包 SHA-256 为 `55cf695fc362b06b5a6ae72da838a62c89c604a53583fd75a989897cf2788fb7`。该值来自本次软件构建，不表示真实 Pro IFrame Origin 或宿主 IPC 已验证。两个许可明确的 EAGLE 开发样本也已在被 Git 忽略的 `local/g1-samples/` 固定提交并完成 XML 静态解析；样本细节只在本机清单，待进入隔离 Pro 工程后再做真实捕获。门槛 10 仍未完成。
 
