@@ -45,6 +45,7 @@
         <article class="card stat"><span>过孔</span><strong id="vias">未知</strong><small id="vias-scope">当前 PCB</small></article>
         <article class="card stat"><span>板框折线图元</span><strong id="board-outlines">未知</strong><small id="board-outlines-scope">当前 PCB</small></article>
         <article class="card stat"><span>覆铜边框</span><strong id="copper-pours">未知</strong><small id="copper-pours-scope">当前 PCB</small></article>
+        <article class="card stat"><span>已生成覆铜填充图元 / 子区域</span><strong id="poured-copper-count">未知</strong><small id="poured-copper-scope">当前 PCB</small></article>
       </section>
 
       <section class="card status-card" aria-labelledby="coverage-heading">
@@ -81,6 +82,13 @@
           <p id="copper-primitive-count" class="message">尚未读取 PCB 图元。</p>
           <div id="copper-primitives" class="inventory" aria-live="polite">
             <p class="empty">读取 PCB 后显示实际捕获到的走线、过孔、板框折线和覆铜边框。</p>
+          </div>
+          <div class="poured-copper-browser">
+            <h3>已生成覆铜填充</h3>
+            <p id="poured-copper-note" class="message">填充对象与覆铜边框分开显示；读取它们不代表 DRC 或电气连通通过。</p>
+            <div id="poured-copper-regions" class="inventory" aria-live="polite">
+              <p class="empty">尚未读取已生成覆铜填充。</p>
+            </div>
           </div>
         </div>
       </section>

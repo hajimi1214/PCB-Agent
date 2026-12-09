@@ -514,6 +514,52 @@ test('PCB primitive inventory filters facts and caps visible rows without hiding
   }
 });
 
+test('generated copper fill stays separate from its border and shows observed region counts', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const observed = value => ({ status: 'observed', value, reason: null });
+    const contents = node => [node.textContent, ...node.children.map(contents)].join(' ');
+    const allByClass = (node, className) => [
+      ...(node.className === className ? [node] : []),
+      ...node.children.flatMap(child => allByClass(child, className)),
+    ];
+    importedPanel.renderInventory({
+      currentDocument: { status: 'observed', value: { documentType: 3 } },
+      statistics: { pouredCopperRegions: observed({ count: 1, fillCount: 2, scope: 'current_pcb_document' }) },
+      details: {
+        components: [], pins: [], pads: [], nets: [], copperPrimitives: [],
+        pouredCopperRegions: [{
+          primitiveId: observed('poured-1'), pourPrimitiveId: observed('pour-border-1'), layer: observed(1),
+          fills: observed([
+            { id: observed('fill-a'), lineWidth: observed(8), fill: observed(true), pathSource: observed(['R', 100, 200, 300, 400, 0, 0]) },
+            { id: observed('fill-b'), lineWidth: observed(8), fill: observed(true), pathSource: observed(['L', 400, 400, 500, 500]) },
+          ]),
+        }],
+      },
+    });
+
+    assert.equal(panelNodes.get('poured-copper-count').textContent, '1 / 2');
+    assert.match(panelNodes.get('poured-copper-scope').textContent, /填充图元 \/ 子区域/);
+    const list = panelNodes.get('poured-copper-regions');
+    assert.equal(list.children.length, 1);
+    assert.match(contents(list), /关联覆铜边框 ID/);
+    assert.match(contents(list), /pour-border-1/);
+    assert.match(contents(list), /子区域 2/);
+    const source = allByClass(list, 'raw-source-details').find(node =>
+      node.children[0]?.textContent.includes('Polygon source'));
+    assert.ok(source);
+    assert.match(contents(source), /展开后加载原始 API 值/);
+    source.open = true;
+    source.listeners.get('toggle')();
+    assert.match(contents(source), /"R"/);
+    assert.match(panelNodes.get('poured-copper-note').textContent, /不推断几何、DRC 或连通/);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('task execution status is separate from PCB-IR result and clears stale diagnostics', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));

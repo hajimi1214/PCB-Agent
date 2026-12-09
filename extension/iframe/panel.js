@@ -176,6 +176,8 @@ export function renderInventory(snapshot) {
   const copperPrimitives = snapshot.details?.copperPrimitives;
   const copperPrimitiveRows = Array.isArray(copperPrimitives) ? copperPrimitives : [];
   renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
+  renderPouredCopperInventory(snapshot.statistics?.pouredCopperRegions,
+    snapshot.details?.pouredCopperRegions, snapshot.currentDocument);
 
   const anyRows = components.length || pinsByComponent.size || unassociatedPins.length || padsByComponent.size ||
     unassociatedPads.length || snapshot.details?.nets?.length || copperPrimitiveRows.length;
@@ -401,6 +403,100 @@ function renderCopperPrimitiveInventory(rows, currentDocument) {
     addCopperPrimitiveFields(fields, primitive || {});
     article.append(fields);
     list.append(article);
+  }
+}
+
+function factValueText(fact) {
+  if (fact?.status !== 'observed') return `未知 · ${fact?.reason || '未观测'}`;
+  return fact.value === null ? 'null' : String(fact.value);
+}
+
+function renderPouredCopperInventory(statistic, rows, currentDocument) {
+  const count = byId('poured-copper-count');
+  const scope = byId('poured-copper-scope');
+  const note = byId('poured-copper-note');
+  const list = byId('poured-copper-regions');
+  list.replaceChildren();
+
+  if (currentDocument?.status !== 'observed' || currentDocument.value?.documentType !== 3) {
+    count.textContent = '不适用';
+    scope.textContent = '当前焦点不是 PCB';
+    note.textContent = '已生成覆铜填充只适用于当前 PCB 焦点。';
+    return;
+  }
+
+  if (statistic?.status === 'observed') {
+    const value = statistic.value;
+    count.textContent = `${value.count} / ${Number.isInteger(value.fillCount) ? value.fillCount : '未知'}`;
+    scope.textContent = '填充图元 / 子区域';
+  } else {
+    count.textContent = '未知';
+    scope.textContent = statistic?.reason || 'unknown';
+  }
+
+  if (!Array.isArray(rows)) {
+    note.textContent = statistic?.status === 'observed'
+      ? `API 统计为 ${statistic.value.count} 个已生成填充图元、${statistic.value.fillCount} 个子区域；明细未捕获。`
+      : statistic?.reason || '已生成覆铜填充明细未知。';
+    return;
+  }
+  if (rows.length === 0) {
+    note.textContent = statistic?.status === 'observed'
+      ? `API 返回 ${statistic.value.count} 个填充图元、${statistic.value.fillCount} 个子区域；明细行 ${rows.length} 个。`
+      : '已生成覆铜填充明细为空；对象统计仍未知。';
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '当前捕获没有返回已生成覆铜填充对象。';
+    list.append(empty);
+    return;
+  }
+
+  note.textContent = '边框与已生成填充分开显示；Polygon source 按原值查看，不推断几何、DRC 或连通。';
+
+  for (const poured of rows.slice(0, 200)) {
+    const fills = poured?.fills?.status === 'observed' && Array.isArray(poured.fills.value)
+      ? poured.fills.value : null;
+    const article = document.createElement('article');
+    article.className = 'component-row';
+    const heading = document.createElement('h3');
+    heading.textContent = `填充图元 ${factValueText(poured?.primitiveId)} · 子区域 ${fills ? fills.length : '未知'}`;
+    article.append(heading);
+    const metadata = document.createElement('p');
+    metadata.className = 'object-list';
+    metadata.textContent = `关联覆铜边框 ID：${factValueText(poured?.pourPrimitiveId)} · 铜层：${factValueText(poured?.layer)}`;
+    article.append(metadata);
+
+    if (fills) {
+      for (const [index, fill] of fills.entries()) {
+        const section = document.createElement('details');
+        section.className = 'raw-source-details';
+        const summary = document.createElement('summary');
+        summary.textContent = `子区域 ${index + 1} · ID ${factValueText(fill?.id)} · fill ${factValueText(fill?.fill)} · 线宽 ${factValueText(fill?.lineWidth)} · 展开 Polygon source 原值`;
+        const source = document.createElement('pre');
+        source.className = 'task-result';
+        source.textContent = '展开后加载原始 API 值。';
+        section.addEventListener('toggle', () => {
+          if (section.open && source.textContent === '展开后加载原始 API 值。') {
+            source.textContent = fill?.pathSource?.status === 'observed'
+              ? JSON.stringify(fill.pathSource.value, null, 2) : factValueText(fill?.pathSource);
+          }
+        });
+        section.append(summary, source);
+        article.append(section);
+      }
+    } else {
+      const unknown = document.createElement('p');
+      unknown.className = 'object-list';
+      unknown.textContent = `填充子区域：${factValueText(poured?.fills)}`;
+      article.append(unknown);
+    }
+    list.append(article);
+  }
+  if (rows.length > 200) {
+    const cap = document.createElement('p');
+    cap.className = 'message';
+    cap.textContent = `仅显示前 200 个填充图元，共捕获 ${rows.length} 个。`;
+    list.append(cap);
   }
 }
 

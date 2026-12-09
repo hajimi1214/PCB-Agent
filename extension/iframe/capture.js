@@ -39,8 +39,9 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       vias: { ...field, scope: 'current_document' },
       boardOutlines: { ...field, scope: 'current_document' },
       copperPours: { ...field, scope: 'current_document' },
+      pouredCopperRegions: { ...field, scope: 'current_document' },
     },
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [] },
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [] },
     diagnostics: [reason],
   };
 }
@@ -97,7 +98,8 @@ async function captureSchematic(api) {
     vias: unknown('not_applicable_without_pcb_document'),
     boardOutlines: unknown('not_applicable_without_pcb_document'),
     copperPours: unknown('not_applicable_without_pcb_document'),
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [] },
+    pouredCopperRegions: unknown('not_applicable_without_pcb_document'),
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [] },
   });
   if (!hasApi(api, 'sch_PrimitiveComponent', 'getAll')) return unavailable('api_missing:sch_PrimitiveComponent.getAll');
 
@@ -165,7 +167,8 @@ async function captureSchematic(api) {
       vias: unknown('not_applicable_without_pcb_document'),
       boardOutlines: unknown('not_applicable_without_pcb_document'),
       copperPours: unknown('not_applicable_without_pcb_document'),
-      details: { components, pins, pads: [], nets: [], layers: [], copperPrimitives: [] },
+      pouredCopperRegions: unknown('not_applicable_without_pcb_document'),
+      details: { components, pins, pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [] },
     };
   } catch {
     return unavailable('schematic_capture_failed');
@@ -206,7 +209,16 @@ function readPolygonSource(primitive, polygonGetter) {
   const sourceGetter = `getState_${polygonGetter}`;
   try {
     if (typeof primitive?.[sourceGetter] !== 'function') return unknown(`api_missing:${sourceGetter}`);
-    const polygon = primitive[sourceGetter]();
+    return readPolygonLikeSource(primitive[sourceGetter]());
+  } catch (error) {
+    const reason = error instanceof Error && error.message === 'polygon_source_too_large'
+      ? error.message : 'polygon_source_read_failed';
+    return unknown(reason);
+  }
+}
+
+function readPolygonLikeSource(polygon) {
+  try {
     if (typeof polygon?.getSource !== 'function') return unknown('api_missing:polygon.getSource');
     const source = polygon.getSource();
     if (!Array.isArray(source)) return unknown('polygon_source_not_array');
@@ -278,7 +290,8 @@ async function capturePcb(api) {
     vias: unknown('api_missing:pcb_PrimitiveVia.getAll'),
     boardOutlines: unknown('api_missing:pcb_PrimitivePolyline.getAll'),
     copperPours: unknown('api_missing:pcb_PrimitivePour.getAll'),
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [] },
+    pouredCopperRegions: unknown('api_missing:pcb_PrimitivePoured.getAll'),
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [] },
   };
   let nativeComponents = null;
   const componentIds = new Set();
@@ -496,6 +509,43 @@ async function capturePcb(api) {
     result.copperPours = unknown('api_missing:pcb_PrimitivePour.getAll');
   }
 
+  if (hasApi(api, 'pcb_PrimitivePoured', 'getAll')) {
+    try {
+      const poured = await api.pcb_PrimitivePoured.getAll();
+      if (!Array.isArray(poured)) throw new Error('invalid_poured_inventory');
+      result.details.pouredCopperRegions = poured.map(item => {
+        const nativeFills = read(item, 'getState_PourFills');
+        const fills = nativeFills.status === 'observed' && Array.isArray(nativeFills.value)
+          ? observed(nativeFills.value.map(fill => ({
+            id: readPlain(fill, 'id'),
+            lineWidth: readPlain(fill, 'lineWidth'),
+            fill: readPlain(fill, 'fill'),
+            pathSource: readPolygonLikeSource(fill?.path),
+          })))
+          : unknown(nativeFills.status === 'observed'
+            ? 'pour_fill_inventory_invalid' : nativeFills.reason);
+        return {
+          primitiveId: read(item, 'getState_PrimitiveId'),
+          pourPrimitiveId: read(item, 'getState_PourPrimitiveId'),
+          layer: read(item, 'getState_Layer'),
+          fills,
+        };
+      });
+      const complete = result.details.pouredCopperRegions.every(row => row.fills.status === 'observed');
+      result.pouredCopperRegions = complete
+        ? observed({
+          count: poured.length,
+          scope: 'current_pcb_document',
+          fillCount: result.details.pouredCopperRegions.reduce((sum, row) => sum + row.fills.value.length, 0),
+        })
+        : unknown('one_or_more_pour_fill_inventories_incomplete');
+    } catch {
+      result.pouredCopperRegions = unknown('poured_inventory_read_failed');
+    }
+  } else {
+    result.pouredCopperRegions = unknown('api_missing:pcb_PrimitivePoured.getAll');
+  }
+
   return result;
 }
 
@@ -556,8 +606,9 @@ export async function captureCurrentScope(api) {
         vias: none,
         boardOutlines: none,
         copperPours: none,
+        pouredCopperRegions: none,
         explicitNoConnects: none,
-        details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [] },
+        details: { components: [], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [] },
       };
     }
 
@@ -584,6 +635,7 @@ export async function captureCurrentScope(api) {
         vias: facts.vias,
         boardOutlines: facts.boardOutlines,
         copperPours: facts.copperPours,
+        pouredCopperRegions: facts.pouredCopperRegions,
         explicitNoConnects: facts.explicitNoConnects ?? unknown('only_available_on_current_schematic_page'),
       },
       details: facts.details,
