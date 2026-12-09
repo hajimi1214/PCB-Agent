@@ -72,7 +72,10 @@ test('authentication failure state callback immediately disables the real task c
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
   const previousLocation = globalThis.location;
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const token = 'synthetic-panel-pairing-token-0123456789';
+  let copiedOrigin;
+  const navigatorFixture = { clipboard: { async writeText(value) { copiedOrigin = value; } } };
   let receive;
   let challenge;
   let sessionKey;
@@ -158,12 +161,23 @@ test('authentication failure state callback immediately disables the real task c
   globalThis.document = panelDocument(nodes);
   globalThis.eda = api;
   globalThis.location = { origin: 'https://extension.example' };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: navigatorFixture });
   try {
     const panel = await import('./panel.js');
     importedPanel = panel;
     panelNodes = nodes;
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     assert.equal(nodes.get('kernel-origin').textContent, 'https://extension.example');
+    await nodes.get('copy-kernel-origin').click();
+    assert.equal(copiedOrigin, 'https://extension.example');
+    assert.match(nodes.get('kernel-origin-copy-message').textContent, /已复制/);
+    navigatorFixture.clipboard.writeText = async () => { throw new Error('clipboard_denied'); };
+    await nodes.get('copy-kernel-origin').click();
+    assert.match(nodes.get('kernel-origin-copy-message').textContent, /无法写入剪贴板.*手动复制/);
+    assert.equal(nodes.get('kernel-origin').textContent, 'https://extension.example', 'The displayed Origin remains available for manual copying.');
+    navigatorFixture.clipboard = undefined;
+    await nodes.get('copy-kernel-origin').click();
+    assert.match(nodes.get('kernel-origin-copy-message').textContent, /剪贴板 API 不可用.*手动复制/);
     assert.match(nodes.get('physical-stackup-note').textContent, /Beta API 原值 · 总厚度 1\.6 mm · 图层 1/);
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent, /名称 Top.*厚度 0\.035.*介电常数 4\.2.*zIndex 0/);
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent,
@@ -236,6 +250,8 @@ test('authentication failure state callback immediately disables the real task c
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
+    if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator);
+    else delete globalThis.navigator;
     if (previousLocation === undefined) delete globalThis.location;
     else globalThis.location = previousLocation;
   }

@@ -23,6 +23,26 @@ const netFilter = byId('net-filter');
 const kernelOrigin = globalThis.location?.origin;
 byId('kernel-origin').textContent = typeof kernelOrigin === 'string' && kernelOrigin.length > 0
   ? kernelOrigin : '未知';
+async function copyKernelOrigin() {
+  const message = byId('kernel-origin-copy-message');
+  const clipboard = globalThis.navigator?.clipboard;
+  if (typeof kernelOrigin !== 'string' || kernelOrigin.length === 0 || kernelOrigin === 'null') {
+    message.textContent = kernelOrigin === 'null'
+      ? '当前 IFrame Origin 为 null，内核不接受不透明来源；无法复制为可用白名单值。'
+      : '当前 IFrame Origin 不可用；请检查上方显示。';
+    return;
+  }
+  if (typeof clipboard?.writeText !== 'function') {
+    message.textContent = '剪贴板 API 不可用；请选中上方 Origin 文本手动复制。';
+    return;
+  }
+  try {
+    await clipboard.writeText(kernelOrigin);
+    message.textContent = '已复制当前 IFrame Origin。';
+  } catch {
+    message.textContent = '无法写入剪贴板；请选中上方 Origin 文本手动复制。';
+  }
+}
 const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
 const exportRatlinesButton = byId('export-ratlines');
@@ -2503,6 +2523,7 @@ function snapshotIdentityIsObserved(snapshot) {
 }
 
 byId('connect-kernel').addEventListener('click', connectKernel);
+byId('copy-kernel-origin').addEventListener('click', copyKernelOrigin);
 byId('disconnect-kernel').addEventListener('click', () => {
   kernel?.disconnect();
   setKernelState('disconnected', '已关闭当前内核连接。');
