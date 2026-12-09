@@ -77,6 +77,8 @@ test('authentication failure state callback immediately disables the real task c
   let sessionKey;
   let tamperTaskResponse = false;
   let responseCounter = 100;
+  let socketRegisterCount = 0;
+  let socketSendCount = 0;
   const submittedTasks = [];
   const storageValues = new Map();
   const emitResponse = async (request, status, result) => {
@@ -104,9 +106,14 @@ test('authentication failure state callback immediately disables the real task c
       async setExtensionUserConfig(key, value) { storageValues.set(key, structuredClone(value)); return true; },
     },
     sys_WebSocket: {
-      register(_id, _uri, messageHandler, connectedHandler) { receive = messageHandler; queueMicrotask(connectedHandler); },
+      register(_id, _uri, messageHandler, connectedHandler) {
+        socketRegisterCount += 1;
+        receive = messageHandler;
+        queueMicrotask(connectedHandler);
+      },
       close() {},
       send(_id, data) {
+        socketSendCount += 1;
         const request = JSON.parse(data);
         void (async () => {
           if (request.operation === 'session.hello') {
@@ -150,6 +157,13 @@ test('authentication failure state callback immediately disables the real task c
     panelNodes = nodes;
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     assert.equal(nodes.get('submit-ir').disabled, true);
+    nodes.get('pairing-token').value = 'short';
+    await nodes.get('connect-kernel').click();
+    assert.match(nodes.get('kernel-message').textContent, /至少需要 32 个字符/);
+    assert.equal(nodes.get('kernel-state').textContent, '未连接');
+    assert.equal(nodes.get('pairing-token').value, 'short', 'Rejected short input remains available for correction.');
+    assert.equal(socketRegisterCount, 0, 'Short pairing tokens must be rejected before WebSocket registration.');
+    assert.equal(socketSendCount, 0, 'Short pairing tokens must not send kernel protocol messages.');
     nodes.get('pairing-token').value = token;
     await nodes.get('connect-kernel').click();
     assert.equal(nodes.get('kernel-state').textContent, '已认证');

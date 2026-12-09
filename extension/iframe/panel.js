@@ -1515,6 +1515,10 @@ async function connectKernel() {
   const api = globalThis.eda;
   const tokenInput = byId('pairing-token');
   const token = tokenInput.value;
+  if (typeof token !== 'string' || token.length < 32) {
+    setKernelState('disconnected', '配对口令至少需要 32 个字符；已保留当前输入，请检查后重试。');
+    return;
+  }
   tokenInput.value = '';
   if (!api) {
     kernel?.disconnect();
