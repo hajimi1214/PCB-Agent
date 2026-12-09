@@ -252,6 +252,22 @@ export function renderInventory(snapshot) {
     identity.className = 'mono';
     identity.textContent = textFact(component.primitiveId, value => value);
     article.append(heading, identity);
+    if (key !== null && snapshot.currentDocument?.status === 'observed'
+      && snapshot.currentDocument.value?.documentType === 3) {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'secondary component-focus';
+      locate.textContent = '定位位置示意';
+      locate.addEventListener('click', () => {
+        if (pcbPreview.selectComponentByPrimitiveId(key)) {
+          byId('pcb-preview-status').textContent = '已从器件清单选择该器件中心位置示意；不表示封装或焊盘坐标。';
+          byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        } else {
+          byId('pcb-preview-status').textContent = '该器件没有可观测位置示意，无法定位。';
+        }
+      });
+      article.append(locate);
+    }
     const facts = document.createElement('div');
     facts.className = 'inventory-grid';
     addCell(facts, '坐标 X', component.x, value => String(value));

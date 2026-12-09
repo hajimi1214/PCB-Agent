@@ -580,6 +580,19 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
     assert.match(nodes.get('pcb-preview-status').textContent, /选择该器件中心；此示意不表示 Pad 坐标/);
+    let previewScrolls = 0;
+    nodes.get('preview-card').scrollIntoView = () => { previewScrolls += 1; };
+    const componentRow = nodes.get('inventory').children.find(row => row.className === 'component-row');
+    const locateComponent = componentRow.children.find(child => child.textContent === '定位位置示意');
+    assert.ok(locateComponent, 'A uniquely identified PCB component should expose location preview.');
+    previewSearch.value = 'missing';
+    previewSearch.listeners.get('input')();
+    await locateComponent.click();
+    assert.equal(previewSearch.value, '', 'Component navigation clears the preview search.');
+    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
+    assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
+    assert.match(nodes.get('pcb-preview-status').textContent, /器件中心位置示意/);
+    assert.equal(previewScrolls, 1);
     assert.match(html, /Net→Pad 定位也只选中器件中心/);
     const componentFacts = nodes.get('inventory').children[0].children.find(child => child.className === 'inventory-grid');
     assert.equal(factValue(componentFacts, '镜像（API 原值）').textContent, 'false');
@@ -872,6 +885,47 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
     assert.equal(duplicateComponents.length, 2);
     assert.ok(duplicateComponents.every(row => row.children.every(child =>
       !(child.className === 'object-list' && child.textContent.startsWith('物理 Pad：')))));
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
+test('component location preview requires a PCB and a unique observed ID', async () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(panelNodes);
+  globalThis.eda = undefined;
+  try {
+    const observed = value => ({ status: 'observed', value });
+    const unknown = { status: 'unknown', value: null, reason: 'not_observed' };
+    const component = (designator, primitiveId, x = unknown, y = unknown, rotation = unknown) => ({
+      primitiveId, designator: observed(designator), name: unknown, x, y, rotation,
+      mirror: unknown, layer: unknown, primitiveLock: unknown,
+    });
+    const components = [
+      component('U1', observed('duplicate-id')),
+      component('U2', observed('duplicate-id')),
+      component('U3', observed('no-position')),
+    ];
+    const render = documentType => importedPanel.renderInventory({
+      currentDocument: observed({ documentType }),
+      details: { components, pins: [], pads: [], nets: [] },
+    });
+
+    render(3);
+    const pcbRows = panelNodes.get('inventory').children.filter(row => row.className === 'component-row');
+    assert.equal(pcbRows.length, 3);
+    assert.ok(pcbRows.every(row => row.children.some(child => child.textContent === '定位位置示意')
+      === (row.children[0].textContent === 'U3')));
+    await pcbRows.find(row => row.children[0].textContent === 'U3').children
+      .find(child => child.textContent === '定位位置示意').click();
+    assert.match(panelNodes.get('pcb-preview-status').textContent, /没有可观测位置示意/);
+
+    render(1);
+    assert.ok(panelNodes.get('inventory').children.filter(row => row.className === 'component-row')
+      .every(row => !row.children.some(child => child.textContent === '定位位置示意')));
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
