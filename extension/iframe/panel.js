@@ -917,6 +917,7 @@ function renderDrcResult(result) {
     explanation.className = 'object-list';
     explanation.textContent = violation.explanation;
     article.append(explanation);
+    appendDrcPadNavigation(article, violation);
     violations.append(article);
   }
   if (result.violationsTruncated || result.totalCount > result.violations.length) {
@@ -924,6 +925,34 @@ function renderDrcResult(result) {
     cap.className = 'message';
     cap.textContent = `仅展示 ${result.violations.length} 项违规明细；DRC 总数为 ${result.totalCount}。`;
     violations.append(cap);
+  }
+}
+
+function appendDrcPadNavigation(article, violation) {
+  const pads = Array.isArray(lastSnapshot?.details?.pads) ? lastSnapshot.details.pads : [];
+  const components = Array.isArray(lastSnapshot?.details?.components) ? lastSnapshot.details.components : [];
+  for (const [objectKey, typeKey] of [['obj1', 'obj1Type'], ['obj2', 'obj2Type']]) {
+    const primitiveId = violation?.[objectKey];
+    if (violation?.[typeKey] !== 'pad' || typeof primitiveId !== 'string' || primitiveId.length === 0) continue;
+    const matches = pads.filter(pad => pad?.primitiveId?.status === 'observed' &&
+      pad.primitiveId.value === primitiveId);
+    if (matches.length !== 1) continue;
+    const owner = netPadOwner(matches[0], components);
+    if (!owner.componentPrimitiveId) continue;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = `定位 ${objectKey} 对应器件中心`;
+    button.addEventListener('click', () => {
+      if (pcbPreview.selectComponentByPrimitiveId(owner.componentPrimitiveId)) {
+        byId('pcb-preview-status').textContent = 'DRC Pad 对象已定位到器件中心示意；不表示 Pad 几何，也不是 DRC 自动修复。';
+        byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      } else {
+        byId('pcb-preview-status').textContent = '该 DRC Pad 对象没有可观测器件位置示意，无法定位。';
+      }
+    });
+    article.append(button);
   }
 }
 

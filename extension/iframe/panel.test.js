@@ -393,13 +393,14 @@ test('panel exposes read-only capture and disables native writes without host at
         groups: [{ name: '间距', count: 1 }],
         violations: [{
           ruleName: '间距', errorType: 'clearance', explanation: '<script>raw</script>', globalIndex: 'v1',
-          layerIds: [1], position: { x: 10, y: 20 }, obj1: 'pad-1', obj1Type: 'pad',
+          layerIds: [1], position: { x: 10, y: 20 }, obj1: 'pad-u1-gnd', obj1Type: 'pad',
+          obj2: 'unowned-pad', obj2Type: 'pad',
         }],
       };
     } },
     pcb_Document: { async getRatlines(options) {
       assert.deepEqual(options, { limit: 200 });
-      return { items: [{ primitiveId: 'ratline-1', net: 'GND', startId: 'pad-1', endId: 'pad-2',
+      return { items: [{ primitiveId: 'ratline-1', net: 'GND', startId: 'pad-u1-gnd', endId: 'pad-2',
         start: { x: 10, y: 20 }, end: { x: 30, y: 40 }, length: 28.28, locked: false }],
       hasMore: false, total: 1 };
     } },
@@ -456,11 +457,20 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('drc-result-state').textContent, '存在违规');
     assert.equal(nodes.get('drc-total-count').textContent, '1');
     assert.equal(nodes.get('drc-violations').children[0].children[2].textContent, '<script>raw</script>');
+    const drcViolation = nodes.get('drc-violations').children.find(row => row.className === 'component-row');
+    assert.ok(drcViolation, 'The native DRC violation row should be rendered.');
+    const locateButtons = drcViolation.children.filter(child => child.className === 'secondary');
+    assert.equal(locateButtons.length, 1, 'Only the uniquely mapped Pad should provide navigation.');
+    assert.match(locateButtons[0].textContent, /定位.*器件中心/);
+    await locateButtons[0].click();
+    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
+    assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
+    assert.match(nodes.get('pcb-preview-status').textContent, /不表示 Pad 几何.*不是 DRC 自动修复/);
     await nodes.get('read-pcb-ratlines').click();
     assert.equal(nodes.get('ratline-total').textContent, '1');
     assert.match(nodes.get('ratline-status').textContent, /完整读取当前 PCB，共 1 条飞线/);
     assert.match(nodes.get('ratline-rows').children[0].children[0].textContent, /网络 GND · 飞线 ratline-1/);
-    assert.match(nodes.get('ratline-rows').children[0].children[1].textContent, /起点 pad-1 \(10, 20\).*终点 pad-2 \(30, 40\)/);
+    assert.match(nodes.get('ratline-rows').children[0].children[1].textContent, /起点 pad-u1-gnd \(10, 20\).*终点 pad-2 \(30, 40\)/);
 
     const successfulRatlineReader = api.pcb_Document.getRatlines;
     api.pcb_Document.getRatlines = async () => { throw new Error('private ratline failure'); };
