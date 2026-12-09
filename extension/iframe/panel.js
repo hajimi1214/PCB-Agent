@@ -6,10 +6,14 @@ import { buildCapturePcbIrV1 } from './pcb-ir.js';
 import { runPcbDrc } from './drc.js';
 import { readPcbRatlines } from './ratlines.js';
 import { createGeometryPreview } from './geometry-preview.js';
+import { createInventoryFilter } from './inventory-filter.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
 const inventory = byId('inventory');
+const inventoryFilter = createInventoryFilter({
+  input: byId('inventory-filter'), container: inventory, status: byId('inventory-filter-status'),
+});
 const exportIrButton = byId('export-ir');
 const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
@@ -208,6 +212,7 @@ export function renderInventory(snapshot) {
     empty.className = 'empty';
     empty.textContent = '主对象列表为空；Net、PCB 图层、铜图元、覆铜与区域对象请见各自明细。';
     inventory.append(empty);
+    inventoryFilter.refresh();
     return;
   }
 
@@ -269,6 +274,7 @@ export function renderInventory(snapshot) {
     unassociated.textContent = `未关联或归属未知物理 Pad：${unassociatedPads.map(({ pad, reason }) => `${formatPad(pad)}（${reason}）`).join('；')}`;
     inventory.append(unassociated);
   }
+  inventoryFilter.refresh();
 }
 
 export function renderNetInventory(statistic, rows, currentDocument) {
@@ -1039,6 +1045,7 @@ function clearCapturedSnapshot(message) {
   empty.className = 'empty';
   empty.textContent = '当前工程数据不可用；请重新读取。';
   byId('inventory').append(empty);
+  inventoryFilter.refresh();
   byId('inventory-scope').textContent = '未知范围';
   byId('inventory-scope').className = 'pill neutral';
   renderCopperLayerInventory(missing, []);

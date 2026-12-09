@@ -105,6 +105,11 @@
           </div>
           <span id="inventory-scope" class="pill neutral">未知范围</span>
         </div>
+        <div class="preview-search">
+          <label for="inventory-filter">搜索可见条目</label>
+          <input id="inventory-filter" type="search" autocomplete="off" spellcheck="false" placeholder="位号、器件、Pin、Pad 或 Net">
+        </div>
+        <p id="inventory-filter-status" class="message" role="status" aria-live="polite">尚未读取当前文档对象。</p>
         <div id="inventory" class="inventory" aria-live="polite">
           <p class="empty">读取后显示当前文档实际可访问的对象；未知字段不补值。</p>
         </div>

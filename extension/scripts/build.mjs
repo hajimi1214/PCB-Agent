@@ -50,6 +50,7 @@ async function main() {
     'iframe/drc.js',
     'iframe/ratlines.js',
     'iframe/geometry-preview.js',
+    'iframe/inventory-filter.js',
     'dist/index.js',
   ];
   for (const relativePath of packageFiles) {
