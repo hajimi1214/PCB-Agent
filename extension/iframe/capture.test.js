@@ -52,10 +52,18 @@ function pcbApi(globalRotation) {
     pcb_PrimitivePolyline: { getAll: async (_net, layer) => layer === 11 ? [{
       getState_PrimitiveId: () => 'outline-1', getState_Net: () => '', getState_Layer: () => 11,
       getState_LineWidth: () => 5,
-    }, {}] : [] },
+      getState_Polygon: () => ({ getSource: () => [100, 200, 'L', 300, 400] }),
+    }, {}, {
+      getState_Polygon: () => ({ getSource: () => { throw new Error('unavailable'); } }),
+    }, {
+      getState_Polygon: () => ({ getSource: () => 'not-an-array' }),
+    }, {
+      getState_Polygon: () => ({ getSource: () => Array(8193).fill(1) }),
+    }] : [] },
     pcb_PrimitivePour: { getAll: async () => [{
       getState_PrimitiveId: () => 'pour-1', getState_Net: () => 'GND', getState_Layer: () => 1,
       getState_LineWidth: () => 6, getState_PourFillMethod: () => 'solid', getState_PourName: () => 'GND plane',
+      getState_ComplexPolygon: () => ({ getSource: () => [[100, 200, 'L', 300, 400], ['CIRCLE', 500, 600, 80]] }),
     }] },
   };
 }
@@ -76,17 +84,23 @@ test('capture PCB layers, used copper count, route primitives, and vias from rea
   });
   assert.deepEqual(snapshot.statistics.trackPrimitives.value, { count: 3, scope: 'current_pcb_document' });
   assert.deepEqual(snapshot.statistics.vias.value, { count: 1, scope: 'current_pcb_document' });
-  assert.deepEqual(snapshot.statistics.boardOutlines.value, { count: 2, scope: 'current_pcb_document' });
+  assert.deepEqual(snapshot.statistics.boardOutlines.value, { count: 5, scope: 'current_pcb_document' });
   assert.deepEqual(snapshot.statistics.copperPours.value, { count: 1, scope: 'current_pcb_document' });
   assert.equal(snapshot.details.layers.length, 4);
   assert.equal(snapshot.details.layers[2].layerStatus.value, 0);
   const rows = snapshot.details.copperPrimitives;
-  assert.deepEqual(rows.map(row => row.kind), ['line', 'line', 'arc', 'via', 'board_outline', 'board_outline', 'copper_pour']);
+  assert.deepEqual(rows.map(row => row.kind), ['line', 'line', 'arc', 'via', 'board_outline', 'board_outline', 'board_outline', 'board_outline', 'board_outline', 'copper_pour']);
   assert.equal(rows[0].startX.value, 10);
   assert.equal(rows[2].arcAngle.value, 45);
   assert.equal(rows[3].layer.status, 'unknown');
   assert.equal(rows[3].blindViaRule.value, null);
-  assert.equal(rows.at(-1).pourName.value, 'GND plane');
+  assert.deepEqual(rows[4].polygonSource.value, [100, 200, 'L', 300, 400]);
+  assert.equal(rows[5].polygonSource.reason, 'api_missing:getState_Polygon');
+  assert.equal(rows[6].polygonSource.reason, 'polygon_source_read_failed');
+  assert.equal(rows[7].polygonSource.reason, 'polygon_source_not_array');
+  assert.equal(rows[8].polygonSource.reason, 'polygon_source_too_large');
+  assert.equal(rows[9].pourName.value, 'GND plane');
+  assert.deepEqual(rows[9].complexPolygonSource.value, [[100, 200, 'L', 300, 400], ['CIRCLE', 500, 600, 80]]);
 });
 
 test('missing PCB structure APIs stay unknown instead of assuming a standard stackup', async () => {

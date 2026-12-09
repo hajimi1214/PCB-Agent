@@ -140,6 +140,60 @@ test('authentication failure state callback immediately disables the real task c
   }
 });
 
+test('local PCB-IR preview uses a fresh read without connecting to the kernel', async () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  let projectReads = 0;
+  globalThis.document = panelDocument(panelNodes);
+  globalThis.eda = {
+    dmt_Project: { async getCurrentProjectInfo() {
+      projectReads += 1;
+      return { uuid: 'preview-project', name: 'preview-project', friendlyName: 'Preview Fixture' };
+    } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() {
+      return { uuid: 'preview-pcb', documentType: 3, parentProjectUuid: 'preview-project' };
+    } },
+    dmt_Board: { async getAllBoardsInfo() {
+      return [{ name: 'Preview Board', parentProjectUuid: 'preview-project', schematic: { uuid: 'preview-schematic', page: [] }, pcb: { uuid: 'preview-pcb' } }];
+    } },
+    pcb_PrimitiveComponent: { async getAll() { return []; } },
+    pcb_PrimitivePad: { async getAll() { return []; } },
+    pcb_Net: { async getAllNets() { return []; } },
+    pcb_Layer: { async getAllLayers() { return []; } },
+    pcb_PrimitiveLine: { async getAll() { return []; } },
+    pcb_PrimitiveArc: { async getAll() { return []; } },
+    pcb_PrimitiveVia: { async getAll() { return []; } },
+    pcb_PrimitivePolyline: { async getAll() { return []; } },
+    pcb_PrimitivePour: { async getAll() { return []; } },
+  };
+  try {
+    const button = panelNodes.get('preview-ir');
+    const status = panelNodes.get('ir-preview-message');
+    const details = panelNodes.get('ir-preview-details');
+    await button.click();
+    const model = JSON.parse(panelNodes.get('ir-preview-json').textContent);
+    assert.equal(model.schema_id, 'pcb-agent-project-ir/1');
+    assert.equal(model.project.identity.native_id, 'preview-project');
+    assert.equal(model.project.boards[0].identity.native_id, 'preview-project/preview-schematic/preview-pcb');
+    assert.equal(model.project.boards[0].coverage.primitives.status, 'partial');
+    assert.equal(details.open, true);
+    assert.match(status.textContent, /没有连接内核或修改 EDA/);
+    assert.equal(projectReads, 2);
+    assert.match(readFileSync(new URL('./index.html', import.meta.url), 'utf8'), /id="submit-ir"[^>]*>提交校验任务/);
+    assert.equal(button.disabled, false);
+
+    globalThis.eda.dmt_Project.getCurrentProjectInfo = async () => { throw new Error('capture_failed'); };
+    await button.click();
+    assert.equal(panelNodes.get('ir-preview-json').textContent, '预览生成失败。');
+    assert.equal(details.open, false);
+    assert.match(status.textContent, /current_document_capture_failed/);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('panel keeps read-only capture available and disables task submission without storage', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
@@ -378,6 +432,8 @@ test('PCB primitive inventory filters facts and caps visible rows without hiding
   globalThis.document = panelDocument(panelNodes);
   try {
     const contents = node => [node.textContent, ...node.children.map(contents)].join(' ');
+    const findClass = (node, className) => node.className === className ? node
+      : node.children.map(child => findClass(child, className)).find(Boolean);
     const observed = value => ({ status: 'observed', value, reason: null });
     const unknown = reason => ({ status: 'unknown', value: null, reason });
     const rows = [
@@ -387,9 +443,11 @@ test('PCB primitive inventory filters facts and caps visible rows without hiding
         startX: observed(1), startY: observed(2), endX: observed(3), endY: observed(4), lineWidth: observed(8), arcAngle: observed(90) },
       { kind: 'via', primitiveId: observed('via-3'), net: observed('GND'), layer: unknown('via_spans_multiple_layers'),
         x: observed(5), y: observed(6), holeDiameter: unknown('hole_getter_missing'), diameter: observed(20) },
-      { kind: 'board_outline', primitiveId: observed('outline-1'), net: unknown('not_applicable'), layer: observed(11), lineWidth: observed(5) },
+      { kind: 'board_outline', primitiveId: observed('outline-1'), net: unknown('not_applicable'), layer: observed(11), lineWidth: observed(5),
+        polygonSource: observed([100, 200, 'L', 300, 400]) },
       { kind: 'copper_pour', primitiveId: observed('pour-1'), net: observed('GND'), layer: observed(1),
-        lineWidth: unknown('pour_line_width_missing'), pourFillMethod: observed('solid'), pourName: unknown('pour_name_missing') },
+        lineWidth: unknown('pour_line_width_missing'), pourFillMethod: observed('solid'), pourName: unknown('pour_name_missing'),
+        complexPolygonSource: unknown('polygon_source_read_failed') },
     ];
     importedPanel.renderInventory({
       currentDocument: { status: 'observed', value: { documentType: 3 } },
@@ -403,6 +461,15 @@ test('PCB primitive inventory filters facts and caps visible rows without hiding
     assert.match(contents(list.children[0]), /未知 · start_y_getter_missing/);
     assert.match(contents(list.children[2]), /未知 · via_spans_multiple_layers/);
     assert.match(contents(list.children[2]), /未知 · hole_getter_missing/);
+    const outlineSource = findClass(list.children[3], 'raw-source-details');
+    assert.ok(outlineSource);
+    assert.ok(!outlineSource.open);
+    assert.match(contents(outlineSource), /展开后加载原始 API 值/);
+    outlineSource.open = true;
+    outlineSource.listeners.get('toggle')();
+    assert.match(contents(outlineSource), /\[\s+100,\s+200,\s+"L",\s+300,\s+400\s+\]/);
+    assert.match(contents(list.children[4]), /Complex polygon source · API 原值/);
+    assert.match(contents(list.children[4]), /未知 · polygon_source_read_failed/);
 
     filter.value = 'USB_D+';
     filter.listeners.get('input')();

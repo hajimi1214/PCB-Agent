@@ -190,14 +190,52 @@ function padRow(pad, componentPrimitiveId = null) {
   };
 }
 
-function copperPrimitiveRow(kind, primitive, fields) {
-  return {
+function copperPrimitiveRow(kind, primitive, fields, polygonSourceField = null) {
+  const row = {
     kind,
     primitiveId: read(primitive, 'getState_PrimitiveId'),
     ...Object.fromEntries(fields.map(([key, getter]) => [
       key, getter ? read(primitive, getter) : unknown(`${key}_not_exposed_by_current_api`),
     ])),
   };
+  if (polygonSourceField) row[polygonSourceField.key] = readPolygonSource(primitive, polygonSourceField.getter);
+  return row;
+}
+
+function readPolygonSource(primitive, polygonGetter) {
+  const sourceGetter = `getState_${polygonGetter}`;
+  try {
+    if (typeof primitive?.[sourceGetter] !== 'function') return unknown(`api_missing:${sourceGetter}`);
+    const polygon = primitive[sourceGetter]();
+    if (typeof polygon?.getSource !== 'function') return unknown('api_missing:polygon.getSource');
+    const source = polygon.getSource();
+    if (!Array.isArray(source)) return unknown('polygon_source_not_array');
+
+    let itemCount = 0;
+    const copy = (value, depth = 0) => {
+      itemCount += 1;
+      if (itemCount > 8192 || depth > 4) throw new Error('polygon_source_too_large');
+      if (typeof value === 'number') {
+        if (!Number.isFinite(value)) throw new Error('polygon_source_not_json');
+        return value;
+      }
+      if (typeof value === 'string') {
+        if (value.length > 32) throw new Error('polygon_source_not_json');
+        return value;
+      }
+      if (!Array.isArray(value)) throw new Error('polygon_source_not_json');
+      return value.map(item => copy(item, depth + 1));
+    };
+    const copied = copy(source);
+    if (new TextEncoder().encode(JSON.stringify(copied)).length > 65_536) {
+      return unknown('polygon_source_too_large');
+    }
+    return observed(copied);
+  } catch (error) {
+    const reason = error instanceof Error && error.message === 'polygon_source_too_large'
+      ? error.message : 'polygon_source_read_failed';
+    return unknown(reason);
+  }
 }
 
 function sameObservedPad(left, right) {
@@ -433,7 +471,7 @@ async function capturePcb(api) {
       if (!Array.isArray(outlines)) throw new Error('invalid_board_outline_inventory');
       result.details.copperPrimitives.push(...outlines.map(item => copperPrimitiveRow('board_outline', item, [
         ['net', 'getState_Net'], ['layer', 'getState_Layer'], ['lineWidth', 'getState_LineWidth'],
-      ])));
+      ], { key: 'polygonSource', getter: 'Polygon' })));
       result.boardOutlines = observed({ count: outlines.length, scope: 'current_pcb_document' });
     } catch {
       result.boardOutlines = unknown('board_outline_inventory_read_failed');
@@ -449,7 +487,7 @@ async function capturePcb(api) {
       result.details.copperPrimitives.push(...pours.map(item => copperPrimitiveRow('copper_pour', item, [
         ['net', 'getState_Net'], ['layer', 'getState_Layer'], ['lineWidth', 'getState_LineWidth'],
         ['pourFillMethod', 'getState_PourFillMethod'], ['pourName', 'getState_PourName'],
-      ])));
+      ], { key: 'complexPolygonSource', getter: 'ComplexPolygon' })));
       result.copperPours = observed({ count: pours.length, scope: 'current_pcb_document' });
     } catch {
       result.copperPours = unknown('copper_pour_inventory_read_failed');

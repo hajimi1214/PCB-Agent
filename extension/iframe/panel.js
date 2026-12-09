@@ -1,7 +1,8 @@
 import { captureCurrentScope } from './capture.js';
-import { KernelConnection } from './ipc.js';
+import { KernelConnection, targetForSnapshot } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
 import { createPcbPreview } from './preview.js';
+import { buildCapturePcbIrV1 } from './pcb-ir.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -291,6 +292,30 @@ function addCopperPrimitiveFields(fields, primitive) {
     row.append(cell);
   };
   const netText = value => value === '' ? '""（API 原值）' : String(value);
+  const addRawPolygonSource = (label, fact) => {
+    if (fact?.status !== 'observed') {
+      addPrimitiveCell(fields, label, fact);
+      return;
+    }
+    const cell = document.createElement('div');
+    cell.className = 'inventory-cell';
+    const disclosure = document.createElement('details');
+    disclosure.className = 'raw-source-details';
+    const summary = document.createElement('summary');
+    summary.className = 'inventory-label';
+    summary.textContent = `${label} · 展开查看`;
+    const source = document.createElement('pre');
+    source.className = 'task-result';
+    source.textContent = '展开后加载原始 API 值。';
+    disclosure.addEventListener('toggle', () => {
+      if (disclosure.open && source.textContent === '展开后加载原始 API 值。') {
+        source.textContent = JSON.stringify(fact.value, null, 2);
+      }
+    });
+    disclosure.append(summary, source);
+    cell.append(disclosure);
+    fields.append(cell);
+  };
   addPrimitiveCell(fields, 'Primitive ID', primitive.primitiveId);
   if (primitive.kind === 'line' || primitive.kind === 'arc') {
     addPrimitiveCell(fields, 'Net', primitive.net, netText);
@@ -314,12 +339,18 @@ function addCopperPrimitiveFields(fields, primitive) {
     addPrimitiveCell(fields, 'Net', primitive.net, netText);
     addPrimitiveCell(fields, 'Layer', primitive.layer);
     addPrimitiveCell(fields, '线宽 · API 原值', primitive.lineWidth);
+    if (primitive.polygonSource !== undefined) {
+      addRawPolygonSource('Polygon source · API 原值', primitive.polygonSource);
+    }
   } else if (primitive.kind === 'copper_pour') {
     addPrimitiveCell(fields, 'Net', primitive.net, netText);
     addPrimitiveCell(fields, 'Layer', primitive.layer);
     addPrimitiveCell(fields, '边框线宽 · API 原值', primitive.lineWidth);
     if (primitive.pourFillMethod !== undefined) addPrimitiveCell(fields, '填充方法', primitive.pourFillMethod);
     if (primitive.pourName !== undefined) addPrimitiveCell(fields, '名称', primitive.pourName);
+    if (primitive.complexPolygonSource !== undefined) {
+      addRawPolygonSource('Complex polygon source · API 原值', primitive.complexPolygonSource);
+    }
   }
 }
 
@@ -374,6 +405,7 @@ function renderCopperPrimitiveInventory(rows, currentDocument) {
 }
 
 function renderSnapshot(snapshot) {
+  clearIrPreview('工程数据已刷新；可重新生成本地预览。');
   lastSnapshot = snapshot;
   if (snapshot.project?.status === 'observed') {
     byId('project-friendly-name').textContent = snapshot.project.value.friendlyName;
@@ -418,6 +450,12 @@ function renderSnapshot(snapshot) {
   showMessage(`已读取${scope}可观测字段。该统计只覆盖当前焦点文档；未知值不作推断。`, 'good');
   renderInventory(snapshot);
   pcbPreview.render(snapshot);
+}
+
+function clearIrPreview(message) {
+  byId('ir-preview-json').textContent = '尚未生成预览。';
+  byId('ir-preview-details').open = false;
+  byId('ir-preview-message').textContent = message;
 }
 
 function renderCopperLayerInventory(fact, layerRows) {
@@ -573,6 +611,7 @@ async function readCurrentDocument() {
   pcbPreview.clear('正在重新读取当前文档…');
   renderCopperPrimitiveInventory(undefined, null);
   byId('copper-primitive-count').textContent = '正在重新读取当前文档…';
+  clearIrPreview('正在刷新工程数据；旧 PCB-IR 预览已清除。');
   showMessage('读取当前 EDA 工程、焦点文档和支持的数据对象…');
   try {
     const api = globalThis.eda;
@@ -589,9 +628,39 @@ async function readCurrentDocument() {
     pcbPreview.clear('读取失败；当前 PCB 预览已清除。');
     renderCopperPrimitiveInventory(undefined, null);
     byId('copper-primitive-count').textContent = '读取失败；旧 PCB 图元明细已清除。';
+    clearIrPreview('读取失败；旧 PCB-IR 预览已清除。');
     const message = error instanceof Error ? error.message : '读取失败，错误详情未知。';
     showMessage(message, 'bad');
   } finally {
+    refreshButton.removeAttribute('aria-busy');
+  }
+}
+
+async function previewLocalPcbIr() {
+  const button = byId('preview-ir');
+  if (refreshButton.getAttribute('aria-busy') === 'true') {
+    byId('ir-preview-message').textContent = '工程正在读取；读取结束后可生成预览。';
+    return;
+  }
+  refreshButton.setAttribute('aria-busy', 'true');
+  button.disabled = true;
+  clearIrPreview('正在只读捕获当前文档并生成 PCB-IR…');
+  try {
+    const api = globalThis.eda;
+    if (!api) throw new Error('当前 IFrame 未发现嘉立创 EDA API。');
+    const snapshot = await captureCurrentScope(api);
+    if (snapshot.status !== 'observed') throw new Error(snapshot.diagnostics[0] || '当前工程数据不可用。');
+    renderSnapshot(snapshot);
+    const target = await targetForSnapshot(snapshot);
+    const model = await buildCapturePcbIrV1(snapshot, target);
+    byId('ir-preview-json').textContent = JSON.stringify(model, null, 2);
+    byId('ir-preview-details').open = true;
+    byId('ir-preview-message').textContent = '本地 PCB-IR V1 已生成；unknown 与 partial 覆盖按捕获事实保留。没有连接内核或修改 EDA。';
+  } catch (error) {
+    byId('ir-preview-json').textContent = '预览生成失败。';
+    byId('ir-preview-message').textContent = error instanceof Error ? error.message : '本地 PCB-IR 生成失败。';
+  } finally {
+    button.disabled = false;
     refreshButton.removeAttribute('aria-busy');
   }
 }
@@ -639,6 +708,7 @@ byId('disconnect-kernel').addEventListener('click', () => {
   renderTaskState({ busy: false, active: modelTasks?.active ?? null, error: null });
 });
 refreshButton.addEventListener('click', readCurrentDocument);
+byId('preview-ir').addEventListener('click', previewLocalPcbIr);
 byId('submit-ir').addEventListener('click', () => runTaskAction(() => modelTasks.submit(lastSnapshot)));
 byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTasks.refresh()));
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
