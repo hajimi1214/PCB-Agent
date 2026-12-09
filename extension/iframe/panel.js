@@ -81,6 +81,7 @@ let currentNetDocument = null;
 let netNameComparisonRunning = false;
 let currentDrcResult = null;
 let currentRatlineExport = null;
+let currentTaskReceipt = null;
 let selectedRatlineNet = null;
 let drcRunning = false;
 let ratlinesRunning = false;
@@ -1917,7 +1918,9 @@ export function renderTaskState(state) {
   })) : null;
   const receipt = result
     ? { result_sha256: active.resultSha256, result }
-    : active?.error ?? eventReceipt;
+    : active?.error ?? (eventReceipt?.length ? eventReceipt : null);
+  currentTaskReceipt = receipt;
+  byId('export-task-result').disabled = !receipt;
   byId('task-result').textContent = receipt ? JSON.stringify(receipt, null, 2) : '尚无任务结果。';
   byId('submit-ir').disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
@@ -1927,6 +1930,19 @@ export function renderTaskState(state) {
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || Boolean(active && !isFinishedTask(active.status));
   byId('refresh-task').disabled = state.busy || !kernel?.connected || !active;
   byId('cancel-task').disabled = state.busy || !kernel?.connected || !active || isFinishedTask(active.status) || active.status === 'outcome_unknown' || active.status === 'cancel_requested';
+}
+
+function exportCurrentTaskResult() {
+  if (!currentTaskReceipt) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(currentTaskReceipt, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-task-result.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('task-result-export-message').textContent = '已导出当前面板显示的任务回执；事件 payload 未包含在文件中。';
 }
 
 function initializeModelTasks() {
@@ -2524,6 +2540,7 @@ function snapshotIdentityIsObserved(snapshot) {
 
 byId('connect-kernel').addEventListener('click', connectKernel);
 byId('copy-kernel-origin').addEventListener('click', copyKernelOrigin);
+byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
 byId('disconnect-kernel').addEventListener('click', () => {
   kernel?.disconnect();
   setKernelState('disconnected', '已关闭当前内核连接。');

@@ -290,6 +290,8 @@
         <ul id="task-diagnostics" class="diagnostic-list" aria-live="polite"></ul>
         <details class="task-details">
           <summary>原始 JSON 任务详情</summary>
+          <button id="export-task-result" type="button" class="secondary" disabled>导出当前任务 JSON</button>
+          <p id="task-result-export-message" class="message" role="status" aria-live="polite">仅导出当前已显示的结果或事件摘要，不包含事件 payload。</p>
           <pre id="task-result" class="task-result" aria-live="polite">尚无任务结果。</pre>
         </details>
       </section>

@@ -1583,6 +1583,11 @@ test('task execution status is separate from PCB-IR result and clears stale diag
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
+  const previousCreateObjectURL = URL.createObjectURL;
+  const previousRevokeObjectURL = URL.revokeObjectURL;
+  let exportedTaskJson;
+  URL.createObjectURL = blob => { exportedTaskJson = blob.text(); return 'blob:task-result-export'; };
+  URL.revokeObjectURL = () => {};
   globalThis.document = panelDocument(nodes);
   globalThis.eda = undefined;
   try {
@@ -1622,6 +1627,15 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.equal(failedModelJson.result.input_target_claims_matched, true);
     assert.equal(failedModelJson.result.identity_sha256_revalidated, false);
     assert.equal(failedModelJson.result.identity_caveat, 'current declaration is scoped to the observed API capture');
+    const exportButton = nodes.get('export-task-result');
+    assert.equal(exportButton.disabled, false);
+    await exportButton.click();
+    const downloadedModelResult = JSON.parse(await exportedTaskJson);
+    assert.deepEqual(downloadedModelResult, failedModelJson, 'Download matches the sanitized receipt shown in the task details.');
+    const modelDownload = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-task-result.json');
+    assert.ok(modelDownload);
+    assert.equal(modelDownload.clickCount, 1);
+    assert.match(nodes.get('task-result-export-message').textContent, /事件 payload 未包含/);
 
     const progressTask = {
       ...task('task-2', 'running', null),
@@ -1642,6 +1656,14 @@ test('task execution status is separate from PCB-IR result and clears stale diag
       'Timeline preserves authenticated event sequence order.');
     assert.doesNotMatch(progress.join('\n'), /hidden-data|hidden-progress-data|hidden-future-data/);
     assert.doesNotMatch(nodes.get('task-result').textContent, /hidden-data|hidden-progress-data|hidden-future-data/);
+    await exportButton.click();
+    const downloadedProgress = JSON.parse(await exportedTaskJson);
+    assert.deepEqual(downloadedProgress, [
+      { sequence: 1, event_type: 'accepted', occurred_at: '2026-12-10T01:00:00.000Z' },
+      { sequence: 2, event_type: 'running', occurred_at: '2026-12-10T01:00:01.000Z' },
+      { sequence: 3, event_type: 'future_event', occurred_at: 'invalid-time' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(downloadedProgress), /hidden-data|hidden-progress-data|hidden-future-data/);
     assert.equal(nodes.get('task-conclusion').textContent, '尚无可判定结果');
     assert.equal(nodes.get('task-diagnostics').children.length, 0);
     assert.doesNotMatch(nodes.get('task-result').textContent, /duplicate_component_reference/);
@@ -1650,6 +1672,7 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.equal(timeline.children.length, 1);
     assert.equal(timeline.children[0].textContent, '该任务暂无已记录事件。');
     assert.doesNotMatch(timeline.children.map(item => item.textContent).join('\n'), /内核已接受|future_event/);
+    assert.equal(exportButton.disabled, true, 'No receipt disables task export.');
 
     render(task('task-3', 'succeeded', { valid: true, diagnostics: [] }));
     assert.equal(nodes.get('task-state').className, 'pill neutral');
@@ -1661,6 +1684,7 @@ test('task execution status is separate from PCB-IR result and clears stale diag
 
     render(null);
     assert.equal(nodes.get('task-event-timeline').children.length, 0, 'Clearing the active task clears its event timeline.');
+    assert.equal(exportButton.disabled, true);
 
     render({ ...task('task-geometry', 'succeeded', {
       relation: 'contains', reason: null, scope: 'geometry_only_not_drc',
@@ -1680,8 +1704,15 @@ test('task execution status is separate from PCB-IR result and clears stale diag
       { sequence: 3, event_type: null, occurred_at: null },
     ]);
     assert.doesNotMatch(nodes.get('task-result').textContent, /secret|hidden/);
+
+    render({ ...task('task-5', 'failed', null), error: { code: 'schema_invalid' } });
+    await exportButton.click();
+    assert.deepEqual(JSON.parse(await exportedTaskJson), { code: 'schema_invalid' },
+      'Failure export contains only the sanitized error receipt.');
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
+    URL.createObjectURL = previousCreateObjectURL;
+    URL.revokeObjectURL = previousRevokeObjectURL;
   }
 });
