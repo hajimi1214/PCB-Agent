@@ -51,6 +51,8 @@ let currentNetStatistic;
 let currentNetPads = [];
 let currentNetComponents = [];
 let currentNetPins = [];
+let currentLogicalPinCoverage = null;
+let currentExplicitNoConnectCoverage = null;
 let currentNetDocument = null;
 let netNameComparisonRunning = false;
 let currentDrcResult = null;
@@ -223,7 +225,8 @@ export function renderInventory(snapshot) {
   const copperPrimitives = snapshot.details?.copperPrimitives;
   const copperPrimitiveRows = Array.isArray(copperPrimitives) ? copperPrimitives : [];
   renderNetInventory(snapshot.statistics?.nets, snapshot.details?.nets, snapshot.currentDocument,
-    snapshot.details?.pads, components, snapshot.details?.pins);
+    snapshot.details?.pads, components, snapshot.details?.pins,
+    snapshot.statistics?.logicalPins, snapshot.statistics?.explicitNoConnects);
   renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
   renderPouredCopperInventory(snapshot.statistics?.pouredCopperRegions,
     snapshot.details?.pouredCopperRegions, snapshot.currentDocument);
@@ -318,12 +321,15 @@ export function renderInventory(snapshot) {
   inventoryFilter.refresh();
 }
 
-export function renderNetInventory(statistic, rows, currentDocument, pads = [], components = [], pins = []) {
+export function renderNetInventory(statistic, rows, currentDocument, pads = [], components = [], pins = [],
+  logicalPinCoverage = null, explicitNoConnectCoverage = null) {
   currentNets = rows;
   currentNetStatistic = statistic;
   currentNetPads = Array.isArray(pads) ? pads : [];
   currentNetComponents = Array.isArray(components) ? components : [];
   currentNetPins = Array.isArray(pins) ? pins : [];
+  currentLogicalPinCoverage = logicalPinCoverage;
+  currentExplicitNoConnectCoverage = explicitNoConnectCoverage;
   currentNetDocument = currentDocument;
   const list = byId('net-inventory');
   const note = byId('net-browser-note');
@@ -331,6 +337,33 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   list.replaceChildren();
 
   const documentType = currentDocument?.status === 'observed' ? currentDocument.value?.documentType : null;
+  const pinCoverage = byId('schematic-pin-net-coverage');
+  if (documentType === 1) {
+    const capturedRows = Array.isArray(pins) ? pins : null;
+    const totals = { mapped: 0, empty: 0, unknown: 0, explicitNc: 0, ncUnknown: 0 };
+    for (const pin of capturedRows || []) {
+      const net = pin?.net;
+      if (net?.status === 'observed' && (net.value === null || net.value === '')) totals.empty += 1;
+      else if (net?.status === 'observed' && typeof net.value === 'string') totals.mapped += 1;
+      else totals.unknown += 1;
+      const noConnect = pin?.noConnect;
+      if (noConnect?.status === 'observed' && noConnect.value === true) totals.explicitNc += 1;
+      else if (noConnect?.status !== 'observed' || typeof noConnect.value !== 'boolean') totals.ncUnknown += 1;
+    }
+    const reportedCount = logicalPinCoverage?.status === 'observed' &&
+      Number.isSafeInteger(logicalPinCoverage.value?.count)
+      ? String(logicalPinCoverage.value.count)
+      : `UNKNOWN:${logicalPinCoverage?.reason || 'logical_pin_count_unavailable'}`;
+    const ncReportedCount = explicitNoConnectCoverage?.status === 'observed' &&
+      Number.isSafeInteger(explicitNoConnectCoverage.value?.count)
+      ? String(explicitNoConnectCoverage.value.count)
+      : `UNKNOWN:${explicitNoConnectCoverage?.reason || 'explicit_nc_count_unavailable'}`;
+    pinCoverage.textContent = `本次捕获逻辑 Pin：明细行 ${capturedRows?.length ?? 'UNKNOWN:not_returned'}；API Pin 数 ${reportedCount}；Net 非空 ${totals.mapped}、空/无连接 ${totals.empty}、未知 ${totals.unknown}；显式 NC ${totals.explicitNc}（API 数 ${ncReportedCount}），NC 未知 ${totals.ncUnknown}。各计数分别保留，不表示完整工程覆盖。`;
+  } else {
+    pinCoverage.textContent = documentType === null
+      ? '当前文档身份未知；原理图 Pin—Net 摘要不可用。'
+      : '当前焦点不是原理图页；本次没有原理图 Pin—Net 摘要。';
+  }
   if (![1, 3].includes(documentType)) {
     count.textContent = '未知';
     note.textContent = currentDocument?.status === 'observed'
@@ -1607,7 +1640,7 @@ function clearCapturedSnapshot(message) {
   byId('inventory-scope').className = 'pill neutral';
   renderCopperLayerInventory(missing, []);
   renderPhysicalStackup(missing);
-  renderNetInventory(missing, undefined, null, [], []);
+  renderNetInventory(missing, undefined, null, [], [], [], missing, missing);
   renderCopperPrimitiveInventory(undefined, null);
   renderPouredCopperInventory(missing, undefined, null);
   renderConstraintRegions(missing, undefined, null);
@@ -2216,6 +2249,7 @@ exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematic
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
 netFilter.addEventListener('input', () => renderNetInventory(
-  currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents, currentNetPins));
+  currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents, currentNetPins,
+  currentLogicalPinCoverage, currentExplicitNoConnectCoverage));
 renderTaskState({ busy: false, active: null, error: null });
 readCurrentDocument();

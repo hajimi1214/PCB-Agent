@@ -477,6 +477,12 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_PinName: () => 'UNMAPPED',
     getState_NoConnected: () => false,
   };
+  const schematicNullNetPin = {
+    getState_PrimitiveId: () => 'schematic-pin-4',
+    getState_PinNumber: () => '7',
+    getState_PinName: () => 'NC_ONLY',
+    getState_NoConnected: () => true,
+  };
   const schematicComponent = {
     getState_PrimitiveId: () => 'schematic-component-1',
     getState_Designator: () => 'U1',
@@ -489,7 +495,7 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_Layer: () => 1,
     getState_ComponentType: () => 'IC',
     getState_PrimitiveLock: () => false,
-    async getAllPins() { return [schematicPin, schematicOtherNetPin, schematicUnknownNetPin]; },
+    async getAllPins() { return [schematicPin, schematicOtherNetPin, schematicUnknownNetPin, schematicNullNetPin]; },
   };
   const schematicNetlist = new Blob([JSON.stringify({
     projectId: 'panel-project',
@@ -499,6 +505,7 @@ test('panel exposes read-only capture and disables native writes without host at
         pinInfoMap: {
           '3': { number: '3', net: 'SDA' },
           '5': { number: '5', net: 'SCL' },
+          '7': { number: '7', net: null },
         },
       },
     },
@@ -582,7 +589,7 @@ test('panel exposes read-only capture and disables native writes without host at
   globalThis.document = panelDocument(nodes);
   globalThis.eda = api;
   try {
-    await import('./panel.js?readonly-panel');
+    const panelModule = await import('./panel.js?readonly-panel');
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     assert.equal(nodes.get('pcb-preview').children.length, 1);
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
@@ -872,7 +879,12 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(pinNetCsv, /,3,SDA,SDA,false\r\n/);
     assert.match(pinNetCsv, /,5,SCL,SCL,false\r\n/);
     assert.match(pinNetCsv, /,4,UNMAPPED,UNKNOWN:netlist_pin_number_missing,false\r\n/);
+    assert.match(pinNetCsv, /,7,NC_ONLY,,true\r\n/);
     assert.match(nodes.get('schematic-pin-net-export-message').textContent, /Pin—Pad 映射未知/);
+    const pinCoverage = nodes.get('schematic-pin-net-coverage').textContent;
+    assert.match(pinCoverage, /明细行 4；API Pin 数 4/);
+    assert.match(pinCoverage, /Net 非空 2、空\/无连接 1、未知 1/);
+    assert.match(pinCoverage, /显式 NC 1（API 数 1），NC 未知 0/);
     const schematicNetRows = nodes.get('net-inventory').children;
     const sdaNetRow = schematicNetRows.find(row => row.className === 'component-row' && row.children[0]?.textContent === 'SDA');
     const sclNetRow = schematicNetRows.find(row => row.className === 'component-row' && row.children[0]?.textContent === 'SCL');
@@ -890,6 +902,18 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.doesNotMatch(deepText(vccNetRow), /schematic-pin-/);
     assert.ok(schematicNetRows.every(row => !deepText(row).includes('schematic-pin-3')),
       'A Pin with an unknown Net is not grouped under any Net row.');
+    const observed = value => ({ status: 'observed', value });
+    panelModule.renderNetInventory(observed({ count: 1 }), [
+      { name: observed('N1'), wireCount: observed(1) },
+    ], observed({ documentType: 1 }), [], [], [
+      { net: observed('N1'), noConnect: observed(false), designator: observed('U1'), number: observed('1'), name: observed('A'), primitiveId: observed('p1') },
+      { net: observed(null), noConnect: observed(true), designator: observed('U1'), number: observed('2'), name: observed('B'), primitiveId: observed('p2') },
+      { net: { status: 'unknown', reason: 'net_unavailable' }, noConnect: { status: 'unknown', reason: 'nc_unavailable' } },
+    ], observed({ count: 99 }), observed({ count: 7 }));
+    const mismatchCoverage = nodes.get('schematic-pin-net-coverage').textContent;
+    assert.match(mismatchCoverage, /明细行 3；API Pin 数 99/);
+    assert.match(mismatchCoverage, /Net 非空 1、空\/无连接 1、未知 1/);
+    assert.match(mismatchCoverage, /显式 NC 1（API 数 7），NC 未知 1/);
     assert.equal(nodes.get('ratline-total').textContent, '未知');
     assert.equal(nodes.get('ratline-rows').children.length, 1);
     assert.match(nodes.get('ratline-rows').children[0].textContent, /尚无飞线数据/);
