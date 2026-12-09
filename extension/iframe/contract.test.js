@@ -424,7 +424,11 @@ test('task submission refreshes identity, preserves a stable task ID, and suppor
 
 test('geometry task reuses fresh PCB target binding, durable task tracking, and result refresh', async () => {
   const displayed = captureSnapshot('pcb');
-  const store = { async load() { return null; }, async save(task) { this.saved = structuredClone(task); } };
+  const store = {
+    saved: null,
+    async load() { return structuredClone(this.saved); },
+    async save(task) { this.saved = structuredClone(task); },
+  };
   const input = {
     operation: 'relation', context: { board_id: 'board-1', frame_id: 'board', unit: 'mm' },
     precision: { quantum: '0.001', tolerance: '0', uncertainty: '0' },
@@ -455,7 +459,11 @@ test('geometry task reuses fresh PCB target binding, durable task tracking, and 
   assert.equal(submitted.taskId, active.taskId);
   assert.equal(submitted.target.target_sha256, active.target.target_sha256);
   assert.equal(store.saved.taskType, 'geometry.evaluate');
-  const completed = await controller.refresh();
+  const restored = new ModelValidationTasks({ capture: async () => displayed, getKernel: () => kernel, store });
+  await restored.initialize();
+  assert.equal(restored.active.taskType, 'geometry.evaluate');
+  assert.equal(restored.active.status, 'outcome_unknown');
+  const completed = await restored.refresh();
   assert.equal(completed.result.relation, 'contains');
   assert.equal(completed.result.scope, 'geometry_only_not_drc');
 });
