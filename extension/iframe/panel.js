@@ -35,6 +35,7 @@ const exportDrcCsvButton = byId('export-drc-csv');
 const exportPadNetCsvButton = byId('export-pad-net-csv');
 const exportComponentInventoryCsvButton = byId('export-component-inventory-csv');
 const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
+const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
 const compareNetNamesButton = byId('compare-net-names');
 const submitGeometryButton = byId('submit-geometry');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
@@ -1478,6 +1479,7 @@ function renderSnapshot(snapshot) {
   exportSchematicPinNetCsvButton.disabled = snapshot?.status !== 'observed' ||
     snapshot.project?.status !== 'observed' || snapshot.currentDocument?.status !== 'observed' ||
     snapshot.currentDocument.value?.documentType !== 1 || !Array.isArray(snapshot.details?.pins);
+  exportLayerInventoryCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.layers);
   resetNetNameComparison(isCapturedPcbTarget(snapshot)
     ? '当前 PCB 尚未与关联原理图比较 Net 名称。'
     : '当前焦点不是可确认的 PCB；Net 名称比较不适用。');
@@ -1653,6 +1655,7 @@ function clearCapturedSnapshot(message) {
   exportPadNetCsvButton.disabled = true;
   exportComponentInventoryCsvButton.disabled = true;
   exportSchematicPinNetCsvButton.disabled = true;
+  exportLayerInventoryCsvButton.disabled = true;
   resetNetNameComparison('当前工程数据不可用；请重新读取后再比较。');
   resetRatlineResult('当前工程数据不可用；请重新读取后再获取飞线。');
   resetDrcResult('当前工程数据不可用；请重新读取后再运行 DRC。', '未知');
@@ -2267,6 +2270,39 @@ function exportCapturedPadNetCsv() {
   byId('pad-net-export-message').textContent = `已导出本次捕获的 ${pads.length} 条 Pad 记录；文件保留覆盖状态和未知字段，不受搜索筛选影响，也不表示 Pin→Pad 映射或电气连通。`;
 }
 
+function exportCapturedLayerInventoryCsv() {
+  const snapshot = lastSnapshot;
+  if (!isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.layers)) return;
+  const layers = snapshot.details.layers;
+  const coverage = snapshot.statistics?.copperLayers;
+  const columns = [
+    'schema_id', 'row_type', 'project_uuid', 'board_identity', 'schematic_uuid', 'pcb_uuid', 'captured_at',
+    'layer_count_coverage_status', 'layer_count_coverage_reason', 'layer_rows_captured', 'copper_layer_count',
+    'layer_id', 'layer_name', 'layer_type', 'layer_status_raw',
+  ];
+  const metadata = [
+    'pcb-agent-layer-inventory-capture/1', null, snapshot.project.value.uuid,
+    csvFact(snapshot.board.value.identity), csvFact(snapshot.board.value.schematicUuid),
+    csvFact(snapshot.board.value.pcbUuid), lastSnapshotCapturedAt || 'UNKNOWN:capture_time_unavailable',
+    coverage?.status || 'unknown', coverage?.reason || '', layers.length, csvCount(coverage),
+  ];
+  const rows = layers.length ? layers.map(layer => [
+    ...metadata.slice(0, 1), 'layer', ...metadata.slice(2),
+    csvFact(layer?.id), csvFact(layer?.name), csvFact(layer?.type), csvFact(layer?.layerStatus),
+  ]) : [[...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(4).fill('')]];
+  const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-layer-inventory.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('layer-inventory-export-message').textContent =
+    `已导出本次捕获的 ${layers.length} 条图层记录；保留原始 ID、名称、类型、状态及 unknown 字段，不触发新的 EDA 读取。`;
+}
+
 async function connectKernel() {
   const api = globalThis.eda;
   const tokenInput = byId('pairing-token');
@@ -2343,6 +2379,7 @@ clearRatlineFilterButton.addEventListener('click', () => {
 exportPadNetCsvButton.addEventListener('click', exportCapturedPadNetCsv);
 exportComponentInventoryCsvButton.addEventListener('click', exportCapturedComponentInventoryCsv);
 exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematicPinNetCsv);
+exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
 netFilter.addEventListener('input', () => renderNetInventory(

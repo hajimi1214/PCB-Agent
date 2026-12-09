@@ -420,6 +420,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedPadNetCsv;
   let exportedComponentInventoryCsv;
   let exportedSchematicPinNetCsv;
+  let exportedLayerInventoryCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
@@ -428,6 +429,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'ratlines-csv') exportedRatlineCsv = blob.arrayBuffer();
     else if (exportKind === 'pad-net') exportedPadNetCsv = blob.arrayBuffer();
     else if (exportKind === 'schematic-pin-net-csv') exportedSchematicPinNetCsv = blob.arrayBuffer();
+    else if (exportKind === 'layer-inventory-csv') exportedLayerInventoryCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
   };
@@ -435,6 +437,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let writeCount = 0;
   let drcCalls = 0;
   let ratlineReads = 0;
+  let layerReads = 0;
   let schematicNetReads = 0;
   let focusedDocumentType = 3;
   const nativePad = {
@@ -546,11 +549,15 @@ test('panel exposes read-only capture and disables native writes without host at
     },
     pcb_PrimitivePad: { async getAll() { return [nativePad, unknownPad, formulaPad]; } },
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
-    pcb_Layer: { async getAllLayers() { return [
-      { id: 1, name: 'Top', type: 'SIGNAL', layerStatus: 1 },
-      { id: 3, name: 'Inner', type: 'PLANE', layerStatus: 1 },
-      { name: 'Unused', type: 'SIGNAL', layerStatus: 0 },
-    ]; } },
+    pcb_Layer: { async getAllLayers() {
+      layerReads += 1;
+      return [
+        { id: 1, name: 'Top', type: 'SIGNAL', layerStatus: 1 },
+        { id: 3, name: 'Inner', type: 'PLANE', layerStatus: 1 },
+        { name: 'Unused', type: 'SIGNAL', layerStatus: 0 },
+        { id: '=1+1', name: 'Formula', type: 'CUSTOM', layerStatus: 2 },
+      ];
+    } },
     pcb_PrimitiveLine: { async getAll() { return [{}]; } },
     pcb_PrimitiveArc: { async getAll() { return [{}]; } },
     pcb_PrimitiveVia: { async getAll() { return [{}]; } },
@@ -710,6 +717,26 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /ID 1 · Top · SIGNAL/);
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Unused · SIGNAL · 未使用/);
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /ID 未知（property_missing:id） · Unused/);
+    const layerExport = nodes.get('export-layer-inventory-csv');
+    assert.equal(layerExport.disabled, false);
+    exportKind = 'layer-inventory-csv';
+    await layerExport.click();
+    const layerCsv = new TextDecoder().decode(await exportedLayerInventoryCsv).replace(/^\uFEFF/, '');
+    const layerLines = layerCsv.trimEnd().split('\r\n');
+    assert.deepEqual(layerLines[0].split(',').slice(-4), [
+      'layer_id', 'layer_name', 'layer_type', 'layer_status_raw',
+    ]);
+    assert.equal(layerLines.length, 5, 'CSV contains a header and every captured layer.');
+    const layerHeader = layerLines[0].split(',');
+    const layerIdIndex = layerHeader.indexOf('layer_id');
+    const layerNameIndex = layerHeader.indexOf('layer_name');
+    const csvLayerRows = layerLines.slice(1).map(line => line.split(','));
+    assert.ok(csvLayerRows.some(row => row[layerIdIndex] === '1' && row[layerNameIndex] === 'Top'));
+    assert.ok(csvLayerRows.some(row => row[layerIdIndex] === 'UNKNOWN:property_missing:id' && row[layerNameIndex] === 'Unused'));
+    assert.ok(csvLayerRows.some(row => row[layerIdIndex] === "'=1+1" && row[layerNameIndex] === 'Formula'),
+      'Formula-like captured layer values are escaped in CSV.');
+    assert.match(layerLines[1], /pcb-agent-layer-inventory-capture\/1,layer,panel-project,panel-project\/panel-schematic\/panel-pcb,panel-schematic,panel-pcb,/);
+    assert.equal(layerReads, 1, 'Layer CSV export reuses the snapshot without rereading EDA.');
     assert.equal(nodes.get('run-pcb-drc').disabled, false);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, false);
     assert.equal(nodes.get('export-drc').disabled, true);

@@ -58,6 +58,8 @@
           <strong>当前 PCB 图层</strong>
           <p id="pcb-layer-note" class="message">尚未读取 PCB 图层。</p>
           <ul id="pcb-layers" class="object-list" aria-live="polite"></ul>
+          <button id="export-layer-inventory-csv" type="button" class="secondary" disabled>导出已捕获图层 CSV</button>
+          <p id="layer-inventory-export-message" class="message" role="status" aria-live="polite">导出使用本次已捕获图层数据；缺失字段保留为未知。</p>
         </div>
         <div class="layer-inventory">
           <strong>当前 PCB 物理叠层 <span class="pill neutral">Beta API</span></strong>
