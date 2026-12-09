@@ -208,6 +208,11 @@
           <summary>查看本地 PCB-IR V1</summary>
           <pre id="ir-preview-json" class="task-result" aria-live="polite">尚未生成预览。</pre>
         </details>
+        <details id="ir-coverage-details" class="task-details">
+          <summary>查看工程数据覆盖与未知项</summary>
+          <p id="ir-coverage-status" class="message" role="status" aria-live="polite">生成 PCB-IR 后显示捕获覆盖；不代表电气、DRC、制造或功能通过。</p>
+          <div id="ir-coverage-report" class="coverage-report" aria-live="polite"></div>
+        </details>
         <details class="task-details">
           <summary>计算走线胶囊体与多边形区域关系</summary>
           <p class="message">编辑几何 JSON 后提交至本地确定性计算内核。示例坐标以 mm 表示，只是可编辑试算输入，不代表从当前工程提取的图元；提交时 Board ID 会替换为本次捕获目标。结果仅为几何关系，不是 DRC、铜连通或制造验证。</p>

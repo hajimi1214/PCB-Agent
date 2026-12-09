@@ -1213,6 +1213,108 @@ function clearIrPreview(message) {
   byId('ir-preview-json').textContent = '尚未生成预览。';
   byId('ir-preview-details').open = false;
   byId('ir-preview-message').textContent = message;
+  byId('ir-coverage-status').textContent = '生成 PCB-IR 后显示捕获覆盖；不代表电气、DRC、制造或功能通过。';
+  byId('ir-coverage-report').replaceChildren();
+  byId('ir-coverage-details').open = false;
+}
+
+const coverageLabels = {
+  boards: 'Board', schematics: '原理图文档', symbols: '符号库', devices: '器件库', footprints: '封装库',
+  pages: '页面', components: '器件', pins: '逻辑 Pin', nets: 'Net', layers: '图层', stackup: '物理叠层',
+  frames: '坐标框架', primitives: 'PCB 铜/机械图元', bindings: '逻辑 Pin→物理 Pad 绑定',
+  no_connects: '显式 NC', constraints: '约束区域', pads: '物理 Pad',
+};
+
+function coverageLine(name, coverage) {
+  const status = typeof coverage?.status === 'string' ? coverage.status : 'unknown';
+  const count = Number.isSafeInteger(coverage?.observed) || Number.isSafeInteger(coverage?.expected)
+    ? ` · 已观测 ${Number.isSafeInteger(coverage?.observed) ? coverage.observed : '未知'} / 预期 ${Number.isSafeInteger(coverage?.expected) ? coverage.expected : '未知'}`
+    : '';
+  const reason = typeof coverage?.omitted_reason === 'string' && coverage.omitted_reason
+    ? ` · ${coverage.omitted_reason}` : '';
+  return `${coverageLabels[name] || name}：${status}${count}${reason}`;
+}
+
+function addCoverageScope(container, title, coverage) {
+  const section = document.createElement('section');
+  section.className = 'coverage-scope';
+  const heading = document.createElement('h3');
+  heading.textContent = title;
+  const list = document.createElement('ul');
+  for (const [name, value] of Object.entries(coverage || {})) {
+    const item = document.createElement('li');
+    item.textContent = coverageLine(name, value);
+    list.append(item);
+  }
+  if (!list.children.length) {
+    const item = document.createElement('li');
+    item.textContent = '模型未提供覆盖记录；不能据此推断为空。';
+    list.append(item);
+  }
+  section.append(heading, list);
+  container.append(section);
+}
+
+function summarizeFacts(facts) {
+  const counts = new Map();
+  const reasons = new Set();
+  for (const fact of facts) {
+    const status = typeof fact?.status === 'string' ? fact.status : 'unknown';
+    counts.set(status, (counts.get(status) || 0) + 1);
+    for (const reason of fact?.limitation_codes || []) {
+      if (typeof reason === 'string' && reason) reasons.add(reason);
+    }
+  }
+  const summary = [...counts].map(([status, count]) => `${status} ${count}`).join(' · ') || '无已捕获对象';
+  return `${summary}${reasons.size ? ` · 原因：${[...reasons].join(', ')}` : ''}`;
+}
+
+function renderPcbIrCoverage(model) {
+  const project = model.project;
+  const report = byId('ir-coverage-report');
+  report.replaceChildren();
+  const scopes = [Object.values(project.coverage || {}), ...project.boards.map(board => Object.values(board.coverage || {})),
+    ...project.schematics.map(schematic => Object.values(schematic.coverage || {})),
+    ...project.schematics.flatMap(schematic => schematic.pages.map(page => Object.values(page.coverage || {})))];
+  const coverageItems = scopes.flat();
+  const statusCounts = new Map();
+  for (const item of coverageItems) {
+    const state = typeof item?.status === 'string' ? item.status : 'unknown';
+    statusCounts.set(state, (statusCounts.get(state) || 0) + 1);
+  }
+  byId('ir-coverage-status').textContent = `捕获覆盖：${coverageItems.length} 项${[...statusCounts].map(([state, count]) => ` · ${state} ${count}`).join('')}。完整仅指该类数据的捕获覆盖，不代表电气、DRC、制造或功能通过。`;
+
+  addCoverageScope(report, 'Project', project.coverage);
+  for (const [index, board] of project.boards.entries()) {
+    addCoverageScope(report, `Board ${index + 1}`, board.coverage);
+    const componentPoses = board.components.map(component => component.pose);
+    const primitiveGeometries = board.primitives.map(primitive => primitive.geometry);
+    const padShapeFacts = board.components.flatMap(component => component.pads.flatMap(pad =>
+      Object.values(pad.shape || {})));
+    const details = document.createElement('section');
+    details.className = 'coverage-scope';
+    const heading = document.createElement('h3');
+    heading.textContent = '几何依赖与未知原因';
+    const list = document.createElement('ul');
+    for (const [label, summary] of [
+      ['器件姿态', summarizeFacts(componentPoses)],
+      ['图元几何', summarizeFacts(primitiveGeometries)],
+      ['Pad 形状字段', summarizeFacts(padShapeFacts)],
+    ]) {
+      const item = document.createElement('li');
+      item.textContent = `${label}：${summary}`;
+      list.append(item);
+    }
+    details.append(heading, list);
+    report.append(details);
+  }
+  for (const [index, schematic] of project.schematics.entries()) {
+    addCoverageScope(report, `原理图 ${index + 1}`, schematic.coverage);
+    for (const [pageIndex, page] of schematic.pages.entries()) {
+      addCoverageScope(report, `原理图 ${index + 1} · 页面 ${pageIndex + 1}`, page.coverage);
+    }
+  }
+  byId('ir-coverage-details').open = true;
 }
 
 function clearCapturedSnapshot(message) {
@@ -1469,6 +1571,7 @@ async function previewLocalPcbIr() {
     const target = await targetForSnapshot(snapshot);
     const model = await buildCapturePcbIrV1(snapshot, target);
     currentPcbIr = model;
+    renderPcbIrCoverage(model);
     exportIrButton.disabled = false;
     byId('ir-preview-json').textContent = JSON.stringify(model, null, 2);
     byId('ir-preview-details').open = true;

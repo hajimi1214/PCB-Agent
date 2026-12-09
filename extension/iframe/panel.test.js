@@ -244,7 +244,19 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     dmt_Board: { async getAllBoardsInfo() {
       return [{ name: 'Preview Board', parentProjectUuid: 'preview-project', schematic: { uuid: 'preview-schematic', page: [] }, pcb: { uuid: 'preview-pcb' } }];
     } },
-    pcb_PrimitiveComponent: { async getAll() { return []; } },
+    pcb_PrimitiveComponent: { async getAll() { return [{
+      getState_PrimitiveId: () => 'preview-component',
+      getState_Designator: () => 'U1',
+      getState_Name: () => 'Preview component',
+      getState_UniqueId: () => 'preview-component-unique',
+      getState_X: () => 1,
+      getState_Y: () => 2,
+      getState_Rotation: () => 0,
+      getState_Mirror: () => false,
+      getState_Layer: () => 1,
+      getState_PrimitiveLock: () => false,
+      getState_ComponentType: () => 'IC',
+    }]; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return []; } },
     pcb_Layer: { async getAllLayers() { return []; } },
@@ -264,6 +276,12 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.equal(model.project.identity.native_id, 'preview-project');
     assert.equal(model.project.boards[0].identity.native_id, 'preview-project/preview-schematic/preview-pcb');
     assert.equal(model.project.boards[0].coverage.primitives.status, 'partial');
+    const coverageReport = deepText(panelNodes.get('ir-coverage-report'));
+    assert.match(coverageReport, /coordinate_frames_not_read/);
+    assert.match(coverageReport, /physical_stackup_not_read/);
+    assert.match(coverageReport, /logical_pin_to_physical_pad_binding_not_provided_by_current_capture/);
+    assert.match(coverageReport, /component_coordinate_units_frame_and_mirror_convention_not_verified/);
+    assert.match(panelNodes.get('ir-coverage-status').textContent, /捕获覆盖.*不代表/);
     assert.equal(details.open, true);
     assert.match(status.textContent, /没有连接内核或修改 EDA/);
     const exportButton = panelNodes.get('export-ir');
@@ -286,6 +304,7 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.match(status.textContent, /current_document_capture_failed/);
     assert.equal(panelNodes.get('project-id').textContent, '未知');
     assert.equal(exportButton.disabled, true);
+    assert.doesNotMatch(deepText(panelNodes.get('ir-coverage-report')), /coordinate_frames_not_read/);
     assert.equal(panelNodes.get('components').textContent, '未知');
     assert.equal(panelNodes.get('copper-primitives').children.length, 0);
     assert.equal(panelNodes.get('poured-copper-regions').children.length, 0);
