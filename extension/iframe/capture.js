@@ -89,12 +89,12 @@ function componentRow(component) {
   };
 }
 
-async function captureSchematic(api) {
+async function captureSchematic(api, pageUuid, schematicUuid) {
   const unavailable = reason => ({
     components: unknown(reason),
     logicalPins: unknown(reason),
     physicalPads: unknown('not_applicable_without_pcb_document'),
-    nets: unknown('schematic_netlist_not_parsed_by_this_capture'),
+    nets: unknown('schematic_net_inventory_unavailable'),
     copperLayers: unknown('not_applicable_without_pcb_document'),
     trackPrimitives: unknown('not_applicable_without_pcb_document'),
     vias: unknown('not_applicable_without_pcb_document'),
@@ -146,12 +146,42 @@ async function captureSchematic(api) {
           number: read(nativePin, 'getState_PinNumber'),
           name: read(nativePin, 'getState_PinName'),
           noConnect: read(nativePin, 'getState_NoConnected'),
+          net: unknown('schematic_pin_net_not_exposed_by_current_api'),
         };
         if (row.primitiveId.status !== 'observed' || row.number.status !== 'observed') pinInventoryComplete = false;
         if (row.noConnect.status === 'observed') {
           if (row.noConnect.value === true) explicitNoConnects += 1;
         } else noConnectInventoryComplete = false;
         pins.push(row);
+      }
+    }
+
+    let nets = unknown(!hasApi(api, 'sch_Net', 'getCurrentProjectAllNets')
+      ? 'api_missing:sch_Net.getCurrentProjectAllNets' : 'net_schematic_identity_unavailable');
+    const schematicNets = [];
+    if (hasApi(api, 'sch_Net', 'getCurrentProjectAllNets') && typeof schematicUuid === 'string') {
+      try {
+        const projects = await api.sch_Net.getCurrentProjectAllNets();
+        if (!Array.isArray(projects) || projects.some(project => typeof project?.schematicUuid !== 'string' ||
+          !Array.isArray(project?.nets) ||
+          project.nets.some(net => typeof net?.net !== 'string' || !Array.isArray(net.wires) ||
+            net.wires.some(wire => typeof wire?.pageUuid !== 'string')))) {
+          throw new Error('invalid_schematic_net_inventory');
+        }
+        for (const project of projects) {
+          if (project.schematicUuid !== schematicUuid) continue;
+          for (const net of project.nets) {
+            const wireCount = net.wires.filter(wire => wire.pageUuid === pageUuid).length;
+            if (wireCount > 0) schematicNets.push({
+              name: observed(net.net),
+              wireCount: observed(wireCount),
+            });
+          }
+        }
+        nets = observed({ count: schematicNets.length, scope: 'current_schematic_page' });
+      } catch {
+        schematicNets.length = 0;
+        nets = unknown('schematic_net_inventory_read_failed');
       }
     }
 
@@ -164,7 +194,7 @@ async function captureSchematic(api) {
         ? observed({ count: explicitNoConnects, scope: 'current_schematic_page' })
         : unknown('one_or_more_pin_no_connect_values_unknown'),
       physicalPads: unknown('not_applicable_without_pcb_document'),
-      nets: unknown('schematic_netlist_not_parsed_by_this_capture'),
+      nets,
       copperLayers: unknown('not_applicable_without_pcb_document'),
       trackPrimitives: unknown('not_applicable_without_pcb_document'),
       vias: unknown('not_applicable_without_pcb_document'),
@@ -172,7 +202,7 @@ async function captureSchematic(api) {
       copperPours: unknown('not_applicable_without_pcb_document'),
       pouredCopperRegions: unknown('not_applicable_without_pcb_document'),
       constraintRegions: unknown('not_applicable_without_pcb_document'),
-      details: { components, pins, pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+      details: { components, pins, pads: [], nets: schematicNets, layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
     };
   } catch {
     return unavailable('schematic_capture_failed');
@@ -619,7 +649,8 @@ export async function captureCurrentScope(api) {
 
     let facts;
     if (current.documentType === 3) facts = await capturePcb(api);
-    else if (current.documentType === 1) facts = await captureSchematic(api);
+    else if (current.documentType === 1) facts = await captureSchematic(api, current.uuid,
+      association.board?.schematicUuid.value);
     else {
       const none = unknown('current_document_type_not_supported_for_component_capture');
       facts = {

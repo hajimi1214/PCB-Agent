@@ -73,6 +73,18 @@
         <div id="inventory" class="inventory" aria-live="polite">
           <p class="empty">读取后显示当前文档实际可访问的对象；未知字段不补值。</p>
         </div>
+        <div class="net-browser component-row">
+          <h3>Net 清单</h3>
+          <p id="net-browser-note" class="message">显示当前 PCB 或当前原理图页实际返回的网络；不推断普通逻辑 Pin 的 Net 归属。</p>
+          <div class="preview-search">
+            <label for="net-filter">筛选 Net 名称</label>
+            <input id="net-filter" type="search" autocomplete="off" spellcheck="false" placeholder="输入完整或部分网络名">
+          </div>
+          <p id="net-browser-count" class="message">尚未读取网络。</p>
+          <div id="net-inventory" class="inventory" aria-live="polite">
+            <p class="empty">读取当前文档后显示 API 返回的 Net 清单。</p>
+          </div>
+        </div>
         <div class="copper-primitive-browser">
           <h3>PCB 铜图元明细</h3>
           <p class="message">显示只读 API 原值；板框/覆铜 source 数组不解析、不推断闭合或几何。坐标单位/坐标框架仍可能未知；这些明细不代表 DRC、连通或覆铜完成。</p>

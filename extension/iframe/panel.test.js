@@ -140,6 +140,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('poured-copper-regions').children.length, 0);
     assert.equal(nodes.get('constraint-region-count').textContent, '未知');
     assert.equal(nodes.get('constraint-regions').children.length, 0);
+    assert.equal(nodes.get('nets').textContent, '未知');
+    assert.equal(nodes.get('net-inventory').children.length, 0);
     assert.equal(nodes.get('submit-ir').disabled, true);
     api.dmt_Project.getCurrentProjectInfo = readProject;
     await nodes.get('refresh').click();
@@ -456,6 +458,50 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
+  }
+});
+
+test('Net browser filters raw names and shows page wires without implying pin mapping', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const observed = value => ({ status: 'observed', value, reason: null });
+    importedPanel.renderInventory({
+      currentDocument: observed({ documentType: 1 }),
+      statistics: { nets: observed({ count: 2, scope: 'current_schematic_page' }) },
+      details: {
+        components: [], pins: [], pads: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [],
+        nets: [
+          { name: observed('SCL'), wireCount: observed(2) },
+          { name: observed('SDA <html>'), wireCount: observed(0) },
+        ],
+      },
+    });
+    const list = panelNodes.get('net-inventory');
+    assert.equal(list.children.length, 2);
+    assert.match(panelNodes.get('net-browser-note').textContent, /当前原理图页/);
+    assert.match(panelNodes.get('net-browser-note').textContent, /不表示普通逻辑 Pin→Net 映射/);
+    assert.match(list.children[0].children[1].textContent, /当前页 Wire 数：2/);
+    assert.equal(list.children[1].children[0].textContent, 'SDA <html>');
+
+    const filter = panelNodes.get('net-filter');
+    filter.value = 'scl';
+    filter.listeners.get('input')();
+    assert.equal(list.children.length, 1);
+    assert.equal(list.children[0].children[0].textContent, 'SCL');
+    assert.match(panelNodes.get('net-browser-count').textContent, /显示 1 \/ 2 个网络/);
+
+    filter.value = '';
+    importedPanel.renderInventory({
+      currentDocument: observed({ documentType: 3 }),
+      statistics: { nets: observed({ count: 1, scope: 'current_pcb_document' }) },
+      details: { components: [], pins: [], pads: [], nets: [{ name: observed('GND'), length: observed(127) }],
+        copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+    });
+    assert.match(list.children[0].children[1].textContent, /PCB API Length：127/);
+  } finally {
+    globalThis.document = previousDocument;
   }
 });
 

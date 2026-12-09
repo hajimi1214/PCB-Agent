@@ -8,6 +8,7 @@ const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
 const inventory = byId('inventory');
 const copperPrimitiveFilter = byId('copper-primitive-filter');
+const netFilter = byId('net-filter');
 const pcbPreview = createPcbPreview({
   svg: byId('pcb-preview'),
   status: byId('pcb-preview-status'),
@@ -16,6 +17,9 @@ const pcbPreview = createPcbPreview({
 let lastSnapshot = null;
 let currentCopperPrimitives;
 let currentCopperPrimitiveDocument = null;
+let currentNets;
+let currentNetStatistic;
+let currentNetDocument = null;
 let kernel = null;
 let modelTasks = null;
 
@@ -175,6 +179,7 @@ export function renderInventory(snapshot) {
     groupPadsByComponent(components, snapshot.details?.pads || []);
   const copperPrimitives = snapshot.details?.copperPrimitives;
   const copperPrimitiveRows = Array.isArray(copperPrimitives) ? copperPrimitives : [];
+  renderNetInventory(snapshot.statistics?.nets, snapshot.details?.nets, snapshot.currentDocument);
   renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
   renderPouredCopperInventory(snapshot.statistics?.pouredCopperRegions,
     snapshot.details?.pouredCopperRegions, snapshot.currentDocument);
@@ -182,11 +187,11 @@ export function renderInventory(snapshot) {
     snapshot.details?.constraintRegions, snapshot.currentDocument);
 
   const anyRows = components.length || pinsByComponent.size || unassociatedPins.length || padsByComponent.size ||
-    unassociatedPads.length || snapshot.details?.nets?.length || copperPrimitiveRows.length;
+    unassociatedPads.length || copperPrimitiveRows.length;
   if (!anyRows) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = '主对象列表为空；PCB 图层、铜图元、覆铜与区域对象请见各自明细。';
+    empty.textContent = '主对象列表为空；Net、PCB 图层、铜图元、覆铜与区域对象请见各自明细。';
     inventory.append(empty);
     return;
   }
@@ -249,11 +254,82 @@ export function renderInventory(snapshot) {
     unassociated.textContent = `未关联或归属未知物理 Pad：${unassociatedPads.map(({ pad, reason }) => `${formatPad(pad)}（${reason}）`).join('；')}`;
     inventory.append(unassociated);
   }
-  if (snapshot.details?.nets?.length) {
-    const nets = document.createElement('p');
-    nets.className = 'object-list';
-    nets.textContent = `Net：${snapshot.details.nets.map(net => textFact(net.name, value => value)).join('、')}`;
-    inventory.append(nets);
+}
+
+export function renderNetInventory(statistic, rows, currentDocument) {
+  currentNets = rows;
+  currentNetStatistic = statistic;
+  currentNetDocument = currentDocument;
+  const list = byId('net-inventory');
+  const note = byId('net-browser-note');
+  const count = byId('net-browser-count');
+  list.replaceChildren();
+
+  const documentType = currentDocument?.status === 'observed' ? currentDocument.value?.documentType : null;
+  if (![1, 3].includes(documentType)) {
+    count.textContent = '未知';
+    note.textContent = currentDocument?.status === 'observed'
+      ? '当前文档不支持 Net 清单读取。'
+      : '当前焦点文档未知；没有可确认的 Net 清单。';
+    netFilter.value = '';
+    return;
+  }
+
+  note.textContent = documentType === 1
+    ? '范围为当前原理图页；Wire 计数来自页 UUID 匹配的网络信息。网络清单不表示普通逻辑 Pin→Net 映射。'
+    : '范围为当前 PCB；Length 保留 API 返回字段。网络清单不表示普通逻辑 Pin→Net 映射或完整电气连通验证。';
+
+  if (!Array.isArray(rows)) {
+    count.textContent = statistic?.status === 'observed'
+      ? `API 统计 ${statistic.value.count} 个网络，但没有可展示的网络明细。`
+      : `网络清单未知 · ${statistic?.reason || '未观测'}`;
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '当前捕获没有返回 Net 明细。';
+    list.append(empty);
+    return;
+  }
+
+  const query = typeof netFilter.value === 'string' ? netFilter.value.trim().toLowerCase() : '';
+  const visible = rows.filter(row => {
+    const name = row?.name?.status === 'observed' && typeof row.name.value === 'string'
+      ? row.name.value.toLowerCase() : '';
+    return !query || name.includes(query);
+  });
+  count.textContent = statistic?.status === 'observed'
+    ? `显示 ${visible.length} / ${rows.length} 个网络 · 捕获统计 ${statistic.value.count}`
+    : `显示 ${visible.length} / ${rows.length} 个网络 · 捕获统计未知`;
+
+  if (visible.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = rows.length ? '没有匹配的网络名称。' : 'API 返回的网络明细为空。';
+    list.append(empty);
+    return;
+  }
+
+  for (const row of visible.slice(0, 200)) {
+    const article = document.createElement('article');
+    article.className = 'component-row';
+    const heading = document.createElement('h3');
+    heading.textContent = textFact(row?.name, value => String(value));
+    if (row?.name?.status !== 'observed') heading.title = row?.name?.reason || '网络名称未知';
+    article.append(heading);
+
+    const detail = document.createElement('p');
+    detail.className = 'object-list';
+    detail.textContent = documentType === 1
+      ? `当前页 Wire 数：${textFact(row?.wireCount, value => String(value))}`
+      : `PCB API Length：${textFact(row?.length, value => String(value))}`;
+    article.append(detail);
+    list.append(article);
+  }
+
+  if (visible.length > 200) {
+    const cap = document.createElement('p');
+    cap.className = 'message';
+    cap.textContent = `仅显示前 200 个匹配网络，共 ${visible.length} 个。`;
+    list.append(cap);
   }
 }
 
@@ -676,6 +752,7 @@ function clearCapturedSnapshot(message) {
   byId('inventory-scope').textContent = '未知范围';
   byId('inventory-scope').className = 'pill neutral';
   renderCopperLayerInventory(missing, []);
+  renderNetInventory(missing, undefined, null);
   renderCopperPrimitiveInventory(undefined, null);
   renderPouredCopperInventory(missing, undefined, null);
   renderConstraintRegions(missing, undefined, null);
@@ -945,5 +1022,7 @@ byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTa
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
+netFilter.addEventListener('input', () => renderNetInventory(
+  currentNetStatistic, currentNets, currentNetDocument));
 renderTaskState({ busy: false, active: null, error: null });
 readCurrentDocument();

@@ -83,6 +83,71 @@ function pcbApi(globalRotation) {
   };
 }
 
+function schematicApi(netsApi = null) {
+  const api = {
+    dmt_Project: { getCurrentProjectInfo: async () => ({ uuid: 'project', name: 'test', friendlyName: 'Test' }) },
+    dmt_SelectControl: { getCurrentDocumentInfo: async () => ({ uuid: 'page-1', documentType: 1, parentProjectUuid: 'project' }) },
+    dmt_Board: { getAllBoardsInfo: async () => [{ name: 'Board', parentProjectUuid: 'project', pcb: { uuid: 'pcb' }, schematic: { uuid: 'sch', page: [{ uuid: 'page-1' }] } }] },
+    sch_PrimitiveComponent: { getAll: async (kind, allPages) => {
+      assert.equal(kind, 'part');
+      assert.equal(allPages, false);
+      return [{
+        getState_PrimitiveId: () => 'schematic-component-1',
+        getState_Designator: () => 'U1',
+        getAllPins: async () => [{
+          getState_PrimitiveId: () => 'pin-1',
+          getState_PinNumber: () => '1',
+          getState_PinName: () => 'VCC',
+          getState_NoConnected: () => false,
+        }],
+      }];
+    } },
+  };
+  if (netsApi) api.sch_Net = netsApi;
+  return api;
+}
+
+test('capture schematic net rows only from wires on the current page without assigning nets to pins', async () => {
+  const api = schematicApi({ getCurrentProjectAllNets: async () => [{
+    schematicUuid: 'sch',
+    nets: [
+      { net: 'VCC', wires: [{ pageUuid: 'page-1' }, { pageUuid: 'page-2' }] },
+      { net: 'GND', wires: [{ pageUuid: 'page-1' }, { pageUuid: 'page-1' }] },
+      { net: 'OTHER', wires: [{ pageUuid: 'page-2' }] },
+    ],
+  }, {
+    schematicUuid: 'another-sch',
+    nets: [{ net: 'SAME_PAGE_UUID_OTHER_SCHEMATIC', wires: [{ pageUuid: 'page-1' }] }],
+  }] });
+  const snapshot = await captureCurrentScope(api);
+
+  assert.deepEqual(snapshot.statistics.nets, {
+    status: 'observed', value: { count: 2, scope: 'current_schematic_page' }, reason: null,
+  });
+  assert.deepEqual(snapshot.details.nets.map(net => [net.name.value, net.wireCount.value]), [
+    ['VCC', 1], ['GND', 2],
+  ]);
+  assert.deepEqual(snapshot.details.pins[0].net, {
+    status: 'unknown', value: null, reason: 'schematic_pin_net_not_exposed_by_current_api',
+  });
+});
+
+test('schematic net inventory stays unknown when the API is unavailable or malformed', async () => {
+  const missing = await captureCurrentScope(schematicApi());
+  assert.deepEqual(missing.statistics.nets, {
+    status: 'unknown', value: null, reason: 'api_missing:sch_Net.getCurrentProjectAllNets',
+  });
+  assert.deepEqual(missing.details.nets, []);
+
+  const malformed = await captureCurrentScope(schematicApi({
+    getCurrentProjectAllNets: async () => [{ nets: [{ net: 'VCC', wires: [{ pageUuid: null }] }] }],
+  }));
+  assert.deepEqual(malformed.statistics.nets, {
+    status: 'unknown', value: null, reason: 'schematic_net_inventory_read_failed',
+  });
+  assert.deepEqual(malformed.details.nets, []);
+});
+
 test('reconcile native pad angle rounding without accepting a changed angle', async () => {
   const snapshot = await captureCurrentScope(pcbApi(-90));
   assert.equal(snapshot.statistics.physicalPads.status, 'observed');
