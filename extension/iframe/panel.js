@@ -18,6 +18,9 @@ const inventoryFilter = createInventoryFilter({
 const exportIrButton = byId('export-ir');
 const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
+const kernelOrigin = globalThis.location?.origin;
+byId('kernel-origin').textContent = typeof kernelOrigin === 'string' && kernelOrigin.length > 0
+  ? kernelOrigin : '未知';
 const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
 const drcFilter = byId('drc-filter');

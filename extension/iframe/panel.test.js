@@ -71,6 +71,7 @@ test('authentication failure state callback immediately disables the real task c
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
+  const previousLocation = globalThis.location;
   const token = 'synthetic-panel-pairing-token-0123456789';
   let receive;
   let challenge;
@@ -151,11 +152,13 @@ test('authentication failure state callback immediately disables the real task c
 
   globalThis.document = panelDocument(nodes);
   globalThis.eda = api;
+  globalThis.location = { origin: 'https://extension.example' };
   try {
     const panel = await import('./panel.js');
     importedPanel = panel;
     panelNodes = nodes;
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    assert.equal(nodes.get('kernel-origin').textContent, 'https://extension.example');
     assert.equal(nodes.get('submit-ir').disabled, true);
     nodes.get('pairing-token').value = 'short';
     await nodes.get('connect-kernel').click();
@@ -224,6 +227,8 @@ test('authentication failure state callback immediately disables the real task c
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
+    if (previousLocation === undefined) delete globalThis.location;
+    else globalThis.location = previousLocation;
   }
 });
 
