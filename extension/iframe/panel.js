@@ -3,12 +3,14 @@ import { KernelConnection, targetForSnapshot } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
 import { createPcbPreview } from './preview.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
+import { runPcbDrc } from './drc.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
 const inventory = byId('inventory');
 const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
+const runPcbDrcButton = byId('run-pcb-drc');
 const pcbPreview = createPcbPreview({
   svg: byId('pcb-preview'),
   status: byId('pcb-preview-status'),
@@ -20,6 +22,7 @@ let currentCopperPrimitiveDocument = null;
 let currentNets;
 let currentNetStatistic;
 let currentNetDocument = null;
+let drcRunning = false;
 let kernel = null;
 let modelTasks = null;
 
@@ -677,9 +680,189 @@ function renderPouredCopperInventory(statistic, rows, currentDocument) {
   }
 }
 
+function isCapturedPcbTarget(snapshot) {
+  const project = snapshot?.project;
+  const currentDocument = snapshot?.currentDocument;
+  const board = snapshot?.board;
+  return project?.status === 'observed' && typeof project.value?.uuid === 'string' &&
+    currentDocument?.status === 'observed' && currentDocument.value?.documentType === 3 &&
+    typeof currentDocument.value?.uuid === 'string' && board?.status === 'observed' &&
+    board.value?.parentProjectUuid?.value === project.value.uuid &&
+    board.value?.pcbUuid?.value === currentDocument.value.uuid;
+}
+
+function updateDrcButton() {
+  runPcbDrcButton.disabled = drcRunning ||
+    refreshButton.getAttribute('aria-busy') === 'true' || !isCapturedPcbTarget(lastSnapshot);
+}
+
+function resetDrcResult(message, label = '尚未检查') {
+  byId('drc-status').textContent = message;
+  byId('drc-result-state').textContent = label;
+  byId('drc-result-state').className = 'pill neutral';
+  byId('drc-total-count').textContent = '未知';
+  byId('drc-failed-items').textContent = '未知';
+  byId('drc-checked-at').textContent = '未知';
+  byId('drc-groups').replaceChildren();
+  byId('drc-violations').replaceChildren();
+  const empty = document.createElement('p');
+  empty.className = 'empty';
+  empty.textContent = '尚无 DRC 明细。';
+  byId('drc-violations').append(empty);
+  updateDrcButton();
+}
+
+function drcStateLabel(state) {
+  return ({
+    notChecked: '尚未检查',
+    checking: '正在检查',
+    passed: '通过',
+    failed: '存在违规',
+    incomplete: '检查不完整',
+  })[state] || '状态未知';
+}
+
+function renderDrcResult(result) {
+  const label = drcStateLabel(result.state);
+  byId('drc-status').textContent = result.state === 'passed'
+    ? 'EDA 原生 DRC 返回通过；这不代表其他工程质量门槛通过。'
+    : result.state === 'failed'
+      ? 'EDA 原生 DRC 检出违规，请查看下方明细。'
+      : result.state === 'incomplete'
+        ? 'EDA 原生 DRC 检查不完整；失败规则可能导致部分结果缺失。'
+        : `EDA DRC 返回状态：${label}。`;
+  byId('drc-result-state').textContent = label;
+  byId('drc-result-state').className = `pill ${result.state === 'passed' ? 'good' : ['failed', 'incomplete'].includes(result.state) ? 'bad' : 'neutral'}`;
+  byId('drc-total-count').textContent = String(result.totalCount);
+  byId('drc-failed-items').textContent = String(result.failedItems);
+  byId('drc-checked-at').textContent = Number.isSafeInteger(result.checkedAt) && result.checkedAt >= 0
+    ? new Date(result.checkedAt).toLocaleString('zh-CN') : 'API 未提供';
+
+  const groups = byId('drc-groups');
+  groups.replaceChildren();
+  if (Array.isArray(result.groups) && result.groups.length) {
+    for (const group of result.groups) {
+      const item = document.createElement('li');
+      item.textContent = `${group.name}：${group.count}`;
+      groups.append(item);
+    }
+    if (result.groupsTruncated) {
+      const item = document.createElement('li');
+      item.textContent = `分组过多，仅显示前 ${result.groups.length} 组（API 返回 ${result.reportedGroupCount} 组）。`;
+      groups.append(item);
+    }
+  } else {
+    const item = document.createElement('li');
+    item.textContent = 'API 未返回分组统计。';
+    groups.append(item);
+  }
+
+  const violations = byId('drc-violations');
+  violations.replaceChildren();
+  if (!result.violations.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = result.totalCount === 0 ? 'DRC 未返回违规项。' : '当前没有可展示的违规明细。';
+    violations.append(empty);
+  }
+  for (const violation of result.violations.slice(0, 200)) {
+    const article = document.createElement('article');
+    article.className = 'component-row';
+    const heading = document.createElement('h3');
+    heading.textContent = `${violation.ruleName} · ${violation.errorType}`;
+    article.append(heading);
+    const detail = document.createElement('p');
+    detail.className = 'object-list';
+    const position = violation.position;
+    detail.textContent = `图元 ${violation.globalIndex} · 图层 ${violation.layerIds.join(', ') || '未知'} · 位置 (${position.x}, ${position.y}) mil · 对象 ${violation.obj1} (${violation.obj1Type})${violation.obj2 ? ` / ${violation.obj2} (${violation.obj2Type || '类型未知'})` : ''}`;
+    article.append(detail);
+    const explanation = document.createElement('p');
+    explanation.className = 'object-list';
+    explanation.textContent = violation.explanation;
+    article.append(explanation);
+    violations.append(article);
+  }
+  if (result.violationsTruncated || result.totalCount > result.violations.length) {
+    const cap = document.createElement('p');
+    cap.className = 'message';
+    cap.textContent = `仅展示 ${result.violations.length} 项违规明细；DRC 总数为 ${result.totalCount}。`;
+    violations.append(cap);
+  }
+}
+
+async function readDrcTarget(api) {
+  if (typeof api?.dmt_Project?.getCurrentProjectInfo !== 'function' ||
+    typeof api?.dmt_SelectControl?.getCurrentDocumentInfo !== 'function') {
+    throw new Error('当前工程或焦点文档身份 API 不可用。');
+  }
+  const project = await api.dmt_Project.getCurrentProjectInfo();
+  const current = await api.dmt_SelectControl.getCurrentDocumentInfo();
+  if (typeof project?.uuid !== 'string' || typeof current?.uuid !== 'string' ||
+    current.documentType !== 3 || (current.parentProjectUuid && current.parentProjectUuid !== project.uuid)) {
+    throw new Error('当前焦点不是可确认的 PCB。');
+  }
+  return { projectUuid: project.uuid, documentUuid: current.uuid, documentType: current.documentType };
+}
+
+function drcTargetMatchesSnapshot(target, snapshot) {
+  return isCapturedPcbTarget(snapshot) && target.projectUuid === snapshot.project.value.uuid &&
+    target.documentUuid === snapshot.currentDocument.value.uuid && target.documentType === 3;
+}
+
+function sameDrcTarget(left, right) {
+  return left.projectUuid === right.projectUuid && left.documentUuid === right.documentUuid &&
+    left.documentType === right.documentType;
+}
+
+async function runCurrentPcbDrc() {
+  if (drcRunning || refreshButton.getAttribute('aria-busy') === 'true') return;
+  const api = globalThis.eda;
+  const snapshot = lastSnapshot;
+  if (!api || !isCapturedPcbTarget(snapshot)) {
+    resetDrcResult('需要先读取可确认的当前 PCB。', '不适用');
+    return;
+  }
+
+  drcRunning = true;
+  refreshButton.setAttribute('aria-busy', 'true');
+  runPcbDrcButton.setAttribute('aria-busy', 'true');
+  updateDrcButton();
+  resetDrcResult('正在重新计算当前 PCB 的原生 DRC…', '检查中');
+  try {
+    const before = await readDrcTarget(api);
+    if (!drcTargetMatchesSnapshot(before, snapshot)) {
+      resetDrcResult('当前工程或焦点文档已变化；本次 DRC 未启动，请重新读取。', '目标已变化');
+      return;
+    }
+
+    const result = await runPcbDrc(api);
+    const after = await readDrcTarget(api);
+    if (!sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, snapshot)) {
+      resetDrcResult('检查期间工程或焦点文档发生变化；结果已丢弃，请重新读取。', '目标已变化');
+      return;
+    }
+    if (result?.status !== 'observed') {
+      resetDrcResult(`DRC 未能产生可用结果：${result?.reason || '结果未知'}。`, '检查失败');
+      return;
+    }
+    renderDrcResult(result);
+  } catch (error) {
+    resetDrcResult(`DRC 检查失败：${error instanceof Error ? error.message : '结果未知'}。`, '检查失败');
+  } finally {
+    drcRunning = false;
+    refreshButton.removeAttribute('aria-busy');
+    runPcbDrcButton.removeAttribute('aria-busy');
+    updateDrcButton();
+  }
+}
+
 function renderSnapshot(snapshot) {
   clearIrPreview('工程数据已刷新；可重新生成本地预览。');
   lastSnapshot = snapshot;
+  resetDrcResult(isCapturedPcbTarget(snapshot)
+    ? '尚未对当前 PCB 执行 DRC。'
+    : '当前焦点不是可确认的 PCB；DRC 不适用。',
+  isCapturedPcbTarget(snapshot) ? '尚未检查' : '不适用');
   if (snapshot.project?.status === 'observed') {
     byId('project-friendly-name').textContent = snapshot.project.value.friendlyName;
     byId('project-name').textContent = snapshot.project.value.name;
@@ -735,6 +918,7 @@ function clearIrPreview(message) {
 function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   lastSnapshot = null;
+  resetDrcResult('当前工程数据不可用；请重新读取后再运行 DRC。', '未知');
   for (const id of ['project-friendly-name', 'project-name', 'project-id', 'document-id', 'board-name', 'board-id']) {
     byId(id).textContent = '未知';
   }
@@ -917,6 +1101,7 @@ async function runTaskAction(action) {
 async function readCurrentDocument() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   refreshButton.setAttribute('aria-busy', 'true');
+  resetDrcResult('正在重新读取工程；旧 DRC 结果已清除。', '尚未检查');
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   pcbPreview.clear('正在重新读取当前文档…');
   renderCopperPrimitiveInventory(undefined, null);
@@ -939,6 +1124,7 @@ async function readCurrentDocument() {
     showMessage(message, 'bad');
   } finally {
     refreshButton.removeAttribute('aria-busy');
+    updateDrcButton();
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
 }
@@ -973,6 +1159,7 @@ async function previewLocalPcbIr() {
   } finally {
     button.disabled = false;
     refreshButton.removeAttribute('aria-busy');
+    updateDrcButton();
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
 }
@@ -1024,6 +1211,7 @@ byId('preview-ir').addEventListener('click', previewLocalPcbIr);
 byId('submit-ir').addEventListener('click', () => runTaskAction(() => modelTasks.submit(lastSnapshot)));
 byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTasks.refresh()));
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
+runPcbDrcButton.addEventListener('click', runCurrentPcbDrc);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
 netFilter.addEventListener('input', () => renderNetInventory(

@@ -102,7 +102,8 @@ jobs:
           assert second_hash == first_hash, "Identical extension inputs produced a non-reproducible .eext archive"
           expected = {"extension.json", "iframe/index.html", "iframe/panel.css",
                       "iframe/panel.js", "iframe/capture.js", "iframe/ipc.js",
-                      "iframe/preview.js", "iframe/pcb-ir.js", "iframe/tasks.js", "dist/index.js"}
+                      "iframe/preview.js", "iframe/pcb-ir.js", "iframe/tasks.js",
+                      "iframe/drc.js", "dist/index.js"}
           with zipfile.ZipFile(packages[0]) as archive:
               names = set(archive.namelist())
               assert names == expected, "Extension package members differ from the SDK build contract"

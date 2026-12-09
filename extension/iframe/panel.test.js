@@ -325,6 +325,17 @@ test('panel exposes read-only capture and disables native writes without host at
     pcb_PrimitiveVia: { async getAll() { return [{}]; } },
     pcb_PrimitivePolyline: { async getAll(_net, layer) { return layer === 11 ? [{}, {}] : []; } },
     pcb_PrimitivePour: { async getAll() { return [{}, {}, {}]; } },
+    pcb_Drc: { async checkDetailed(options) {
+      assert.deepEqual(options, { includeGroups: true });
+      return {
+        state: 'failed', totalCount: 1, failedItems: 0, checkedAt: 1234,
+        groups: [{ name: '间距', count: 1 }],
+        violations: [{
+          ruleName: '间距', errorType: 'clearance', explanation: '<script>raw</script>', globalIndex: 'v1',
+          layerIds: [1], position: { x: 10, y: 20 }, obj1: 'pad-1', obj1Type: 'pad',
+        }],
+      };
+    } },
     sys_Storage: {
       async getExtensionUserConfig() { return undefined; },
       async setExtensionUserConfig() { throw new Error('write_must_not_run'); },
@@ -351,6 +362,11 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('copper-pours').textContent, '3');
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Top · SIGNAL · 显示/);
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Unused · SIGNAL · 未使用/);
+    assert.equal(nodes.get('run-pcb-drc').disabled, false);
+    await nodes.get('run-pcb-drc').click();
+    assert.equal(nodes.get('drc-result-state').textContent, '存在违规');
+    assert.equal(nodes.get('drc-total-count').textContent, '1');
+    assert.equal(nodes.get('drc-violations').children[0].children[2].textContent, '<script>raw</script>');
     assert.equal(nodes.has('edit-host-session'), false);
     assert.equal(nodes.has('edit-native-index'), false);
     assert.equal(nodes.has('edit-check'), false);
@@ -361,6 +377,8 @@ test('panel exposes read-only capture and disables native writes without host at
 
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
+    assert.equal(nodes.get('run-pcb-drc').disabled, true);
+    assert.equal(nodes.get('drc-total-count').textContent, '未知');
     assert.equal(nodes.get('copper-layers').textContent, '未知');
     assert.equal(nodes.get('board-outlines').textContent, '未知');
     assert.equal(nodes.get('copper-pours').textContent, '未知');

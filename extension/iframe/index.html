@@ -59,6 +59,27 @@
           <p id="pcb-layer-note" class="message">尚未读取 PCB 图层。</p>
           <ul id="pcb-layers" class="object-list" aria-live="polite"></ul>
         </div>
+        <div class="drc-panel">
+          <div class="section-heading">
+            <div>
+              <strong>当前 PCB 设计规则检查</strong>
+              <p class="message">点击后会重新计算当前 PCB 的原生 DRC。结果只表示 EDA 的规则检查，不代表网络完整、铜连通、DFM 或硬件功能通过。</p>
+            </div>
+            <button id="run-pcb-drc" type="button" disabled>重新运行 DRC</button>
+          </div>
+          <p id="drc-status" class="message" role="status" aria-live="polite">尚未执行 DRC。</p>
+          <div class="status-row"><span>规则检查状态</span><span id="drc-result-state" class="pill neutral">尚未检查</span></div>
+          <div class="status-row"><span>违规总数</span><span id="drc-total-count">未知</span></div>
+          <div class="status-row"><span>失败规则数</span><span id="drc-failed-items">未知</span></div>
+          <div class="status-row"><span>检查时间</span><span id="drc-checked-at">未知</span></div>
+          <div class="inventory">
+            <strong>分组统计</strong>
+            <ul id="drc-groups" class="object-list" aria-live="polite"></ul>
+          </div>
+          <div id="drc-violations" class="inventory" aria-live="polite">
+            <p class="empty">尚无 DRC 明细。</p>
+          </div>
+        </div>
         <p id="message" class="message" role="status">读取操作只访问当前焦点文档，不会自动打开或切换原理图页、PCB 或工程。</p>
       </section>
 
