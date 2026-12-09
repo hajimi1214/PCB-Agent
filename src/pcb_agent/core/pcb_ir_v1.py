@@ -6,7 +6,7 @@ facts and explicit unknown coverage.
 """
 from __future__ import annotations
 
-from dataclasses import MISSING, dataclass, fields, is_dataclass
+from dataclasses import MISSING, dataclass, field, fields, is_dataclass
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 import hashlib
@@ -314,6 +314,36 @@ class StackupEntry:
 
 
 @dataclass(frozen=True)
+class PhysicalStackupLayer:
+    """One raw layer row from an EDA stackup API, without cross-linking IDs."""
+    array_index: int
+    native_layer_id: Fact[str]
+    layer_name: Fact[str]
+    layer_type: Fact[str]
+    kind: Fact[str]
+    material: Fact[str]
+    raw_thickness: Fact[str]
+    raw_thickness_type: Fact[str]
+    thickness: Fact[Quantity]
+    permittivity: Fact[Decimal]
+    loss_tangent: Fact[Decimal]
+    is_keep_island: Fact[bool]
+    z_index: Fact[int]
+    evidence_refs: tuple[EvidenceRef, ...]
+
+
+@dataclass(frozen=True)
+class PhysicalStackup:
+    """Physical stackup API observation; its native layer IDs are opaque."""
+    raw_unit: Fact[str]
+    raw_total_thickness: Fact[str]
+    raw_total_thickness_type: Fact[str]
+    total_thickness: Fact[Quantity]
+    layers: tuple[PhysicalStackupLayer, ...]
+    evidence_refs: tuple[EvidenceRef, ...]
+
+
+@dataclass(frozen=True)
 class NetMember:
     kind: NetMemberKind
     component_id: str
@@ -433,6 +463,9 @@ class Board:
     constraints: tuple[Constraint, ...]
     coverage: Mapping[str, Coverage]
     evidence_refs: tuple[EvidenceRef, ...]
+    # Keep the vendor physical stackup separate from StackupEntry.layer_id:
+    # the API has not established that these IDs share the board-layer namespace.
+    physical_stackup: Fact[PhysicalStackup] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -485,6 +518,8 @@ def _canonical(value: Any) -> Any:
         result: dict[str, Any] = {}
         for item in fields(value):
             field_value = getattr(value, item.name)
+            if field_value is None and item.metadata.get("omit_none"):
+                continue
             # Fact values that are absent are omitted. This preserves the
             # distinction between a real value and an explicit unknown state.
             if isinstance(value, Fact) and item.name == "value" and field_value is None:
@@ -1022,6 +1057,7 @@ def _identity_key(identity: NativeIdentity) -> tuple[str, str, str]:
 def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
     """Run structural semantic checks while preserving incomplete observations."""
     out: list[Diagnostic] = []
+    physical_stackup_fact_ids: set[int] = set()
     if ir.schema_id != SCHEMA_ID or ir.schema_version != SCHEMA_VERSION:
         _add(out, DiagnosticLevel.ERROR, "unsupported_schema_version", "PCB-IR schema identifier or version is unsupported.")
     if ir.adapter.adapter_id != ir.project.identity.adapter_id:
@@ -1186,6 +1222,70 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
             _collection_coverage(out, board.coverage, key, len(collection), f"board[{board.board_id}]")
         _collection_coverage(out, board.coverage, "pads", sum(len(component.pads) for component in board.components),
                              f"board[{board.board_id}]")
+
+        physical_stackup = board.physical_stackup
+        if physical_stackup is not None:
+            for fact_path, fact in _iter_facts(physical_stackup, "physical_stackup"):
+                _fact(out, fact, "physical_stackup", board.board_id, fact_path)
+                physical_stackup_fact_ids.add(id(fact))
+
+            has_rows = (physical_stackup.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED,
+                                                    EvidenceStatus.CANDIDATE) and
+                        physical_stackup.value is not None)
+            physical_layers = physical_stackup.value.layers if has_rows else ()
+            _collection_coverage(
+                out, board.coverage, "physical_stackup",
+                len(physical_layers) if has_rows else None,
+                f"board[{board.board_id}]", unavailable=not has_rows,
+            )
+            if has_rows:
+                _positive_quantity_fact(out, physical_stackup.value.total_thickness,
+                                        "physical_stackup", board.board_id, "total_thickness")
+                for layer_index, layer in enumerate(physical_layers):
+                    _positive_quantity_fact(out, layer.thickness, "physical_stackup_layer", board.board_id,
+                                            f"layers[{layer_index}].thickness")
+
+                array_indices = [layer.array_index for layer in physical_layers]
+                valid_indices = [index for index in array_indices if type(index) is int and index >= 0]
+                if len(valid_indices) != len(array_indices):
+                    _add(out, DiagnosticLevel.WARNING, "physical_stackup_array_index_invalid",
+                         "Physical stackup array indices should be nonnegative integers.",
+                         "physical_stackup", board.board_id)
+                if (len(valid_indices) != len(array_indices) or
+                        len(valid_indices) != len(set(valid_indices)) or
+                        valid_indices != list(range(len(array_indices)))):
+                    _add(out, DiagnosticLevel.WARNING, "physical_stackup_array_index_inconsistent",
+                         "Physical stackup rows should retain unique zero-based indices in API array order.",
+                         "physical_stackup", board.board_id)
+
+                native_ids: list[str] = []
+                native_id_incomplete = False
+                z_indices: list[int] = []
+                z_index_incomplete = False
+                for layer in physical_layers:
+                    native_id = layer.native_layer_id
+                    if (native_id.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED,
+                                             EvidenceStatus.CANDIDATE) and
+                            isinstance(native_id.value, str) and native_id.value):
+                        native_ids.append(native_id.value)
+                    else:
+                        native_id_incomplete = True
+                    z_index = layer.z_index
+                    if (z_index.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED,
+                                           EvidenceStatus.CANDIDATE) and
+                            type(z_index.value) is int):
+                        z_indices.append(z_index.value)
+                    else:
+                        z_index_incomplete = True
+                if native_id_incomplete or len(native_ids) != len(set(native_ids)):
+                    _add(out, DiagnosticLevel.WARNING, "physical_stackup_native_layer_id_incomplete",
+                         "Physical stackup native layer IDs are missing, empty or repeated; rows are preserved without linking them to board layers.",
+                         "physical_stackup", board.board_id)
+                if (z_index_incomplete or len(z_indices) != len(set(z_indices)) or
+                        any(current < previous for previous, current in zip(z_indices, z_indices[1:]))):
+                    _add(out, DiagnosticLevel.WARNING, "physical_stackup_z_order_inconsistent",
+                         "Physical stackup zIndex values are missing, repeated or do not follow API layer order; source row order is preserved.",
+                         "physical_stackup", board.board_id)
 
         frame_ids = [frame.frame_id for frame in board.frames]
         if len(frame_ids) != len(set(frame_ids)):
@@ -1549,7 +1649,8 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
         if not evidence.native_document.document_type or not evidence.native_document.native_id:
             _add(out, DiagnosticLevel.ERROR, "evidence_document_identity_incomplete", "Evidence must identify the native document namespace.", "evidence", evidence.capture_id)
     for path, fact in _iter_facts(ir):
-        _fact(out, fact, "fact", path, path.rsplit(".", 1)[-1])
+        if id(fact) not in physical_stackup_fact_ids:
+            _fact(out, fact, "fact", path, path.rsplit(".", 1)[-1])
     return tuple(dict.fromkeys(out))
 
 

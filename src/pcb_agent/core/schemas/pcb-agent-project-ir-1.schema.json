@@ -164,6 +164,16 @@
           "items": {
             "$ref": "#/$defs/EvidenceRef"
           }
+        },
+        "physical_stackup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_PhysicalStackup"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -1958,6 +1968,166 @@
         }
       ]
     },
+    "Fact_PhysicalStackup": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/EvidenceStatus"
+        },
+        "value": {
+          "$ref": "#/$defs/PhysicalStackup"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          }
+        },
+        "limitation_codes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "observed",
+                  "derived",
+                  "candidate"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "value"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "unknown",
+                  "unsupported"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "value"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "conflict"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "value"
+              ]
+            },
+            "properties": {
+              "evidence_refs": {
+                "minItems": 2
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "observed",
+                  "derived",
+                  "candidate"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "evidence_refs": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "unknown",
+                  "unsupported"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitation_codes": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "candidate"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitation_codes": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
     "Fact_Point2D": {
       "type": "object",
       "properties": {
@@ -2783,6 +2953,168 @@
         },
         "value": {
           "type": "boolean"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          }
+        },
+        "limitation_codes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "observed",
+                  "derived",
+                  "candidate"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "value"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "unknown",
+                  "unsupported"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "value"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "conflict"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "value"
+              ]
+            },
+            "properties": {
+              "evidence_refs": {
+                "minItems": 2
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "observed",
+                  "derived",
+                  "candidate"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "evidence_refs": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "unknown",
+                  "unsupported"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitation_codes": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "candidate"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitation_codes": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Fact_int": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/EvidenceStatus"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "evidence_refs": {
           "type": "array",
@@ -3808,6 +4140,113 @@
         "net_id",
         "layer_ids",
         "plated",
+        "evidence_refs"
+      ]
+    },
+    "PhysicalStackup": {
+      "type": "object",
+      "properties": {
+        "raw_unit": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "raw_total_thickness": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "raw_total_thickness_type": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "total_thickness": {
+          "$ref": "#/$defs/Fact_Quantity"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhysicalStackupLayer"
+          }
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "raw_unit",
+        "raw_total_thickness",
+        "raw_total_thickness_type",
+        "total_thickness",
+        "layers",
+        "evidence_refs"
+      ]
+    },
+    "PhysicalStackupLayer": {
+      "type": "object",
+      "properties": {
+        "array_index": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "native_layer_id": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "layer_name": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "layer_type": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "kind": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "material": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "raw_thickness": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "raw_thickness_type": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "thickness": {
+          "$ref": "#/$defs/Fact_Quantity"
+        },
+        "permittivity": {
+          "$ref": "#/$defs/Fact_Decimal"
+        },
+        "loss_tangent": {
+          "$ref": "#/$defs/Fact_Decimal"
+        },
+        "is_keep_island": {
+          "$ref": "#/$defs/Fact_bool"
+        },
+        "z_index": {
+          "$ref": "#/$defs/Fact_int"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "array_index",
+        "native_layer_id",
+        "layer_name",
+        "layer_type",
+        "kind",
+        "material",
+        "raw_thickness",
+        "raw_thickness_type",
+        "thickness",
+        "permittivity",
+        "loss_tangent",
+        "is_keep_island",
+        "z_index",
         "evidence_refs"
       ]
     },

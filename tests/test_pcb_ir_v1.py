@@ -38,6 +38,8 @@ from pcb_agent.core.pcb_ir_v1 import (
     NativeIdentity,
     NetReference,
     PadShape,
+    PhysicalStackup,
+    PhysicalStackupLayer,
     PhysicalPad,
     Pin,
     PinPadBinding,
@@ -220,6 +222,129 @@ class PcbIrV1Tests(unittest.TestCase):
                          decoded.project.boards[0].components[0].pads[1].pad_number.value)
         self.assertNotEqual(decoded.project.boards[0].components[0].pads[0].pad_id,
                             decoded.project.boards[0].components[0].pads[1].pad_id)
+
+    def test_legacy_payload_without_physical_stackup_keeps_its_digest(self):
+        legacy_digest = "af6ddead7e1f03ee3facfc0997e4713f796167c958294d5e2cd48c5375369800"
+        legacy_document = to_dict(self.ir)
+        board = legacy_document["project"]["boards"][0]
+        board.pop("physical_stackup", None)
+
+        decoded = decode_ir(json.dumps(legacy_document))
+        self.assertIsNone(decoded.project.boards[0].physical_stackup)
+        self.assertEqual(decoded.payload_sha256, legacy_digest)
+        self.assertEqual(decoded.payload_sha256, build_ir(decoded.project, decoded.adapter).payload_sha256)
+        self.assertNotIn("physical_stackup", to_dict(decoded)["project"]["boards"][0])
+
+    def test_physical_stackup_preserves_raw_rows_without_layer_id_linkage(self):
+        row_a = PhysicalStackupLayer(
+            0, observed("native-copper-id"), observed("Top"), observed("SIGNAL"), observed("copper"), observed("Copper"),
+            observed("0.035"), observed("number"), observed(quantity("0.035")), observed(Decimal("4.2")),
+            observed(Decimal("0.02")), observed(False), observed(0), (E,),
+        )
+        row_b = PhysicalStackupLayer(
+            1, observed("native-copper-id"), observed("Core"), observed("DIELECTRIC"), observed("dielectric"), observed("FR-4"),
+            observed("1.53"), observed("string"), observed(quantity("1.53")), unknown("permittivity_not_returned"),
+            unknown("loss_tangent_not_returned"), observed(False), observed(0), (E,),
+        )
+        row_c = PhysicalStackupLayer(
+            2, unknown("native_layer_id_not_returned"), observed("Bottom"), observed("SIGNAL"), observed("copper"), observed("Copper"),
+            observed("0.035"), observed("number"), observed(quantity("0.035")), observed(Decimal("4.2")),
+            observed(Decimal("0.02")), observed(False), unknown("z_index_not_returned"), (E,),
+        )
+        stackup = PhysicalStackup(
+            observed("mm"), observed("1.6"), observed("string"), observed(quantity("1.6")), (row_a, row_b, row_c), (E,),
+        )
+        board = replace(
+            self.project.boards[0],
+            coverage={**self.project.boards[0].coverage,
+                      "physical_stackup": Coverage(CoverageStatus.PARTIAL, 4, 3, "native_rows_not_fully_observed")},
+            physical_stackup=observed(stackup),
+        )
+        project = replace(self.project, boards=(board,))
+        ir = build_ir(project, self.ir.adapter)
+
+        diagnostics = validate_ir(ir)
+        errors = [item for item in diagnostics if item.level == DiagnosticLevel.ERROR]
+        warning_codes = {item.code for item in diagnostics if item.level == DiagnosticLevel.WARNING}
+        self.assertEqual(errors, [])
+        self.assertIn("physical_stackup_native_layer_id_incomplete", warning_codes)
+        self.assertIn("physical_stackup_z_order_inconsistent", warning_codes)
+        self.assertEqual(board.coverage["physical_stackup"].status, CoverageStatus.PARTIAL)
+        self.assertEqual(board.coverage["physical_stackup"].observed, 3)
+        decoded = decode_ir(json.dumps(to_dict(ir)))
+        layers = decoded.project.boards[0].physical_stackup.value.layers
+        self.assertEqual([layer.array_index for layer in layers], [0, 1, 2])
+        self.assertEqual([layer.native_layer_id.value for layer in layers], ["native-copper-id", "native-copper-id", None])
+        self.assertEqual(layers[2].native_layer_id.status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(layers[2].z_index.status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(layers[1].kind.value, "dielectric")
+        self.assertEqual(layers[1].permittivity.status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(layers[0].raw_thickness_type.value, "number")
+        self.assertEqual(layers[0].thickness.value, quantity("0.035"))
+        self.assertEqual(decoded.project.boards[0].layers[0].layer_id, "TOP-CU")
+
+    def test_physical_stackup_unknown_unit_keeps_raw_values_and_checks_nested_facts(self):
+        layer = PhysicalStackupLayer(
+            0, observed("copper-top"), observed("Top"), observed("SIGNAL"), observed("copper"), observed("Copper"),
+            observed("63"), observed("number"), unknown("unsupported_native_unit"), unknown("permittivity_not_returned"),
+            unknown("loss_tangent_not_returned"), unknown("keep_island_not_returned"), observed(0), (E,),
+        )
+        stackup = PhysicalStackup(
+            observed("thou"), observed("1600"), observed("number"), unknown("unsupported_native_unit"), (layer,), (E,),
+        )
+        base_board = self.project.boards[0]
+        board = replace(
+            base_board,
+            coverage={**base_board.coverage,
+                      "physical_stackup": Coverage(CoverageStatus.PARTIAL, 2, 1, "native_rows_not_fully_observed")},
+            physical_stackup=observed(stackup),
+        )
+        ir = build_ir(replace(self.project, boards=(board,)), self.ir.adapter)
+
+        errors = [item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR]
+        self.assertEqual(errors, [])
+        decoded_layer = decode_ir(json.dumps(to_dict(ir))).project.boards[0].physical_stackup.value.layers[0]
+        decoded_stackup = decode_ir(json.dumps(to_dict(ir))).project.boards[0].physical_stackup.value
+        self.assertEqual(decoded_stackup.raw_unit.value, "thou")
+        self.assertEqual(decoded_stackup.raw_total_thickness.value, "1600")
+        self.assertEqual(decoded_stackup.total_thickness.status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(decoded_layer.raw_thickness.value, "63")
+        self.assertEqual(decoded_layer.thickness.status, EvidenceStatus.UNKNOWN)
+
+        invalid_layer = replace(layer, thickness=observed(quantity("0")))
+        invalid_stackup = replace(stackup, total_thickness=observed(quantity("-1")), layers=(invalid_layer,))
+        invalid_board = replace(board, physical_stackup=observed(invalid_stackup))
+        range_codes = [item.code for item in validate_ir(build_ir(replace(self.project, boards=(invalid_board,)),
+                                                                 self.ir.adapter))
+                       if item.level == DiagnosticLevel.ERROR]
+        self.assertEqual(range_codes.count("quantity_range_invalid"), 2)
+
+        invalid_nested_layer = replace(layer, kind=Fact(EvidenceStatus.UNKNOWN, "copper", (), ()))
+        invalid_nested_stackup = replace(stackup, layers=(invalid_nested_layer,))
+        invalid_nested_board = replace(board, physical_stackup=observed(invalid_nested_stackup))
+        nested_codes = {item.code for item in validate_ir(build_ir(replace(self.project, boards=(invalid_nested_board,)),
+                                                                   self.ir.adapter))
+                        if item.level == DiagnosticLevel.ERROR}
+        self.assertIn("unknown_fact_has_value", nested_codes)
+        self.assertIn("fact_limitation_missing", nested_codes)
+
+    def test_physical_stackup_unhashable_array_index_only_warns(self):
+        layer = PhysicalStackupLayer(
+            [], observed("copper-top"), observed("Top"), observed("SIGNAL"), observed("copper"), observed("Copper"),
+            observed("0.035"), observed("number"), observed(quantity("0.035")), unknown("permittivity_not_returned"),
+            unknown("loss_tangent_not_returned"), unknown("keep_island_not_returned"), observed(0), (E,),
+        )
+        stackup = PhysicalStackup(
+            observed("mm"), observed("1.6"), observed("number"), observed(quantity("1.6")), (layer,), (E,),
+        )
+        board = replace(self.project.boards[0], physical_stackup=observed(stackup))
+        diagnostics = validate_ir(build_ir(replace(self.project, boards=(board,)), self.ir.adapter))
+        errors = [item for item in diagnostics if item.level == DiagnosticLevel.ERROR]
+        warning_codes = {item.code for item in diagnostics if item.level == DiagnosticLevel.WARNING}
+        self.assertEqual(errors, [])
+        self.assertIn("physical_stackup_array_index_invalid", warning_codes)
+        self.assertIn("physical_stackup_array_index_inconsistent", warning_codes)
+        self.assertEqual(board.physical_stackup.value.layers[0].array_index, [])
 
     def test_canonical_json_matches_javascript_utf16_key_order(self):
         # JavaScript compares UTF-16 code units, so the supplementary key's

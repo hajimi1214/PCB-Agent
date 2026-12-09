@@ -309,6 +309,61 @@ test('capture projection retains unknown engineering facts and passes the Python
   }
 });
 
+test('physical stackup projection preserves API rows, field evidence and unknown units', async () => {
+  const makeLayer = (layerId, layerName, zIndex) => ({
+    layerId, layerName: observed(layerName), layerType: observed('SIGNAL'), kind: observed('copper'),
+    material: observed('Copper'), thickness: observed(0.035), permittivity: observed(4.2),
+    lossTangent: observed(0.02), isKeepIsland: observed(false), zIndex: observed(zIndex),
+  });
+  const snapshot = captureSnapshot('pcb');
+  snapshot.details.stackup = observed({
+    totalThickness: observed(1.6), unit: observed('mm'),
+    layers: observed([
+      makeLayer(observed('native-id'), 'Top', 0),
+      makeLayer(observed('native-id'), 'Core', 1),
+      makeLayer(unknown('native_id_missing'), 'Bottom', 2),
+    ]),
+  });
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const board = ir.project.boards[0];
+  const stackup = board.physical_stackup.value;
+
+  assert.equal(board.coverage.stackup.status, 'unknown');
+  assert.deepEqual(board.coverage.physical_stackup, { status: 'complete', expected: 3, observed: 3, omitted_reason: null });
+  assert.deepEqual(stackup.total_thickness.value, { value: '1.6', unit: 'mm' });
+  assert.equal(stackup.raw_total_thickness.value, '1.6');
+  assert.equal(stackup.raw_total_thickness_type.value, 'number');
+  assert.deepEqual(stackup.layers.map(layer => layer.array_index), [0, 1, 2]);
+  assert.deepEqual(stackup.layers.map(layer => layer.native_layer_id.value ?? null), ['native-id', 'native-id', null]);
+  assert.equal(stackup.layers[2].native_layer_id.status, 'unknown');
+  assert.equal(stackup.layers[2].native_layer_id.evidence_refs[0].field_path,
+    '/details/stackup/value/layers/2/layerId');
+  assert.deepEqual(stackup.layers[0].thickness.value, { value: '0.035', unit: 'mm' });
+  assert.equal(stackup.layers[0].raw_thickness_type.value, 'number');
+  assert.deepEqual(stackup.layers[0].permittivity.value, '4.2');
+  assert.deepEqual(stackup.layers[0].evidence_refs[0].field_path, '/details/stackup/value/layers/0');
+  assert.deepEqual(stackup.layers[0].thickness.evidence_refs[0].field_path,
+    '/details/stackup/value/layers/0/thickness');
+
+  const knownUnitValidation = runPythonIrValidator(ir);
+  assert.ifError(knownUnitValidation.error);
+  assert.equal(knownUnitValidation.status, 0, knownUnitValidation.stderr);
+  assert.equal(JSON.parse(knownUnitValidation.stdout).some(item => item.level === 'error'), false);
+
+  snapshot.details.stackup.value.unit = observed('ft');
+  const unknownUnitIr = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const unknownUnitStackup = unknownUnitIr.project.boards[0].physical_stackup.value;
+  assert.equal(unknownUnitStackup.raw_unit.value, 'ft');
+  assert.equal(unknownUnitStackup.total_thickness.status, 'unknown');
+  assert.equal(unknownUnitStackup.layers[0].thickness.status, 'unknown');
+  assert.equal(unknownUnitStackup.layers[0].raw_thickness.value, '0.035');
+  const unknownUnitValidation = runPythonIrValidator(unknownUnitIr);
+  assert.ifError(unknownUnitValidation.error);
+  assert.equal(unknownUnitValidation.status, 0, unknownUnitValidation.stderr);
+  assert.equal(JSON.parse(unknownUnitValidation.stdout).some(item => item.level === 'error'), false);
+});
+
 test('constraint coverage remains partial when region identities do not match the inventory', async () => {
   const snapshot = captureSnapshot('pcb');
   snapshot.statistics.constraintRegions = observed({ count: 2, scope: 'current_pcb_document' });

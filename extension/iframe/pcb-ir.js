@@ -2,9 +2,11 @@ import { canonicalJson, sha256Hex, targetForSnapshot } from './ipc.js';
 
 const ADAPTER = 'lceda';
 const UNKNOWN_EDITOR_VERSION = 'unknown';
+const CANONICAL_DECIMAL = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/;
+const LENGTH_UNITS = new Set(['mm', 'mil', 'um', 'inch']);
 
-function factUnknown(reason) {
-  return { status: 'unknown', evidence_refs: [], limitation_codes: [reason] };
+function factUnknown(reason, evidence = null) {
+  return { status: 'unknown', evidence_refs: evidence ? [evidence] : [], limitation_codes: [reason] };
 }
 
 function factObserved(value, evidence) {
@@ -75,6 +77,68 @@ function copperPrimitiveRows(snapshot) {
 
 function layerRows(snapshot) {
   return Array.isArray(snapshot.details?.layers) ? snapshot.details.layers : [];
+}
+
+function stackupRows(snapshot) {
+  const rows = snapshot.details?.stackup?.status === 'observed'
+    ? snapshot.details.stackup.value?.layers : null;
+  return rows?.status === 'observed' && Array.isArray(rows.value) ? rows.value : null;
+}
+
+function decimalIsPositive(value) {
+  if (value.startsWith('-')) return false;
+  return /[1-9]/.test(value);
+}
+
+function sourceType(value) {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  return typeof value;
+}
+
+function rawDecimalFact(fact, evidence, { positive = false } = {}) {
+  if (fact?.status !== 'observed' || !['number', 'string'].includes(sourceType(fact.value))) {
+    return factUnknown(fact?.reason || 'native_decimal_not_observed', evidence);
+  }
+  const value = String(fact.value);
+  if (!CANONICAL_DECIMAL.test(value) || (positive && !decimalIsPositive(value))) {
+    return factUnknown('native_decimal_format_or_range_unsupported', evidence);
+  }
+  return factObserved(value, evidence);
+}
+
+function rawStringFact(fact, evidence, missingReason) {
+  return fact?.status === 'observed' && typeof fact.value === 'string'
+    ? factObserved(fact.value, evidence)
+    : factUnknown(fact?.reason || missingReason, evidence);
+}
+
+function rawNativeIdFact(fact, evidence) {
+  return fact?.status === 'observed' && ['string', 'number'].includes(sourceType(fact.value))
+    ? factObserved(String(fact.value), evidence)
+    : factUnknown(fact?.reason || 'stackup_native_layer_id_not_observed', evidence);
+}
+
+function rawValueFact(fact, evidence, missingReason) {
+  if (fact?.status !== 'observed' || !['number', 'string'].includes(sourceType(fact.value))) {
+    return factUnknown(fact?.reason || missingReason, evidence);
+  }
+  return factObserved(String(fact.value), evidence);
+}
+
+function rawTypeFact(fact, evidence, missingReason) {
+  return fact?.status === 'observed'
+    ? factObserved(sourceType(fact.value), evidence)
+    : factUnknown(fact?.reason || missingReason, evidence);
+}
+
+function physicalLengthFact(rawValue, unit, evidence) {
+  if (unit?.status !== 'observed' || !LENGTH_UNITS.has(unit.value)) {
+    return factUnknown('stackup_length_unit_unknown_or_unsupported', evidence);
+  }
+  const decimal = rawDecimalFact(rawValue, evidence, { positive: true });
+  if (decimal.status !== 'observed') return decimal;
+  return factObserved({ value: decimal.value, unit: unit.value }, evidence);
 }
 
 function constraintRegionRows(snapshot) {
@@ -570,6 +634,53 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         : partialCoverage(regionCount, uniqueRegionRows.length,
           allRegionIdsUnique ? 'constraint_region_rows_incomplete' : 'constraint_region_identity_incomplete');
 
+  const capturedStackup = snapshot.details?.stackup?.status === 'observed'
+    ? snapshot.details.stackup.value : null;
+  const physicalLayers = stackupRows(snapshot);
+  const physicalStackupCoverage = physicalLayers
+    ? exactCoverage(physicalLayers.length)
+    : unknownCoverage(snapshot.details?.stackup?.reason || 'physical_stackup_not_read');
+  const physicalStackup = physicalLayers ? factObserved({
+    raw_unit: rawStringFact(capturedStackup.unit,
+      evidence(documentType, documentInfo.uuid, '/details/stackup/value/unit'), 'stackup_unit_not_observed'),
+    raw_total_thickness: rawValueFact(capturedStackup.totalThickness,
+      evidence(documentType, documentInfo.uuid, '/details/stackup/value/totalThickness'),
+      'stackup_total_thickness_not_observed'),
+    raw_total_thickness_type: rawTypeFact(capturedStackup.totalThickness,
+      evidence(documentType, documentInfo.uuid, '/details/stackup/value/totalThickness'),
+      'stackup_total_thickness_not_observed'),
+    total_thickness: physicalLengthFact(capturedStackup.totalThickness, capturedStackup.unit,
+      evidence(documentType, documentInfo.uuid, '/details/stackup/value/totalThickness')),
+    layers: physicalLayers.map((row, index) => {
+      const field = (name, value = row[name]) => evidence(documentType, documentInfo.uuid,
+        apiFieldPath('stackup/value/layers', index, name));
+      const thicknessEvidence = field('thickness');
+      const permittivityEvidence = field('permittivity');
+      const lossTangentEvidence = field('lossTangent');
+      const idEvidence = field('layerId');
+      return {
+        array_index: index,
+        native_layer_id: rawNativeIdFact(row.layerId, idEvidence),
+        layer_name: rawStringFact(row.layerName, field('layerName'), 'stackup_layer_name_not_observed'),
+        layer_type: rawStringFact(row.layerType, field('layerType'), 'stackup_layer_type_not_observed'),
+        kind: rawStringFact(row.kind, field('kind'), 'stackup_layer_kind_not_observed'),
+        material: rawStringFact(row.material, field('material'), 'stackup_layer_material_not_observed'),
+        raw_thickness: rawValueFact(row.thickness, thicknessEvidence, 'stackup_layer_thickness_not_observed'),
+        raw_thickness_type: rawTypeFact(row.thickness, thicknessEvidence, 'stackup_layer_thickness_not_observed'),
+        thickness: physicalLengthFact(row.thickness, capturedStackup.unit, thicknessEvidence),
+        permittivity: rawDecimalFact(row.permittivity, permittivityEvidence),
+        loss_tangent: rawDecimalFact(row.lossTangent, lossTangentEvidence),
+        is_keep_island: observedBoolean(row.isKeepIsland, field('isKeepIsland')),
+        z_index: row.zIndex?.status === 'observed' && Number.isSafeInteger(row.zIndex.value)
+          ? factObserved(row.zIndex.value, field('zIndex'))
+          : factUnknown(row.zIndex?.reason || 'stackup_z_index_not_observed', field('zIndex')),
+        evidence_refs: [evidence(documentType, documentInfo.uuid,
+          `/details/stackup/value/layers/${index}`)],
+      };
+    }),
+    evidence_refs: [evidence(documentType, documentInfo.uuid, '/details/stackup/value/layers')],
+  }, evidence(documentType, documentInfo.uuid, '/details/stackup')) : null;
+
   const board = {
     board_id: boardId,
     identity: nativeIdentity('board_relationship', boardNativeId),
@@ -590,6 +701,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       nets: boardNetCoverage,
       layers: layerCoverage,
       stackup: unknownCoverage('physical_stackup_not_read'),
+      physical_stackup: physicalStackupCoverage,
       primitives: primitiveCoverage,
       bindings: unknownCoverage('logical_pin_to_physical_pad_binding_not_provided_by_current_capture'),
       no_connects: noConnectCoverage,
@@ -597,6 +709,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       pads: boardPadCoverage,
     },
     evidence_refs: [boardEvidence],
+    ...(physicalStackup ? { physical_stackup: physicalStackup } : {}),
   };
 
   const project = {
