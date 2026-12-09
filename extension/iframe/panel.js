@@ -395,6 +395,13 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
               });
               padRow.append(locate);
             }
+            const rawValue = fact => fact?.status === 'observed' &&
+              (typeof fact.value === 'string' || (typeof fact.value === 'number' && Number.isFinite(fact.value)))
+              ? String(fact.value) : '未知';
+            const nativeFacts = document.createElement('small');
+            nativeFacts.className = 'pad-net-facts';
+            nativeFacts.textContent = `原始 API：X ${rawValue(pad?.x)} · Y ${rawValue(pad?.y)} · 旋转 ${rawValue(pad?.rotation)} · Layer ${rawValue(pad?.layer)}；坐标单位与参考框架未验证。`;
+            padRow.append(nativeFacts);
             padRows.append(padRow);
           }
           padDetail.append(padRows);

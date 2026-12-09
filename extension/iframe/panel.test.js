@@ -342,6 +342,9 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_PadNumber: () => '1',
     getState_Net: () => 'GND',
     getState_Layer: () => 1,
+    getState_X: () => 6.25,
+    getState_Y: () => -4.5,
+    getState_Rotation: () => 90,
   };
   const component = {
     getState_PrimitiveId: () => 'component-1',
@@ -418,6 +421,9 @@ test('panel exposes read-only capture and disables native writes without host at
       && child.children.some(grandchild => grandchild.className === 'pad-net-rows'));
     assert.ok(gndPads, 'The GND row should list its observed physical Pad.');
     const gndPadRow = gndPads.children.find(child => child.className === 'pad-net-rows').children[0];
+    const nativePadFacts = gndPadRow.children.find(child => child.className === 'pad-net-facts');
+    assert.match(nativePadFacts.textContent, /原始 API：X 6\.25 · Y -4\.5 · 旋转 90 · Layer 1/);
+    assert.match(nativePadFacts.textContent, /坐标单位与参考框架未验证/);
     const locateU1 = gndPadRow.children.find(child => child.textContent === '定位器件中心');
     assert.ok(locateU1, 'A uniquely owned Pad should provide device-centre navigation.');
     const previewSearch = nodes.get('pcb-preview-search');
@@ -623,6 +629,7 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
     assert.ok(padRows[0].children.some(child => child.textContent === '定位器件中心'));
     assert.ok(!padRows[1].children.some(child => child.textContent === '定位器件中心'),
       'A Pad with unknown owner must not offer navigation.');
+    assert.match(padRows[0].children.find(child => child.className === 'pad-net-facts').textContent, /X 未知.*Y 未知.*旋转 未知.*Layer 未知/);
 
     const note = panelNodes.get('net-browser-note').textContent;
     assert.match(note, /已捕获物理 Pad/);
