@@ -126,7 +126,12 @@ def default_task_registry() -> TaskRegistry:
             has_errors = any(item.level.value == "error" for item in diagnostics)
             diagnostic_rows = []
             for item in diagnostics:
-                row = {"level": item.level.value, "code": item.code, "entity_type": item.entity_type}
+                row = {
+                    "level": item.level.value,
+                    "code": item.code,
+                    "entity_type": item.entity_type,
+                    "message": item.message,
+                }
                 if isinstance(item.entity_id, str) and item.entity_id:
                     row["entity_id"] = item.entity_id
                 diagnostic_rows.append(row)

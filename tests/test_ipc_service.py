@@ -542,6 +542,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(payload_hash_diagnostic["entity_type"], "project")
         self.assertEqual(payload_hash_diagnostic["entity_id"], typed_model.project.project_id)
+        self.assertIn("Project payload does not match the declared canonical digest.", payload_hash_diagnostic["message"])
 
         variants = []
         changed = rehash_target({**target, "project": {**target["project"], "native_id": "wrong-project"}})
