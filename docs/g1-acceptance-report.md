@@ -28,7 +28,7 @@
 | 3 | 插件界面读取当前真实工程 | 未完成 | 尚无扩展 UI 的当前工程身份、模式或文档状态读数；CLI/既有 G0 回执不等同于插件执行 |
 | 4 | 插件展示真实工程数据 | 未完成 | 尚无由插件产生并可核对的真实器件、Pin、Pad、Net 统计及 unknown 状态界面 |
 | 5 | 插件与工程计算内核实际通信 | 未完成 | 尚无真实端到端协议收发；需 schema、task ID、目标身份、认证/授权、超时、取消、错误/断连、结构化日志及回执测试 |
-| 6 | PCB 统一数据模型 V1 建立并校验 | **PASS（Schema/软件语义范围）** | PCB-IR V1 dataclass 与 93,682-byte JSON Schema、严格 decoder、unknown/coverage/evidence 与输入目标声明匹配已实现；原模型/IPC 定向测试 71/71；本轮 Python 全套 269 项中 268 通过、1 项因账户不能创建符号链接而跳过。测试含多板/对象关系、合法 Pin 1→Pad A1 显式绑定、未知/几何边界和重复键拒绝。当前 EDA 捕获只覆盖部分字段；没有任何 real EDA 工程的 V1 全对象捕获声明。目标 `identity_sha256` 未重新认证，洞环类型仍未在 PCB-IR 建模；详见架构与适用范围 |
+| 6 | PCB 统一数据模型 V1 建立并校验 | **PASS（Schema/软件语义范围）** | PCB-IR V1 dataclass 与 107,833-byte JSON Schema、严格 decoder、unknown/coverage/evidence 与输入目标声明匹配已实现；`Geometry.holes` 现使用 evidence-backed typed polygon holes，并由 `ir_geometry_to_polygon` 转换到确定性几何 `Polygon`；`tests.test_pcb_ir_v1` 定向测试 47/47。当前 EDA 捕获适配器仍不生成洞环字段，因此实际工程未读取到的洞环事实仍为 unknown；没有任何 real EDA 工程的 V1 全对象捕获声明。目标 `identity_sha256` 未重新认证，真实工程捕获范围仍有限；详见架构与适用范围 |
 | 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成 | 当前官方 API 证据没有可信宿主 session/path attestation；手填绑定入口、服务端登记 RPC 和未打包的历史模拟执行器均已移除。真实写入保持 fail-closed，待可信官方绑定能力或负责人解决该限制后再验收 |
 | 8 | 修改后保存并独立会话重新打开验证 | 未完成 | G0 原项目保存/重开证据不能证明本次 G1 修改闭环；需对 G1 写后隔离工程重新保存、重开和比较 |
 | 9 | G0 回归核心门槛保持通过 | **PASS（冻结证据 + 本地软件回归）** | 精确基线 CI run 47910697464 两平台成功；G1 分支当前 Windows Python 268 通过、1 合理 skip 和 Node 固定动作 235/235。G0 真实工程 14/84/96/19/8、原生保存、独立重开和 19 文件完整性仍见[G0 报告](g0-acceptance-report.md)，本轮未写原板。G1 双平台 CI run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 已 SUCCESS（Windows、Ubuntu）；G0 真实工程门槛仍按冻结报告证据 |
