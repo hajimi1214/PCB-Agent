@@ -283,6 +283,11 @@ class PcbIrV1Tests(unittest.TestCase):
         self.assertEqual(layers[0].thickness.value, quantity("0.035"))
         self.assertEqual(decoded.project.boards[0].layers[0].layer_id, "TOP-CU")
 
+        missing_coverage = replace(board, coverage={key: value for key, value in board.coverage.items()
+                                                    if key != "physical_stackup"})
+        missing_ir = build_ir(replace(self.project, boards=(missing_coverage,)), self.ir.adapter)
+        self.assertIn("coverage_entry_missing", {item.code for item in validate_ir(missing_ir)})
+
     def test_physical_stackup_unknown_unit_keeps_raw_values_and_checks_nested_facts(self):
         layer = PhysicalStackupLayer(
             0, observed("copper-top"), observed("Top"), observed("SIGNAL"), observed("copper"), observed("Copper"),
@@ -337,7 +342,10 @@ class PcbIrV1Tests(unittest.TestCase):
         stackup = PhysicalStackup(
             observed("mm"), observed("1.6"), observed("number"), observed(quantity("1.6")), (layer,), (E,),
         )
-        board = replace(self.project.boards[0], physical_stackup=observed(stackup))
+        base_board = self.project.boards[0]
+        board = replace(base_board,
+                        coverage={**base_board.coverage, "physical_stackup": complete(1)},
+                        physical_stackup=observed(stackup))
         diagnostics = validate_ir(build_ir(replace(self.project, boards=(board,)), self.ir.adapter))
         errors = [item for item in diagnostics if item.level == DiagnosticLevel.ERROR]
         warning_codes = {item.code for item in diagnostics if item.level == DiagnosticLevel.WARNING}

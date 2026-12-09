@@ -1210,9 +1210,11 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
         for schematic_id in board.schematic_document_ids:
             if schematic_id not in schematic_ids:
                 _add(out, DiagnosticLevel.ERROR, "schematic_document_reference_missing", "Board references an unknown schematic document.", "board", board.board_id)
-        _require_coverage(out, board.coverage,
-                          ("frames", "components", "nets", "layers", "stackup", "primitives", "bindings", "no_connects", "constraints", "pads"),
-                          f"board[{board.board_id}]")
+        required_board_coverage = (
+            "frames", "components", "nets", "layers", "stackup", "primitives",
+            "bindings", "no_connects", "constraints", "pads",
+        ) + (("physical_stackup",) if board.physical_stackup is not None else ())
+        _require_coverage(out, board.coverage, required_board_coverage, f"board[{board.board_id}]")
         for path, row in board.coverage.items():
             _coverage(out, row, f"board[{board.board_id}].{path}")
         for key, collection in (("frames", board.frames), ("components", board.components), ("nets", board.nets),
