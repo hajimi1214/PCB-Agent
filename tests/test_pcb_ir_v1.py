@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from pcb_agent.core.model import EvidenceStatus
+from pcb_agent.core.geometry import GeometryError, Polygon
+from pcb_agent.core.ir_geometry import ir_geometry_to_polygon
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion,
     AffineTransform2D,
@@ -150,7 +152,7 @@ def project_fixture() -> Project:
             (Point2D(quantity("0"), quantity("0"), "BOARD-FRAME"),
              Point2D(quantity("20"), quantity("0"), "BOARD-FRAME"),
              Point2D(quantity("20"), quantity("10"), "BOARD-FRAME")),
-            opaque_payload=observed({"holes": []}),
+            holes=observed(()),
         )),
         unknown("outline_has_no_layer"), unknown("outline_has_no_net"), (E,),
     )
@@ -228,9 +230,14 @@ class PcbIrV1Tests(unittest.TestCase):
         legacy_document = to_dict(self.ir)
         board = legacy_document["project"]["boards"][0]
         board.pop("physical_stackup", None)
+        geometry = board["primitives"][0]["geometry"]["value"]
+        typed_holes = geometry.pop("holes")
+        geometry["opaque_payload"] = {**typed_holes, "value": {"holes": []}}
+        legacy_document["payload_sha256"] = legacy_digest
 
         decoded = decode_ir(json.dumps(legacy_document))
         self.assertIsNone(decoded.project.boards[0].physical_stackup)
+        self.assertIsNone(decoded.project.boards[0].primitives[0].geometry.value.holes)
         self.assertEqual(decoded.payload_sha256, legacy_digest)
         self.assertEqual(decoded.payload_sha256, build_ir(decoded.project, decoded.adapter).payload_sha256)
         self.assertNotIn("physical_stackup", to_dict(decoded)["project"]["boards"][0])
@@ -539,7 +546,7 @@ class PcbIrV1Tests(unittest.TestCase):
             Point2D(quantity("0"), quantity("0"), "BOARD-FRAME"),
             Point2D(quantity("1"), quantity("0"), "BOARD-FRAME"),
             Point2D(quantity("0"), quantity("0"), "BOARD-FRAME"),
-        ), opaque_payload=observed({"holes": []}))
+        ), holes=observed(()))
         project = replace(self.project, boards=(replace(board, primitives=(replace(outline, geometry=observed(closed_two_vertex_ring)),)),))
         self.assertIn("polygon_degenerate", [row.code for row in self._diagnostics_for(project)])
 
@@ -547,7 +554,7 @@ class PcbIrV1Tests(unittest.TestCase):
             Point2D(quantity("0"), quantity("0"), "BOARD-FRAME"),
             Point2D(quantity("1"), quantity("1"), "BOARD-FRAME"),
             Point2D(quantity("2"), quantity("2"), "BOARD-FRAME"),
-        ), opaque_payload=observed({"holes": []}))
+        ), holes=observed(()))
         project = replace(self.project, boards=(replace(board, primitives=(replace(outline, geometry=observed(collinear)),)),))
         self.assertIn("polygon_degenerate", [row.code for row in self._diagnostics_for(project)])
 
@@ -556,20 +563,61 @@ class PcbIrV1Tests(unittest.TestCase):
             Point2D(quantity("2"), quantity("2"), "BOARD-FRAME"),
             Point2D(quantity("0"), quantity("2"), "BOARD-FRAME"),
             Point2D(quantity("2"), quantity("0"), "BOARD-FRAME"),
-        ), opaque_payload=observed({"holes": []}))
+        ), holes=observed(()))
         project = replace(self.project, boards=(replace(board, primitives=(replace(outline, geometry=observed(crossed)),)),))
         self.assertIn("polygon_self_intersection", [row.code for row in self._diagnostics_for(project)])
 
-    def test_polygon_with_unknown_or_nonempty_hole_list_is_not_marked_valid(self):
+    def test_polygon_hole_fact_preserves_empty_known_nonempty_and_unknown_states(self):
         board = self.project.boards[0]
         outline = board.primitives[0]
-        for holes_fact in (unknown("polygon_holes_not_modelled"), observed({"holes": [["ring"]]})):
-            with self.subTest(holes_fact=holes_fact):
-                geometry = replace(outline.geometry.value, opaque_payload=holes_fact)
-                primitive = replace(outline, geometry=observed(geometry))
-                project = replace(self.project, boards=(replace(board, primitives=(primitive,)),))
-                self.assertTrue({"polygon_holes_unknown", "polygon_holes_unsupported"} &
-                                {row.code for row in self._diagnostics_for(project)})
+        square = (
+            Point2D(quantity("0"), quantity("0"), "BOARD-FRAME"),
+            Point2D(quantity("20"), quantity("0"), "BOARD-FRAME"),
+            Point2D(quantity("20"), quantity("10"), "BOARD-FRAME"),
+            Point2D(quantity("0"), quantity("10"), "BOARD-FRAME"),
+        )
+        source = replace(outline.geometry.value, points=square)
+        known_project = replace(self.project, boards=(replace(board, primitives=(replace(
+            outline, geometry=observed(replace(source, holes=observed(())))),)),))
+        self.assertNotIn("polygon_holes_unknown", {row.code for row in self._diagnostics_for(known_project)})
+        self.assertEqual(ir_geometry_to_polygon(replace(source, holes=observed(())), board.board_id).holes, ())
+
+        hole = (
+            Point2D(quantity("5"), quantity("2"), "BOARD-FRAME"),
+            Point2D(quantity("8"), quantity("2"), "BOARD-FRAME"),
+            Point2D(quantity("8"), quantity("5"), "BOARD-FRAME"),
+            Point2D(quantity("5"), quantity("5"), "BOARD-FRAME"),
+        )
+        with_hole = replace(source, holes=observed((hole,)))
+        primitive = replace(outline, geometry=observed(with_hole))
+        project = replace(self.project, boards=(replace(board, primitives=(primitive,)),))
+        self.assertNotIn("polygon_holes_unknown", {row.code for row in self._diagnostics_for(project)})
+        converted = ir_geometry_to_polygon(with_hole, board.board_id)
+        self.assertIsInstance(converted, Polygon)
+        self.assertEqual(len(converted.holes), 1)
+        self.assertEqual(converted.holes[0][0].board_id, board.board_id)
+        decoded = decode_ir(canonical_json_bytes(build_ir(project, self.ir.adapter)))
+        self.assertEqual(decoded.project.boards[0].primitives[0].geometry.value.holes, observed((hole,)))
+
+        unknown_geometry = replace(source, holes=unknown("holes_not_read"))
+        unknown_primitive = replace(outline, geometry=observed(unknown_geometry))
+        unknown_project = replace(self.project, boards=(replace(board, primitives=(unknown_primitive,)),))
+        self.assertIn("polygon_holes_unknown", {row.code for row in self._diagnostics_for(unknown_project)})
+        with self.assertRaisesRegex(GeometryError, "polygon_holes_unknown"):
+            ir_geometry_to_polygon(unknown_geometry, board.board_id)
+
+        outside_hole = (
+            Point2D(quantity("22"), quantity("2"), "BOARD-FRAME"),
+            Point2D(quantity("25"), quantity("2"), "BOARD-FRAME"),
+            Point2D(quantity("25"), quantity("5"), "BOARD-FRAME"),
+            Point2D(quantity("22"), quantity("5"), "BOARD-FRAME"),
+        )
+        invalid_geometry = replace(source, holes=observed((outside_hole,)))
+        invalid_primitive = replace(outline, geometry=observed(invalid_geometry))
+        invalid_project = replace(self.project, boards=(replace(board, primitives=(invalid_primitive,)),))
+        self.assertIn("polygon_hole_topology_invalid", {row.code for row in self._diagnostics_for(invalid_project)})
+        with self.assertRaisesRegex(GeometryError, "polygon_hole_invalid"):
+            ir_geometry_to_polygon(invalid_geometry, board.board_id)
 
     def test_unknown_value_must_not_be_smuggled_in(self):
         board = self.project.boards[0]

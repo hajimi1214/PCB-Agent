@@ -63,7 +63,7 @@ PCB-IR V1 用独立版本化 JSON Schema 和 typed Python model 表示，不覆�
 - EvidenceRef 绑定哈希、原生文档/对象、适配器、版本、采集批次和字段定位。私有绝对路径、会话 ID 和账号信息只出现在忽略目录回执中，不进公开样例。
 - 网表成员和 NC 使用有身份的边/事实，不以字符串名称为唯一身份。引脚到焊盘若无法证明，就保留 `unknown` binding；不能按号码、显示名或 footprint 顺序推导。
 
-Schema 校验为结构门槛，语义校验另检查引用完整性、跨 Board 污染、重复对象 ID、重复 pad 编号保真、binding 一致性、层/网络归属、单位维度、frame 连通、unknown 值约束与 evidence 输入摘要。所有诊断有稳定 code；不合法或不完整的工程对象不得静默丢弃。当前 PCB-IR `Geometry` 没有显式洞环类型：已知 Polygon/Copper-region 仅在来源明确确认无洞时才可通过；洞集合未知或非空会得到错误/unsupported 诊断。纯几何模块的 `Polygon-with-holes` 能力不能被误解为 PCB-IR/EDA 捕获洞环已经实现。
+Schema 校验为结构门槛，语义校验另检查引用完整性、跨 Board 污染、重复对象 ID、重复 pad 编号保真、binding 一致性、层/网络归属、单位维度、frame 连通、unknown 值约束与 evidence 输入摘要。所有诊断有稳定 code；不合法或不完整的工程对象不得静默丢弃。PCB-IR `Geometry.holes` 使用带证据状态的 typed ring 列表：`observed`/`derived` 的空列表表示已确认无洞，未知洞集合保持 `unknown` 且不得参与几何转换。`ir_geometry_to_polygon` 将有证据的外环与内环单向转换为确定性几何 `Polygon`，复用其环拓扑检查。当前 EDA 捕获适配器尚未生成 `holes` 字段；未读取的洞集合仍保持未知，不推断为实心区域。
 
 ### 接口契约清单
 

@@ -427,6 +427,18 @@ class Geometry:
     height: Fact[Quantity] | None = None
     radius: Fact[Quantity] | None = None
     opaque_payload: Fact[Mapping[str, Any]] | None = None
+    holes: Fact[tuple[tuple[Point2D, ...], ...]] | None = field(default=None, metadata={"omit_none": True})
+
+
+def _polygon_holes_fact(geometry: Geometry) -> Fact[tuple[tuple[Point2D, ...], ...]] | None:
+    if geometry.holes is not None:
+        return geometry.holes
+    legacy = geometry.opaque_payload
+    if (legacy is not None and legacy.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) and
+            legacy.value == {"holes": []}):
+        # Migrate the exact V1 empty-hole representation without changing old payload bytes or evidence.
+        return Fact(legacy.status, (), legacy.evidence_refs, legacy.limitation_codes)
+    return None
 
 
 @dataclass(frozen=True)
@@ -1028,28 +1040,42 @@ def _validate_polygon(out: list[Diagnostic], points: tuple[Point2D, ...], entity
                 return
 
 
-def _validate_polygon_holes_fact(out: list[Diagnostic], fact: Fact[Mapping[str, Any]] | None,
-                                 entity_id: str) -> None:
-    """Require an explicit, presently-empty hole list for a simple ring polygon.
-
-    PCB-IR V1's typed Polygon holds only one ring. Until hole rings have a typed
-    representation, accepting a known polygon with unknown or present holes
-    would silently turn incomplete geometry into a complete board outline.
-    """
+def _validate_polygon_holes_fact(out: list[Diagnostic], fact: Fact[tuple[tuple[Point2D, ...], ...]] | None,
+                                 entity_id: str) -> bool:
+    """Require an evidence-backed hole inventory for known polygon geometry."""
     if fact is None:
         _add(out, DiagnosticLevel.ERROR, "polygon_holes_fact_missing",
              "Polygon geometry must explicitly state its hole inventory.", "primitive", entity_id)
-        return
+        return False
     _fact(out, fact, "primitive", entity_id, "polygon_holes")
-    if fact.status not in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) or not isinstance(fact.value, Mapping):
+    if fact.status not in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) or fact.value is None:
         _add(out, DiagnosticLevel.ERROR, "polygon_holes_unknown",
              "A known polygon cannot be validated while its hole inventory is unknown or unsupported.",
              "primitive", entity_id)
-        return
-    if fact.value.get("holes") != []:
-        _add(out, DiagnosticLevel.ERROR, "polygon_holes_unsupported",
-             "PCB-IR V1 currently validates only polygons explicitly observed to have no holes.",
+        return False
+    if not isinstance(fact.value, tuple):
+        _add(out, DiagnosticLevel.ERROR, "polygon_holes_invalid", "Polygon holes must be a tuple of coordinate rings.",
              "primitive", entity_id)
+        return False
+    valid = True
+    total_vertices = 0
+    for ring in fact.value:
+        if not isinstance(ring, tuple):
+            _add(out, DiagnosticLevel.ERROR, "polygon_holes_invalid", "Each polygon hole must be a coordinate ring.",
+                 "primitive", entity_id)
+            valid = False
+            continue
+        total_vertices += len(ring)
+        if len(ring) > 1024:
+            _add(out, DiagnosticLevel.ERROR, "polygon_size_invalid", "Polygon hole exceeds the supported vertex limit.",
+                 "primitive", entity_id)
+            valid = False
+        _validate_polygon(out, ring, entity_id)
+    if len(fact.value) > 32 or total_vertices > 2048:
+        _add(out, DiagnosticLevel.ERROR, "polygon_size_invalid", "Polygon exceeds the supported hole geometry limit.",
+             "primitive", entity_id)
+        valid = False
+    return valid
 
 
 def _identity_key(identity: NativeIdentity) -> tuple[str, str, str]:
@@ -1576,7 +1602,32 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                     _add(out, DiagnosticLevel.ERROR, "polygon_point_count_invalid", "Polygon or copper region geometry requires at least three points.", "primitive", primitive.primitive_id)
                 if ring_kind and len(geometry.points) >= 3:
                     _validate_polygon(out, geometry.points, primitive.primitive_id)
-                    _validate_polygon_holes_fact(out, geometry.opaque_payload, primitive.primitive_id)
+                    holes_fact = _polygon_holes_fact(geometry)
+                    holes_valid = _validate_polygon_holes_fact(out, holes_fact, primitive.primitive_id)
+                    rings = (geometry.points, *((holes_fact.value or ()) if holes_valid and holes_fact else ()))
+                    points_valid = True
+                    for ring in rings:
+                        for point in ring:
+                            if point.frame_id != geometry.frame_id:
+                                _add(out, DiagnosticLevel.ERROR, "geometry_point_frame_mismatch",
+                                     "Polygon vertices and holes must use the geometry's declared frame.",
+                                     "primitive", primitive.primitive_id)
+                                points_valid = False
+                            if point.frame_id not in frames or point.x.unit != frames[point.frame_id].unit or \
+                                    point.y.unit != frames[point.frame_id].unit:
+                                points_valid = False
+                            _check_frame_point(out, point, frames, "primitive", primitive.primitive_id)
+                    if holes_valid and points_valid:
+                        from pcb_agent.core.geometry import GeometryError
+                        from pcb_agent.core.ir_geometry import ir_geometry_to_polygon
+
+                        try:
+                            ir_geometry_to_polygon(geometry, board.board_id)
+                        except GeometryError as exc:
+                            code = "polygon_hole_topology_invalid" if str(exc) == "polygon_hole_invalid" else "polygon_geometry_invalid"
+                            _add(out, DiagnosticLevel.ERROR, code,
+                                 "Polygon outer and hole rings must form a valid, non-overlapping filled region.",
+                                 "primitive", primitive.primitive_id)
                 if geometry.kind == ShapeKind.SEGMENT and len(geometry.points) != 2:
                     _add(out, DiagnosticLevel.ERROR, "segment_point_count_invalid", "Segment geometry requires exactly two points.", "primitive", primitive.primitive_id)
                 if geometry.kind == ShapeKind.SEGMENT:
