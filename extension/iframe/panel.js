@@ -150,6 +150,60 @@ function formatPin(pin) {
   return `${number}${pinName !== '未知' ? ` ${pinName}` : ''}${nc}${net}`;
 }
 
+function appendExplicitNcPinDetails(container, pins, coverage, query) {
+  const section = document.createElement('section');
+  section.className = 'component-row schematic-nc-pin-details';
+  const heading = document.createElement('h3');
+  heading.textContent = '当前原理图页显式 NC Pin';
+  section.append(heading);
+
+  const note = document.createElement('p');
+  note.className = 'message';
+  note.textContent = '仅列出本次 API 明确标记 noConnect=true 的逻辑 Pin；范围为当前原理图页，捕获可能不完整。unknown 和 false 不推断为 NC。';
+  section.append(note);
+
+  if (!Array.isArray(pins)) {
+    const unavailable = document.createElement('p');
+    unavailable.className = 'empty';
+    unavailable.textContent = '本次没有可展示的逻辑 Pin 明细；显式 NC 列表未知。';
+    section.append(unavailable);
+    container.append(section);
+    return;
+  }
+
+  const explicitPins = pins.filter(pin => pin?.noConnect?.status === 'observed' && pin.noConnect.value === true);
+  const reportedCount = coverage?.status === 'observed' && Number.isSafeInteger(coverage.value?.count)
+    ? String(coverage.value.count) : `UNKNOWN:${coverage?.reason || 'explicit_nc_count_unavailable'}`;
+  const summary = document.createElement('p');
+  summary.className = 'object-list';
+  summary.textContent = `本次捕获的明确 NC Pin：${explicitPins.length} 条 · API NC 数 ${reportedCount}。`;
+  section.append(summary);
+
+  const visiblePins = explicitPins.filter(pin => !query || [
+    pin?.primitiveId, pin?.designator, pin?.number, pin?.name, pin?.net,
+  ].some(fact => textFact(fact, value => String(value)).toLowerCase().includes(query)));
+  if (visiblePins.length) {
+    const rows = document.createElement('ul');
+    rows.className = 'schematic-nc-pin-rows';
+    for (const pin of visiblePins) {
+      const row = document.createElement('li');
+      row.className = 'schematic-nc-pin-row';
+      const rawNet = textFact(pin?.net, value => value === null ? 'null' : String(value));
+      row.textContent = `位号 ${textFact(pin?.designator)} · Pin ${textFact(pin?.number)} · Name ${textFact(pin?.name)} · Net 原值 ${rawNet} · Primitive ID ${textFact(pin?.primitiveId)}`;
+      rows.append(row);
+    }
+    section.append(rows);
+  } else {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = query
+      ? '当前筛选没有匹配的已捕获显式 NC Pin。'
+      : '本次捕获没有 API 明确标记为 NC 的 Pin；这不说明未捕获部分不存在 NC。';
+    section.append(empty);
+  }
+  container.append(section);
+}
+
 function formatPad(pad) {
   const id = textFact(pad.primitiveId, value => value);
   const number = textFact(pad.number, value => value);
@@ -444,6 +498,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   note.textContent = documentType === 1
     ? '范围为当前原理图页；Wire 计数来自页 UUID 匹配的网络信息。仅将已观测且名称完全相同的逻辑 Pin 显示在唯一 Net 行下；清单可能不完整，且不表示 Pin→Pad 映射。'
     : '范围为当前 PCB；Length 保留 API 返回字段。按 Pad 原始 Net 名精确列出已捕获物理 Pad；捕获可能不完整，不推导逻辑 Pin→Pad，也不表示连通或 DRC。可筛选对应名称的铜图元，或重新读取飞线并按此名称筛选。';
+  const query = typeof netFilter.value === 'string' ? netFilter.value.trim().toLowerCase() : '';
 
   if (!Array.isArray(rows)) {
     count.textContent = statistic?.status === 'observed'
@@ -453,10 +508,10 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
     empty.className = 'empty';
     empty.textContent = '当前捕获没有返回 Net 明细。';
     list.append(empty);
+    if (documentType === 1) appendExplicitNcPinDetails(list, pins, explicitNoConnectCoverage, query);
     return;
   }
 
-  const query = typeof netFilter.value === 'string' ? netFilter.value.trim().toLowerCase() : '';
   const netNameCounts = new Map();
   for (const row of rows) {
     if (row?.name?.status !== 'observed' || typeof row.name.value !== 'string') continue;
@@ -487,6 +542,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
     empty.className = 'empty';
     empty.textContent = rows.length ? '没有匹配的 Net 或物理 Pad。' : 'API 返回的网络明细为空。';
     list.append(empty);
+    if (documentType === 1) appendExplicitNcPinDetails(list, pins, explicitNoConnectCoverage, query);
     return;
   }
 
@@ -647,6 +703,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
     cap.textContent = `仅显示前 200 个匹配网络，共 ${visible.length} 个。`;
     list.append(cap);
   }
+  if (documentType === 1) appendExplicitNcPinDetails(list, pins, explicitNoConnectCoverage, query);
 }
 
 function netPadOwner(pad, components) {

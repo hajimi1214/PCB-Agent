@@ -1556,7 +1556,8 @@ test('Net browser filters raw names and shows page wires without implying pin ma
       },
     });
     const list = panelNodes.get('net-inventory');
-    assert.equal(list.children.length, 2);
+    assert.equal(list.children.length, 3);
+    assert.equal(list.children[2].className, 'component-row schematic-nc-pin-details');
     assert.match(panelNodes.get('net-browser-note').textContent, /当前原理图页/);
     assert.match(panelNodes.get('net-browser-note').textContent, /名称完全相同的逻辑 Pin/);
     assert.match(panelNodes.get('net-browser-note').textContent, /不表示 Pin→Pad 映射/);
@@ -1566,7 +1567,7 @@ test('Net browser filters raw names and shows page wires without implying pin ma
     const filter = panelNodes.get('net-filter');
     filter.value = 'scl';
     filter.listeners.get('input')();
-    assert.equal(list.children.length, 1);
+    assert.equal(list.children.length, 2);
     assert.equal(list.children[0].children[0].textContent, 'SCL');
     assert.match(panelNodes.get('net-browser-count').textContent, /显示 1 \/ 2 个网络/);
 
@@ -1578,6 +1579,71 @@ test('Net browser filters raw names and shows page wires without implying pin ma
         copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
     });
     assert.match(list.children[0].children[1].textContent, /PCB API Length：127/);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
+test('schematic Net area lists only captured explicit NC Pins even without Net rows', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const observed = value => ({ status: 'observed', value, reason: null });
+    const unknown = { status: 'unknown', value: null, reason: 'nc_flag_unavailable' };
+    importedPanel.renderNetInventory(
+      unknown,
+      undefined,
+      observed({ documentType: 1 }),
+      [],
+      [],
+      [
+        { primitiveId: observed('pin-nc-u2-3'), designator: observed('U2'), number: observed('3'),
+          name: observed('NC_IN'), net: observed(null), noConnect: observed(true) },
+        { primitiveId: observed('pin-nc-u3-4'), designator: observed('U3'), number: observed('4'),
+          name: observed('RESET_NC'), net: unknown, noConnect: observed(true) },
+        { primitiveId: observed('pin-not-nc'), designator: observed('U4'), number: observed('1'),
+          name: observed('GPIO'), net: observed('GPIO'), noConnect: observed(false) },
+        { primitiveId: observed('pin-nc-unknown'), designator: observed('U5'), number: observed('2'),
+          name: observed('MAYBE_NC'), net: unknown, noConnect: unknown },
+      ],
+      observed({ count: 4 }),
+      observed({ count: 2 }),
+    );
+
+    const findNcDetails = () => panelNodes.get('net-inventory').children
+      .find(row => row.className === 'component-row schematic-nc-pin-details');
+    let details = findNcDetails();
+    assert.ok(details, 'Explicit NC Pins remain available when the Net inventory was not captured.');
+    assert.match(deepText(details), /当前原理图页.*捕获可能不完整.*unknown 和 false 不推断为 NC/);
+    assert.match(deepText(details), /API NC 数 2/);
+    let rows = details.children.find(child => child.className === 'schematic-nc-pin-rows').children;
+    assert.equal(rows.length, 2);
+    assert.match(rows[0].textContent, /位号 U2 · Pin 3 · Name NC_IN · Net 原值 null · Primitive ID pin-nc-u2-3/);
+    assert.match(rows[1].textContent, /位号 U3 · Pin 4 · Name RESET_NC · Net 原值 未知 · Primitive ID pin-nc-u3-4/);
+    assert.doesNotMatch(deepText(details), /pin-not-nc|pin-nc-unknown|GPIO/);
+
+    const filter = panelNodes.get('net-filter');
+    filter.value = 'U3';
+    filter.listeners.get('input')();
+    details = findNcDetails();
+    rows = details.children.find(child => child.className === 'schematic-nc-pin-rows').children;
+    assert.equal(rows.length, 1, 'The existing Net search filters NC details by visible Pin fields.');
+    assert.match(rows[0].textContent, /pin-nc-u3-4/);
+    filter.value = '';
+    filter.listeners.get('input')();
+
+    importedPanel.renderNetInventory(
+      unknown,
+      undefined,
+      observed({ documentType: 3 }),
+      [],
+      [],
+      [{ primitiveId: observed('pcb-pin-nc'), noConnect: observed(true) }],
+      unknown,
+      observed({ count: 1 }),
+    );
+    assert.equal(findNcDetails(), undefined, 'PCB documents do not show schematic-only NC Pin details.');
   } finally {
     globalThis.document = previousDocument;
   }
