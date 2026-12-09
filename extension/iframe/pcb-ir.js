@@ -151,6 +151,33 @@ function rawIntegerFact(fact, evidence, missingReason) {
     : factUnknown(fact?.reason || missingReason, evidence);
 }
 
+function rawPadShapePayload(fact, evidence) {
+  if (fact?.status !== 'observed') return factUnknown(fact?.reason || 'native_pad_shape_not_observed', evidence);
+  const seen = new Set();
+  let items = 0;
+  const isJsonValue = (value, depth = 0) => {
+    if (++items > 8192 || depth > 8) return false;
+    if (value === null || ['string', 'boolean'].includes(typeof value)) return true;
+    if (typeof value === 'number') return Number.isFinite(value);
+    if (Array.isArray(value)) return value.every(item => isJsonValue(item, depth + 1));
+    if (typeof value !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(value)) || seen.has(value)) return false;
+    seen.add(value);
+    const valid = Object.entries(value).every(([key, item]) => typeof key === 'string' && isJsonValue(item, depth + 1));
+    seen.delete(value);
+    return valid;
+  };
+  if (!isJsonValue(fact.value)) return factUnknown('native_pad_shape_not_bounded_plain_json', evidence);
+  try {
+    const nativeJson = JSON.stringify(fact.value);
+    if (typeof nativeJson !== 'string' || new TextEncoder().encode(nativeJson).byteLength > 8192) {
+      return factUnknown('native_pad_shape_not_bounded_plain_json', evidence);
+    }
+    return factObserved({ native_json: nativeJson }, evidence);
+  } catch {
+    return factUnknown('native_pad_shape_not_bounded_plain_json', evidence);
+  }
+}
+
 function rawValueFact(fact, evidence, missingReason) {
   if (fact?.status !== 'observed' || !['number', 'string'].includes(sourceType(fact.value))) {
     return factUnknown(fact?.reason || missingReason, evidence);
@@ -465,7 +492,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
             height: factUnknown('pad_shape_dimensions_not_mapped'),
             corner_radius: factUnknown('pad_shape_dimensions_not_mapped'),
             hole_diameter: factUnknown('native_hole_shape_not_mapped'),
-            opaque_payload: factUnknown('native_shape_unparsed_and_retained_in_bounded_api_capture'),
+            opaque_payload: rawPadShapePayload(pad.shape,
+              evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'shape'))),
           },
           net_id: resolvedNet
             ? factObserved({ net_id: resolvedNet }, evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'net')))

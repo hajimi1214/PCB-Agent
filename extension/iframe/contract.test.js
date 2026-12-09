@@ -46,7 +46,7 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     primitiveId: observed('pad-1'), parentComponentPrimitiveId: observed('component-1'),
     componentPrimitiveId: observed('component-1'), number: observed('1'), net: observed('GND'),
     layer: observed(1), x: observed(10), y: observed(20), rotation: observed(0),
-    shape: unknown('shape_not_decoded'), hole: unknown('hole_not_decoded'),
+    shape: observed(['RECT', 10, 8, 2]), hole: unknown('hole_not_decoded'),
     padType: observed(1), holeOffsetX: observed('1.25'), holeOffsetY: observed('-0.5'),
     holeRotation: observed(90), metallization: observed(true),
   };
@@ -285,6 +285,18 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.equal(board.components[0].fixed.status, 'unknown');
       assert.equal(board.components[0].pose.status, 'unknown');
       assert.equal(board.components[0].pads[0].shape.kind.status, 'unknown');
+      assert.deepEqual(board.components[0].pads[0].shape.opaque_payload, {
+        status: 'observed', value: { native_json: '["RECT",10,8,2]' },
+        evidence_refs: [{
+          artifact_sha256: target.documents[0].capture_sha256,
+          adapter_id: 'lceda', editor_version: 'unknown',
+          capture_id: `api-capture-${target.documents[0].capture_sha256.slice(0, 24)}`,
+          native_document: { adapter_id: 'lceda', document_type: 'pcb', native_id: 'pcb-document-1' },
+          field_path: '/details/pads/0/shape', native_object_id: null,
+        }], limitation_codes: [],
+      });
+      assert.equal(board.components[0].pads[0].shape.width.status, 'unknown',
+        'Native shape dimensions remain unknown until their unit is verified.');
       assert.equal(board.components[0].pads[0].local_position.status, 'unknown');
       assert.deepEqual(board.components[0].pads[0].native_pad_type, {
         status: 'observed', value: 1,
