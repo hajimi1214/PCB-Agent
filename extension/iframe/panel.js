@@ -31,6 +31,8 @@ let currentCopperPrimitives;
 let currentCopperPrimitiveDocument = null;
 let currentNets;
 let currentNetStatistic;
+let currentNetPads = [];
+let currentNetComponents = [];
 let currentNetDocument = null;
 let drcRunning = false;
 let ratlinesRunning = false;
@@ -198,7 +200,8 @@ export function renderInventory(snapshot) {
     groupPadsByComponent(components, snapshot.details?.pads || []);
   const copperPrimitives = snapshot.details?.copperPrimitives;
   const copperPrimitiveRows = Array.isArray(copperPrimitives) ? copperPrimitives : [];
-  renderNetInventory(snapshot.statistics?.nets, snapshot.details?.nets, snapshot.currentDocument);
+  renderNetInventory(snapshot.statistics?.nets, snapshot.details?.nets, snapshot.currentDocument,
+    snapshot.details?.pads, components);
   renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
   renderPouredCopperInventory(snapshot.statistics?.pouredCopperRegions,
     snapshot.details?.pouredCopperRegions, snapshot.currentDocument);
@@ -277,9 +280,11 @@ export function renderInventory(snapshot) {
   inventoryFilter.refresh();
 }
 
-export function renderNetInventory(statistic, rows, currentDocument) {
+export function renderNetInventory(statistic, rows, currentDocument, pads = [], components = []) {
   currentNets = rows;
   currentNetStatistic = statistic;
+  currentNetPads = Array.isArray(pads) ? pads : [];
+  currentNetComponents = Array.isArray(components) ? components : [];
   currentNetDocument = currentDocument;
   const list = byId('net-inventory');
   const note = byId('net-browser-note');
@@ -298,7 +303,7 @@ export function renderNetInventory(statistic, rows, currentDocument) {
 
   note.textContent = documentType === 1
     ? '范围为当前原理图页；Wire 计数来自页 UUID 匹配的网络信息。网络清单不表示普通逻辑 Pin→Net 映射。'
-    : '范围为当前 PCB；Length 保留 API 返回字段。网络清单不表示普通逻辑 Pin→Net 映射或完整电气连通验证。';
+    : '范围为当前 PCB；Length 保留 API 返回字段。按 Pad 原始 Net 名精确列出已捕获物理 Pad；捕获可能不完整，不推导逻辑 Pin→Pad，也不表示连通或 DRC。';
 
   if (!Array.isArray(rows)) {
     count.textContent = statistic?.status === 'observed'
@@ -312,6 +317,11 @@ export function renderNetInventory(statistic, rows, currentDocument) {
   }
 
   const query = typeof netFilter.value === 'string' ? netFilter.value.trim().toLowerCase() : '';
+  const netNameCounts = new Map();
+  for (const row of rows) {
+    if (row?.name?.status !== 'observed' || typeof row.name.value !== 'string') continue;
+    netNameCounts.set(row.name.value, (netNameCounts.get(row.name.value) || 0) + 1);
+  }
   const visible = rows.filter(row => {
     const name = row?.name?.status === 'observed' && typeof row.name.value === 'string'
       ? row.name.value.toLowerCase() : '';
@@ -343,6 +353,24 @@ export function renderNetInventory(statistic, rows, currentDocument) {
       ? `当前页 Wire 数：${textFact(row?.wireCount, value => String(value))}`
       : `PCB API Length：${textFact(row?.length, value => String(value))}`;
     article.append(detail);
+    if (documentType === 3) {
+      const padDetail = document.createElement('p');
+      padDetail.className = 'object-list';
+      const netName = row?.name?.status === 'observed' && typeof row.name.value === 'string'
+        ? row.name.value : null;
+      if (netName === null || !netName) {
+        padDetail.textContent = '物理 Pad：网络名称未知。';
+      } else if (netNameCounts.get(netName) !== 1) {
+        padDetail.textContent = '物理 Pad：Net 名称重复，无法安全对应。';
+      } else {
+        const matchingPads = currentNetPads.filter(pad => pad?.net?.status === 'observed' &&
+          typeof pad.net.value === 'string' && pad.net.value === netName);
+        padDetail.textContent = matchingPads.length
+          ? `已捕获物理 Pad（不保证完整）：${matchingPads.map(pad => formatNetPad(pad, currentNetComponents)).join('；')}`
+          : '未捕获到该网络的已观测物理 Pad；这不表示网络没有焊盘。';
+      }
+      article.append(padDetail);
+    }
     list.append(article);
   }
 
@@ -352,6 +380,25 @@ export function renderNetInventory(statistic, rows, currentDocument) {
     cap.textContent = `仅显示前 200 个匹配网络，共 ${visible.length} 个。`;
     list.append(cap);
   }
+}
+
+function formatNetPad(pad, components) {
+  const padNumber = textFact(pad?.number, value => String(value));
+  const padId = textFact(pad?.primitiveId, value => String(value));
+  const ownerIds = [pad?.componentPrimitiveId, pad?.parentComponentPrimitiveId]
+    .map(observedComponentId);
+  const validIds = ownerIds.filter(identity => identity.id).map(identity => identity.id);
+  const uniqueOwnerIds = new Set(validIds);
+  let owner = '器件归属未知';
+  if (uniqueOwnerIds.size === 1 && !ownerIds.some(identity => identity.invalid)) {
+    const [ownerId] = uniqueOwnerIds;
+    const matches = components.filter(component => observedComponentId(component?.primitiveId).id === ownerId);
+    if (matches.length === 1) {
+      const designator = textFact(matches[0].designator, value => String(value));
+      owner = designator === '未知' ? '位号未知' : designator;
+    }
+  }
+  return `${owner} · Pad ${padNumber}（ID ${padId}）`;
 }
 
 const copperPrimitiveLabels = Object.freeze({
@@ -1049,7 +1096,7 @@ function clearCapturedSnapshot(message) {
   byId('inventory-scope').textContent = '未知范围';
   byId('inventory-scope').className = 'pill neutral';
   renderCopperLayerInventory(missing, []);
-  renderNetInventory(missing, undefined, null);
+  renderNetInventory(missing, undefined, null, [], []);
   renderCopperPrimitiveInventory(undefined, null);
   renderPouredCopperInventory(missing, undefined, null);
   renderConstraintRegions(missing, undefined, null);
@@ -1403,6 +1450,6 @@ readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
 netFilter.addEventListener('input', () => renderNetInventory(
-  currentNetStatistic, currentNets, currentNetDocument));
+  currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents));
 renderTaskState({ busy: false, active: null, error: null });
 readCurrentDocument();

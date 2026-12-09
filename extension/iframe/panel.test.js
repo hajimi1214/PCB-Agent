@@ -554,6 +554,52 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
   }
 });
 
+test('PCB Net rows list only exact-name observed physical Pads and preserve duplicate numbers and unknown owners', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(panelNodes);
+  globalThis.eda = undefined;
+  try {
+    const observed = value => ({ status: 'observed', value });
+    const unknown = { status: 'unknown', value: null, reason: 'pad_owner_not_observed' };
+    importedPanel.renderNetInventory(
+      observed({ count: 2, scope: 'current_pcb_document' }),
+      [
+        { name: observed('DATA'), length: observed(10) },
+        { name: observed('DATA_EXT'), length: observed(4) },
+      ],
+      observed({ documentType: 3 }),
+      [
+        { primitiveId: observed('pad-a'), number: observed('1'), net: observed('DATA'), componentPrimitiveId: observed('component-a') },
+        { primitiveId: observed('pad-b'), number: observed('1'), net: observed('DATA'), componentPrimitiveId: unknown },
+        { primitiveId: observed('pad-other-net'), number: observed('2'), net: observed('DATA_EXT'), componentPrimitiveId: observed('component-a') },
+      ],
+      [{ primitiveId: observed('component-a'), designator: observed('U1') }],
+    );
+
+    const rows = panelNodes.get('net-inventory').children;
+    const dataRow = rows.find(row => row.className === 'component-row' && row.children[0]?.textContent === 'DATA');
+    assert.ok(dataRow, 'The DATA network row should be rendered.');
+    const dataText = dataRow.children.map(child => child.textContent).join(' ');
+    assert.match(dataText, /pad-a/);
+    assert.match(dataText, /pad-b/);
+    assert.equal((dataText.match(/Pad 1/g) || []).length, 2, 'Duplicate Pad numbers remain separate physical entries.');
+    assert.match(dataText, /U1/);
+    assert.match(dataText, /器件归属未知/);
+    assert.doesNotMatch(dataText, /pad-other-net/, 'A different but prefix-matching net must not leak into DATA.');
+
+    const note = panelNodes.get('net-browser-note').textContent;
+    assert.match(note, /已捕获物理 Pad/);
+    assert.match(note, /捕获可能不完整/);
+    assert.match(note, /不表示.*连通.*DRC/);
+    assert.match(note, /Pin→Pad/);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('Net browser filters raw names and shows page wires without implying pin mapping', () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;
