@@ -4,6 +4,7 @@ import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } fro
 import { createPcbPreview } from './preview.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
 import { runPcbDrc } from './drc.js';
+import { readPcbRatlines } from './ratlines.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -11,6 +12,7 @@ const inventory = byId('inventory');
 const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
 const runPcbDrcButton = byId('run-pcb-drc');
+const readPcbRatlinesButton = byId('read-pcb-ratlines');
 const pcbPreview = createPcbPreview({
   svg: byId('pcb-preview'),
   status: byId('pcb-preview-status'),
@@ -23,6 +25,7 @@ let currentNets;
 let currentNetStatistic;
 let currentNetDocument = null;
 let drcRunning = false;
+let ratlinesRunning = false;
 let kernel = null;
 let modelTasks = null;
 
@@ -696,6 +699,22 @@ function updateDrcButton() {
     refreshButton.getAttribute('aria-busy') === 'true' || !isCapturedPcbTarget(lastSnapshot);
 }
 
+function updateRatlineButton() {
+  readPcbRatlinesButton.disabled = ratlinesRunning ||
+    refreshButton.getAttribute('aria-busy') === 'true' || !isCapturedPcbTarget(lastSnapshot);
+}
+
+function resetRatlineResult(message, count = '未知') {
+  byId('ratline-status').textContent = message;
+  byId('ratline-total').textContent = count;
+  byId('ratline-rows').replaceChildren();
+  const empty = document.createElement('p');
+  empty.className = 'empty';
+  empty.textContent = '尚无飞线数据。';
+  byId('ratline-rows').append(empty);
+  updateRatlineButton();
+}
+
 function resetDrcResult(message, label = '尚未检查') {
   byId('drc-status').textContent = message;
   byId('drc-result-state').textContent = label;
@@ -827,6 +846,7 @@ async function runCurrentPcbDrc() {
   refreshButton.setAttribute('aria-busy', 'true');
   runPcbDrcButton.setAttribute('aria-busy', 'true');
   updateDrcButton();
+  updateRatlineButton();
   resetDrcResult('正在重新计算当前 PCB 的原生 DRC…', '检查中');
   try {
     const before = await readDrcTarget(api);
@@ -853,12 +873,86 @@ async function runCurrentPcbDrc() {
     refreshButton.removeAttribute('aria-busy');
     runPcbDrcButton.removeAttribute('aria-busy');
     updateDrcButton();
+    updateRatlineButton();
+  }
+}
+
+async function readCurrentPcbRatlines() {
+  if (ratlinesRunning || refreshButton.getAttribute('aria-busy') === 'true') return;
+  const api = globalThis.eda;
+  const snapshot = lastSnapshot;
+  if (!api || !isCapturedPcbTarget(snapshot)) {
+    resetRatlineResult('需要先读取可确认的当前 PCB。');
+    return;
+  }
+
+  ratlinesRunning = true;
+  refreshButton.setAttribute('aria-busy', 'true');
+  readPcbRatlinesButton.setAttribute('aria-busy', 'true');
+  updateRatlineButton();
+  resetRatlineResult('正在读取当前 PCB 的原生飞线…');
+  try {
+    const before = await readDrcTarget(api);
+    if (!drcTargetMatchesSnapshot(before, snapshot)) {
+      resetRatlineResult('当前工程或焦点文档已变化；飞线未读取，请重新读取工程。');
+      return;
+    }
+
+    const result = await readPcbRatlines(api);
+    const after = await readDrcTarget(api);
+    if (!sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, snapshot)) {
+      resetRatlineResult('读取期间工程或焦点文档发生变化；本次结果已丢弃，请重新读取。');
+      return;
+    }
+    if (result?.status !== 'observed' || !Array.isArray(result.rows)) {
+      resetRatlineResult(`飞线结果未知：${result?.reason || '当前没有可用结果'}。`);
+      return;
+    }
+
+    const rows = byId('ratline-rows');
+    rows.replaceChildren();
+    const total = Number.isSafeInteger(result.total) && result.total >= 0 ? result.total : result.rows.length;
+    byId('ratline-total').textContent = result.complete && !result.truncated
+      ? String(total) : `至少 ${result.rows.length} 条${Number.isSafeInteger(result.reportedTotal) ? `（API 总数 ${result.reportedTotal}）` : ''}`;
+    byId('ratline-status').textContent = result.complete && !result.truncated
+      ? total === 0 ? 'API 完整读取当前 PCB，没有未连接网络飞线。' : `API 完整读取当前 PCB，共 ${total} 条飞线。`
+      : `飞线读取不完整；当前显示 ${result.rows.length} 条，计数不能作为零飞线结论。`;
+
+    if (result.rows.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = result.complete && !result.truncated ? '当前没有飞线。' : '没有可展示的飞线明细。';
+      rows.append(empty);
+    }
+    for (const row of result.rows) {
+      const article = document.createElement('article');
+      article.className = 'component-row';
+      const heading = document.createElement('h3');
+      heading.textContent = `网络 ${row.net} · 飞线 ${row.primitiveId}`;
+      article.append(heading);
+      const detail = document.createElement('p');
+      detail.className = 'object-list';
+      detail.textContent = `起点 ${row.startId} (${row.start.x}, ${row.start.y}) · 终点 ${row.endId} (${row.end.x}, ${row.end.y}) · 长度 ${row.length} · 锁定 ${row.locked ? '是' : '否'}`;
+      article.append(detail);
+      rows.append(article);
+    }
+  } catch (error) {
+    resetRatlineResult(`飞线读取失败：${error instanceof Error ? error.message : '结果未知'}。`);
+  } finally {
+    ratlinesRunning = false;
+    refreshButton.removeAttribute('aria-busy');
+    readPcbRatlinesButton.removeAttribute('aria-busy');
+    updateDrcButton();
+    updateRatlineButton();
   }
 }
 
 function renderSnapshot(snapshot) {
   clearIrPreview('工程数据已刷新；可重新生成本地预览。');
   lastSnapshot = snapshot;
+  resetRatlineResult(isCapturedPcbTarget(snapshot)
+    ? '尚未读取当前 PCB 飞线。'
+    : '当前焦点不是可确认的 PCB；飞线不适用。');
   resetDrcResult(isCapturedPcbTarget(snapshot)
     ? '尚未对当前 PCB 执行 DRC。'
     : '当前焦点不是可确认的 PCB；DRC 不适用。',
@@ -918,6 +1012,7 @@ function clearIrPreview(message) {
 function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   lastSnapshot = null;
+  resetRatlineResult('当前工程数据不可用；请重新读取后再获取飞线。');
   resetDrcResult('当前工程数据不可用；请重新读取后再运行 DRC。', '未知');
   for (const id of ['project-friendly-name', 'project-name', 'project-id', 'document-id', 'board-name', 'board-id']) {
     byId(id).textContent = '未知';
@@ -1101,6 +1196,7 @@ async function runTaskAction(action) {
 async function readCurrentDocument() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   refreshButton.setAttribute('aria-busy', 'true');
+  resetRatlineResult('正在重新读取工程；旧飞线结果已清除。');
   resetDrcResult('正在重新读取工程；旧 DRC 结果已清除。', '尚未检查');
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   pcbPreview.clear('正在重新读取当前文档…');
@@ -1125,6 +1221,7 @@ async function readCurrentDocument() {
   } finally {
     refreshButton.removeAttribute('aria-busy');
     updateDrcButton();
+    updateRatlineButton();
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
 }
@@ -1160,6 +1257,7 @@ async function previewLocalPcbIr() {
     button.disabled = false;
     refreshButton.removeAttribute('aria-busy');
     updateDrcButton();
+    updateRatlineButton();
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
 }
@@ -1212,6 +1310,7 @@ byId('submit-ir').addEventListener('click', () => runTaskAction(() => modelTasks
 byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTasks.refresh()));
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
 runPcbDrcButton.addEventListener('click', runCurrentPcbDrc);
+readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
 netFilter.addEventListener('input', () => renderNetInventory(

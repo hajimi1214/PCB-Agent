@@ -82,6 +82,7 @@ test('authentication failure state callback immediately disables the real task c
     pcb_PrimitiveComponent: { async getAll() { return []; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return []; } },
+    pcb_Document: { async getRatlines() { return { items: [], hasMore: false, total: 0 }; } },
     sys_Storage: {
       async getExtensionUserConfig(key) { return structuredClone(storageValues.get(key)); },
       async setExtensionUserConfig(key, value) { storageValues.set(key, structuredClone(value)); return true; },
@@ -325,6 +326,7 @@ test('panel exposes read-only capture and disables native writes without host at
     pcb_PrimitiveVia: { async getAll() { return [{}]; } },
     pcb_PrimitivePolyline: { async getAll(_net, layer) { return layer === 11 ? [{}, {}] : []; } },
     pcb_PrimitivePour: { async getAll() { return [{}, {}, {}]; } },
+    pcb_Document: { async getRatlines() { return { items: [], hasMore: false, total: 0 }; } },
     pcb_Drc: { async checkDetailed(options) {
       assert.deepEqual(options, { includeGroups: true });
       return {
@@ -335,6 +337,12 @@ test('panel exposes read-only capture and disables native writes without host at
           layerIds: [1], position: { x: 10, y: 20 }, obj1: 'pad-1', obj1Type: 'pad',
         }],
       };
+    } },
+    pcb_Document: { async getRatlines(options) {
+      assert.deepEqual(options, { limit: 200 });
+      return { items: [{ primitiveId: 'ratline-1', net: 'GND', startId: 'pad-1', endId: 'pad-2',
+        start: { x: 10, y: 20 }, end: { x: 30, y: 40 }, length: 28.28, locked: false }],
+      hasMore: false, total: 1 };
     } },
     sys_Storage: {
       async getExtensionUserConfig() { return undefined; },
@@ -363,10 +371,22 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Top · SIGNAL · 显示/);
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Unused · SIGNAL · 未使用/);
     assert.equal(nodes.get('run-pcb-drc').disabled, false);
+    assert.equal(nodes.get('read-pcb-ratlines').disabled, false);
     await nodes.get('run-pcb-drc').click();
     assert.equal(nodes.get('drc-result-state').textContent, '存在违规');
     assert.equal(nodes.get('drc-total-count').textContent, '1');
     assert.equal(nodes.get('drc-violations').children[0].children[2].textContent, '<script>raw</script>');
+    await nodes.get('read-pcb-ratlines').click();
+    assert.equal(nodes.get('ratline-total').textContent, '1');
+    assert.match(nodes.get('ratline-status').textContent, /完整读取当前 PCB，共 1 条飞线/);
+    assert.match(nodes.get('ratline-rows').children[0].textContent, /网络 GND · 飞线 ratline-1/);
+    assert.match(nodes.get('ratline-rows').children[0].textContent, /起点 pad-1 \(10, 20\).*终点 pad-2 \(30, 40\)/);
+
+    api.pcb_Document.getRatlines = async () => { throw new Error('private ratline failure'); };
+    await nodes.get('read-pcb-ratlines').click();
+    assert.equal(nodes.get('ratline-total').textContent, '未知');
+    assert.equal(nodes.get('ratline-rows').children.length, 1);
+    assert.match(nodes.get('ratline-status').textContent, /ratline_read_failed/);
     assert.equal(nodes.has('edit-host-session'), false);
     assert.equal(nodes.has('edit-native-index'), false);
     assert.equal(nodes.has('edit-check'), false);
@@ -378,6 +398,8 @@ test('panel exposes read-only capture and disables native writes without host at
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
     assert.equal(nodes.get('run-pcb-drc').disabled, true);
+    assert.equal(nodes.get('read-pcb-ratlines').disabled, true);
+    assert.equal(nodes.get('ratline-total').textContent, '未知');
     assert.equal(nodes.get('drc-total-count').textContent, '未知');
     assert.equal(nodes.get('copper-layers').textContent, '未知');
     assert.equal(nodes.get('board-outlines').textContent, '未知');

@@ -80,6 +80,20 @@
             <p class="empty">尚无 DRC 明细。</p>
           </div>
         </div>
+        <div class="ratline-panel">
+          <div class="section-heading">
+            <div>
+              <strong>当前 PCB 未连接网络（飞线）</strong>
+              <p class="message">飞线是 EDA 对未完成连接的指示。它不验证铜几何连续性、DRC、制造或硬件功能。</p>
+            </div>
+            <button id="read-pcb-ratlines" type="button" disabled>重新读取飞线</button>
+          </div>
+          <p id="ratline-status" class="message" role="status" aria-live="polite">尚未读取当前 PCB 飞线。</p>
+          <div class="status-row"><span>飞线数量</span><span id="ratline-total">未知</span></div>
+          <div id="ratline-rows" class="inventory" aria-live="polite">
+            <p class="empty">尚无飞线数据。</p>
+          </div>
+        </div>
         <p id="message" class="message" role="status">读取操作只访问当前焦点文档，不会自动打开或切换原理图页、PCB 或工程。</p>
       </section>
 
