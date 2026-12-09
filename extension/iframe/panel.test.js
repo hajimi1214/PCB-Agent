@@ -733,7 +733,7 @@ test('panel exposes read-only capture and disables native writes without host at
     const gndPadRow = gndPads.children.find(child => child.className === 'pad-net-rows').children[0];
     const nativePadFacts = gndPadRow.children.find(child => child.className === 'pad-net-facts');
     assert.match(nativePadFacts.textContent,
-      /原始 API：X 6\.25 · Y -4\.5 · 旋转 90 · Layer 1 · Pad 类型 2 · 金属化 true · 孔偏移 X 1\.25 Y -0\.5 · 孔角 45/);
+      /原始 API：X 6\.25 · Y -4\.5 · 旋转 90 · Layer 1 · Pad 类型 标识点（原值 2） · 金属化 true · 孔偏移 X 1\.25 Y -0\.5 · 孔角 45/);
     assert.match(nativePadFacts.textContent, /坐标、孔偏移单位与参考框架未验证/);
     const rawPadDetails = gndPadRow.children.find(child => child.className === 'pad-raw-geometry');
     assert.ok(rawPadDetails);

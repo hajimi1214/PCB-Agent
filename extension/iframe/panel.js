@@ -729,9 +729,12 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
               (typeof fact.value === 'string' || typeof fact.value === 'boolean' ||
                 (typeof fact.value === 'number' && Number.isFinite(fact.value)))
               ? String(fact.value) : '未知';
+            const padTypeValue = pad?.padType?.status === 'observed'
+              ? `${({ 0: '普通焊盘', 1: '测试点', 2: '标识点' }[pad.padType.value] || '未识别')}（原值 ${rawValue(pad.padType)}）`
+              : '未知';
             const nativeFacts = document.createElement('small');
             nativeFacts.className = 'pad-net-facts';
-            nativeFacts.textContent = `原始 API：X ${rawValue(pad?.x)} · Y ${rawValue(pad?.y)} · 旋转 ${rawValue(pad?.rotation)} · Layer ${rawValue(pad?.layer)} · Pad 类型 ${rawValue(pad?.padType)} · 金属化 ${rawValue(pad?.metallization)} · 孔偏移 X ${rawValue(pad?.holeOffsetX)} Y ${rawValue(pad?.holeOffsetY)} · 孔角 ${rawValue(pad?.holeRotation)}；坐标、孔偏移单位与参考框架未验证。`;
+            nativeFacts.textContent = `原始 API：X ${rawValue(pad?.x)} · Y ${rawValue(pad?.y)} · 旋转 ${rawValue(pad?.rotation)} · Layer ${rawValue(pad?.layer)} · Pad 类型 ${padTypeValue} · 金属化 ${rawValue(pad?.metallization)} · 孔偏移 X ${rawValue(pad?.holeOffsetX)} Y ${rawValue(pad?.holeOffsetY)} · 孔角 ${rawValue(pad?.holeRotation)}；坐标、孔偏移单位与参考框架未验证。`;
             padRow.append(nativeFacts);
             appendPadRawGeometry(padRow, pad);
             padRows.append(padRow);
