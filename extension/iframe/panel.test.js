@@ -326,7 +326,6 @@ test('panel exposes read-only capture and disables native writes without host at
     pcb_PrimitiveVia: { async getAll() { return [{}]; } },
     pcb_PrimitivePolyline: { async getAll(_net, layer) { return layer === 11 ? [{}, {}] : []; } },
     pcb_PrimitivePour: { async getAll() { return [{}, {}, {}]; } },
-    pcb_Document: { async getRatlines() { return { items: [], hasMore: false, total: 0 }; } },
     pcb_Drc: { async checkDetailed(options) {
       assert.deepEqual(options, { includeGroups: true });
       return {
@@ -379,9 +378,10 @@ test('panel exposes read-only capture and disables native writes without host at
     await nodes.get('read-pcb-ratlines').click();
     assert.equal(nodes.get('ratline-total').textContent, '1');
     assert.match(nodes.get('ratline-status').textContent, /完整读取当前 PCB，共 1 条飞线/);
-    assert.match(nodes.get('ratline-rows').children[0].textContent, /网络 GND · 飞线 ratline-1/);
-    assert.match(nodes.get('ratline-rows').children[0].textContent, /起点 pad-1 \(10, 20\).*终点 pad-2 \(30, 40\)/);
+    assert.match(nodes.get('ratline-rows').children[0].children[0].textContent, /网络 GND · 飞线 ratline-1/);
+    assert.match(nodes.get('ratline-rows').children[0].children[1].textContent, /起点 pad-1 \(10, 20\).*终点 pad-2 \(30, 40\)/);
 
+    const successfulRatlineReader = api.pcb_Document.getRatlines;
     api.pcb_Document.getRatlines = async () => { throw new Error('private ratline failure'); };
     await nodes.get('read-pcb-ratlines').click();
     assert.equal(nodes.get('ratline-total').textContent, '未知');
@@ -395,11 +395,15 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.doesNotMatch(html, /native-copy\.get/);
     assert.equal(writeCount, 0);
 
+    api.pcb_Document.getRatlines = successfulRatlineReader;
+    await nodes.get('read-pcb-ratlines').click();
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
     assert.equal(nodes.get('run-pcb-drc').disabled, true);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, true);
     assert.equal(nodes.get('ratline-total').textContent, '未知');
+    assert.equal(nodes.get('ratline-rows').children.length, 1);
+    assert.match(nodes.get('ratline-rows').children[0].textContent, /尚无飞线数据/);
     assert.equal(nodes.get('drc-total-count').textContent, '未知');
     assert.equal(nodes.get('copper-layers').textContent, '未知');
     assert.equal(nodes.get('board-outlines').textContent, '未知');
