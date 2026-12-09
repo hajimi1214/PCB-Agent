@@ -142,8 +142,10 @@
         </div>
         <div class="task-controls">
           <button id="export-component-inventory-csv" type="button" class="secondary" disabled>导出当前器件清单 CSV</button>
+          <button id="export-schematic-pin-net-csv" type="button" class="secondary" disabled>导出逻辑 Pin—Net CSV</button>
         </div>
-        <p id="component-inventory-export-message" class="message" role="status" aria-live="polite">导出本次捕获的器件字段及覆盖状态；这不是完整 BOM，不含推测的料号或价格。</p>
+        <p id="component-inventory-export-message" class="message" role="status" aria-live="polite">器件清单导出本次捕获的字段及覆盖状态；不是完整 BOM，不含推测的料号或价格。</p>
+        <p id="schematic-pin-net-export-message" class="message" role="status" aria-live="polite">逻辑 Pin—Net 导出仅适用于当前原理图页，不表示 Pin—Pad 映射。</p>
         <p id="inventory-filter-status" class="message" role="status" aria-live="polite">尚未读取当前文档对象。</p>
         <div id="inventory" class="inventory" aria-live="polite">
           <p class="empty">读取后显示当前文档实际可访问的对象；未知字段不补值。</p>

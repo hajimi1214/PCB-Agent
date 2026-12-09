@@ -418,12 +418,14 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedRatlineJson;
   let exportedPadNetCsv;
   let exportedComponentInventoryCsv;
+  let exportedSchematicPinNetCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
     else if (exportKind === 'drc-csv') exportedDrcCsv = blob.arrayBuffer();
     else if (exportKind === 'ratlines') exportedRatlineJson = blob.text();
     else if (exportKind === 'pad-net') exportedPadNetCsv = blob.arrayBuffer();
+    else if (exportKind === 'schematic-pin-net-csv') exportedSchematicPinNetCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
   };
@@ -457,6 +459,35 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_PrimitiveLock: () => true,
     async getAllPins() { return [nativePad]; },
   };
+  const schematicPin = {
+    getState_PrimitiveId: () => 'schematic-pin-1',
+    getState_PinNumber: () => '3',
+    getState_PinName: () => 'SDA',
+    getState_NoConnected: () => false,
+  };
+  const schematicComponent = {
+    getState_PrimitiveId: () => 'schematic-component-1',
+    getState_Designator: () => 'U1',
+    getState_Name: () => 'Panel schematic fixture',
+    getState_UniqueId: () => 'schematic-component-unique',
+    getState_X: () => 1,
+    getState_Y: () => 2,
+    getState_Rotation: () => 0,
+    getState_Mirror: () => false,
+    getState_Layer: () => 1,
+    getState_ComponentType: () => 'IC',
+    getState_PrimitiveLock: () => false,
+    async getAllPins() { return [schematicPin]; },
+  };
+  const schematicNetlist = new Blob([JSON.stringify({
+    projectId: 'panel-project',
+    components: {
+      schematicComponent: {
+        props: { 'Unique ID': 'schematic-component-unique' },
+        pinInfoMap: { '3': { number: '3', net: 'SDA' } },
+      },
+    },
+  })], { type: 'application/json' });
   const unknownPad = { getState_PrimitiveId: () => 'pad-unknown-net' };
   const formulaPad = {
     getState_PrimitiveId: () => 'pad-formula',
@@ -474,9 +505,11 @@ test('panel exposes read-only capture and disables native writes without host at
     sch_Net: { async getCurrentProjectAllNets() {
       schematicNetReads += 1;
       return [{ schematicName: 'Panel schematic', schematicUuid: 'panel-schematic', boardName: 'Panel Board',
-        nets: [{ net: 'GND', wires: [] }, { net: 'VCC', wires: [] }] }];
+        nets: [{ net: 'GND', wires: [] }, { net: 'VCC', wires: [] },
+          ...(focusedDocumentType === 1 ? [{ net: 'SDA', wires: [{ pageUuid: 'panel-page' }] }] : [])] }];
     } },
-    sch_PrimitiveComponent: { async getAll() { return []; } },
+    sch_PrimitiveComponent: { async getAll() { return focusedDocumentType === 1 ? [schematicComponent] : []; } },
+    sch_ManufactureData: { async getNetlistFile() { return schematicNetlist; } },
     pcb_PrimitiveComponent: {
       async getAll() { return [component]; },
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
@@ -571,6 +604,8 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(csvDownload.clickCount, 1);
     const componentExportButton = nodes.get('export-component-inventory-csv');
     assert.equal(componentExportButton.disabled, false);
+    assert.equal(nodes.get('export-schematic-pin-net-csv').disabled, true,
+      'Logical Pin-Net export is only available for a schematic page.');
     const componentRowBeforeFilter = nodes.get('inventory').children.find(row => row.className === 'component-row');
     const componentFilter = nodes.get('inventory-filter');
     componentFilter.value = 'absent-search-term';
@@ -808,6 +843,15 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('export-pad-net-csv').disabled, true);
     assert.equal(nodes.get('export-component-inventory-csv').disabled, false,
       'A captured schematic component inventory remains exportable.');
+    const schematicPinNetExport = nodes.get('export-schematic-pin-net-csv');
+    assert.equal(schematicPinNetExport.disabled, false);
+    exportKind = 'schematic-pin-net-csv';
+    await schematicPinNetExport.click();
+    const pinNetCsv = new TextDecoder().decode(new Uint8Array(await exportedSchematicPinNetCsv));
+    assert.match(pinNetCsv, /pcb-agent-schematic-pin-net\/1/);
+    assert.match(pinNetCsv, /schematic-pin-1/);
+    assert.match(pinNetCsv, /,3,SDA,SDA,false\r\n/);
+    assert.match(nodes.get('schematic-pin-net-export-message').textContent, /Pin—Pad 映射未知/);
     assert.equal(nodes.get('ratline-total').textContent, '未知');
     assert.equal(nodes.get('ratline-rows').children.length, 1);
     assert.match(nodes.get('ratline-rows').children[0].textContent, /尚无飞线数据/);
