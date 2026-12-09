@@ -7,6 +7,7 @@ import { runPcbDrc } from './drc.js';
 import { readPcbRatlines } from './ratlines.js';
 import { createGeometryPreview } from './geometry-preview.js';
 import { createInventoryFilter } from './inventory-filter.js';
+import { compareNetNameInventories } from './net-name-compare.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -21,6 +22,7 @@ const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
 const drcFilter = byId('drc-filter');
 const exportDrcButton = byId('export-drc');
+const compareNetNamesButton = byId('compare-net-names');
 const submitGeometryButton = byId('submit-geometry');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
 const pcbPreview = createPcbPreview({
@@ -36,6 +38,7 @@ let currentNetStatistic;
 let currentNetPads = [];
 let currentNetComponents = [];
 let currentNetDocument = null;
+let netNameComparisonRunning = false;
 let currentDrcResult = null;
 let drcRunning = false;
 let ratlinesRunning = false;
@@ -825,6 +828,96 @@ function updateRatlineButton() {
     refreshButton.getAttribute('aria-busy') === 'true' || !isCapturedPcbTarget(lastSnapshot);
 }
 
+function updateNetNameComparisonButton() {
+  compareNetNamesButton.disabled = netNameComparisonRunning ||
+    refreshButton.getAttribute('aria-busy') === 'true' || !isCapturedPcbTarget(lastSnapshot);
+}
+
+function resetNetNameComparison(message) {
+  byId('net-name-comparison-status').textContent = message;
+  byId('net-name-comparison').replaceChildren();
+  updateNetNameComparisonButton();
+}
+
+function renderNetNameComparison(result) {
+  const status = byId('net-name-comparison-status');
+  const output = byId('net-name-comparison');
+  output.replaceChildren();
+  const reasons = result.reason.length ? ` 原因：${result.reason.join('、')}。` : '';
+  if (result.status === 'unknown') {
+    status.textContent = `无法比较关联原理图与 PCB 的 Net 名称。${reasons}`;
+    return;
+  }
+
+  const isEqual = result.schematicOnly.length === 0 && result.pcbOnly.length === 0;
+  status.textContent = result.status === 'observed'
+    ? isEqual
+      ? `Net 名称集合一致：原理图 ${result.schematicCount} 项，PCB ${result.pcbCount} 项。${reasons}`
+      : `Net 名称集合有差异：原理图 ${result.schematicCount} 项，PCB ${result.pcbCount} 项，共同名称 ${result.commonNames.length} 项。${reasons}`
+    : `Net 名称比较不完整：已捕获原理图 ${result.schematicNames.length} 项，PCB ${result.pcbNames.length} 项。${reasons}`;
+  for (const [title, names] of [
+    ['仅在关联原理图返回', result.schematicOnly],
+    ['仅在当前 PCB 返回', result.pcbOnly],
+  ]) {
+    const row = document.createElement('p');
+    row.className = 'object-list';
+    row.textContent = `${title}：${names.length ? names.join('、') : '无已观测差异'}`;
+    output.append(row);
+  }
+  const note = document.createElement('p');
+  note.className = 'message';
+  note.textContent = '此比较只核对返回的 Net 名称，不证明 Pin→Pad 映射、网络电气连通、DRC、制造或功能通过。Pro 4.1.126 中关联原理图 Net API 标记为 Alpha；从 PCB 焦点读取尚未由真实宿主验证。';
+  output.append(note);
+}
+
+async function compareCurrentPcbNetNames() {
+  if (netNameComparisonRunning || refreshButton.getAttribute('aria-busy') === 'true') return;
+  const api = globalThis.eda;
+  const snapshot = lastSnapshot;
+  const board = snapshot?.board?.status === 'observed' ? snapshot.board.value : null;
+  const schematicUuid = board?.schematicUuid?.status === 'observed' ? board.schematicUuid.value : null;
+  if (!api || !isCapturedPcbTarget(snapshot) || typeof schematicUuid !== 'string' || !schematicUuid) {
+    resetNetNameComparison('无法确认当前 PCB 与关联原理图；请重新读取工程。');
+    return;
+  }
+
+  netNameComparisonRunning = true;
+  updateNetNameComparisonButton();
+  byId('net-name-comparison-status').textContent = '正在读取关联原理图 Net 名称…';
+  try {
+    const before = await readDrcTarget(api);
+    if (!drcTargetMatchesSnapshot(before, snapshot)) {
+      resetNetNameComparison('工程或焦点 PCB 已变化；比较结果已丢弃，请重新读取。');
+      return;
+    }
+    let schematicProjectNets = null;
+    try {
+      if (typeof api.sch_Net?.getCurrentProjectAllNets === 'function') {
+        schematicProjectNets = await api.sch_Net.getCurrentProjectAllNets();
+      }
+    } catch {
+      schematicProjectNets = null;
+    }
+    const after = await readDrcTarget(api);
+    if (!sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, snapshot)) {
+      resetNetNameComparison('工程或焦点 PCB 在比较期间发生变化；结果已丢弃，请重新读取。');
+      return;
+    }
+    const result = compareNetNameInventories({
+      pcbNetsFact: snapshot.statistics.nets,
+      pcbNetRows: snapshot.details?.nets,
+      schematicProjectNets,
+      schematicUuid,
+    });
+    renderNetNameComparison(result);
+  } catch (error) {
+    resetNetNameComparison(`Net 名称比较失败：${error instanceof Error ? error.message : '结果未知'}。`);
+  } finally {
+    netNameComparisonRunning = false;
+    updateNetNameComparisonButton();
+  }
+}
+
 function resetRatlineResult(message, count = '未知') {
   byId('ratline-status').textContent = message;
   byId('ratline-total').textContent = count;
@@ -1154,6 +1247,9 @@ function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel)
 function renderSnapshot(snapshot) {
   clearIrPreview('工程数据已刷新；可重新生成本地预览。');
   lastSnapshot = snapshot;
+  resetNetNameComparison(isCapturedPcbTarget(snapshot)
+    ? '当前 PCB 尚未与关联原理图比较 Net 名称。'
+    : '当前焦点不是可确认的 PCB；Net 名称比较不适用。');
   resetRatlineResult(isCapturedPcbTarget(snapshot)
     ? '尚未读取当前 PCB 飞线。'
     : '当前焦点不是可确认的 PCB；飞线不适用。');
@@ -1320,6 +1416,7 @@ function renderPcbIrCoverage(model) {
 function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   lastSnapshot = null;
+  resetNetNameComparison('当前工程数据不可用；请重新读取后再比较。');
   resetRatlineResult('当前工程数据不可用；请重新读取后再获取飞线。');
   resetDrcResult('当前工程数据不可用；请重新读取后再运行 DRC。', '未知');
   for (const id of ['project-friendly-name', 'project-name', 'project-id', 'document-id', 'board-name', 'board-id']) {
@@ -1546,6 +1643,7 @@ async function readCurrentDocument() {
     refreshButton.removeAttribute('aria-busy');
     updateDrcButton();
     updateRatlineButton();
+    updateNetNameComparisonButton();
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
 }
@@ -1585,6 +1683,7 @@ async function previewLocalPcbIr() {
     refreshButton.removeAttribute('aria-busy');
     updateDrcButton();
     updateRatlineButton();
+    updateNetNameComparisonButton();
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
 }
@@ -1720,6 +1819,7 @@ byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTas
 submitGeometryButton.addEventListener('click', submitGeometryTask);
 runPcbDrcButton.addEventListener('click', runCurrentPcbDrc);
 exportDrcButton.addEventListener('click', exportCapturedDrc);
+compareNetNamesButton.addEventListener('click', compareCurrentPcbNetNames);
 readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));

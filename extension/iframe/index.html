@@ -133,6 +133,17 @@
           <div id="net-inventory" class="inventory" aria-live="polite">
             <p class="empty">读取当前文档后显示 API 返回的 Net 清单。</p>
           </div>
+          <div class="component-row">
+            <div class="section-heading">
+              <div>
+                <h3>关联原理图与 PCB 的 Net 名称</h3>
+                <p class="message">仅比较两侧 API 返回的名称清单，不检查 Pin/Pad 对应关系、铜连通或电气一致性。</p>
+              </div>
+              <button id="compare-net-names" type="button" class="secondary" disabled>比较 Net 名称</button>
+            </div>
+            <p id="net-name-comparison-status" class="message" role="status" aria-live="polite">读取当前 PCB 后可尝试比较关联原理图的 Net 名称。</p>
+            <div id="net-name-comparison" class="inventory" aria-live="polite"></div>
+          </div>
         </div>
         <div class="copper-primitive-browser">
           <h3>PCB 铜图元明细</h3>

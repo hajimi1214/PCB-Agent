@@ -51,6 +51,7 @@ async function main() {
     'iframe/ratlines.js',
     'iframe/geometry-preview.js',
     'iframe/inventory-filter.js',
+    'iframe/net-name-compare.js',
     'dist/index.js',
   ];
   for (const relativePath of packageFiles) {

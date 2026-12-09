@@ -385,6 +385,7 @@ test('panel exposes read-only capture and disables native writes without host at
   URL.revokeObjectURL = () => {};
   let writeCount = 0;
   let drcCalls = 0;
+  let schematicNetReads = 0;
   let focusedDocumentType = 3;
   const nativePad = {
     getState_PrimitiveId: () => 'pad-u1-gnd',
@@ -418,6 +419,11 @@ test('panel exposes read-only capture and disables native writes without host at
     dmt_Board: { async getAllBoardsInfo() {
       return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
         schematic: { uuid: 'panel-schematic', page: [{ uuid: 'panel-page' }] }, pcb: { uuid: 'panel-pcb' } }];
+    } },
+    sch_Net: { async getCurrentProjectAllNets() {
+      schematicNetReads += 1;
+      return [{ schematicName: 'Panel schematic', schematicUuid: 'panel-schematic', boardName: 'Panel Board',
+        nets: [{ net: 'GND', wires: [] }, { net: 'VCC', wires: [] }] }];
     } },
     sch_PrimitiveComponent: { async getAll() { return []; } },
     pcb_PrimitiveComponent: {
@@ -509,6 +515,11 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('run-pcb-drc').disabled, false);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, false);
     assert.equal(nodes.get('export-drc').disabled, true);
+    assert.equal(nodes.get('compare-net-names').disabled, false);
+    await nodes.get('compare-net-names').click();
+    assert.match(nodes.get('net-name-comparison-status').textContent, /Net 名称集合一致/);
+    assert.match(deepText(nodes.get('net-name-comparison')), /不证明 Pin→Pad 映射.*真实宿主验证/);
+    assert.equal(schematicNetReads, 1);
     await nodes.get('run-pcb-drc').click();
     assert.equal(nodes.get('drc-result-state').textContent, '存在违规');
     assert.equal(nodes.get('drc-total-count').textContent, '3');
@@ -579,6 +590,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('run-pcb-drc').disabled, true);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, true);
     assert.equal(nodes.get('export-drc').disabled, true);
+    assert.equal(nodes.get('compare-net-names').disabled, true);
     assert.equal(nodes.get('ratline-total').textContent, '未知');
     assert.equal(nodes.get('ratline-rows').children.length, 1);
     assert.match(nodes.get('ratline-rows').children[0].textContent, /尚无飞线数据/);
