@@ -107,6 +107,7 @@ jobs:
                       "iframe/inventory-filter.js", "iframe/net-name-compare.js",
                       "iframe/component-inventory-csv.js", "iframe/schematic-pin-net-csv.js",
                       "iframe/schematic-nc-csv.js",
+                      "iframe/component-rollup.js",
                       "dist/index.js"}
           with zipfile.ZipFile(packages[0]) as archive:
               names = set(archive.namelist())

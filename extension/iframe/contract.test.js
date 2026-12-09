@@ -309,6 +309,64 @@ test('capture projection retains unknown engineering facts and passes the Python
   }
 });
 
+test('PCB-IR preserves observed library identities without claiming library completeness', async () => {
+  const snapshot = captureSnapshot('pcb');
+  Object.assign(snapshot.details.components[0], {
+    libraryComponentLibraryUuid: observed('device-lib'),
+    libraryComponentUuid: observed('device-123'),
+    footprintLibraryUuid: observed('footprint-lib'),
+    footprintUuid: observed('footprint-456'),
+  });
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const boardComponent = ir.project.boards[0].components[0];
+  const device = ir.project.devices[0];
+  const footprint = ir.project.footprints[0];
+
+  assert.deepEqual(boardComponent.device_identity.value, {
+    adapter_id: 'lceda', document_type: 'device', native_id: '["device-lib","device-123"]',
+  });
+  assert.deepEqual(boardComponent.device_identity.evidence_refs.map(row => row.field_path), [
+    '/details/components/0/libraryComponentLibraryUuid', '/details/components/0/libraryComponentUuid',
+  ]);
+  assert.deepEqual(boardComponent.footprint_identity.value, {
+    adapter_id: 'lceda', document_type: 'footprint', native_id: '["footprint-lib","footprint-456"]',
+  });
+  assert.deepEqual(boardComponent.footprint_identity.evidence_refs.map(row => row.field_path), [
+    '/details/components/0/footprintLibraryUuid', '/details/components/0/footprintUuid',
+  ]);
+  assert.equal(device.identity.native_id, boardComponent.device_identity.value.native_id);
+  assert.equal(footprint.identity.native_id, boardComponent.footprint_identity.value.native_id);
+  assert.deepEqual(device.footprints.value, [footprint.identity]);
+  assert.equal(device.coverage.footprints.status, 'partial');
+  assert.equal(footprint.coverage.pads.status, 'unknown');
+  assert.equal(footprint.pads.length, 0);
+  assert.equal(ir.project.coverage.devices.status, 'partial');
+  assert.equal(ir.project.coverage.footprints.status, 'partial');
+
+  const knownValidation = runPythonIrValidator(ir);
+  assert.ifError(knownValidation.error);
+  assert.equal(knownValidation.status, 0, knownValidation.stderr);
+  assert.deepEqual(JSON.parse(knownValidation.stdout), []);
+
+  const incomplete = captureSnapshot('pcb');
+  Object.assign(incomplete.details.components[0], {
+    libraryComponentLibraryUuid: unknown('device_library_namespace_missing'),
+    libraryComponentUuid: observed('device-123'),
+    footprintLibraryUuid: observed('footprint-lib'),
+    footprintUuid: unknown('footprint_object_uuid_missing'),
+  });
+  const incompleteIr = await buildCapturePcbIrV1(incomplete, await targetForSnapshot(incomplete));
+  const incompleteComponent = incompleteIr.project.boards[0].components[0];
+  assert.equal(incompleteComponent.device_identity.status, 'unknown');
+  assert.equal(incompleteComponent.footprint_identity.status, 'unknown');
+  assert.equal(incompleteIr.project.devices.length, 0);
+  assert.equal(incompleteIr.project.footprints.length, 0);
+  const incompleteValidation = runPythonIrValidator(incompleteIr);
+  assert.ifError(incompleteValidation.error);
+  assert.equal(incompleteValidation.status, 0, incompleteValidation.stderr);
+  assert.deepEqual(JSON.parse(incompleteValidation.stdout), []);
+});
+
 test('physical stackup projection preserves API rows, field evidence and unknown units', async () => {
   const makeLayer = (layerId, layerName, zIndex, permittivity = observed(4.2), lossTangent = observed(0.02)) => ({
     layerId, layerName: observed(layerName), layerType: observed('SIGNAL'), kind: observed('copper'),

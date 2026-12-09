@@ -33,6 +33,32 @@ function nativeIdentity(documentType, nativeId) {
   return { adapter_id: ADAPTER, document_type: documentType, native_id: nativeId };
 }
 
+function capturedLibraryIdentity(row, componentIndex, prefix, documentType, documentInfo, evidence) {
+  const libraryUuid = row?.[`${prefix}LibraryUuid`];
+  const uuid = row?.[`${prefix}Uuid`];
+  const evidenceRefs = [
+    evidence(documentType, documentInfo.uuid, apiFieldPath('components', componentIndex, `${prefix}LibraryUuid`)),
+    evidence(documentType, documentInfo.uuid, apiFieldPath('components', componentIndex, `${prefix}Uuid`)),
+  ];
+  const libraryValue = usableNativeId(libraryUuid);
+  const uuidValue = usableNativeId(uuid);
+  if (!libraryValue || !uuidValue) {
+    return {
+      identity: null,
+      evidenceRefs,
+      reason: libraryUuid?.status !== 'observed' ? libraryUuid?.reason || 'library_uuid_not_observed'
+        : uuid?.status !== 'observed' ? uuid?.reason || 'library_object_uuid_not_observed'
+          : 'library_identity_field_empty_or_invalid',
+    };
+  }
+  // Preserve both library namespace and object UUID; a bare object UUID may collide across libraries.
+  return {
+    identity: nativeIdentity(documentType, JSON.stringify([libraryValue, uuidValue])),
+    evidenceRefs,
+    reason: null,
+  };
+}
+
 function observedString(fact, evidence) {
   return fact?.status === 'observed' && typeof fact.value === 'string'
     ? factObserved(fact.value, evidence)
@@ -359,6 +385,31 @@ export async function buildCapturePcbIrV1(snapshot, target) {
   const mappedPadIds = new Set();
   let mappedBoardComponentCount = 0;
   const componentNativeIdCounts = new Map();
+  const libraryIdentitiesByComponent = new Map();
+  const deviceDefinitions = new Map();
+  const footprintDefinitions = new Map();
+  const observedFootprintsByDevice = new Map();
+  if (isPcb) {
+    for (const [componentIndex, row] of componentRows(snapshot).entries()) {
+      const device = capturedLibraryIdentity(row, componentIndex, 'libraryComponent', 'device', documentInfo, evidence);
+      const footprint = capturedLibraryIdentity(row, componentIndex, 'footprint', 'footprint', documentInfo, evidence);
+      libraryIdentitiesByComponent.set(componentIndex, { device, footprint });
+      if (device.identity) {
+        const key = JSON.stringify(device.identity);
+        if (!deviceDefinitions.has(key)) deviceDefinitions.set(key, device);
+      }
+      if (footprint.identity) {
+        const key = JSON.stringify(footprint.identity);
+        if (!footprintDefinitions.has(key)) footprintDefinitions.set(key, footprint);
+      }
+      if (device.identity && footprint.identity) {
+        const deviceKey = JSON.stringify(device.identity);
+        const footprintKey = JSON.stringify(footprint.identity);
+        if (!observedFootprintsByDevice.has(deviceKey)) observedFootprintsByDevice.set(deviceKey, new Map());
+        observedFootprintsByDevice.get(deviceKey).set(footprintKey, footprint);
+      }
+    }
+  }
   for (const row of componentRows(snapshot)) {
     const id = usableNativeId(row.primitiveId);
     if (id) componentNativeIdCounts.set(id, (componentNativeIdCounts.get(id) || 0) + 1);
@@ -368,6 +419,9 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       const primitiveId = usableNativeId(nativeComponent.primitiveId);
       if (!primitiveId || componentNativeIdCounts.get(primitiveId) !== 1) continue;
       mappedBoardComponentCount += 1;
+      const libraryIdentities = libraryIdentitiesByComponent.get(componentIndex);
+      const deviceIdentity = libraryIdentities?.device;
+      const footprintIdentity = libraryIdentities?.footprint;
       const componentEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('components', componentIndex, 'primitiveId'));
       const nativePads = padRows(snapshot).map((pad, index) => ({ pad, index }))
         .filter(({ pad }) => pad.componentPrimitiveId?.status === 'observed' &&
@@ -419,8 +473,14 @@ export async function buildCapturePcbIrV1(snapshot, target) {
           apiFieldPath('components', componentIndex, 'designator'))),
         schematic_component_id: factUnknown('schematic_to_pcb_component_identity_not_proven'),
         symbol_identity: factUnknown('symbol_library_identity_not_read'),
-        device_identity: factUnknown('device_library_identity_not_read'),
-        footprint_identity: factUnknown('footprint_library_identity_not_read'),
+        device_identity: deviceIdentity?.identity
+          ? { status: 'observed', value: deviceIdentity.identity, evidence_refs: deviceIdentity.evidenceRefs, limitation_codes: [] }
+          : { status: 'unknown', evidence_refs: deviceIdentity?.evidenceRefs || [],
+            limitation_codes: [deviceIdentity?.reason || 'device_library_identity_not_read'] },
+        footprint_identity: footprintIdentity?.identity
+          ? { status: 'observed', value: footprintIdentity.identity, evidence_refs: footprintIdentity.evidenceRefs, limitation_codes: [] }
+          : { status: 'unknown', evidence_refs: footprintIdentity?.evidenceRefs || [],
+            limitation_codes: [footprintIdentity?.reason || 'footprint_library_identity_not_read'] },
         pose: factUnknown('component_coordinate_units_frame_and_mirror_convention_not_verified'),
         locked: observedBoolean(nativeComponent.primitiveLock, evidence(documentType, documentInfo.uuid,
           apiFieldPath('components', componentIndex, 'primitiveLock'))),
@@ -724,15 +784,47 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     boards: [board],
     schematics: [schematicDocument],
     symbols: [],
-    devices: [],
-    footprints: [],
+    devices: [...deviceDefinitions.entries()].map(([key, captured]) => {
+      const footprintRows = [...(observedFootprintsByDevice.get(key)?.entries() || [])];
+      const associatedFootprints = footprintRows.map(([, row]) => row.identity);
+      const relationEvidence = footprintRows.flatMap(([, row]) => row.evidenceRefs);
+      return {
+        device_id: `device:${captured.identity.native_id}`,
+        identity: captured.identity,
+        symbol: factUnknown('device_symbol_definition_not_read'),
+        footprints: associatedFootprints.length
+          ? { status: 'observed', value: associatedFootprints, evidence_refs: relationEvidence, limitation_codes: [] }
+          : factUnknown('device_footprint_association_not_observed'),
+        attributes: factUnknown('device_library_attributes_not_read'),
+        coverage: {
+          footprints: associatedFootprints.length
+            ? partialCoverage(null, associatedFootprints.length,
+              'only_footprints_observed_on_captured_component_instances_are_listed')
+            : unknownCoverage('device_footprint_library_inventory_not_read'),
+        },
+        evidence_refs: captured.evidenceRefs,
+      };
+    }),
+    footprints: [...footprintDefinitions.values()].map(captured => ({
+      footprint_id: `footprint:${captured.identity.native_id}`,
+      identity: captured.identity,
+      local_frame_id: factUnknown('footprint_coordinate_frame_not_read'),
+      pads: [],
+      attributes: factUnknown('footprint_library_attributes_not_read'),
+      coverage: { pads: unknownCoverage('footprint_library_pad_definition_not_read') },
+      evidence_refs: captured.evidenceRefs,
+    })),
     coverage: {
       boards: partialCoverage(null, 1, 'only_board_associated_with_current_focus_is_retained'),
       schematics: partialCoverage(null, 1, isSchematic
         ? 'only_current_schematic_page_is_read' : 'schematic_pages_not_read_without_switching_focus'),
       symbols: unknownCoverage('symbol_library_not_read'),
-      devices: unknownCoverage('device_library_not_read'),
-      footprints: unknownCoverage('footprint_library_not_read'),
+      devices: deviceDefinitions.size
+        ? partialCoverage(null, deviceDefinitions.size, 'only_devices_referenced_by_captured_component_instances_are_retained')
+        : unknownCoverage('device_library_inventory_not_read'),
+      footprints: footprintDefinitions.size
+        ? partialCoverage(null, footprintDefinitions.size, 'only_footprints_referenced_by_captured_component_instances_are_retained')
+        : unknownCoverage('footprint_library_inventory_not_read'),
     },
     evidence_refs: [projectEvidence],
   };

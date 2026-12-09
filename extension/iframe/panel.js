@@ -11,6 +11,7 @@ import { compareNetNameInventories } from './net-name-compare.js';
 import { buildComponentInventoryCsv } from './component-inventory-csv.js';
 import { buildSchematicPinNetCsv } from './schematic-pin-net-csv.js';
 import { buildSchematicNcCsv } from './schematic-nc-csv.js';
+import { buildComponentRollup } from './component-rollup.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -339,6 +340,7 @@ export function renderInventory(snapshot) {
   byId('inventory-scope').textContent = scope;
   byId('inventory-scope').className = 'pill neutral';
   const components = snapshot.details?.components || [];
+  renderComponentRollup(snapshot);
   const { byComponent: pinsByComponent, unassociated: unassociatedPins, idCounts: componentIdCounts } =
     groupPinsByComponent(components, snapshot.details?.pins || []);
   const { byComponent: padsByComponent, unassociated: unassociatedPads } =
@@ -451,6 +453,68 @@ export function renderInventory(snapshot) {
     inventory.append(unassociated);
   }
   inventoryFilter.refresh();
+}
+
+function renderComponentRollup(snapshot) {
+  const container = byId('component-rollup');
+  container.replaceChildren();
+  const rollup = buildComponentRollup(snapshot);
+  const scope = rollup.scope === 'current_schematic_page' ? '当前原理图页'
+    : rollup.scope === 'current_pcb_document' ? '当前 PCB 文档' : '当前文档未知';
+  const summary = document.createElement('p');
+  summary.className = 'message';
+  const reported = rollup.reportedCount === null ? 'UNKNOWN:component_total_unavailable' : String(rollup.reportedCount);
+  const captured = rollup.capturedCount === null ? 'UNKNOWN:component_details_unavailable' : String(rollup.capturedCount);
+  const coverage = rollup.coverageStatus === 'observed'
+    ? rollup.reportedCount === rollup.capturedCount ? '数量与明细行相符' : 'API 数与明细行不一致'
+    : `覆盖未知 · ${rollup.coverageReason || 'component_inventory_incomplete'}`;
+  summary.textContent = `器件数量摘要（${scope}）：API 报告 ${reported}，已捕获明细 ${captured}；${coverage}。仅按已观测器件库和封装 UUID 完全匹配归并，不是采购 BOM，不含价格或兼容性结论。`;
+  container.append(summary);
+
+  if (rollup.groups.length) {
+    const table = document.createElement('table');
+    table.className = 'component-rollup-table';
+    const head = document.createElement('thead');
+    const headerRow = document.createElement('tr');
+    for (const label of ['器件库条目', '封装', '数量', '位号']) {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = label;
+      headerRow.append(cell);
+    }
+    head.append(headerRow);
+    const body = document.createElement('tbody');
+    for (const group of rollup.groups) {
+      const row = document.createElement('tr');
+      const device = document.createElement('td');
+      device.textContent = `${group.device.name || '器件名未知'} · ${group.device.uuid}`;
+      device.title = `器件库 UUID：${group.device.libraryUuid}`;
+      const footprint = document.createElement('td');
+      footprint.textContent = `${group.footprint.name || '封装名未知'} · ${group.footprint.uuid}`;
+      footprint.title = `封装库 UUID：${group.footprint.libraryUuid}`;
+      const quantity = document.createElement('td');
+      quantity.textContent = String(group.quantity);
+      const references = document.createElement('td');
+      references.textContent = group.references.length
+        ? group.references.join('、')
+        : `位号未知 ${group.unknownReferenceCount} 项`;
+      row.append(device, footprint, quantity, references);
+      body.append(row);
+    }
+    table.append(head, body);
+    container.append(table);
+  }
+  if (rollup.unclassifiedCount) {
+    const note = document.createElement('p');
+    note.className = 'empty';
+    note.textContent = `${rollup.unclassifiedCount} 个已捕获器件因器件库或封装身份不完整而未归并；可在下方逐项查看原始事实与 unknown 原因。`;
+    container.append(note);
+  } else if (rollup.capturedCount === 0) {
+    const note = document.createElement('p');
+    note.className = 'empty';
+    note.textContent = '本次捕获没有器件明细。';
+    container.append(note);
+  }
 }
 
 export function renderNetInventory(statistic, rows, currentDocument, pads = [], components = [], pins = [],
@@ -1898,6 +1962,11 @@ function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   lastSnapshot = null;
   lastSnapshotCapturedAt = null;
+  byId('component-rollup').replaceChildren();
+  const rollupMessage = document.createElement('p');
+  rollupMessage.className = 'empty';
+  rollupMessage.textContent = '当前工程数据不可用；器件数量摘要已清除。';
+  byId('component-rollup').append(rollupMessage);
   exportPadNetCsvButton.disabled = true;
   exportNetInventoryCsvButton.disabled = true;
   exportComponentInventoryCsvButton.disabled = true;

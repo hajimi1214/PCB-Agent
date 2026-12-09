@@ -182,8 +182,6 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent, /名称 Top.*厚度 0\.035.*介电常数 4\.2.*zIndex 0/);
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent,
       /介电常数 4\.2（API 类型 string）.*损耗角正切 0\.02（API 类型 string）/);
-    assert.match(deepText(nodes.get('inventory')),
-      /器件库名称.*MCU device.*封装库名称.*LQFP-48.*制造商.*Example Semi.*制造商编号.*EX-123.*供应商.*JLC.*其它器件属性（API 原值）.*STM32/);
     assert.equal(nodes.get('submit-ir').disabled, true);
     nodes.get('pairing-token').value = 'short';
     await nodes.get('connect-kernel').click();
@@ -711,6 +709,12 @@ test('panel exposes read-only capture and disables native writes without host at
   try {
     const panelModule = await import('./panel.js?readonly-panel');
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    assert.match(deepText(nodes.get('inventory')),
+      /器件库名称.*MCU device.*封装库名称.*LQFP-48.*制造商.*Example Semi.*制造商编号.*EX-123.*供应商.*JLC.*其它器件属性（API 原值）.*STM32/);
+    const capturedRollup = nodes.get('component-rollup');
+    assert.match(deepText(capturedRollup), /API 报告 1，已捕获明细 1；数量与明细行相符/);
+    assert.equal(capturedRollup.children.find(child => child.className === 'component-rollup-table').children[1]
+      .children[0].children[2].textContent, '1');
     assert.equal(nodes.get('pcb-preview').children.length, 1);
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     const gndRow = nodes.get('net-inventory').children.find(row => row.children[0]?.textContent === 'GND');
@@ -1234,6 +1238,39 @@ test('panel exposes read-only capture and disables native writes without host at
     const clearedDetails = nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' ');
     assert.match(clearedDetails, /没有可选择/);
     assert.doesNotMatch(clearedDetails, /U1/);
+    const unknownFact = { status: 'unknown', value: null, reason: 'not_observed' };
+    const rollupComponent = (reference, primitiveId, known = true) => ({
+      primitiveId: observed(primitiveId), designator: observed(reference), name: observed('MCU'),
+      libraryComponentLibraryUuid: known ? observed('device-lib') : { ...unknownFact, reason: 'device_library_missing' },
+      libraryComponentUuid: observed('device-1'), libraryComponentName: observed('MCU'),
+      footprintLibraryUuid: observed('footprint-lib'), footprintUuid: observed('footprint-1'),
+      footprintName: observed('QFN-32'), x: unknownFact, y: unknownFact, rotation: unknownFact,
+      mirror: unknownFact, layer: unknownFact, primitiveLock: unknownFact,
+      manufacturer: unknownFact, manufacturerId: unknownFact, supplier: unknownFact,
+      supplierId: unknownFact, otherProperty: unknownFact,
+    });
+    panelModule.renderInventory({
+      currentDocument: observed({ uuid: 'rollup-pcb', documentType: 3 }),
+      statistics: {
+        components: observed({ count: 3, scope: 'current_pcb_document' }), nets: observed({ count: 0 }),
+        logicalPins: unknownFact, physicalPads: unknownFact, copperLayers: unknownFact,
+        trackPrimitives: unknownFact, vias: unknownFact, boardOutlines: unknownFact,
+        copperPours: unknownFact, pouredCopperRegions: unknownFact, constraintRegions: unknownFact,
+        physicalStackup: unknownFact, explicitNoConnects: unknownFact,
+      },
+      details: {
+        components: [rollupComponent('U1', 'rollup-1'), rollupComponent('U2', 'rollup-2'),
+          rollupComponent('U3', 'rollup-3', false)],
+        pins: [], pads: [], nets: [], layers: [], copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [],
+      },
+    });
+    const rollup = nodes.get('component-rollup');
+    assert.match(deepText(rollup), /API 报告 3，已捕获明细 3；数量与明细行相符/);
+    const rollupRows = rollup.children.find(child => child.className === 'component-rollup-table').children[1].children;
+    assert.equal(rollupRows.length, 1);
+    assert.equal(rollupRows[0].children[2].textContent, '2');
+    assert.equal(rollupRows[0].children[3].textContent, 'U1、U2');
+    assert.match(deepText(rollup), /1 个已捕获器件.*身份不完整而未归并/);
   } finally {
     URL.createObjectURL = previousCreateObjectURL;
     URL.revokeObjectURL = previousRevokeObjectURL;

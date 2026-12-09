@@ -55,6 +55,7 @@ async function main() {
     'iframe/component-inventory-csv.js',
     'iframe/schematic-pin-net-csv.js',
     'iframe/schematic-nc-csv.js',
+    'iframe/component-rollup.js',
     'dist/index.js',
   ];
   for (const relativePath of packageFiles) {
