@@ -288,7 +288,7 @@ def validate_task_payload(value: Any) -> dict[str, Any]:
     payload = _exact_keys(value, {"task_type", "input", "input_sha256"})
     if not isinstance(payload["task_type"], str):
         raise ProtocolError("invalid_request")
-    if payload["task_type"] not in {"model.validate"}:
+    if payload["task_type"] not in {"model.validate", "geometry.evaluate"}:
         raise ProtocolError("capability_unavailable")
     if not isinstance(payload["input"], dict):
         raise ProtocolError("invalid_request")

@@ -153,12 +153,21 @@ test('browser WebCrypto matches the Python pairing, request and response fixed v
   assert.equal(await responseAuthMac(sessionKey, response), '7d19db19f8ec635c13a448cd46c75f0c3b7fc61fd67c823de6345c9bbb506494');
 });
 
-test('the extension task allowlist exposes only target-bound PCB-IR validation', async () => {
+test('the extension task allowlist exposes only target-bound model and geometry calculations', async () => {
   const client = new KernelConnection({ sys_WebSocket: { close() {} } });
   client.connected = true;
   client.sessionKey = new Uint8Array(32);
   const target = await targetForSnapshot(captureSnapshot('pcb'));
-  for (const unsupported of ['geometry.evaluate', 'g0.compare']) {
+  const sent = [];
+  client.sendRequest = async (operation, payload, _timeout, options) => {
+    sent.push({ operation, payload, options });
+    return { status: 'accepted', result: { task_id: options.taskId, status: 'accepted', request_sha256: 'a'.repeat(64) } };
+  };
+  const accepted = await client.submitTask('geometry.evaluate', { operation: 'relation' }, target);
+  assert.equal(accepted.status, 'accepted');
+  assert.equal(sent[0].operation, 'task.submit');
+  assert.equal(sent[0].payload.task_type, 'geometry.evaluate');
+  for (const unsupported of ['g0.compare']) {
     await assert.rejects(client.submitTask(unsupported, {}, target), /白名单/);
   }
 });
@@ -383,10 +392,11 @@ test('task submission refreshes identity, preserves a stable task ID, and suppor
   assert.equal(active.status, 'accepted');
   assert.match(active.inputSha256, /^[0-9a-f]{64}$/);
   assert.deepEqual(calls.slice(0, 2), ['reserve', 'submit']);
-  assert.deepEqual(Object.keys(persisted[0]).sort(), ['status', 'target', 'taskId']);
+  assert.deepEqual(Object.keys(persisted[0]).sort(), ['status', 'target', 'taskId', 'taskType']);
   assert.equal(persisted[0].taskId, active.taskId);
   assert.deepEqual(persisted[0].target, active.target);
   assert.equal(persisted[0].status, 'submitting');
+  assert.equal(persisted[0].taskType, 'model.validate');
   assert.equal(JSON.stringify(persisted[0]).includes('components'), false);
 
   const validationResult = { valid: true, schema_id: 'pcb-agent-project-ir/1', schema_version: '1', diagnostics: [], diagnostic_count: 0 };
@@ -412,6 +422,44 @@ test('task submission refreshes identity, preserves a stable task ID, and suppor
   assert.equal(updates.at(-1).busy, false);
 });
 
+test('geometry task reuses fresh PCB target binding, durable task tracking, and result refresh', async () => {
+  const displayed = captureSnapshot('pcb');
+  const store = { async load() { return null; }, async save(task) { this.saved = structuredClone(task); } };
+  const input = {
+    operation: 'relation', context: { board_id: 'board-1', frame_id: 'board', unit: 'mm' },
+    precision: { quantum: '0.001', tolerance: '0', uncertainty: '0' },
+    a: { kind: 'capsule', start: ['2', '5'], end: ['8', '5'], radius: '1' },
+    b: { kind: 'polygon', outer: [['0', '0'], ['10', '0'], ['10', '10'], ['0', '10']], holes: [] },
+  };
+  let submitted;
+  const kernel = {
+    connected: true,
+    async submitTask(type, taskInput, target, _deadline, taskId) {
+      submitted = { type, taskInput, target, taskId };
+      return { taskId, status: 'accepted', requestSha256: 'a'.repeat(64) };
+    },
+    async getTaskStatus(taskId) {
+      const result = { relation: 'contains', reason: null, scope: 'geometry_only_not_drc' };
+      return { task_id: taskId, status: 'succeeded', events: [], last_sequence: 0,
+        result, result_sha256: await sha256Hex(canonicalJson(result)) };
+    },
+  };
+  const controller = new ModelValidationTasks({ capture: async () => captureSnapshot('pcb'), getKernel: () => kernel, store });
+  const active = await controller.submitInput(displayed, 'geometry.evaluate', async (_fresh, target) => ({
+    ...input, context: { ...input.context, board_id: target.board.native_id },
+  }));
+  assert.equal(submitted.type, 'geometry.evaluate');
+  assert.deepEqual(submitted.taskInput, {
+    ...input, context: { ...input.context, board_id: active.target.board.native_id },
+  });
+  assert.equal(submitted.taskId, active.taskId);
+  assert.equal(submitted.target.target_sha256, active.target.target_sha256);
+  assert.equal(store.saved.taskType, 'geometry.evaluate');
+  const completed = await controller.refresh();
+  assert.equal(completed.result.relation, 'contains');
+  assert.equal(completed.result.scope, 'geometry_only_not_drc');
+});
+
 test('lost submission response restores the same task and queries without resubmitting', async () => {
   const values = new Map();
   const storage = {
@@ -430,7 +478,7 @@ test('lost submission response restores the same task and queries without resubm
   const saved = await store.load();
   const journal = values.get('model-task-recovery');
   assert.deepEqual(Object.keys(journal).sort(), ['schema_version', 'task']);
-  assert.deepEqual(Object.keys(journal.task).sort(), ['status', 'target', 'taskId']);
+  assert.deepEqual(Object.keys(journal.task).sort(), ['status', 'target', 'taskId', 'taskType']);
   assert.equal(JSON.stringify(journal).includes('components'), false);
 
   let queried;

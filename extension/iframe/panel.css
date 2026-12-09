@@ -42,6 +42,8 @@ footer { margin: 14px 2px 0; color: #7a8790; font-size: 11px; line-height: 1.5; 
 .preview-search { display: flex; align-items: center; gap: 9px; margin-top: 10px; color: #596872; font-size: 12px; }
 .preview-search input { flex: 1; min-width: 0; border: 1px solid #cad5dc; border-radius: 5px; padding: 8px 9px; font: inherit; }
 .preview-search input:focus { outline: 2px solid #76b6ca; border-color: #267c96; }
+.task-card textarea { box-sizing: border-box; width: 100%; min-height: 180px; margin-top: 8px; resize: vertical; border: 1px solid #cad5dc; border-radius: 5px; padding: 9px; font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.task-card textarea:focus { outline: 2px solid #76b6ca; border-color: #267c96; }
 .preview-canvas { margin-top: 12px; overflow: hidden; border: 1px solid #e3e9ed; border-radius: 6px; background: #f8fafb; }
 .preview-canvas svg { display: block; width: 100%; min-height: 250px; max-height: 420px; }
 .preview-marker { cursor: pointer; outline: none; }

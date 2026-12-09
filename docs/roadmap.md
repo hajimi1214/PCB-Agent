@@ -11,9 +11,9 @@ G0 最终 push CI 是 [run 47910697464](https://github.com/hajimi1214/PCB-Agent/
 | G0 冻结 | 纠正关闭记录，保留历史故障，固化远端基线 | 完成；`g0-frozen-2026-12-08` 和 `codex/g1-native-plugin` 已从冻结 SHA 建立 | 标签、分支 SHA；run47910697464 原始 Windows/Ubuntu CI 日志；干净 G0 工作树 |
 | G1-M1 官方扩展栈 | 查明 SDK、入口/生命周期、菜单/面板、权限、通信、调试、`.eext` 构建/安装/升级/卸载的正式机制，并用 4.1.126 实测 | 进行中；本机客户端检测、doctor/version match 与半离线模式已实测；不能据此声称 SDK 已构建或插件已安装 | 带版本的来源记录、官方类型及本机 CLI/API 查询、构建和运行回执、实际错误与限制 |
 | G1-M2 原生插件骨架 | 建立官方入口、唯一标识、版本、中文交互界面、任务/日志/错误状态和可复现 `.eext` | 软件骨架与确定性归档已实现；目标客户端兼容性未验 | 9 项白名单 ZIP 资源、锁定 API 类型、精确双次本地构建哈希一致；接下来由 Pro 4.1.126 官方导入器实际安装并验证入口/面板/权限/卸载 |
-| G1-M3 插件—内核协议 | 建立版本化请求/响应 schema、唯一任务 ID、输入与 EDA target 声明绑定、认证/授权、超时/取消/错误/断连及可追溯日志 | 软件 IPC 服务与 TypeScript 客户端合同已实现；真实 extension host → kernel 通信未完成 | Python/Node 协议与错误注入已测试；只开放 target-bound `model.validate`；待 Pro 中真实 websocket 配对/权限/Origin/重连与端到端回执 |
+| G1-M3 插件—内核协议 | 建立版本化请求/响应 schema、唯一任务 ID、输入与 EDA target 声明绑定、认证/授权、超时/取消/错误/断连及可追溯日志 | 软件 IPC 服务已开放 `model.validate` 与 `geometry.evaluate`；后者可由面板提交用户提供的 JSON 几何试算。真实 extension host → kernel 通信未完成 | Python `protocol` 11 项、`service` 21 项定向测试及面板/契约 Node 27 项通过，`.eext` 构建含 12 项；几何输入不来自工程图元自动提取，结果不是 DRC/铜连通证据；真实 EDA 宿主 IPC 未验证 |
 | G1-M4 PCB IR V1 | 覆盖工程/多板文档、器件/Symbol/Footprint、Pin/Pad/Net/NC、姿态、层、铜/走线/过孔、板框/禁区/约束/规则/锁定及来源坐标 | V1 typed model、Schema、严格 decoder、证据/覆盖、边界语义检查已实现；真实工程映射仍不完整 | 本地 71/71 定向测试与扩展捕获合同通过；真实 EDA 输出、完整对象覆盖和多源工程验收待完成；洞环显式类型未建模 |
-| G1-M5 几何底座 | 选定许可可接受的算法/依赖，实现单位和坐标变换、边界、点/线/区域关系及器件重叠 | 有界确定性 Decimal 软件模块已实现，PCB-IR 已加入 known-shape 几何校验 | Python geometry/IR 单测通过；不是 DRC/铜区完整布尔/自动布局布线；IPC 未开放 geometry task，因当前捕获缺少目标 Frame provenance |
+| G1-M5 几何底座 | 选定许可可接受的算法/依赖，实现单位和坐标变换、边界、点/线/区域关系及器件重叠 | 有界确定性 Decimal 软件模块已实现，PCB-IR 已加入 known-shape 几何校验；`geometry.evaluate` 已通过认证软件 IPC 提供用户输入 JSON 试算 | 用户输入图形不是工程图元自动提取；软件 IPC/面板定向测试通过，但真实 EDA 宿主 IPC 未验证；几何关系计算不等同于 DRC、铜几何连通、完整铜区布尔或自动布局布线 |
 | G1-M6 真实 EDA 操作回路 | 在登记隔离工程上读取对象与规则，完成至少一种器件几何修改和一种铜图元修改；保存、独立重开并读回 | 未完成；不修改用户原板 | 目标身份和写前摘要、唯一 attempt、操作响应、业务后置条件、保存文件哈希、独立会话读回及恢复记录；DRC/飞线单独记录 |
 | G1-M7 回归与样例 | 保持 G0 门槛，增加插件/协议/模型/几何/错误/安装测试及至少两个来源和许可明确的新真实工程 | 未完成 | G0 真实回归仍通过；两个新增工程分别有身份、数据统计、差异/unknown 和使用许可记录 |
 | G1-M8 交付 | 提供安装包、用户/开发文档、运行演示、全门槛验收报告和双平台 CI | 未完成 | Windows/Ubuntu G1 CI 终态、可复现安装步骤、真实插件运行截图/视频、`.eext` 与逐门槛证据索引；最终状态 PASS / CONDITIONAL PASS / FAIL |

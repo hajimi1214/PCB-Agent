@@ -46,7 +46,7 @@ _LOGGER = logging.getLogger("pcb_agent.ipc")
 _TRANSPORT_LOGGER = logging.getLogger("pcb_agent.ipc.transport")
 _TRANSPORT_LOGGER.addHandler(logging.NullHandler())
 _TRANSPORT_LOGGER.propagate = False
-_ALLOWED_TASKS = frozenset({"model.validate"})
+_ALLOWED_TASKS = frozenset({"model.validate", "geometry.evaluate"})
 _MAX_EVENT_COUNT = 256
 _MAX_TASK_COUNT = 128
 _CHALLENGE_SECONDS = 60.0
@@ -109,7 +109,7 @@ class TaskRegistry:
 
 
 def default_task_registry() -> TaskRegistry:
-    """Create the target-bound PCB-IR validation capability available in G1."""
+    """Create bounded, target-bound, side-effect-free G1 computation handlers."""
     registry = TaskRegistry()
 
     async def model_validate(value: dict[str, Any], _target: dict[str, Any]) -> dict[str, Any]:
@@ -141,6 +141,27 @@ def default_task_registry() -> TaskRegistry:
         return await asyncio.to_thread(validate)
 
     registry.register("model.validate", model_validate, cancellation_safe=False)
+
+    async def geometry_evaluate(value: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
+        pcb_documents = [document for document in target["documents"] if document["kind"] == "pcb"]
+        if len(pcb_documents) != 1:
+            raise KernelTaskError("target_mismatch")
+        context = value.get("context") if isinstance(value, dict) else None
+        if isinstance(context, dict) and context.get("board_id") != target["board"]["native_id"]:
+            raise KernelTaskError("target_mismatch")
+
+        def evaluate() -> dict[str, Any]:
+            from pcb_agent.core.geometry import GeometryError, evaluate_geometry
+
+            try:
+                return evaluate_geometry(value)
+            except GeometryError:
+                # Geometry input may contain private coordinates. Expose only a stable code.
+                raise KernelTaskError("geometry_invalid") from None
+
+        return await asyncio.to_thread(evaluate)
+
+    registry.register("geometry.evaluate", geometry_evaluate, cancellation_safe=False)
     return registry
 
 

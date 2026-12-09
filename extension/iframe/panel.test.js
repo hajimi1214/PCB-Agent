@@ -812,6 +812,16 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.match(nodes.get('task-conclusion-note').textContent, /不认证当前 EDA 会话、焦点文档或工程路径/);
     assert.equal(JSON.parse(nodes.get('task-result').textContent).result.valid, true);
 
+    render({ ...task('task-geometry', 'succeeded', {
+      relation: 'contains', reason: null, scope: 'geometry_only_not_drc',
+    }), taskType: 'geometry.evaluate' });
+    assert.equal(nodes.get('task-conclusion').textContent, '几何关系：contains');
+    assert.match(nodes.get('task-conclusion-note').textContent, /不表示形状来自当前工程/);
+    assert.deepEqual(JSON.parse(nodes.get('geometry-result').textContent), {
+      relation: 'contains', reason: null, scope: 'geometry_only_not_drc',
+    });
+    assert.equal(nodes.get('task-diagnostics').children.length, 0);
+
     const missingResultTask = { ...task('task-3', 'succeeded', null), events: [{ sequence: 3, status: 'succeeded' }] };
     render(missingResultTask);
     assert.equal(nodes.get('task-conclusion').textContent, '尚无可判定结果');

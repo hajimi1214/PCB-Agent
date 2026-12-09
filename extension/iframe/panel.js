@@ -14,6 +14,7 @@ const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
 const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
+const submitGeometryButton = byId('submit-geometry');
 const pcbPreview = createPcbPreview({
   svg: byId('pcb-preview'),
   status: byId('pcb-preview-status'),
@@ -1079,7 +1080,7 @@ function renderCopperLayerInventory(fact, layerRows) {
 }
 
 const taskStatusText = Object.freeze({
-  submitting: '正在提交', accepted: '已接受', running: '正在校验', cancel_requested: '取消请求中',
+  submitting: '正在提交', accepted: '已接受', running: '正在运行', cancel_requested: '取消请求中',
   succeeded: '任务执行完成', failed: '任务执行失败', cancelled: '已取消', outcome_unknown: '结果未知',
 });
 
@@ -1132,7 +1133,17 @@ export function renderTaskState(state) {
   const result = !state.busy && !state.error && active?.status === 'succeeded' && active.result
     ? active.result : null;
   const conclusion = byId('task-conclusion');
-  if (result?.valid === true) {
+  const geometryTask = active?.taskType === 'geometry.evaluate';
+  if (geometryTask && result && typeof result.relation === 'string') {
+    conclusion.textContent = `几何关系：${result.relation}`;
+    conclusion.className = 'pill neutral';
+    byId('geometry-result').textContent = JSON.stringify(result, null, 2);
+  } else if (geometryTask) {
+    conclusion.textContent = '等待几何结果';
+    conclusion.className = 'pill neutral';
+    byId('geometry-result').textContent = active?.error?.code
+      ? `任务失败：${active.error.code}` : `任务状态：${taskStatusText[status] || '等待操作'}`;
+  } else if (result?.valid === true) {
     conclusion.textContent = '结构/语义校验通过';
     conclusion.className = 'pill good';
   } else if (result?.valid === false) {
@@ -1142,8 +1153,10 @@ export function renderTaskState(state) {
     conclusion.textContent = '尚无可判定结果';
     conclusion.className = 'pill neutral';
   }
-  byId('task-conclusion-note').textContent = '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
-  renderDiagnosticSummary(result);
+  byId('task-conclusion-note').textContent = geometryTask
+    ? '几何关系只描述提交形状之间的确定性关系，不表示形状来自当前工程，也不代表 DRC、铜连通、制造或功能通过。'
+    : '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
+  renderDiagnosticSummary(geometryTask ? null : result);
 
   const receipt = result
     ? { result_sha256: active.resultSha256, result }
@@ -1152,6 +1165,9 @@ export function renderTaskState(state) {
   byId('submit-ir').disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     Boolean(active && !isFinishedTask(active.status));
+  submitGeometryButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+    refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
+    lastSnapshot?.currentDocument?.value?.documentType !== 3 || Boolean(active && !isFinishedTask(active.status));
   byId('refresh-task').disabled = state.busy || !kernel?.connected || !active;
   byId('cancel-task').disabled = state.busy || !kernel?.connected || !active || isFinishedTask(active.status) || active.status === 'outcome_unknown' || active.status === 'cancel_requested';
 }
@@ -1268,6 +1284,36 @@ async function previewLocalPcbIr() {
   }
 }
 
+async function submitGeometryTask() {
+  if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
+    byId('geometry-result').textContent = '请先读取当前 PCB 文档。';
+    return;
+  }
+  let input;
+  try {
+    input = JSON.parse(byId('geometry-input').value);
+  } catch {
+    byId('geometry-result').textContent = 'JSON 格式错误；请检查几何试算输入。';
+    return;
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+    !input.context || typeof input.context !== 'object' || Array.isArray(input.context)) {
+    byId('geometry-result').textContent = '几何 JSON 顶层及 context 必须是对象。';
+    return;
+  }
+  byId('geometry-result').textContent = '正在重新捕获当前 PCB 身份并提交几何试算…';
+  try {
+    const task = await modelTasks.submitInput(lastSnapshot, 'geometry.evaluate', async (_fresh, target) => ({
+      ...input,
+      context: { ...input.context, board_id: target.board.native_id },
+    }));
+    byId('geometry-result').textContent = `几何试算任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；点击“读取任务状态”查看结果。`;
+  } catch (error) {
+    byId('geometry-result').textContent = error instanceof Error ? error.message : '几何试算提交失败。';
+  }
+}
+
 function exportLocalPcbIr() {
   if (!currentPcbIr) return;
   const url = URL.createObjectURL(new Blob([JSON.stringify(currentPcbIr, null, 2)], { type: 'application/json' }));
@@ -1329,6 +1375,7 @@ exportIrButton.addEventListener('click', exportLocalPcbIr);
 byId('submit-ir').addEventListener('click', () => runTaskAction(() => modelTasks.submit(lastSnapshot)));
 byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTasks.refresh()));
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
+submitGeometryButton.addEventListener('click', submitGeometryTask);
 runPcbDrcButton.addEventListener('click', runCurrentPcbDrc);
 readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(

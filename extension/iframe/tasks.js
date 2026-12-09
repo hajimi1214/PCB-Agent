@@ -7,6 +7,7 @@ const TASK_JOURNAL_KEY = 'pcb-agent/model-validation-task/1';
 const TASK_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const TASK_STATES = new Set(['submitting', 'accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown']);
+const TASK_TYPES = new Set(['model.validate', 'geometry.evaluate']);
 
 function hasOnlyKeys(value, keys) {
   return value && typeof value === 'object' && !Array.isArray(value) &&
@@ -35,12 +36,15 @@ async function validateTaskJournal(value) {
   if (value === undefined) return { schema_version: TASK_JOURNAL_SCHEMA, task: null };
   if (!hasOnlyKeys(value, ['schema_version', 'task']) || value.schema_version !== TASK_JOURNAL_SCHEMA ||
     !(value.task === null || hasOnlyKeys(value.task, ['taskId', 'target', 'status']) ||
-      hasOnlyKeys(value.task, ['taskId', 'target', 'status', 'error']))) {
+      hasOnlyKeys(value.task, ['taskId', 'target', 'status', 'error']) ||
+      hasOnlyKeys(value.task, ['taskId', 'target', 'status', 'taskType']) ||
+      hasOnlyKeys(value.task, ['taskId', 'target', 'status', 'taskType', 'error']))) {
     throw new Error('task_store_history_invalid');
   }
   if (value.task === null) return { schema_version: TASK_JOURNAL_SCHEMA, task: null };
   const { taskId, status } = value.task;
-  if (typeof taskId !== 'string' || !TASK_ID_PATTERN.test(taskId) || !TASK_STATES.has(status)) {
+  if (typeof taskId !== 'string' || !TASK_ID_PATTERN.test(taskId) || !TASK_STATES.has(status) ||
+    (value.task.taskType !== undefined && !TASK_TYPES.has(value.task.taskType))) {
     throw new Error('task_store_history_invalid');
   }
   if (Object.hasOwn(value.task, 'error') && (status !== 'failed' ||
@@ -52,6 +56,7 @@ async function validateTaskJournal(value) {
     schema_version: TASK_JOURNAL_SCHEMA,
     task: {
       taskId, target: await validateTarget(value.task.target), status,
+      ...(value.task.taskType ? { taskType: value.task.taskType } : {}),
       ...(value.task.error ? { error: { code: value.task.error.code } } : {}),
     },
   };
@@ -130,6 +135,7 @@ export class ModelValidationTasks {
             const status = isFinishedTask(saved.status) ? saved.status : 'outcome_unknown';
             this.active = {
               taskId: saved.taskId, target: saved.target, status, requestSha256: null,
+              taskType: saved.taskType || 'model.validate',
               inputSha256: null, payloadSha256: null, lastSequence: 0, events: [], result: null,
               resultSha256: null, error: saved.error ?? null,
             };
@@ -148,7 +154,7 @@ export class ModelValidationTasks {
 
   async persist(task) {
     if (!this.storageAvailable) throw new Error(this.storageError || 'task_store_storage_api_unavailable');
-    const record = { taskId: task.taskId, target: task.target, status: task.status };
+    const record = { taskId: task.taskId, target: task.target, status: task.status, taskType: task.taskType };
     if (task.status === 'failed' && typeof task.error?.code === 'string') record.error = { code: task.error.code };
     await this.store.save(record);
   }
@@ -176,7 +182,13 @@ export class ModelValidationTasks {
   }
 
   async submit(displayedSnapshot) {
+    return this.submitInput(displayedSnapshot, 'model.validate', async (fresh, target) =>
+      buildCapturePcbIrV1(fresh, target));
+  }
+
+  async submitInput(displayedSnapshot, taskType, buildInput) {
     return this.perform(async () => {
+      if (!TASK_TYPES.has(taskType) || typeof buildInput !== 'function') throw new Error('计算任务类型不支持。');
       await this.initialize();
       if (!this.storageAvailable) throw new Error(this.storageError || 'task_store_storage_api_unavailable');
       const kernel = this.requireKernel();
@@ -192,16 +204,17 @@ export class ModelValidationTasks {
         throw new Error('当前 EDA 工程、Board 或焦点文档已变化。已刷新显示，请核对后重新提交。');
       }
       const target = await targetForSnapshot(fresh);
-      const input = await buildCapturePcbIrV1(fresh, target);
+      const input = await buildInput(fresh, target);
       if (this.getKernel() !== kernel || !kernel.connected) throw new Error('捕获期间内核连接已变化，请重新连接后提交。');
       const taskId = createTaskId();
       const task = {
         taskId,
+        taskType,
         target,
         status: 'submitting',
         requestSha256: null,
         inputSha256: await sha256Hex(canonicalJson(input)),
-        payloadSha256: input.payload_sha256,
+        payloadSha256: input.payload_sha256 ?? null,
         lastSequence: 0,
         events: [],
         result: null,
@@ -212,7 +225,7 @@ export class ModelValidationTasks {
       this.active = task;
       this.publish();
       try {
-        const accepted = await kernel.submitTask('model.validate', input, target, 30_000, taskId);
+        const accepted = await kernel.submitTask(taskType, input, target, 30_000, taskId);
         if (accepted.taskId !== taskId) throw new Error('内核接受的任务 ID 与提交不一致。');
         this.active.status = accepted.status;
         this.active.requestSha256 = accepted.requestSha256;

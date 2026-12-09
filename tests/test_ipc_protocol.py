@@ -113,11 +113,13 @@ class ProtocolTests(unittest.TestCase):
                                            "input_sha256": canonical_sha256({})})
                 self.assertEqual(caught.exception.code, "invalid_request")
 
-    def test_only_model_validation_is_in_remote_task_payload_allowlist(self) -> None:
+    def test_only_model_validation_and_geometry_are_in_remote_task_payload_allowlist(self) -> None:
         payload = {"input": {}, "input_sha256": canonical_sha256({})}
         accepted = validate_task_payload({**payload, "task_type": "model.validate"})
         self.assertEqual(accepted["task_type"], "model.validate")
-        for task_type in ("geometry.evaluate", "g0.compare"):
+        accepted = validate_task_payload({**payload, "task_type": "geometry.evaluate"})
+        self.assertEqual(accepted["task_type"], "geometry.evaluate")
+        for task_type in ("g0.compare", "native.execute"):
             with self.subTest(task_type=task_type), self.assertRaises(ProtocolError) as caught:
                 validate_task_payload({**payload, "task_type": task_type})
             self.assertEqual(caught.exception.code, "capability_unavailable")

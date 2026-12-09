@@ -336,6 +336,41 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response["error"]["code"], "capability_unavailable")
                 self.assertEqual(response["task_id"], task_id)
 
+    async def test_authenticated_geometry_task_returns_bounded_relation(self) -> None:
+        self.registry = default_task_registry()
+        self.server.registry = self.registry
+        client = await self.open()
+        authenticated = await self.authenticate(client)
+        self.assertIn("geometry.evaluate", authenticated["result"]["capabilities"])
+        value = {
+            "operation": "relation",
+            "context": {"board_id": self.target["board"]["native_id"], "frame_id": "board", "unit": "mm"},
+            "precision": {"quantum": "0.001", "tolerance": "0", "uncertainty": "0"},
+            "a": {"kind": "capsule", "start": ["2", "5"], "end": ["8", "5"], "radius": "1"},
+            "b": {"kind": "polygon", "outer": [["0", "0"], ["10", "0"], ["10", "10"], ["0", "10"]], "holes": []},
+        }
+        task_id = str(uuid.uuid4())
+        accepted = await self.submit(client, task_id, "geometry.evaluate", value)
+        self.assertIn(accepted["status"], {"accepted", "succeeded"})
+        for _ in range(20):
+            status = await self.send(client, envelope("task.status", task_id=task_id, target=self.target,
+                                                      payload={"after_sequence": 0}))
+            if status["result"]["status"] == "succeeded":
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual(status["result"]["status"], "succeeded")
+        self.assertEqual(status["result"]["result"]["relation"], "contains")
+        self.assertEqual(status["result"]["result"]["scope"], "geometry_only_not_drc")
+
+    async def test_geometry_task_rejects_board_mismatch_and_hides_input(self) -> None:
+        registry = default_task_registry()
+        with self.assertRaises(KernelTaskError) as caught:
+            await registry.run("geometry.evaluate", {"context": {"board_id": "private-board"}}, self.target)
+        self.assertEqual(caught.exception.code, "target_mismatch")
+        with self.assertRaises(KernelTaskError) as caught:
+            await registry.run("geometry.evaluate", {"context": {"board_id": "opaque-board"}, "private": "secret"}, self.target)
+        self.assertEqual(caught.exception.code, "geometry_invalid")
+
     async def test_deadline_and_cancel_are_terminal_and_replayable(self) -> None:
         client = await self.open()
         await self.authenticate(client)
@@ -496,7 +531,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(validated["identity_sha256_revalidated"])
         self.assertIn("does not authenticate", validated["identity_caveat"])
         self.assertEqual(registry.supports("model.validate"), True)
-        self.assertFalse(registry.supports("geometry.evaluate"))
+        self.assertTrue(registry.supports("geometry.evaluate"))
         self.assertFalse(registry.supports("g0.compare"))
 
         stale_digest = replace(typed_model, payload_sha256="0" * 64)
