@@ -847,23 +847,30 @@ function appendCopperNetNavigation(article, primitive) {
   const netName = primitive?.net?.status === 'observed' && typeof primitive.net.value === 'string'
     ? primitive.net.value : null;
   if (!netName) return;
-  const matchingNets = currentNets.filter(row => row?.name?.status === 'observed' &&
-    row.name.value === netName);
-  if (matchingNets.length !== 1) return;
+  if (!hasUniqueCurrentPcbNet(netName)) return;
 
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'secondary';
   button.textContent = '查看同名 Net 与 Pad';
-  button.addEventListener('click', () => {
-    selectedNetName = netName;
-    netFilter.value = netName;
-    renderNetInventory(currentNetStatistic, currentNets, currentNetDocument, currentNetPads,
-      currentNetComponents, currentNetPins, currentLogicalPinCoverage,
-      currentExplicitNoConnectCoverage, currentNetCopperPrimitives);
-    byId('net-inventory').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-  });
+  button.addEventListener('click', () => showNetDetails(netName));
   article.append(button);
+}
+
+function hasUniqueCurrentPcbNet(netName) {
+  return currentNetDocument?.status === 'observed' && currentNetDocument.value?.documentType === 3 &&
+    Array.isArray(currentNets) && typeof netName === 'string' && netName.length > 0 &&
+    currentNets.filter(row => row?.name?.status === 'observed' && row.name.value === netName).length === 1;
+}
+
+function showNetDetails(netName) {
+  if (!hasUniqueCurrentPcbNet(netName)) return;
+  selectedNetName = netName;
+  netFilter.value = netName;
+  renderNetInventory(currentNetStatistic, currentNets, currentNetDocument, currentNetPads,
+    currentNetComponents, currentNetPins, currentLogicalPinCoverage,
+    currentExplicitNoConnectCoverage, currentNetCopperPrimitives);
+  byId('net-inventory').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 }
 
 function factValueText(fact) {
@@ -1203,7 +1210,7 @@ function renderRatlineCapture() {
   for (const [net, count] of [...groups].sort(([left], [right]) => left.localeCompare(right))) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `secondary${selectedRatlineNet === net ? ' active' : ''}`;
+    button.className = `secondary ratline-net-filter${selectedRatlineNet === net ? ' active' : ''}`;
     button.textContent = `${net} · 已捕获 ${count} 条`;
     button.setAttribute('aria-pressed', String(selectedRatlineNet === net));
     button.addEventListener('click', () => {
@@ -1211,6 +1218,15 @@ function renderRatlineCapture() {
       renderRatlineCapture();
     });
     groupsElement.append(button);
+    if (hasUniqueCurrentPcbNet(net)) {
+      const detailsButton = document.createElement('button');
+      detailsButton.type = 'button';
+      detailsButton.className = 'secondary ratline-net-details';
+      detailsButton.textContent = '查看 Net/Pad 明细';
+      detailsButton.setAttribute('aria-label', `查看 ${net} Net/Pad 明细`);
+      detailsButton.addEventListener('click', () => showNetDetails(net));
+      groupsElement.append(detailsButton);
+    }
   }
 
   const query = typeof ratlineFilter.value === 'string' ? ratlineFilter.value.trim().toLowerCase() : '';
@@ -1424,22 +1440,13 @@ function appendPadNetNavigation(article, pad, label = '查看该 Pad 所属 Net'
   const netName = pad?.net?.status === 'observed' && typeof pad.net.value === 'string'
     ? pad.net.value : null;
   if (!netName) return;
-  const matchingNets = currentNets.filter(row => row?.name?.status === 'observed' &&
-    row.name.value === netName);
-  if (matchingNets.length !== 1) return;
+  if (!hasUniqueCurrentPcbNet(netName)) return;
 
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'secondary';
   button.textContent = label;
-  button.addEventListener('click', () => {
-    selectedNetName = netName;
-    netFilter.value = netName;
-    renderNetInventory(currentNetStatistic, currentNets, currentNetDocument, currentNetPads,
-      currentNetComponents, currentNetPins, currentLogicalPinCoverage,
-      currentExplicitNoConnectCoverage, currentNetCopperPrimitives);
-    byId('net-inventory').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-  });
+  button.addEventListener('click', () => showNetDetails(netName));
   article.append(button);
 }
 

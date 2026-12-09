@@ -993,14 +993,27 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('ratline-rows').children[0].children[1].textContent, /起点 pad-u1-gnd \(10, 20\).*终点 pad-2 \(30, 40\)/);
     assert.equal(nodes.get('ratline-rows').children.length, 2, 'The Net shortcut immediately filters the fresh board capture.');
     assert.match(nodes.get('ratline-filter-status').textContent, /显示 2 \/ 3 条.*Net GND/);
-    const netGroups = nodes.get('ratline-net-groups').children;
+    const netGroups = nodes.get('ratline-net-groups').children
+      .filter(button => button.className.includes('ratline-net-filter'));
     assert.equal(netGroups.length, 2);
+    const netDetailButtons = nodes.get('ratline-net-groups').children
+      .filter(button => button.className.includes('ratline-net-details'));
+    assert.equal(netDetailButtons.length, 2, 'Unique captured PCB Net names link to Net/Pad details.');
     let gndGroup = netGroups.find(button => button.textContent === 'GND · 已捕获 2 条');
     const vccGroup = netGroups.find(button => button.textContent === 'VCC · 已捕获 1 条');
     assert.ok(gndGroup);
     assert.ok(vccGroup);
     assert.equal(nodes.get('ratline-summary-scope').textContent, '完整捕获');
     assert.equal(gndGroup.getAttribute('aria-pressed'), 'true');
+    const gndNetDetails = netDetailButtons.find(button => button.getAttribute('aria-label') === '查看 GND Net/Pad 明细');
+    assert.ok(gndNetDetails);
+    await gndNetDetails.click();
+    assert.equal(nodes.get('net-inventory').children.length, 1,
+      'A ratline Net detail link filters the Net list by exact name.');
+    assert.equal(nodes.get('net-inventory').children[0].children[0].textContent, 'GND');
+    assert.match(deepText(nodes.get('net-inventory').children[0]), /pad-u1-gnd/);
+    nodes.get('net-filter').value = '';
+    nodes.get('net-filter').listeners.get('input')();
     await gndGroup.click();
     assert.equal(nodes.get('ratline-rows').children.length, 3, 'Toggling the selected Net restores all captured ratlines.');
     const ratlineFilter = nodes.get('ratline-filter');
