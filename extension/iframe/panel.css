@@ -7,7 +7,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 480px; }
+body { margin: 0; min-width: 320px; }
 .shell { max-width: 980px; margin: 0 auto; padding: 22px; }
 .topbar, .section-heading, .status-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .topbar { margin: 0 0 18px; }
@@ -96,3 +96,4 @@ footer { margin: 14px 2px 0; color: #7a8790; font-size: 11px; line-height: 1.5; 
 button:disabled, input:disabled, select:disabled { cursor: not-allowed; opacity: .55; }
 @media (max-width: 640px) { .shell { padding: 14px; } .stats { grid-template-columns: repeat(2, 1fr); } .facts { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .kernel-controls { grid-template-columns: 1fr 1fr; } .kernel-controls label { grid-column: 1 / -1; } .kernel-controls input { grid-column: 1 / -1; } .inventory-grid { grid-template-columns: repeat(2, 1fr); } .edit-form, .edit-fields { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .shell { padding: 10px; } .topbar, .section-heading { align-items: flex-start; flex-wrap: wrap; gap: 8px; } .project-card, .status-card, .inventory-card, .preview-card, .kernel-card, .task-card { padding: 13px 12px; } .kernel-controls { grid-template-columns: 1fr; } .kernel-controls label, .kernel-controls input { grid-column: 1; } .kernel-controls button { width: 100%; } }
