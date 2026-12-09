@@ -547,7 +547,7 @@ test('panel exposes read-only capture and disables native writes without host at
     pcb_Layer: { async getAllLayers() { return [
       { id: 1, name: 'Top', type: 'SIGNAL', layerStatus: 1 },
       { id: 3, name: 'Inner', type: 'PLANE', layerStatus: 1 },
-      { id: 4, name: 'Unused', type: 'SIGNAL', layerStatus: 0 },
+      { name: 'Unused', type: 'SIGNAL', layerStatus: 0 },
     ]; } },
     pcb_PrimitiveLine: { async getAll() { return [{}]; } },
     pcb_PrimitiveArc: { async getAll() { return [{}]; } },
@@ -705,7 +705,9 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('board-outlines').textContent, '2');
     assert.equal(nodes.get('copper-pours').textContent, '3');
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Top · SIGNAL · 显示/);
+    assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /ID 1 · Top · SIGNAL/);
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Unused · SIGNAL · 未使用/);
+    assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /ID 未知（property_missing:id） · Unused/);
     assert.equal(nodes.get('run-pcb-drc').disabled, false);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, false);
     assert.equal(nodes.get('export-drc').disabled, true);

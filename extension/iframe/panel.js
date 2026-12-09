@@ -1697,10 +1697,12 @@ function renderCopperLayerInventory(fact, layerRows) {
     note.textContent = '已读取图层数量，但没有可展示的图层明细。';
     return;
   }
-  note.textContent = layerRows.length ? '显示 API 返回的图层名称、类型与使用状态。' : 'API 未返回图层行。';
+  note.textContent = layerRows.length ? '显示 API 返回的图层 ID、名称、类型与使用状态；不推断 ID 含义。' : 'API 未返回图层行。';
   const factText = (value, missing) => value?.status === 'observed' ? value.value : missing;
   for (const layer of layerRows) {
     const row = document.createElement('li');
+    const id = layer?.id?.status === 'observed'
+      ? String(layer.id.value) : `未知（${layer?.id?.reason || '未观测'}）`;
     const nameValue = factText(layer?.name, '名称未知');
     const name = typeof nameValue === 'string' && nameValue.length ? nameValue : '名称未知';
     const typeValue = factText(layer?.type, '类型未知');
@@ -1710,7 +1712,7 @@ function renderCopperLayerInventory(fact, layerRows) {
       : rawStatus === 1 ? '显示'
         : rawStatus === 2 ? '隐藏'
           : rawStatus === null ? '状态未知' : String(rawStatus);
-    row.textContent = `${name} · ${type} · ${status}`;
+    row.textContent = `ID ${id} · ${name} · ${type} · ${status}`;
     list.append(row);
   }
 }
