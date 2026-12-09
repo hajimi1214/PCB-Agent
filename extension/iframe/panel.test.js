@@ -471,6 +471,14 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('ratline-status').textContent, /完整读取当前 PCB，共 1 条飞线/);
     assert.match(nodes.get('ratline-rows').children[0].children[0].textContent, /网络 GND · 飞线 ratline-1/);
     assert.match(nodes.get('ratline-rows').children[0].children[1].textContent, /起点 pad-u1-gnd \(10, 20\).*终点 pad-2 \(30, 40\)/);
+    const ratlineRow = nodes.get('ratline-rows').children[0];
+    const endpointButtons = ratlineRow.children.filter(child => child.className === 'secondary');
+    assert.equal(endpointButtons.length, 1, 'Only the uniquely mapped start Pad should provide navigation.');
+    assert.match(endpointButtons[0].textContent, /定位起点器件中心/);
+    await endpointButtons[0].click();
+    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
+    assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
+    assert.match(nodes.get('pcb-preview-status').textContent, /仅定位到器件中心.*不是端点\/Pad 几何、导线创建或修复/);
 
     const successfulRatlineReader = api.pcb_Document.getRatlines;
     api.pcb_Document.getRatlines = async () => { throw new Error('private ratline failure'); };

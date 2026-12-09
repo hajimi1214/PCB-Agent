@@ -1081,6 +1081,8 @@ async function readCurrentPcbRatlines() {
       detail.className = 'object-list';
       detail.textContent = `起点 ${row.startId} (${row.start.x}, ${row.start.y}) · 终点 ${row.endId} (${row.end.x}, ${row.end.y}) · 长度 ${row.length} · 锁定 ${row.locked ? '是' : '否'}`;
       article.append(detail);
+      appendRatlineEndpointNavigation(article, row.startId, '起点');
+      appendRatlineEndpointNavigation(article, row.endId, '终点');
       rows.append(article);
     }
   } catch (error) {
@@ -1092,6 +1094,30 @@ async function readCurrentPcbRatlines() {
     updateDrcButton();
     updateRatlineButton();
   }
+}
+
+function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel) {
+  const pads = Array.isArray(lastSnapshot?.details?.pads) ? lastSnapshot.details.pads : [];
+  const components = Array.isArray(lastSnapshot?.details?.components) ? lastSnapshot.details.components : [];
+  const matches = pads.filter(pad => pad?.primitiveId?.status === 'observed' &&
+    pad.primitiveId.value === padPrimitiveId);
+  if (matches.length !== 1) return;
+  const owner = netPadOwner(matches[0], components);
+  if (!owner.componentPrimitiveId) return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.textContent = `定位${endpointLabel}器件中心`;
+  button.addEventListener('click', () => {
+    if (pcbPreview.selectComponentByPrimitiveId(owner.componentPrimitiveId)) {
+      byId('pcb-preview-status').textContent = '飞线端点仅定位到器件中心示意；不是端点/Pad 几何、导线创建或修复。';
+      byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    } else {
+      byId('pcb-preview-status').textContent = '该飞线端点没有可观测器件位置示意，无法定位。';
+    }
+  });
+  article.append(button);
 }
 
 function renderSnapshot(snapshot) {
