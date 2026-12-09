@@ -414,11 +414,13 @@ test('panel exposes read-only capture and disables native writes without host at
   const previousCreateObjectURL = URL.createObjectURL;
   const previousRevokeObjectURL = URL.revokeObjectURL;
   let exportedDrcJson;
+  let exportedDrcCsv;
   let exportedRatlineJson;
   let exportedPadNetCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
+    else if (exportKind === 'drc-csv') exportedDrcCsv = blob.arrayBuffer();
     else if (exportKind === 'ratlines') exportedRatlineJson = blob.text();
     else exportedPadNetCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
@@ -500,7 +502,7 @@ test('panel exposes read-only capture and disables native writes without host at
           layerIds: [1], position: { x: 10, y: 20 }, obj1: 'pad-u1-gnd', obj1Type: 'pad',
           obj2: 'unowned-pad', obj2Type: 'pad',
         }, {
-          ruleName: '间距', errorType: 'clearance', explanation: 'second captured violation', globalIndex: 'v2',
+          ruleName: '间距', errorType: '=1+1', explanation: 'second captured violation', globalIndex: 'v2',
           layerIds: [1], position: { x: 30, y: 40 }, obj1: 'other-pad', obj1Type: 'pad',
           obj2: '', obj2Type: '',
         }],
@@ -624,6 +626,24 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(exportedDrc.violations.length, 2, 'Export contains all captured details, regardless of the active search filter.');
     assert.equal(exportedDrc.violationsTruncated, true);
     assert.match(nodes.get('drc-export-message').textContent, /若有截断.*不含全部违规明细/);
+    exportKind = 'drc-csv';
+    await nodes.get('export-drc-csv').click();
+    const drcCsvBytes = new Uint8Array(await exportedDrcCsv);
+    assert.deepEqual([...drcCsvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf], 'CSV includes a UTF-8 BOM for spreadsheet apps.');
+    const downloadedDrcCsv = new TextDecoder().decode(drcCsvBytes);
+    assert.match(downloadedDrcCsv, /^schema_id,row_type,project_uuid,board_identity,pcb_uuid,/);
+    assert.match(downloadedDrcCsv, /pcb-agent-drc-capture\/1,summary,panel-project,panel-project\/panel-schematic\/panel-pcb,panel-pcb,partial,failed,3,0,1970-01-01T00:00:01\.234Z,mil/);
+    assert.match(downloadedDrcCsv, /pcb-agent-drc-capture\/1,violation/);
+    assert.match(downloadedDrcCsv, /,'=1\+1,/,
+      'CSV neutralizes formula-like DRC text with the same protection as Pad-Net export.');
+    assert.match(downloadedDrcCsv, /UNKNOWN:not_returned/,
+      'Omitted optional DRC values are explicit in the export.');
+    assert.equal(downloadedDrcCsv.match(/\r\n/g)?.length, 5,
+      'CSV contains a summary, one group and both captured violations, regardless of the active filter.');
+    assert.match(nodes.get('drc-export-message').textContent, /3.*不受搜索筛选影响/);
+    const drcCsvDownload = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-captured-drc.csv');
+    assert.ok(drcCsvDownload);
+    assert.equal(drcCsvDownload.clickCount, 1);
     drcFilter.value = '';
     drcFilter.listeners.get('input')();
     assert.equal(filterDrcRows().length, 2, 'Clearing the filter restores all captured violations.');
@@ -746,6 +766,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('export-ratlines').disabled, true);
     assert.equal(nodes.get('ratline-net-groups').children.length, 0);
     assert.equal(nodes.get('export-drc').disabled, true);
+    assert.equal(nodes.get('export-drc-csv').disabled, true);
     assert.equal(nodes.get('compare-net-names').disabled, true);
     assert.equal(nodes.get('export-pad-net-csv').disabled, true);
     assert.equal(nodes.get('ratline-total').textContent, '未知');

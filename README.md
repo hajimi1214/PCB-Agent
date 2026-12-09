@@ -35,6 +35,8 @@ python -m venv .venv
 
 在插件面板中点击 **重新运行 DRC** 会对当前焦点 PCB 调用嘉立创 EDA 原生详细 DRC，并显示状态、违规分组、计数和有限数量的明细。`incomplete`、API 错误或无效返回不会显示为通过。
 
+DRC 结果可分别导出为 JSON 和 **DRC 明细 CSV**。CSV 包含工程/Board/PCB 身份、检查状态、时间、总数、已捕获/截断状态、规则分组以及全部已捕获违规行，不受明细搜索影响；坐标单位为 mil，API 未返回的可选字段标记为 `UNKNOWN:not_returned`。导出仅记录 EDA 返回结果，不执行修复，也不代表制造检查或功能通过。
+
 点击 **重新读取飞线** 会分页读取 EDA 当前 PCB 的原生 ratline 清单，显示未连接网络指示、两端对象、坐标与长度。若某端点 ID 唯一匹配已观测 Pad 并能唯一关联到器件，可定位到该器件中心示意；不会推导端点几何或创建走线。面板最多读取五页；遇到读取上限会标记结果不完整。读取后可点击 **导出已捕获飞线 JSON**，下载 `pcb-agent-captured-ratlines.json`；文件包含项目 UUID、Board 身份、PCB UUID、采集时间、飞线明细，以及 `complete` / `truncated` 状态。若读取不完整，导出会保留截断标记，此时不能据此判断零飞线。只有完整读取显示 0 条，才表示 EDA 此次完整读取没有返回 ratline；这仍不证明铜几何连续性、制造或电路功能。
 
 面板同时展示器件锁定状态、原理图 Net 清单和 Pin-Net 声明、PCB 网络与禁布/约束区域 API 原值。Pin-Net 只在工程 UUID、器件 Unique ID 和 Pin 编号精确匹配官方 JLCEDA 网表时显示为已观测；普通 EDA 错误、歧义或缺少来源均保留为未知。约束区域的 RuleType 和 Polygon source 不被解释成已生效约束或已验证几何。
