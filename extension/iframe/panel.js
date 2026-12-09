@@ -13,6 +13,7 @@ import { buildSchematicPinNetCsv } from './schematic-pin-net-csv.js';
 import { buildSchematicNcCsv } from './schematic-nc-csv.js';
 import { buildComponentRollup } from './component-rollup.js';
 import { buildComponentRollupCsv } from './component-rollup-csv.js';
+import { buildPinPadCandidateReport } from './pin-pad-candidates.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -23,6 +24,8 @@ const inventoryFilter = createInventoryFilter({
 const exportIrButton = byId('export-ir');
 const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
+const stageSchematicPinPadButton = byId('stage-schematic-pin-pad');
+const buildPinPadCandidatesButton = byId('build-pin-pad-candidates');
 const kernelOrigin = globalThis.location?.origin;
 byId('kernel-origin').textContent = typeof kernelOrigin === 'string' && kernelOrigin.length > 0
   ? kernelOrigin : '未知';
@@ -99,6 +102,8 @@ let selectedDrcRule = null;
 let kernel = null;
 let modelTasks = null;
 let currentPcbIr = null;
+let candidateSchematicSnapshot = null;
+let candidateSchematicCapturedAt = null;
 
 function showMessage(text, tone = 'neutral') {
   byId('message').textContent = text;
@@ -1825,10 +1830,113 @@ function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel)
   article.append(button);
 }
 
+function resetPinPadCandidateReport(message) {
+  byId('pin-pad-candidate-status').textContent = message;
+  byId('pin-pad-candidate-report').replaceChildren();
+}
+
+function updatePinPadCandidateControls(snapshot) {
+  const documentType = snapshot?.currentDocument?.status === 'observed'
+    ? snapshot.currentDocument.value?.documentType : null;
+  stageSchematicPinPadButton.disabled = snapshot?.status !== 'observed' || documentType !== 1 ||
+    !Array.isArray(snapshot.details?.components) || !Array.isArray(snapshot.details?.pins);
+  buildPinPadCandidatesButton.disabled = !candidateSchematicSnapshot || !isCapturedPcbTarget(snapshot);
+  byId('pin-pad-candidate-source').textContent = candidateSchematicSnapshot
+    ? `暂存原理图页 ${candidateSchematicSnapshot.currentDocument.value.uuid}（${candidateSchematicSnapshot.details.pins.length} 条捕获 Pin；${candidateSchematicCapturedAt || '时间未知'}）。捕获仅在面板内存中，原理图有更改时请重新暂存。`
+    : '尚未暂存原理图页；捕获仅保留在此面板内存中。';
+}
+
+function candidateStatusLabel(status) {
+  return ({
+    candidate_unconfirmed: '候选未确认', candidate: '候选未确认', ambiguous: '歧义候选',
+    unmatched: '未找到候选 Pad', unknown: '字段未知', net_mismatch: 'Net 冲突',
+    nc_conflict: 'NC 冲突',
+  })[status] || `候选状态：${status || 'unknown'}`;
+}
+
+function renderPinPadCandidateReport(report) {
+  const status = byId('pin-pad-candidate-status');
+  const container = byId('pin-pad-candidate-report');
+  container.replaceChildren();
+  if (report?.status !== 'available') {
+    status.textContent = `无法生成 Pin—Pad 候选报告：${report?.reason || 'capture_or_target_unavailable'}。`;
+    return;
+  }
+  const summary = report.summary || {};
+  status.textContent = `候选 ${summary.candidateCount ?? '未知'} · 歧义 ${summary.ambiguousCount ?? '未知'} · 冲突 ${summary.conflictCount ?? '未知'} · 未匹配 ${summary.unmatchedCount ?? '未知'}。所有候选均未确认绑定。`;
+  const coverage = report.coverage || {};
+  const coverageNote = document.createElement('p');
+  coverageNote.className = 'message';
+  const pinCoverage = coverage.schematicPins;
+  const padCoverage = coverage.pcbPads;
+  coverageNote.textContent = `捕获范围：原理图 Pin ${pinCoverage?.status || 'unknown'}${pinCoverage?.reason ? `（${pinCoverage.reason}）` : ''}；PCB Pad ${padCoverage?.status || 'unknown'}${padCoverage?.reason ? `（${padCoverage.reason}）` : ''}。覆盖不完整时，缺行不表示不存在。`;
+  container.append(coverageNote);
+
+  const rows = Array.isArray(report.rows) ? report.rows : [];
+  if (!rows.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '当前两份捕获没有可列出的 Pin—Pad 对照行；这不是绑定成功或零连接的结论。';
+    container.append(empty);
+    return;
+  }
+  for (const row of rows.slice(0, 300)) {
+    const article = document.createElement('article');
+    article.className = 'component-row';
+    const heading = document.createElement('h4');
+    heading.textContent = `${factValueText(row.componentDesignator)} · Pin ${factValueText(row.pin?.number)} ↔ Pad ${factValueText(row.pad?.number)} · ${candidateStatusLabel(row.status)}`;
+    article.append(heading);
+    const metadata = document.createElement('p');
+    metadata.className = 'object-list';
+    const pinNet = factValueText(row.pin?.net);
+    const padNet = factValueText(row.pad?.net);
+    const netStatus = ({ match: '名称一致（仍非绑定证据）', mismatch: '名称不同', unknown: '未知' })[row.netStatus]
+      || row.netStatus || 'unknown';
+    const conflicts = Array.isArray(row.conflicts) && row.conflicts.length
+      ? ` · 冲突标记 ${row.conflicts.join('、')}` : '';
+    metadata.textContent = `Pin ID ${factValueText(row.pin?.primitiveId)} · Pin Net ${pinNet} · Pad ID ${factValueText(row.pad?.primitiveId)} · Pad Net ${padNet} · Net 对照 ${netStatus}${conflicts}`;
+    article.append(metadata);
+    const reasons = Array.isArray(row.reasons) ? row.reasons : row.reason ? [row.reason] : [];
+    if (reasons.length) {
+      const reason = document.createElement('p');
+      reason.className = 'message';
+      reason.textContent = reasons.join(' · ');
+      article.append(reason);
+    }
+    container.append(article);
+  }
+  if (rows.length > 300) {
+    const cap = document.createElement('p');
+    cap.className = 'message';
+    cap.textContent = `仅显示前 300 条候选报告行，共 ${rows.length} 条。`;
+    container.append(cap);
+  }
+}
+
+function stageCurrentSchematicForPinPadCandidates() {
+  const snapshot = lastSnapshot;
+  if (stageSchematicPinPadButton.disabled || snapshot?.currentDocument?.value?.documentType !== 1) return;
+  candidateSchematicSnapshot = snapshot;
+  candidateSchematicCapturedAt = lastSnapshotCapturedAt;
+  resetPinPadCandidateReport('已暂存当前原理图页。切换到关联 PCB 后生成候选；候选不会成为工程绑定。');
+  updatePinPadCandidateControls(snapshot);
+}
+
+function buildCurrentPinPadCandidateReport() {
+  if (buildPinPadCandidatesButton.disabled) return;
+  try {
+    renderPinPadCandidateReport(buildPinPadCandidateReport(candidateSchematicSnapshot, lastSnapshot));
+  } catch {
+    resetPinPadCandidateReport('无法生成候选报告：输入捕获格式无效或不完整。');
+  }
+}
+
 function renderSnapshot(snapshot) {
   clearIrPreview('工程数据已刷新；可重新生成本地预览。');
   lastSnapshot = snapshot;
   lastSnapshotCapturedAt = new Date().toISOString();
+  updatePinPadCandidateControls(snapshot);
+  resetPinPadCandidateReport('工程数据已更新；候选报告需基于暂存原理图页和当前 PCB 重新生成。');
   exportPadNetCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.pads);
   exportNetInventoryCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.nets);
   exportComponentInventoryCsvButton.disabled = snapshot?.status !== 'observed' ||
@@ -2017,6 +2125,8 @@ function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   lastSnapshot = null;
   lastSnapshotCapturedAt = null;
+  updatePinPadCandidateControls(null);
+  resetPinPadCandidateReport('当前工程捕获不可用，候选报告已清除。');
   byId('component-rollup').replaceChildren();
   const rollupMessage = document.createElement('p');
   rollupMessage.className = 'empty';
@@ -3075,6 +3185,8 @@ exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInven
 exportPhysicalStackupCsvButton.addEventListener('click', exportCapturedPhysicalStackupCsv);
 exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPrimitivesCsv);
 exportConstraintRegionsCsvButton.addEventListener('click', exportCapturedConstraintRegionsCsv);
+stageSchematicPinPadButton.addEventListener('click', stageCurrentSchematicForPinPadCandidates);
+buildPinPadCandidatesButton.addEventListener('click', buildCurrentPinPadCandidateReport);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument, null, null));
 constraintRegionFilter.addEventListener('input', () => renderConstraintRegions(

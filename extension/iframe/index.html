@@ -190,6 +190,17 @@
             <div id="net-name-comparison" class="inventory" aria-live="polite"></div>
           </div>
         </div>
+        <div class="component-row pin-pad-candidate-browser">
+          <h3>原理图 Pin—PCB Pad 候选对照</h3>
+          <p class="message">先在原理图当前页暂存逻辑 Pin，再切换到关联 PCB 生成候选报告。精确位号、编号或 Net 匹配都不能证明真实 Pin—Pad 绑定；报告仅用于排查，绝不写入工程或 PCB-IR binding。</p>
+          <div class="task-controls">
+            <button id="stage-schematic-pin-pad" type="button" class="secondary" disabled>暂存当前原理图页</button>
+            <button id="build-pin-pad-candidates" type="button" disabled>与当前 PCB 生成候选</button>
+          </div>
+          <p id="pin-pad-candidate-source" class="message" role="status" aria-live="polite">尚未暂存原理图页；捕获仅保留在此面板内存中。</p>
+          <p id="pin-pad-candidate-status" class="message" role="status" aria-live="polite">候选报告尚未生成。</p>
+          <div id="pin-pad-candidate-report" class="inventory" aria-live="polite"></div>
+        </div>
         <div class="copper-primitive-browser">
           <h3>PCB 铜图元明细</h3>
           <p class="message">显示只读 API 原值；板框/覆铜 source 数组不解析、不推断闭合或几何。坐标单位/坐标框架仍可能未知；这些明细不代表 DRC、连通或覆铜完成。</p>

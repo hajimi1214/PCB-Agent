@@ -504,11 +504,12 @@ test('panel exposes read-only capture and disables native writes without host at
   let constraintRegionReads = 0;
   let schematicNetReads = 0;
   let focusedDocumentType = 3;
+  let candidateMappingMode = false;
   const nativePad = {
     getState_PrimitiveId: () => 'pad-u1-gnd',
     getState_ParentComponentPrimitiveId: () => 'component-1',
-    getState_PadNumber: () => '1,"A',
-    getState_Net: () => 'GND',
+    getState_PadNumber: () => candidateMappingMode ? '3' : '1,"A',
+    getState_Net: () => candidateMappingMode ? 'SDA' : 'GND',
     getState_Layer: () => 1,
     getState_X: () => 6.25,
     getState_Y: () => -4.5,
@@ -1245,6 +1246,13 @@ test('panel exposes read-only capture and disables native writes without host at
     api.pcb_Document.getRatlines = successfulRatlineReader;
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
+    const stageSchematic = nodes.get('stage-schematic-pin-pad');
+    const comparePinPads = nodes.get('build-pin-pad-candidates');
+    assert.equal(stageSchematic.disabled, false, 'The current schematic page can be staged for candidate comparison.');
+    assert.equal(comparePinPads.disabled, true, 'Candidate comparison waits for a staged schematic and a PCB focus.');
+    await stageSchematic.click();
+    assert.match(nodes.get('pin-pad-candidate-source').textContent, /暂存原理图页 panel-page（4 条捕获 Pin/);
+    assert.equal(comparePinPads.disabled, true);
     assert.equal(nodes.get('run-pcb-drc').disabled, true);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, true);
     assert.equal(nodes.get('export-ratlines').disabled, true);
@@ -1299,6 +1307,21 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.doesNotMatch(deepText(vccNetRow), /schematic-pin-/);
     assert.ok(schematicNetRows.every(row => !deepText(row).includes('schematic-pin-3')),
       'A Pin with an unknown Net is not grouped under any Net row.');
+    candidateMappingMode = true;
+    focusedDocumentType = 3;
+    await nodes.get('refresh').click();
+    assert.equal(stageSchematic.disabled, true);
+    assert.equal(comparePinPads.disabled, false, 'The staged schematic can be compared with the current PCB capture.');
+    await comparePinPads.click();
+    assert.match(nodes.get('pin-pad-candidate-status').textContent, /候选 0.*歧义 1.*冲突 0.*未确认绑定/);
+    const candidateReport = nodes.get('pin-pad-candidate-report');
+    assert.match(deepText(candidateReport), /U1 · Pin 3 ↔ Pad 3 · 歧义候选/);
+    assert.match(deepText(candidateReport), /Pin Net SDA · Pad ID pad-u1-gnd · Pad Net SDA · Net 对照 名称一致/);
+    assert.match(deepText(candidateReport), /候选均未确认绑定|候选/);
+    assert.match(deepText(candidateReport), /覆盖不完整时，缺行不表示不存在/);
+    candidateMappingMode = false;
+    focusedDocumentType = 1;
+    await nodes.get('refresh').click();
     const observed = value => ({ status: 'observed', value });
     panelModule.renderNetInventory(observed({ count: 1 }), [
       { name: observed('N1'), wireCount: observed(1) },
