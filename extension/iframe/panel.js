@@ -130,6 +130,39 @@ function formatPad(pad) {
   return `Pad ${id} / ${number} / Net ${net} / Layer ${layer}`;
 }
 
+function padRawJson(fact) {
+  if (fact?.status !== 'observed') return `UNKNOWN:${fact?.reason || 'not_observed'}`;
+  let value;
+  try {
+    value = JSON.stringify(fact.value);
+  } catch {
+    return 'UNKNOWN:serialization_failed';
+  }
+  if (value === undefined) return 'UNKNOWN:serialization_failed';
+  const bytes = new TextEncoder().encode(value);
+  if (bytes.length <= 8192) return value;
+  const preview = new TextDecoder().decode(bytes.subarray(0, 8192), { stream: true });
+  return `${preview}… [TRUNCATED:>${8192} bytes]`;
+}
+
+function appendPadRawGeometry(row, pad) {
+  const details = document.createElement('details');
+  details.className = 'pad-raw-geometry';
+  const summary = document.createElement('summary');
+  summary.textContent = `Pad ${textFact(pad?.primitiveId, value => String(value))} · 原始 shape / hole`;
+  const identity = document.createElement('p');
+  identity.className = 'mono';
+  identity.textContent = `Primitive ID：${textFact(pad?.primitiveId, value => String(value))}`;
+  const shape = document.createElement('pre');
+  shape.className = 'pad-raw-geometry-value';
+  shape.textContent = `shape：${padRawJson(pad?.shape)}`;
+  const hole = document.createElement('pre');
+  hole.className = 'pad-raw-geometry-value';
+  hole.textContent = `hole：${padRawJson(pad?.hole)}`;
+  details.append(summary, identity, shape, hole);
+  row.append(details);
+}
+
 function observedComponentId(fact) {
   if (fact?.status !== 'observed') return { observed: false };
   if (typeof fact.value !== 'string' || fact.value.trim().length === 0) {
@@ -297,9 +330,10 @@ export function renderInventory(snapshot) {
 
     const pads = key === null ? [] : padsByComponent.get(key) || [];
     if (pads.length) {
-      const padLine = document.createElement('p');
+      const padLine = document.createElement('div');
       padLine.className = 'object-list';
       padLine.textContent = `物理 Pad：${pads.map(formatPad).join('；')}`;
+      for (const pad of pads) appendPadRawGeometry(padLine, pad);
       article.append(padLine);
     }
     inventory.append(article);
@@ -313,9 +347,10 @@ export function renderInventory(snapshot) {
   }
 
   if (unassociatedPads.length) {
-    const unassociated = document.createElement('p');
+    const unassociated = document.createElement('div');
     unassociated.className = 'object-list';
     unassociated.textContent = `未关联或归属未知物理 Pad：${unassociatedPads.map(({ pad, reason }) => `${formatPad(pad)}（${reason}）`).join('；')}`;
+    for (const { pad } of unassociatedPads) appendPadRawGeometry(unassociated, pad);
     inventory.append(unassociated);
   }
   inventoryFilter.refresh();
@@ -521,6 +556,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
             nativeFacts.className = 'pad-net-facts';
             nativeFacts.textContent = `原始 API：X ${rawValue(pad?.x)} · Y ${rawValue(pad?.y)} · 旋转 ${rawValue(pad?.rotation)} · Layer ${rawValue(pad?.layer)}；坐标单位与参考框架未验证。`;
             padRow.append(nativeFacts);
+            appendPadRawGeometry(padRow, pad);
             padRows.append(padRow);
           }
           padDetail.append(padRows);

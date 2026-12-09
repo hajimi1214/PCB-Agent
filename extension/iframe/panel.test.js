@@ -444,6 +444,8 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_X: () => 6.25,
     getState_Y: () => -4.5,
     getState_Rotation: () => 90,
+    getState_Pad: () => ({ shape: '圆, <script>alert(1)</script>', width: 1.25 }),
+    getState_Hole: () => null,
   };
   const component = {
     getState_PrimitiveId: () => 'component-1',
@@ -602,6 +604,12 @@ test('panel exposes read-only capture and disables native writes without host at
     const nativePadFacts = gndPadRow.children.find(child => child.className === 'pad-net-facts');
     assert.match(nativePadFacts.textContent, /原始 API：X 6\.25 · Y -4\.5 · 旋转 90 · Layer 1/);
     assert.match(nativePadFacts.textContent, /坐标单位与参考框架未验证/);
+    const rawPadDetails = gndPadRow.children.find(child => child.className === 'pad-raw-geometry');
+    assert.ok(rawPadDetails);
+    assert.equal(rawPadDetails.children[1].textContent, 'Primitive ID：pad-u1-gnd');
+    assert.match(rawPadDetails.children[2].textContent, /shape：\{"shape":"圆, <script>alert\(1\)<\/script>","width":1\.25\}/);
+    assert.equal(rawPadDetails.children[3].textContent, 'hole：null');
+    assert.equal(rawPadDetails.children[2].children.length, 0, 'Raw geometry is inserted as text, never parsed as HTML.');
     const exportPadNetCsv = nodes.get('export-pad-net-csv');
     assert.equal(exportPadNetCsv.disabled, false);
     const netFilter = nodes.get('net-filter');
@@ -972,6 +980,8 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
       number: observed(primitiveId),
       net: unknown,
       layer: unknown,
+      shape: unknown,
+      hole: unknown,
     });
     const pads = [
       pad('pad-empty-parent', unknown, observed('')),
@@ -980,6 +990,12 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
       pad('pad-conflicting-parent', observed('component-1'), observed('duplicate-id')),
       pad('pad-unknown-owner', unknown, unknown),
       pad('pad-known-owner', observed('component-1'), unknown),
+      { ...pad('pad-large-shape', unknown, unknown), shape: observed('x'.repeat(9000)) },
+      (() => {
+        const cyclic = {};
+        cyclic.self = cyclic;
+        return { ...pad('pad-cyclic-shape', unknown, unknown), shape: observed(cyclic) };
+      })(),
     ];
     importedPanel.renderInventory({
       currentDocument: observed({ documentType: 1 }),
@@ -999,13 +1015,18 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
     assert.ok(inventoryRows.some(row => row.className === 'object-list'
       && row.textContent === '未关联或归属未知 Pin：1 VCC · NC 未知 · Net 未知（pin_net_unavailable）；3 DUP · 未连接（网表）'));
     const unassociatedPads = inventoryRows.find(row => row.className === 'object-list'
-      && row.textContent.startsWith('未关联或归属未知物理 Pad：'));
+      && deepText(row).includes('未关联或归属未知物理 Pad：'));
     assert.ok(unassociatedPads);
-    assert.match(unassociatedPads.textContent, /pad-empty-parent.*组件 ID 为空或无效/);
-    assert.match(unassociatedPads.textContent, /pad-orphan.*引用器件不存在/);
-    assert.match(unassociatedPads.textContent, /pad-duplicate-parent.*器件 ID 不唯一/);
-    assert.match(unassociatedPads.textContent, /pad-conflicting-parent.*组件归属证据冲突/);
-    assert.match(unassociatedPads.textContent, /pad-unknown-owner.*组件归属未观测/);
+    const unknownOwnerRawGeometry = unassociatedPads.children.filter(child => child.className === 'pad-raw-geometry');
+    assert.equal(unknownOwnerRawGeometry.length, 7);
+    assert.ok(unknownOwnerRawGeometry.slice(0, 5).every(details => /UNKNOWN:not_observed/.test(deepText(details))));
+    assert.match(deepText(unknownOwnerRawGeometry.find(details => /pad-large-shape/.test(deepText(details)))), /TRUNCATED/);
+    assert.match(deepText(unknownOwnerRawGeometry.find(details => /pad-cyclic-shape/.test(deepText(details)))), /UNKNOWN:serialization_failed/);
+    assert.match(deepText(unassociatedPads), /pad-empty-parent.*组件 ID 为空或无效/);
+    assert.match(deepText(unassociatedPads), /pad-orphan.*引用器件不存在/);
+    assert.match(deepText(unassociatedPads), /pad-duplicate-parent.*器件 ID 不唯一/);
+    assert.match(deepText(unassociatedPads), /pad-conflicting-parent.*组件归属证据冲突/);
+    assert.match(deepText(unassociatedPads), /pad-unknown-owner.*组件归属未观测/);
     const knownComponent = inventoryRows.find(row => row.className === 'component-row'
       && row.children[1]?.textContent === 'component-1');
     assert.ok(knownComponent?.children.some(child => child.className === 'object-list'
@@ -1081,9 +1102,9 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
       ],
       observed({ documentType: 3 }),
       [
-        { primitiveId: observed('pad-a'), number: observed('1'), net: observed('DATA'), componentPrimitiveId: observed('component-a') },
-        { primitiveId: observed('pad-b'), number: observed('1'), net: observed('DATA'), componentPrimitiveId: unknown },
-        { primitiveId: observed('pad-other-net'), number: observed('2'), net: observed('DATA_EXT'), componentPrimitiveId: observed('component-a') },
+        { primitiveId: observed('pad-a'), number: observed('1'), net: observed('DATA'), componentPrimitiveId: observed('component-a'), shape: observed({ primitiveId: 'shape-a', html: '<img src=x>' }), hole: unknown },
+        { primitiveId: observed('pad-b'), number: observed('1'), net: observed('DATA'), componentPrimitiveId: unknown, shape: unknown, hole: observed(null) },
+        { primitiveId: observed('pad-other-net'), number: observed('2'), net: observed('DATA_EXT'), componentPrimitiveId: observed('component-a'), shape: observed({ primitiveId: 'shape-other' }), hole: observed({ diameter: 0.3 }) },
       ],
       [{ primitiveId: observed('component-a'), designator: observed('U1') }],
     );
@@ -1097,6 +1118,17 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
     assert.equal((dataText.match(/Pad 1/g) || []).length, 2, 'Duplicate Pad numbers remain separate physical entries.');
     assert.match(dataText, /U1/);
     assert.match(dataText, /器件归属未知/);
+    assert.match(dataText, /UNKNOWN:pad_owner_not_observed/);
+    const geometryPadRows = dataRow.children.find(child => child.className === 'object-list'
+      && child.children.some(grandchild => grandchild.className === 'pad-net-rows'))
+      .children.find(child => child.className === 'pad-net-rows').children;
+    const rawGeometry = geometryPadRows.map(row => row.children.find(child => child.className === 'pad-raw-geometry'));
+    assert.match(deepText(rawGeometry[0]), /shape：\{"primitiveId":"shape-a","html":"<img src=x>"\}/);
+    assert.match(deepText(rawGeometry[0]), /hole：UNKNOWN:pad_owner_not_observed/);
+    assert.match(deepText(rawGeometry[1]), /shape：UNKNOWN:pad_owner_not_observed/);
+    assert.match(deepText(rawGeometry[1]), /hole：null/);
+    assert.doesNotMatch(deepText(rawGeometry[0]), /shape-other|diameter/);
+    assert.doesNotMatch(deepText(rawGeometry[1]), /shape-a/);
     assert.doesNotMatch(dataText, /pad-other-net/, 'A different but prefix-matching net must not leak into DATA.');
     const padRows = dataRow.children.find(child => child.className === 'object-list'
       && child.children.some(grandchild => grandchild.className === 'pad-net-rows'))
