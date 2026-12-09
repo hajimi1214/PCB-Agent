@@ -232,3 +232,36 @@ jobs:
         run: |
           python tools/audit_publication.py --report local/publication-worktree.json
           python tools/audit_publication.py --source-repo . --history --report local/publication-history.json
+
+  official-extension-package:
+    name: Official SDK install package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: easyeda/easyeda-api-sdk
+          ref: 53b8e442452a064418e84ed0abf91f789e3160e2
+          path: local/easyeda-api-sdk
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.17.0"
+      - name: Install pinned official SDK dependencies
+        working-directory: local/easyeda-api-sdk
+        run: npm ci
+      - name: Build reproducible official SDK package
+        run: >-
+          python tools/build_official_eext.py
+          --sdk-root local/easyeda-api-sdk
+          --expected-sdk-commit 53b8e442452a064418e84ed0abf91f789e3160e2
+          --output-dir local/ci/official-eext
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pcb-agent-official-eext-${{ github.sha }}
+          path: local/ci/official-eext/*.eext
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
