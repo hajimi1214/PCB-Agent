@@ -184,11 +184,12 @@
         <p class="message">提交前会重新读取当前焦点并生成保守 PCB-IR V1。未读取字段保留为 unknown；本地计算内核只校验模型，不操作 EDA。</p>
         <div class="task-controls">
           <button id="preview-ir" type="button">生成本地 PCB-IR 预览</button>
+          <button id="export-ir" type="button" class="secondary" disabled>导出 PCB-IR JSON</button>
           <button id="submit-ir" type="button" disabled>提交校验任务</button>
           <button id="refresh-task" type="button" class="secondary" disabled>读取任务状态</button>
           <button id="cancel-task" type="button" class="secondary" disabled>请求取消</button>
         </div>
-        <p id="ir-preview-message" class="message" role="status">本地预览只读当前工程并在面板生成 JSON，不连接内核或修改 EDA。</p>
+        <p id="ir-preview-message" class="message" role="status">本地预览只读当前工程并在面板生成 JSON；可以手动导出文件，不连接内核或修改 EDA。</p>
         <details id="ir-preview-details" class="task-details">
           <summary>查看本地 PCB-IR V1</summary>
           <pre id="ir-preview-json" class="task-result" aria-live="polite">尚未生成预览。</pre>

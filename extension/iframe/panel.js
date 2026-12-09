@@ -9,6 +9,7 @@ import { readPcbRatlines } from './ratlines.js';
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
 const inventory = byId('inventory');
+const exportIrButton = byId('export-ir');
 const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
 const runPcbDrcButton = byId('run-pcb-drc');
@@ -28,6 +29,7 @@ let drcRunning = false;
 let ratlinesRunning = false;
 let kernel = null;
 let modelTasks = null;
+let currentPcbIr = null;
 
 function showMessage(text, tone = 'neutral') {
   byId('message').textContent = text;
@@ -1004,6 +1006,8 @@ function renderSnapshot(snapshot) {
 }
 
 function clearIrPreview(message) {
+  currentPcbIr = null;
+  exportIrButton.disabled = true;
   byId('ir-preview-json').textContent = '尚未生成预览。';
   byId('ir-preview-details').open = false;
   byId('ir-preview-message').textContent = message;
@@ -1246,6 +1250,8 @@ async function previewLocalPcbIr() {
     capturedFreshSnapshot = true;
     const target = await targetForSnapshot(snapshot);
     const model = await buildCapturePcbIrV1(snapshot, target);
+    currentPcbIr = model;
+    exportIrButton.disabled = false;
     byId('ir-preview-json').textContent = JSON.stringify(model, null, 2);
     byId('ir-preview-details').open = true;
     byId('ir-preview-message').textContent = '本地 PCB-IR V1 已生成；unknown 与 partial 覆盖按捕获事实保留。没有连接内核或修改 EDA。';
@@ -1260,6 +1266,19 @@ async function previewLocalPcbIr() {
     updateRatlineButton();
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
+}
+
+function exportLocalPcbIr() {
+  if (!currentPcbIr) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(currentPcbIr, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-project-ir-v1.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('ir-preview-message').textContent = '已触发 PCB-IR JSON 本地下载；文件保留已观测值与 unknown，不修改 EDA。';
 }
 
 async function connectKernel() {
@@ -1306,6 +1325,7 @@ byId('disconnect-kernel').addEventListener('click', () => {
 });
 refreshButton.addEventListener('click', readCurrentDocument);
 byId('preview-ir').addEventListener('click', previewLocalPcbIr);
+exportIrButton.addEventListener('click', exportLocalPcbIr);
 byId('submit-ir').addEventListener('click', () => runTaskAction(() => modelTasks.submit(lastSnapshot)));
 byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTasks.refresh()));
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));

@@ -12,10 +12,11 @@ class Element {
     this.listeners = new Map();
     this.children = [];
     this.disabled = true;
+    this.clickCount = 0;
   }
 
   addEventListener(type, handler) { this.listeners.set(type, handler); }
-  async click() { await this.listeners.get('click')?.(); }
+  async click() { this.clickCount += 1; await this.listeners.get('click')?.(); }
   getAttribute(key) { return this.attributes.get(key) ?? null; }
   setAttribute(key, value) { this.attributes.set(key, value); }
   removeAttribute(key) { this.attributes.delete(key); }
@@ -27,13 +28,23 @@ class Element {
     }
   }
   replaceChildren(...children) { this.children = []; this.append(...children); }
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.children = this.parentNode.children.filter(child => child !== this);
+    this.parentNode = null;
+  }
 }
 
-const panelDocument = nodes => ({
-  getElementById: id => nodes.get(id),
-  createElement: () => new Element(),
-  createElementNS: () => new Element(),
-});
+const panelDocument = nodes => {
+  const createdElements = [];
+  return {
+    body: new Element(),
+    createdElements,
+    getElementById: id => nodes.get(id),
+    createElement: () => { const element = new Element(); createdElements.push(element); return element; },
+    createElementNS: () => new Element(),
+  };
+};
 
 function factValue(grid, label) {
   const index = grid.children.findIndex(child => child.textContent === label);
@@ -201,6 +212,15 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.equal(model.project.boards[0].coverage.primitives.status, 'partial');
     assert.equal(details.open, true);
     assert.match(status.textContent, /没有连接内核或修改 EDA/);
+    const exportButton = panelNodes.get('export-ir');
+    assert.equal(exportButton.disabled, false);
+    await exportButton.click();
+    const download = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-project-ir-v1.json');
+    assert.ok(download);
+    assert.match(download.href, /^blob:/);
+    assert.equal(download.clickCount, 1);
+    assert.equal(globalThis.document.body.children.length, 0);
+    assert.match(status.textContent, /已触发 PCB-IR JSON 本地下载/);
     assert.equal(projectReads, 2);
     assert.match(readFileSync(new URL('./index.html', import.meta.url), 'utf8'), /id="submit-ir"[^>]*>提交校验任务/);
     assert.equal(button.disabled, false);
@@ -211,6 +231,7 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.equal(details.open, false);
     assert.match(status.textContent, /current_document_capture_failed/);
     assert.equal(panelNodes.get('project-id').textContent, '未知');
+    assert.equal(exportButton.disabled, true);
     assert.equal(panelNodes.get('components').textContent, '未知');
     assert.equal(panelNodes.get('copper-primitives').children.length, 0);
     assert.equal(panelNodes.get('poured-copper-regions').children.length, 0);
