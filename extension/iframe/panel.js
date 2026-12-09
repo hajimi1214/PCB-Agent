@@ -249,8 +249,22 @@ function appendPadRawGeometry(row, pad) {
   const hole = document.createElement('pre');
   hole.className = 'pad-raw-geometry-value';
   hole.textContent = `hole：${padRawJson(pad?.hole)}`;
-  details.append(summary, identity, shape, hole);
+  const shapeType = document.createElement('p');
+  shapeType.className = 'message pad-native-shape-type';
+  shapeType.textContent = nativePadShapeType(pad?.shape);
+  details.append(summary, identity, shape, hole, shapeType);
   row.append(details);
+}
+
+function nativePadShapeType(fact) {
+  if (fact?.status !== 'observed' || !Array.isArray(fact.value) || typeof fact.value[0] !== 'string') {
+    return '官方 API 外形枚举未知；原始 payload 保留于上方。';
+  }
+  const labels = {
+    ELLIPSE: '圆形/椭圆形', OVAL: '长圆形', RECT: '矩形', NGON: '正多边形', POLYGON: '折线复杂多边形',
+  };
+  const label = labels[fact.value[0]] || '未识别';
+  return `官方 API 枚举：${label}（原值 ${fact.value[0]}）；尺寸与轮廓保留为原始 payload，单位和坐标参考未验证。`;
 }
 
 function observedComponentId(fact) {

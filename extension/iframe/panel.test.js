@@ -1468,6 +1468,30 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
   }
 });
 
+test('panel labels documented Pad shape enum while leaving dimensions and coordinate units raw', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const observed = value => ({ status: 'observed', value });
+    const unknown = { status: 'unknown', value: null, reason: 'not_observed' };
+    importedPanel.renderNetInventory(observed({ count: 1 }), [{ name: observed('N1') }],
+      observed({ documentType: 3 }), [{
+        primitiveId: observed('pad-shape-1'), number: observed('1'), net: observed('N1'),
+        shape: observed(['RECT', 1.2, 0.8, 0.1]), hole: unknown,
+      }]);
+    const find = (node, className) => node?.className === className ? node
+      : (node?.children || []).map(child => find(child, className)).find(Boolean);
+    const rawGeometry = find(panelNodes.get('net-inventory'), 'pad-raw-geometry');
+    assert.ok(rawGeometry);
+    assert.match(deepText(rawGeometry), /官方 API 枚举：矩形（原值 RECT）/);
+    assert.match(deepText(rawGeometry), /尺寸与轮廓保留为原始 payload，单位和坐标参考未验证/);
+    assert.match(deepText(rawGeometry), /shape：\["RECT",1\.2,0\.8,0\.1\]/);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('component location preview requires a PCB and a unique observed ID', async () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;
