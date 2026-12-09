@@ -52,6 +52,7 @@ async function main() {
     'iframe/geometry-preview.js',
     'iframe/inventory-filter.js',
     'iframe/net-name-compare.js',
+    'iframe/component-inventory-csv.js',
     'dist/index.js',
   ];
   for (const relativePath of packageFiles) {

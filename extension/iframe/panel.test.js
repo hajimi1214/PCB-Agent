@@ -417,12 +417,14 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedDrcCsv;
   let exportedRatlineJson;
   let exportedPadNetCsv;
+  let exportedComponentInventoryCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
     else if (exportKind === 'drc-csv') exportedDrcCsv = blob.arrayBuffer();
     else if (exportKind === 'ratlines') exportedRatlineJson = blob.text();
-    else exportedPadNetCsv = blob.arrayBuffer();
+    else if (exportKind === 'pad-net') exportedPadNetCsv = blob.arrayBuffer();
+    else exportedComponentInventoryCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
   };
   URL.revokeObjectURL = () => {};
@@ -567,6 +569,28 @@ test('panel exposes read-only capture and disables native writes without host at
     const csvDownload = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-pad-net-capture.csv');
     assert.ok(csvDownload);
     assert.equal(csvDownload.clickCount, 1);
+    const componentExportButton = nodes.get('export-component-inventory-csv');
+    assert.equal(componentExportButton.disabled, false);
+    const componentRowBeforeFilter = nodes.get('inventory').children.find(row => row.className === 'component-row');
+    const componentFilter = nodes.get('inventory-filter');
+    componentFilter.value = 'absent-search-term';
+    componentFilter.listeners.get('input')();
+    assert.equal(componentRowBeforeFilter.hidden, true, 'The active inventory search hides the captured component row.');
+    exportKind = 'component-inventory-csv';
+    await componentExportButton.click();
+    const componentCsvBytes = new Uint8Array(await exportedComponentInventoryCsv);
+    assert.deepEqual([...componentCsvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
+    const componentCsv = new TextDecoder().decode(componentCsvBytes);
+    assert.match(componentCsv, /pcb-agent-component-inventory\/1/);
+    assert.match(componentCsv, /component-1,U1,Panel fixture/);
+    assert.match(componentCsv, /component-1-unique/);
+    assert.match(nodes.get('component-inventory-export-message').textContent, /不受搜索筛选影响/);
+    const componentCsvDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-component-inventory.csv');
+    assert.ok(componentCsvDownload);
+    assert.equal(componentCsvDownload.clickCount, 1);
+    componentFilter.value = '';
+    componentFilter.listeners.get('input')();
     netFilter.value = '';
     netFilter.listeners.get('input')();
     const locateU1 = gndPadRow.children.find(child => child.textContent === '定位器件中心');
@@ -782,6 +806,8 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('export-drc-csv').disabled, true);
     assert.equal(nodes.get('compare-net-names').disabled, true);
     assert.equal(nodes.get('export-pad-net-csv').disabled, true);
+    assert.equal(nodes.get('export-component-inventory-csv').disabled, false,
+      'A captured schematic component inventory remains exportable.');
     assert.equal(nodes.get('ratline-total').textContent, '未知');
     assert.equal(nodes.get('ratline-rows').children.length, 1);
     assert.match(nodes.get('ratline-rows').children[0].textContent, /尚无飞线数据/);

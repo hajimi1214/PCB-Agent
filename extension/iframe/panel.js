@@ -8,6 +8,7 @@ import { readPcbRatlines } from './ratlines.js';
 import { createGeometryPreview } from './geometry-preview.js';
 import { createInventoryFilter } from './inventory-filter.js';
 import { compareNetNameInventories } from './net-name-compare.js';
+import { buildComponentInventoryCsv } from './component-inventory-csv.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -30,6 +31,7 @@ const drcFilter = byId('drc-filter');
 const exportDrcButton = byId('export-drc');
 const exportDrcCsvButton = byId('export-drc-csv');
 const exportPadNetCsvButton = byId('export-pad-net-csv');
+const exportComponentInventoryCsvButton = byId('export-component-inventory-csv');
 const compareNetNamesButton = byId('compare-net-names');
 const submitGeometryButton = byId('submit-geometry');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
@@ -1352,6 +1354,9 @@ function renderSnapshot(snapshot) {
   lastSnapshot = snapshot;
   lastSnapshotCapturedAt = new Date().toISOString();
   exportPadNetCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.pads);
+  exportComponentInventoryCsvButton.disabled = snapshot?.status !== 'observed' ||
+    snapshot.project?.status !== 'observed' || snapshot.currentDocument?.status !== 'observed' ||
+    !Array.isArray(snapshot.details?.components);
   resetNetNameComparison(isCapturedPcbTarget(snapshot)
     ? '当前 PCB 尚未与关联原理图比较 Net 名称。'
     : '当前焦点不是可确认的 PCB；Net 名称比较不适用。');
@@ -1525,6 +1530,7 @@ function clearCapturedSnapshot(message) {
   lastSnapshot = null;
   lastSnapshotCapturedAt = null;
   exportPadNetCsvButton.disabled = true;
+  exportComponentInventoryCsvButton.disabled = true;
   resetNetNameComparison('当前工程数据不可用；请重新读取后再比较。');
   resetRatlineResult('当前工程数据不可用；请重新读取后再获取飞线。');
   resetDrcResult('当前工程数据不可用；请重新读取后再运行 DRC。', '未知');
@@ -2004,6 +2010,22 @@ function csvCount(fact) {
     ? String(fact.value.count) : `UNKNOWN:${fact?.reason || 'inventory_count_unavailable'}`;
 }
 
+function exportCapturedComponentInventoryCsv() {
+  if (exportComponentInventoryCsvButton.disabled || !lastSnapshot) return;
+  const components = Array.isArray(lastSnapshot.details?.components) ? lastSnapshot.details.components : [];
+  const csv = buildComponentInventoryCsv(lastSnapshot, lastSnapshotCapturedAt);
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-component-inventory.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('component-inventory-export-message').textContent =
+    `已导出本次捕获的 ${components.length} 条器件记录；导出不受搜索筛选影响，不包含推测的料号或价格。`;
+}
+
 function exportCapturedPadNetCsv() {
   const snapshot = lastSnapshot;
   if (!isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.pads)) return;
@@ -2123,6 +2145,7 @@ clearRatlineFilterButton.addEventListener('click', () => {
   renderRatlineCapture();
 });
 exportPadNetCsvButton.addEventListener('click', exportCapturedPadNetCsv);
+exportComponentInventoryCsvButton.addEventListener('click', exportCapturedComponentInventoryCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
 netFilter.addEventListener('input', () => renderNetInventory(
