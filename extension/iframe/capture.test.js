@@ -37,6 +37,8 @@ function pcbApi(globalRotation) {
     pcb_PrimitiveLine: { getAll: async () => [{}, {}] },
     pcb_PrimitiveArc: { getAll: async () => [{}] },
     pcb_PrimitiveVia: { getAll: async () => [{}] },
+    pcb_PrimitivePolyline: { getAll: async (_net, layer) => layer === 11 ? [{}, {}] : [] },
+    pcb_PrimitivePour: { getAll: async () => [{}] },
   };
 }
 
@@ -56,6 +58,8 @@ test('capture PCB layers, used copper count, route primitives, and vias from rea
   });
   assert.deepEqual(snapshot.statistics.trackPrimitives.value, { count: 3, scope: 'current_pcb_document' });
   assert.deepEqual(snapshot.statistics.vias.value, { count: 1, scope: 'current_pcb_document' });
+  assert.deepEqual(snapshot.statistics.boardOutlines.value, { count: 2, scope: 'current_pcb_document' });
+  assert.deepEqual(snapshot.statistics.copperPours.value, { count: 1, scope: 'current_pcb_document' });
   assert.equal(snapshot.details.layers.length, 4);
   assert.equal(snapshot.details.layers[2].layerStatus.value, 0);
 });
@@ -66,8 +70,12 @@ test('missing PCB structure APIs stay unknown instead of assuming a standard sta
   delete api.pcb_PrimitiveLine;
   delete api.pcb_PrimitiveArc;
   delete api.pcb_PrimitiveVia;
+  delete api.pcb_PrimitivePolyline;
+  delete api.pcb_PrimitivePour;
   const snapshot = await captureCurrentScope(api);
   assert.equal(snapshot.statistics.copperLayers.status, 'unknown');
   assert.equal(snapshot.statistics.trackPrimitives.status, 'unknown');
   assert.equal(snapshot.statistics.vias.status, 'unknown');
+  assert.equal(snapshot.statistics.boardOutlines.status, 'unknown');
+  assert.equal(snapshot.statistics.copperPours.status, 'unknown');
 });

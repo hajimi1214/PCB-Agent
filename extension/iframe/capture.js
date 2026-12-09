@@ -37,6 +37,8 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       copperLayers: { ...field, scope: 'current_document' },
       trackPrimitives: { ...field, scope: 'current_document' },
       vias: { ...field, scope: 'current_document' },
+      boardOutlines: { ...field, scope: 'current_document' },
+      copperPours: { ...field, scope: 'current_document' },
     },
     details: { components: [], pins: [], pads: [], nets: [], layers: [] },
     diagnostics: [reason],
@@ -93,6 +95,8 @@ async function captureSchematic(api) {
     copperLayers: unknown('not_applicable_without_pcb_document'),
     trackPrimitives: unknown('not_applicable_without_pcb_document'),
     vias: unknown('not_applicable_without_pcb_document'),
+    boardOutlines: unknown('not_applicable_without_pcb_document'),
+    copperPours: unknown('not_applicable_without_pcb_document'),
     details: { components: [], pins: [], pads: [], nets: [], layers: [] },
   });
   if (!hasApi(api, 'sch_PrimitiveComponent', 'getAll')) return unavailable('api_missing:sch_PrimitiveComponent.getAll');
@@ -156,7 +160,12 @@ async function captureSchematic(api) {
         : unknown('one_or_more_pin_no_connect_values_unknown'),
       physicalPads: unknown('not_applicable_without_pcb_document'),
       nets: unknown('schematic_netlist_not_parsed_by_this_capture'),
-      details: { components, pins, pads: [], nets: [] },
+      copperLayers: unknown('not_applicable_without_pcb_document'),
+      trackPrimitives: unknown('not_applicable_without_pcb_document'),
+      vias: unknown('not_applicable_without_pcb_document'),
+      boardOutlines: unknown('not_applicable_without_pcb_document'),
+      copperPours: unknown('not_applicable_without_pcb_document'),
+      details: { components, pins, pads: [], nets: [], layers: [] },
     };
   } catch {
     return unavailable('schematic_capture_failed');
@@ -219,6 +228,8 @@ async function capturePcb(api) {
     copperLayers: unknown('api_missing:pcb_Layer.getAllLayers'),
     trackPrimitives: unknown('api_missing:pcb_PrimitiveLine.getAll_or_pcb_PrimitiveArc.getAll'),
     vias: unknown('api_missing:pcb_PrimitiveVia.getAll'),
+    boardOutlines: unknown('api_missing:pcb_PrimitivePolyline.getAll'),
+    copperPours: unknown('api_missing:pcb_PrimitivePour.getAll'),
     details: { components: [], pins: [], pads: [], nets: [], layers: [] },
   };
   let nativeComponents = null;
@@ -389,6 +400,31 @@ async function capturePcb(api) {
     result.vias = unknown('api_missing:pcb_PrimitiveVia.getAll');
   }
 
+  if (hasApi(api, 'pcb_PrimitivePolyline', 'getAll')) {
+    try {
+      // BOARD_OUTLINE is layer 11 in the official Pro API enum.
+      const outlines = await api.pcb_PrimitivePolyline.getAll(undefined, 11);
+      if (!Array.isArray(outlines)) throw new Error('invalid_board_outline_inventory');
+      result.boardOutlines = observed({ count: outlines.length, scope: 'current_pcb_document' });
+    } catch {
+      result.boardOutlines = unknown('board_outline_inventory_read_failed');
+    }
+  } else {
+    result.boardOutlines = unknown('api_missing:pcb_PrimitivePolyline.getAll');
+  }
+
+  if (hasApi(api, 'pcb_PrimitivePour', 'getAll')) {
+    try {
+      const pours = await api.pcb_PrimitivePour.getAll();
+      if (!Array.isArray(pours)) throw new Error('invalid_copper_pour_inventory');
+      result.copperPours = observed({ count: pours.length, scope: 'current_pcb_document' });
+    } catch {
+      result.copperPours = unknown('copper_pour_inventory_read_failed');
+    }
+  } else {
+    result.copperPours = unknown('api_missing:pcb_PrimitivePour.getAll');
+  }
+
   return result;
 }
 
@@ -447,6 +483,8 @@ export async function captureCurrentScope(api) {
         copperLayers: none,
         trackPrimitives: none,
         vias: none,
+        boardOutlines: none,
+        copperPours: none,
         explicitNoConnects: none,
         details: { components: [], pins: [], pads: [], nets: [], layers: [] },
       };
@@ -473,6 +511,8 @@ export async function captureCurrentScope(api) {
         copperLayers: facts.copperLayers,
         trackPrimitives: facts.trackPrimitives,
         vias: facts.vias,
+        boardOutlines: facts.boardOutlines,
+        copperPours: facts.copperPours,
         explicitNoConnects: facts.explicitNoConnects ?? unknown('only_available_on_current_schematic_page'),
       },
       details: facts.details,

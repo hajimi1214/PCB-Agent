@@ -272,6 +272,8 @@ function renderSnapshot(snapshot) {
   setCount('copper-layers', 'copper-layers-scope', snapshot.statistics.copperLayers);
   setCount('track-primitives', 'track-primitives-scope', snapshot.statistics.trackPrimitives);
   setCount('vias', 'vias-scope', snapshot.statistics.vias);
+  setCount('board-outlines', 'board-outlines-scope', snapshot.statistics.boardOutlines);
+  setCount('copper-pours', 'copper-pours-scope', snapshot.statistics.copperPours);
   renderCopperLayerInventory(snapshot.statistics.copperLayers, snapshot.details?.layers);
   const nc = snapshot.statistics.explicitNoConnects;
   byId('no-connects').textContent = nc?.status === 'observed' ? String(nc.value.count) : '未知';

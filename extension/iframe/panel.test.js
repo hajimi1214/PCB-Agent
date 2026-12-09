@@ -243,6 +243,8 @@ test('panel exposes read-only capture and disables native writes without host at
     pcb_PrimitiveLine: { async getAll() { return [{}]; } },
     pcb_PrimitiveArc: { async getAll() { return [{}]; } },
     pcb_PrimitiveVia: { async getAll() { return [{}]; } },
+    pcb_PrimitivePolyline: { async getAll(_net, layer) { return layer === 11 ? [{}, {}] : []; } },
+    pcb_PrimitivePour: { async getAll() { return [{}, {}, {}]; } },
     sys_Storage: {
       async getExtensionUserConfig() { return undefined; },
       async setExtensionUserConfig() { throw new Error('write_must_not_run'); },
@@ -262,6 +264,8 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('copper-layers').textContent, '2');
     assert.equal(nodes.get('track-primitives').textContent, '2');
     assert.equal(nodes.get('vias').textContent, '1');
+    assert.equal(nodes.get('board-outlines').textContent, '2');
+    assert.equal(nodes.get('copper-pours').textContent, '3');
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Top · SIGNAL · 显示/);
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Unused · SIGNAL · 未使用/);
     assert.equal(nodes.has('edit-host-session'), false);
@@ -275,6 +279,8 @@ test('panel exposes read-only capture and disables native writes without host at
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
     assert.equal(nodes.get('copper-layers').textContent, '未知');
+    assert.equal(nodes.get('board-outlines').textContent, '未知');
+    assert.equal(nodes.get('copper-pours').textContent, '未知');
     assert.match(nodes.get('pcb-layer-note').textContent, /not_applicable|unknown|未知/);
     assert.match(nodes.get('pcb-preview-status').textContent, /当前焦点不是 PCB/);
     assert.equal(nodes.get('pcb-preview').children.length, 0);
