@@ -576,6 +576,10 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_PrimitiveId: () => 'pad-formula',
     getState_Net: () => '=1+1',
   };
+  const ratlinePadWithoutOwner = {
+    getState_PrimitiveId: () => 'pad-2',
+    getState_Net: () => 'GND',
+  };
   const api = {
     dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
     dmt_SelectControl: { async getCurrentDocumentInfo() {
@@ -601,7 +605,7 @@ test('panel exposes read-only capture and disables native writes without host at
       async getAll() { return [component]; },
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
     },
-    pcb_PrimitivePad: { async getAll() { return [nativePad, unknownPad, formulaPad]; } },
+    pcb_PrimitivePad: { async getAll() { return [nativePad, unknownPad, formulaPad, ratlinePadWithoutOwner]; } },
     pcb_Net: { async getAllNets() {
       netReads += 1;
       return [
@@ -739,7 +743,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(downloadedPadNetCsv, /UNKNOWN:api_missing:getState_Net/);
     assert.match(downloadedPadNetCsv, /UNKNOWN:component_owner_unresolved/);
     assert.match(downloadedPadNetCsv, /pcb-agent-pad-net-capture\/1/);
-    assert.equal(downloadedPadNetCsv.match(/\r\n/g)?.length, 4, 'CSV contains all captured Pad rows plus a header.');
+    assert.equal(downloadedPadNetCsv.match(/\r\n/g)?.length, 5, 'CSV contains all captured Pad rows plus a header.');
     assert.match(nodes.get('pad-net-export-message').textContent, /不受搜索筛选影响/);
     const netInventoryExport = nodes.get('export-net-inventory-csv');
     assert.equal(netInventoryExport.disabled, false);
@@ -1017,9 +1021,21 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(ratlineReads, 1, 'Net grouping and text filtering reuse the captured result without rereading EDA.');
     const ratlineRow = nodes.get('ratline-rows').children[0];
     const endpointButtons = ratlineRow.children.filter(child => child.className === 'secondary');
-    assert.equal(endpointButtons.length, 1, 'Only the uniquely mapped start Pad should provide navigation.');
-    assert.match(endpointButtons[0].textContent, /定位起点器件中心/);
-    await endpointButtons[0].click();
+    const startNetButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 所属 Net');
+    const endNetButton = endpointButtons.find(button => button.textContent === '查看终点 Pad 所属 Net');
+    const startComponentButton = endpointButtons.find(button => button.textContent === '定位起点器件中心');
+    assert.ok(startNetButton, 'A uniquely matched start Pad with a unique Net offers Net details.');
+    assert.ok(endNetButton, 'Net navigation works for a uniquely matched Pad without a component owner.');
+    assert.ok(startComponentButton, 'Component-center navigation remains available for a uniquely mapped owner.');
+    endNetButton.click();
+    assert.equal(nodes.get('net-inventory').children.length, 1);
+    assert.equal(nodes.get('net-inventory').children[0].children[0].textContent, 'GND');
+    assert.match(deepText(nodes.get('net-inventory').children[0]), /pad-2/);
+    assert.match(deepText(nodes.get('net-inventory').children[0]), /器件归属未知/,
+      'The Pad owner remains unknown even though the Net row is accessible.');
+    nodes.get('net-filter').value = '';
+    nodes.get('net-filter').listeners.get('input')();
+    await startComponentButton.click();
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
     assert.match(nodes.get('pcb-preview-status').textContent, /仅定位到器件中心.*不是端点\/Pad 几何、导线创建或修复/);

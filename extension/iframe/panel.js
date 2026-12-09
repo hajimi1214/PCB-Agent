@@ -1398,7 +1398,7 @@ function appendDrcPadNavigation(article, violation) {
     const matches = pads.filter(pad => pad?.primitiveId?.status === 'observed' &&
       pad.primitiveId.value === primitiveId);
     if (matches.length !== 1) continue;
-    appendDrcPadNetNavigation(article, matches[0]);
+    appendPadNetNavigation(article, matches[0]);
     const owner = netPadOwner(matches[0], components);
     if (!owner.componentPrimitiveId) continue;
 
@@ -1418,7 +1418,7 @@ function appendDrcPadNavigation(article, violation) {
   }
 }
 
-function appendDrcPadNetNavigation(article, pad) {
+function appendPadNetNavigation(article, pad, label = '查看该 Pad 所属 Net') {
   if (currentNetDocument?.status !== 'observed' || currentNetDocument.value?.documentType !== 3 ||
     !Array.isArray(currentNets)) return;
   const netName = pad?.net?.status === 'observed' && typeof pad.net.value === 'string'
@@ -1431,7 +1431,7 @@ function appendDrcPadNetNavigation(article, pad) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'secondary';
-  button.textContent = '查看该 Pad 所属 Net';
+  button.textContent = label;
   button.addEventListener('click', () => {
     selectedNetName = netName;
     netFilter.value = netName;
@@ -1616,6 +1616,7 @@ function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel)
   const matches = pads.filter(pad => pad?.primitiveId?.status === 'observed' &&
     pad.primitiveId.value === padPrimitiveId);
   if (matches.length !== 1) return;
+  appendPadNetNavigation(article, matches[0], `查看${endpointLabel} Pad 所属 Net`);
   const owner = netPadOwner(matches[0], components);
   if (!owner.componentPrimitiveId) return;
 
