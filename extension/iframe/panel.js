@@ -23,6 +23,7 @@ byId('kernel-origin').textContent = typeof kernelOrigin === 'string' && kernelOr
   ? kernelOrigin : '未知';
 const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
+const exportRatlinesButton = byId('export-ratlines');
 const drcFilter = byId('drc-filter');
 const exportDrcButton = byId('export-drc');
 const compareNetNamesButton = byId('compare-net-names');
@@ -43,6 +44,7 @@ let currentNetComponents = [];
 let currentNetDocument = null;
 let netNameComparisonRunning = false;
 let currentDrcResult = null;
+let currentRatlineExport = null;
 let drcRunning = false;
 let ratlinesRunning = false;
 let kernel = null;
@@ -922,6 +924,9 @@ async function compareCurrentPcbNetNames() {
 }
 
 function resetRatlineResult(message, count = '未知') {
+  currentRatlineExport = null;
+  exportRatlinesButton.disabled = true;
+  byId('ratline-export-message').textContent = '导出只包含本次已捕获飞线，并保留读取是否完整。';
   byId('ratline-status').textContent = message;
   byId('ratline-total').textContent = count;
   byId('ratline-rows').replaceChildren();
@@ -1182,6 +1187,27 @@ async function readCurrentPcbRatlines() {
       resetRatlineResult(`飞线结果未知：${result?.reason || '当前没有可用结果'}。`);
       return;
     }
+
+    const board = snapshot.board.value;
+    currentRatlineExport = {
+      schema_id: 'pcb-agent-ratline-capture/1',
+      captured_at: new Date().toISOString(),
+      target: {
+        project_uuid: snapshot.project.value.uuid,
+        board_identity: board.identity?.value || null,
+        pcb_uuid: snapshot.currentDocument.value.uuid,
+      },
+      result: {
+        status: result.status,
+        reason: result.reason,
+        total: result.total,
+        reported_total: result.reportedTotal,
+        complete: result.complete,
+        truncated: result.truncated,
+        rows: result.rows,
+      },
+    };
+    exportRatlinesButton.disabled = false;
 
     const rows = byId('ratline-rows');
     rows.replaceChildren();
@@ -1807,6 +1833,21 @@ function exportCapturedDrc() {
   byId('drc-export-message').textContent = '已导出插件捕获的原始 DRC JSON（不受搜索筛选影响）；若有截断，文件不含全部违规明细。';
 }
 
+function exportCapturedRatlines() {
+  if (!currentRatlineExport) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(currentRatlineExport, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-captured-ratlines.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('ratline-export-message').textContent = currentRatlineExport.result.complete && !currentRatlineExport.result.truncated
+    ? '已导出本次完整读取的飞线 JSON；数据来自当前捕获，不修改 EDA。'
+    : '已导出当前不完整飞线捕获；文件明确保留 truncated 状态，不可据此判断零飞线。';
+}
+
 async function connectKernel() {
   const api = globalThis.eda;
   const tokenInput = byId('pairing-token');
@@ -1871,6 +1912,7 @@ runPcbDrcButton.addEventListener('click', runCurrentPcbDrc);
 exportDrcButton.addEventListener('click', exportCapturedDrc);
 compareNetNamesButton.addEventListener('click', compareCurrentPcbNetNames);
 readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
+exportRatlinesButton.addEventListener('click', exportCapturedRatlines);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
 netFilter.addEventListener('input', () => renderNetInventory(

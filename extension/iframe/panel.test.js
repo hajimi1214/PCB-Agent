@@ -414,7 +414,13 @@ test('panel exposes read-only capture and disables native writes without host at
   const previousCreateObjectURL = URL.createObjectURL;
   const previousRevokeObjectURL = URL.revokeObjectURL;
   let exportedDrcJson;
-  URL.createObjectURL = blob => { exportedDrcJson = blob.text(); return 'blob:drc-export'; };
+  let exportedRatlineJson;
+  let exportKind = 'drc';
+  URL.createObjectURL = blob => {
+    if (exportKind === 'drc') exportedDrcJson = blob.text();
+    else exportedRatlineJson = blob.text();
+    return `blob:${exportKind}-export`;
+  };
   URL.revokeObjectURL = () => {};
   let writeCount = 0;
   let drcCalls = 0;
@@ -590,6 +596,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview-status').textContent, /不表示 Pad 几何.*不是 DRC 自动修复/);
     await nodes.get('read-pcb-ratlines').click();
     assert.equal(nodes.get('ratline-total').textContent, '1');
+    assert.equal(nodes.get('export-ratlines').disabled, false);
     assert.match(nodes.get('ratline-status').textContent, /完整读取当前 PCB，共 1 条飞线/);
     assert.match(nodes.get('ratline-rows').children[0].children[0].textContent, /网络 GND · 飞线 ratline-1/);
     assert.match(nodes.get('ratline-rows').children[0].children[1].textContent, /起点 pad-u1-gnd \(10, 20\).*终点 pad-2 \(30, 40\)/);
@@ -601,11 +608,22 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
     assert.match(nodes.get('pcb-preview-status').textContent, /仅定位到器件中心.*不是端点\/Pad 几何、导线创建或修复/);
+    exportKind = 'ratlines';
+    await nodes.get('export-ratlines').click();
+    const exportedRatlines = JSON.parse(await exportedRatlineJson);
+    assert.equal(exportedRatlines.schema_id, 'pcb-agent-ratline-capture/1');
+    assert.equal(exportedRatlines.target.project_uuid, 'panel-project');
+    assert.equal(exportedRatlines.target.pcb_uuid, 'panel-pcb');
+    assert.equal(exportedRatlines.result.complete, true);
+    assert.equal(exportedRatlines.result.truncated, false);
+    assert.equal(exportedRatlines.result.rows[0].primitiveId, 'ratline-1');
+    assert.match(nodes.get('ratline-export-message').textContent, /完整读取/);
 
     const successfulRatlineReader = api.pcb_Document.getRatlines;
     api.pcb_Document.getRatlines = async () => { throw new Error('private ratline failure'); };
     await nodes.get('read-pcb-ratlines').click();
     assert.equal(nodes.get('ratline-total').textContent, '未知');
+    assert.equal(nodes.get('export-ratlines').disabled, true);
     assert.equal(nodes.get('ratline-rows').children.length, 1);
     assert.match(nodes.get('ratline-status').textContent, /ratline_read_failed/);
     assert.equal(nodes.has('edit-host-session'), false);
@@ -622,6 +640,7 @@ test('panel exposes read-only capture and disables native writes without host at
     await nodes.get('refresh').click();
     assert.equal(nodes.get('run-pcb-drc').disabled, true);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, true);
+    assert.equal(nodes.get('export-ratlines').disabled, true);
     assert.equal(nodes.get('export-drc').disabled, true);
     assert.equal(nodes.get('compare-net-names').disabled, true);
     assert.equal(nodes.get('ratline-total').textContent, '未知');

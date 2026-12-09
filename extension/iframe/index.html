@@ -105,6 +105,10 @@
           </div>
           <p id="ratline-status" class="message" role="status" aria-live="polite">尚未读取当前 PCB 飞线。</p>
           <div class="status-row"><span>飞线数量</span><span id="ratline-total">未知</span></div>
+          <div class="task-controls">
+            <button id="export-ratlines" type="button" class="secondary" disabled>导出已捕获飞线 JSON</button>
+          </div>
+          <p id="ratline-export-message" class="message" role="status" aria-live="polite">导出只包含本次已捕获飞线，并保留读取是否完整。</p>
           <div id="ratline-rows" class="inventory" aria-live="polite">
             <p class="empty">尚无飞线数据。</p>
           </div>
