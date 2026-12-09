@@ -79,6 +79,7 @@ let currentLogicalPinCoverage = null;
 let currentExplicitNoConnectCoverage = null;
 let currentNetDocument = null;
 let currentNetCopperPrimitives = null;
+let selectedNetName = null;
 let netNameComparisonRunning = false;
 let currentDrcResult = null;
 let currentRatlineExport = null;
@@ -270,6 +271,10 @@ function groupPinsByComponent(components, pins) {
 }
 
 export function renderInventory(snapshot) {
+  if (selectedNetName !== null) {
+    selectedNetName = null;
+    netFilter.value = '';
+  }
   inventory.replaceChildren();
   const scope = snapshot.currentDocument?.status === 'observed'
     ? snapshot.currentDocument.value.documentType === 3 ? 'PCB 文档' : snapshot.currentDocument.value.documentType === 1 ? '当前原理图页' : '其它文档'
@@ -465,6 +470,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   const visible = rows.filter(row => {
     const name = row?.name?.status === 'observed' && typeof row.name.value === 'string'
       ? row.name.value : '';
+    if (selectedNetName !== null) return name === selectedNetName;
     if (!query || name.toLowerCase().includes(query)) return true;
     if (!name || netNameCounts.get(name) !== 1) return false;
     return documentType === 3
@@ -829,8 +835,34 @@ function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = n
     fields.className = 'inventory-grid';
     addCopperPrimitiveFields(fields, primitive || {});
     article.append(fields);
+    appendCopperNetNavigation(article, primitive);
     list.append(article);
   }
+}
+
+function appendCopperNetNavigation(article, primitive) {
+  if (currentNetDocument?.status !== 'observed' || currentNetDocument.value?.documentType !== 3 ||
+    !Array.isArray(currentNets)) return;
+  const netName = primitive?.net?.status === 'observed' && typeof primitive.net.value === 'string'
+    ? primitive.net.value : null;
+  if (!netName) return;
+  const matchingNets = currentNets.filter(row => row?.name?.status === 'observed' &&
+    row.name.value === netName);
+  if (matchingNets.length !== 1) return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.textContent = '查看同名 Net 与 Pad';
+  button.addEventListener('click', () => {
+    selectedNetName = netName;
+    netFilter.value = netName;
+    renderNetInventory(currentNetStatistic, currentNets, currentNetDocument, currentNetPads,
+      currentNetComponents, currentNetPins, currentLogicalPinCoverage,
+      currentExplicitNoConnectCoverage, currentNetCopperPrimitives);
+    byId('net-inventory').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  });
+  article.append(button);
 }
 
 function factValueText(fact) {
@@ -2655,8 +2687,11 @@ exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInven
 exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPrimitivesCsv);
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument, null, null));
-netFilter.addEventListener('input', () => renderNetInventory(
-  currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents, currentNetPins,
-  currentLogicalPinCoverage, currentExplicitNoConnectCoverage, currentNetCopperPrimitives));
+netFilter.addEventListener('input', () => {
+  selectedNetName = null;
+  renderNetInventory(
+    currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents, currentNetPins,
+    currentLogicalPinCoverage, currentExplicitNoConnectCoverage, currentNetCopperPrimitives);
+});
 renderTaskState({ busy: false, active: null, error: null });
 readCurrentDocument();

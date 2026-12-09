@@ -1414,6 +1414,69 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
   }
 });
 
+test('copper primitive links filter to one exact observed PCB Net and hide ambiguous or unknown links', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const observed = value => ({ status: 'observed', value });
+    const unknown = { status: 'unknown', value: null, reason: 'net_not_observed' };
+    const nets = [
+      { name: observed('DATA'), length: observed(10) },
+      { name: observed('DATA_EXT'), length: observed(4) },
+      { name: observed('DUP'), length: observed(2) },
+      { name: observed('DUP'), length: observed(3) },
+      { name: unknown, length: unknown },
+    ];
+    const primitives = [
+      { kind: 'line', primitiveId: observed('trace-data'), net: observed('DATA'), layer: observed(1) },
+      { kind: 'via', primitiveId: observed('via-data-ext'), net: observed('DATA_EXT'), layer: observed(1) },
+      { kind: 'line', primitiveId: observed('trace-duplicate'), net: observed('DUP'), layer: observed(1) },
+      { kind: 'line', primitiveId: observed('trace-unknown'), net: unknown, layer: observed(1) },
+    ];
+    importedPanel.renderInventory({
+      currentDocument: observed({ documentType: 3 }),
+      statistics: { nets: observed({ count: nets.length }) },
+      details: {
+        components: [], pins: [],
+        pads: [
+          { primitiveId: observed('pad-data'), number: observed('1'), net: observed('DATA') },
+          { primitiveId: observed('pad-data-ext'), number: observed('2'), net: observed('DATA_EXT') },
+        ],
+        nets, copperPrimitives: primitives,
+      },
+    });
+
+    const copperRows = panelNodes.get('copper-primitives').children;
+    const linkFor = id => {
+      const row = copperRows.find(item => deepText(item).includes(id));
+      return row?.children.find(child => child.textContent === '查看同名 Net 与 Pad');
+    };
+    const dataLink = linkFor('trace-data');
+    assert.ok(dataLink, 'A uniquely named observed Net offers a reverse link.');
+    assert.ok(linkFor('via-data-ext'), 'A prefix-sharing but distinct unique Net has its own link.');
+    assert.equal(linkFor('trace-duplicate'), undefined, 'Duplicate Net names do not offer an ambiguous link.');
+    assert.equal(linkFor('trace-unknown'), undefined, 'Unknown Net names do not offer a guessed link.');
+
+    dataLink.listeners.get('click')();
+    const netRows = panelNodes.get('net-inventory').children;
+    assert.equal(netRows.length, 1, 'The reverse link filters the Net table by exact name.');
+    assert.equal(netRows[0].children[0].textContent, 'DATA');
+    assert.match(deepText(netRows[0]), /pad-data/);
+    assert.doesNotMatch(deepText(netRows[0]), /DATA_EXT|pad-data-ext/);
+    assert.equal(panelNodes.get('net-filter').value, 'DATA');
+
+    panelNodes.get('net-filter').value = 'DATA';
+    panelNodes.get('net-filter').listeners.get('input')();
+    assert.equal(panelNodes.get('net-inventory').children.length, 2,
+      'Editing the search input returns to ordinary substring search.');
+    panelNodes.get('net-filter').value = '';
+    panelNodes.get('net-filter').listeners.get('input')();
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('Net browser filters raw names and shows page wires without implying pin mapping', () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;
