@@ -416,6 +416,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedDrcJson;
   let exportedDrcCsv;
   let exportedRatlineJson;
+  let exportedRatlineCsv;
   let exportedPadNetCsv;
   let exportedComponentInventoryCsv;
   let exportedSchematicPinNetCsv;
@@ -424,6 +425,7 @@ test('panel exposes read-only capture and disables native writes without host at
     if (exportKind === 'drc') exportedDrcJson = blob.text();
     else if (exportKind === 'drc-csv') exportedDrcCsv = blob.arrayBuffer();
     else if (exportKind === 'ratlines') exportedRatlineJson = blob.text();
+    else if (exportKind === 'ratlines-csv') exportedRatlineCsv = blob.arrayBuffer();
     else if (exportKind === 'pad-net') exportedPadNetCsv = blob.arrayBuffer();
     else if (exportKind === 'schematic-pin-net-csv') exportedSchematicPinNetCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
@@ -577,7 +579,7 @@ test('panel exposes read-only capture and disables native writes without host at
       return { items: [
         { primitiveId: 'ratline-1', net: 'GND', startId: 'pad-u1-gnd', endId: 'pad-2',
           start: { x: 10, y: 20 }, end: { x: 30, y: 40 }, length: 28.28, locked: false },
-        { primitiveId: 'ratline-2', net: 'GND', startId: 'pad-3', endId: 'pad-4',
+        { primitiveId: 'ratline-2', net: 'GND', startId: 'pad-3', endId: '=1+1',
           start: { x: 1, y: 2 }, end: { x: 3, y: 4 }, length: 2.82, locked: false },
         { primitiveId: 'ratline-3', net: 'VCC', startId: 'pad-vcc', endId: 'pad-5',
           start: { x: 5, y: 6 }, end: { x: 7, y: 8 }, length: 2.82, locked: true },
@@ -825,6 +827,22 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(exportedRatlines.result.rows[0].primitiveId, 'ratline-1');
     assert.match(nodes.get('ratline-export-message').textContent, /完整读取/);
 
+    assert.equal(nodes.get('export-ratlines-csv').disabled, false);
+    exportKind = 'ratlines-csv';
+    await nodes.get('export-ratlines-csv').click();
+    const ratlineCsv = new TextDecoder().decode(await exportedRatlineCsv);
+    assert.deepEqual(ratlineCsv.split('\r\n')[0].replace(/^\uFEFF/, '').split(',').slice(-10), [
+      'net', 'ratline_id', 'start_id', 'start_x_raw', 'start_y_raw', 'end_id',
+      'end_x_raw', 'end_y_raw', 'length_raw', 'locked',
+    ]);
+    assert.match(ratlineCsv, /,summary,.*complete,true,false,,3,3,3,UNKNOWN:coordinate_unit_not_verified,/);
+    assert.ok(ratlineCsv.includes(',GND,ratline-1,pad-u1-gnd,10,20,pad-2,30,40,28.28,false'));
+    assert.ok(ratlineCsv.includes(",'=1+1"), 'CSV export formula-escapes captured IDs.');
+    assert.equal(ratlineCsv.split('\r\n').filter(Boolean).length, 5,
+      'CSV contains a header, one summary and every captured ratline even while UI filters are active.');
+    assert.equal(ratlineReads, 1, 'CSV export reuses the current capture without rereading EDA.');
+    assert.match(nodes.get('ratline-export-message').textContent, /API 原始坐标（单位未知）.*不受筛选影响/);
+
     const successfulRatlineReader = api.pcb_Document.getRatlines;
     api.pcb_Document.getRatlines = async () => { throw new Error('private ratline failure'); };
     await nodes.get('read-pcb-ratlines').click();
@@ -864,6 +882,18 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('ratline-summary-note').textContent, /已捕获飞线数.*不代表.*完整未连接数量/);
     assert.equal(nodes.get('ratline-net-groups').children[0].textContent, 'SLOW · 已捕获 5 条');
     assert.match(nodes.get('ratline-status').textContent, /读取不完整/);
+    ratlineFilter.value = 'partial-5';
+    ratlineFilter.listeners.get('input')();
+    assert.equal(nodes.get('ratline-rows').children.length, 1);
+    exportKind = 'ratlines-csv';
+    await nodes.get('export-ratlines-csv').click();
+    const partialRatlineCsv = new TextDecoder().decode(await exportedRatlineCsv);
+    assert.match(partialRatlineCsv, /,summary,.*partial,false,true,ratline_page_limit_reached,5,UNKNOWN:not_reported,5,UNKNOWN:coordinate_unit_not_verified,/);
+    assert.equal(partialRatlineCsv.split('\r\n').filter(Boolean).length, 7,
+      'Partial CSV retains the reported completeness metadata and all five captured rows despite the active filter.');
+    assert.ok(partialRatlineCsv.includes(',SLOW,partial-1,'));
+    assert.ok(partialRatlineCsv.includes(',SLOW,partial-5,'));
+    assert.match(nodes.get('ratline-export-message').textContent, /部分捕获.*不能据此判断零飞线/);
     exportKind = 'ratlines';
     await nodes.get('export-ratlines').click();
     const exportedPartialRatlines = JSON.parse(await exportedRatlineJson);

@@ -26,6 +26,7 @@ byId('kernel-origin').textContent = typeof kernelOrigin === 'string' && kernelOr
 const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
 const exportRatlinesButton = byId('export-ratlines');
+const exportRatlinesCsvButton = byId('export-ratlines-csv');
 const ratlineFilter = byId('ratline-filter');
 const clearRatlineFilterButton = byId('clear-ratline-filter');
 const drcFilter = byId('drc-filter');
@@ -1067,6 +1068,7 @@ function resetRatlineResult(message, count = '未知') {
   selectedRatlineNet = null;
   ratlineFilter.value = '';
   exportRatlinesButton.disabled = true;
+  exportRatlinesCsvButton.disabled = true;
   clearRatlineFilterButton.disabled = true;
   byId('ratline-summary-scope').textContent = '尚未读取';
   byId('ratline-summary-note').textContent = '汇总只代表本次捕获到的飞线。';
@@ -1420,6 +1422,7 @@ async function readCurrentPcbRatlines() {
       },
     };
     exportRatlinesButton.disabled = false;
+    exportRatlinesCsvButton.disabled = false;
 
     const total = Number.isSafeInteger(result.total) && result.total >= 0 ? result.total : result.rows.length;
     byId('ratline-total').textContent = result.complete && !result.truncated
@@ -2115,6 +2118,51 @@ function exportCapturedRatlines() {
     : '已导出当前不完整飞线捕获；文件明确保留 truncated 状态，不可据此判断零飞线。';
 }
 
+function exportCapturedRatlinesCsv() {
+  const capture = currentRatlineExport;
+  const result = capture?.result;
+  if (!result || !Array.isArray(result.rows)) return;
+  const complete = result.complete === true && result.truncated !== true;
+  const rows = result.rows;
+  const columns = [
+    'schema_id', 'row_type', 'project_uuid', 'board_identity', 'pcb_uuid', 'captured_at',
+    'capture_status', 'complete', 'truncated', 'capture_reason', 'total_count', 'reported_total',
+    'captured_count', 'coordinate_unit', 'net', 'ratline_id', 'start_id', 'start_x_raw',
+    'start_y_raw', 'end_id', 'end_x_raw', 'end_y_raw', 'length_raw', 'locked',
+  ];
+  const metadata = [
+    capture.schema_id, null,
+    capture.target?.project_uuid ?? 'UNKNOWN:project_uuid_unavailable',
+    capture.target?.board_identity ?? 'UNKNOWN:board_identity_unavailable',
+    capture.target?.pcb_uuid ?? 'UNKNOWN:pcb_uuid_unavailable',
+    capture.captured_at ?? 'UNKNOWN:capture_time_unavailable',
+    complete ? 'complete' : 'partial', complete, result.truncated === true,
+    result.reason ?? '', result.total ?? 'UNKNOWN:total_unavailable',
+    result.reported_total ?? 'UNKNOWN:not_reported', rows.length,
+    'UNKNOWN:coordinate_unit_not_verified',
+  ];
+  const outputRows = [
+    [...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(columns.length - metadata.length).fill('')],
+    ...rows.map(row => [
+      ...metadata.slice(0, 1), 'ratline', ...metadata.slice(2),
+      row.net, row.primitiveId, row.startId, row.start.x, row.start.y,
+      row.endId, row.end.x, row.end.y, row.length, row.locked,
+    ]),
+  ];
+  const csv = `\uFEFF${[columns, ...outputRows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-captured-ratlines.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('ratline-export-message').textContent = complete
+    ? `已导出本次完整捕获的 ${rows.length} 条飞线 CSV；包含 API 原始坐标（单位未知），不受筛选影响。`
+    : `已导出本次部分捕获的 ${rows.length} 条飞线 CSV（报告总数 ${result.reported_total ?? '未知'}）；不受筛选影响，不能据此判断零飞线。`;
+}
+
 function csvCell(value) {
   let text = value === null || value === undefined ? '' : String(value);
   if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
@@ -2285,6 +2333,7 @@ exportDrcCsvButton.addEventListener('click', exportCapturedDrcCsv);
 compareNetNamesButton.addEventListener('click', compareCurrentPcbNetNames);
 readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
 exportRatlinesButton.addEventListener('click', exportCapturedRatlines);
+exportRatlinesCsvButton.addEventListener('click', exportCapturedRatlinesCsv);
 ratlineFilter.addEventListener('input', renderRatlineCapture);
 clearRatlineFilterButton.addEventListener('click', () => {
   selectedRatlineNet = null;
