@@ -465,6 +465,18 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_PinName: () => 'SDA',
     getState_NoConnected: () => false,
   };
+  const schematicOtherNetPin = {
+    getState_PrimitiveId: () => 'schematic-pin-2',
+    getState_PinNumber: () => '5',
+    getState_PinName: () => 'SCL',
+    getState_NoConnected: () => false,
+  };
+  const schematicUnknownNetPin = {
+    getState_PrimitiveId: () => 'schematic-pin-3',
+    getState_PinNumber: () => '4',
+    getState_PinName: () => 'UNMAPPED',
+    getState_NoConnected: () => false,
+  };
   const schematicComponent = {
     getState_PrimitiveId: () => 'schematic-component-1',
     getState_Designator: () => 'U1',
@@ -477,14 +489,17 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_Layer: () => 1,
     getState_ComponentType: () => 'IC',
     getState_PrimitiveLock: () => false,
-    async getAllPins() { return [schematicPin]; },
+    async getAllPins() { return [schematicPin, schematicOtherNetPin, schematicUnknownNetPin]; },
   };
   const schematicNetlist = new Blob([JSON.stringify({
     projectId: 'panel-project',
     components: {
       schematicComponent: {
         props: { 'Unique ID': 'schematic-component-unique' },
-        pinInfoMap: { '3': { number: '3', net: 'SDA' } },
+        pinInfoMap: {
+          '3': { number: '3', net: 'SDA' },
+          '5': { number: '5', net: 'SCL' },
+        },
       },
     },
   })], { type: 'application/json' });
@@ -505,8 +520,12 @@ test('panel exposes read-only capture and disables native writes without host at
     sch_Net: { async getCurrentProjectAllNets() {
       schematicNetReads += 1;
       return [{ schematicName: 'Panel schematic', schematicUuid: 'panel-schematic', boardName: 'Panel Board',
-        nets: [{ net: 'GND', wires: [] }, { net: 'VCC', wires: [] },
-          ...(focusedDocumentType === 1 ? [{ net: 'SDA', wires: [{ pageUuid: 'panel-page' }] }] : [])] }];
+        nets: [{ net: 'GND', wires: focusedDocumentType === 1 ? [{ pageUuid: 'panel-page' }] : [] },
+          { net: 'VCC', wires: focusedDocumentType === 1 ? [{ pageUuid: 'panel-page' }] : [] },
+          ...(focusedDocumentType === 1 ? [
+            { net: 'SDA', wires: [{ pageUuid: 'panel-page' }] },
+            { net: 'SCL', wires: [{ pageUuid: 'panel-page' }] },
+          ] : [])] }];
     } },
     sch_PrimitiveComponent: { async getAll() { return focusedDocumentType === 1 ? [schematicComponent] : []; } },
     sch_ManufactureData: { async getNetlistFile() { return schematicNetlist; } },
@@ -851,7 +870,26 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(pinNetCsv, /pcb-agent-schematic-pin-net\/1/);
     assert.match(pinNetCsv, /schematic-pin-1/);
     assert.match(pinNetCsv, /,3,SDA,SDA,false\r\n/);
+    assert.match(pinNetCsv, /,5,SCL,SCL,false\r\n/);
+    assert.match(pinNetCsv, /,4,UNMAPPED,UNKNOWN:netlist_pin_number_missing,false\r\n/);
     assert.match(nodes.get('schematic-pin-net-export-message').textContent, /Pin—Pad 映射未知/);
+    const schematicNetRows = nodes.get('net-inventory').children;
+    const sdaNetRow = schematicNetRows.find(row => row.className === 'component-row' && row.children[0]?.textContent === 'SDA');
+    const sclNetRow = schematicNetRows.find(row => row.className === 'component-row' && row.children[0]?.textContent === 'SCL');
+    const gndNetRow = schematicNetRows.find(row => row.className === 'component-row' && row.children[0]?.textContent === 'GND');
+    const vccNetRow = schematicNetRows.find(row => row.className === 'component-row' && row.children[0]?.textContent === 'VCC');
+    assert.ok(sdaNetRow);
+    assert.ok(sclNetRow);
+    assert.ok(gndNetRow);
+    assert.ok(vccNetRow);
+    assert.match(deepText(sdaNetRow), /U1.*Pin 3 SDA.*schematic-pin-1/);
+    assert.doesNotMatch(deepText(sdaNetRow), /schematic-pin-2|schematic-pin-3/,
+      'A different observed Net and an unknown Net are not grouped under SDA.');
+    assert.match(deepText(sclNetRow), /U1.*Pin 5 SCL.*schematic-pin-2/);
+    assert.doesNotMatch(deepText(gndNetRow), /schematic-pin-/);
+    assert.doesNotMatch(deepText(vccNetRow), /schematic-pin-/);
+    assert.ok(schematicNetRows.every(row => !deepText(row).includes('schematic-pin-3')),
+      'A Pin with an unknown Net is not grouped under any Net row.');
     assert.equal(nodes.get('ratline-total').textContent, '未知');
     assert.equal(nodes.get('ratline-rows').children.length, 1);
     assert.match(nodes.get('ratline-rows').children[0].textContent, /尚无飞线数据/);
@@ -1107,7 +1145,8 @@ test('Net browser filters raw names and shows page wires without implying pin ma
     const list = panelNodes.get('net-inventory');
     assert.equal(list.children.length, 2);
     assert.match(panelNodes.get('net-browser-note').textContent, /当前原理图页/);
-    assert.match(panelNodes.get('net-browser-note').textContent, /不表示普通逻辑 Pin→Net 映射/);
+    assert.match(panelNodes.get('net-browser-note').textContent, /名称完全相同的逻辑 Pin/);
+    assert.match(panelNodes.get('net-browser-note').textContent, /不表示 Pin→Pad 映射/);
     assert.match(list.children[0].children[1].textContent, /当前页 Wire 数：2/);
     assert.equal(list.children[1].children[0].textContent, 'SDA <html>');
 

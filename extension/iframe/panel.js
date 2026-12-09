@@ -50,6 +50,7 @@ let currentNets;
 let currentNetStatistic;
 let currentNetPads = [];
 let currentNetComponents = [];
+let currentNetPins = [];
 let currentNetDocument = null;
 let netNameComparisonRunning = false;
 let currentDrcResult = null;
@@ -222,7 +223,7 @@ export function renderInventory(snapshot) {
   const copperPrimitives = snapshot.details?.copperPrimitives;
   const copperPrimitiveRows = Array.isArray(copperPrimitives) ? copperPrimitives : [];
   renderNetInventory(snapshot.statistics?.nets, snapshot.details?.nets, snapshot.currentDocument,
-    snapshot.details?.pads, components);
+    snapshot.details?.pads, components, snapshot.details?.pins);
   renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
   renderPouredCopperInventory(snapshot.statistics?.pouredCopperRegions,
     snapshot.details?.pouredCopperRegions, snapshot.currentDocument);
@@ -317,11 +318,12 @@ export function renderInventory(snapshot) {
   inventoryFilter.refresh();
 }
 
-export function renderNetInventory(statistic, rows, currentDocument, pads = [], components = []) {
+export function renderNetInventory(statistic, rows, currentDocument, pads = [], components = [], pins = []) {
   currentNets = rows;
   currentNetStatistic = statistic;
   currentNetPads = Array.isArray(pads) ? pads : [];
   currentNetComponents = Array.isArray(components) ? components : [];
+  currentNetPins = Array.isArray(pins) ? pins : [];
   currentNetDocument = currentDocument;
   const list = byId('net-inventory');
   const note = byId('net-browser-note');
@@ -339,7 +341,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   }
 
   note.textContent = documentType === 1
-    ? '范围为当前原理图页；Wire 计数来自页 UUID 匹配的网络信息。网络清单不表示普通逻辑 Pin→Net 映射。'
+    ? '范围为当前原理图页；Wire 计数来自页 UUID 匹配的网络信息。仅将已观测且名称完全相同的逻辑 Pin 显示在唯一 Net 行下；清单可能不完整，且不表示 Pin→Pad 映射。'
     : '范围为当前 PCB；Length 保留 API 返回字段。按 Pad 原始 Net 名精确列出已捕获物理 Pad；捕获可能不完整，不推导逻辑 Pin→Pad，也不表示连通或 DRC。';
 
   if (!Array.isArray(rows)) {
@@ -361,12 +363,18 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   }
   const padsForNet = name => currentNetPads.filter(pad => pad?.net?.status === 'observed' &&
     typeof pad.net.value === 'string' && pad.net.value === name);
+  const pinsForNet = name => currentNetPins.filter(pin => pin?.net?.status === 'observed' &&
+    typeof pin.net.value === 'string' && pin.net.value === name);
+  const pinSearchText = pin => [pin?.primitiveId, pin?.componentPrimitiveId, pin?.designator,
+    pin?.number, pin?.name].map(fact => textFact(fact, value => String(value))).join(' ').toLowerCase();
   const visible = rows.filter(row => {
     const name = row?.name?.status === 'observed' && typeof row.name.value === 'string'
       ? row.name.value : '';
     if (!query || name.toLowerCase().includes(query)) return true;
-    return documentType === 3 && name && netNameCounts.get(name) === 1 &&
-      padsForNet(name).some(pad => netPadSearchText(pad, currentNetComponents).includes(query));
+    if (!name || netNameCounts.get(name) !== 1) return false;
+    return documentType === 3
+      ? padsForNet(name).some(pad => netPadSearchText(pad, currentNetComponents).includes(query))
+      : documentType === 1 && pinsForNet(name).some(pin => pinSearchText(pin).includes(query));
   });
   count.textContent = statistic?.status === 'observed'
     ? `显示 ${visible.length} / ${rows.length} 个网络 · 捕获统计 ${statistic.value.count}`
@@ -394,6 +402,42 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
       ? `当前页 Wire 数：${textFact(row?.wireCount, value => String(value))}`
       : `PCB API Length：${textFact(row?.length, value => String(value))}`;
     article.append(detail);
+    if (documentType === 1) {
+      const pinDetail = document.createElement('div');
+      pinDetail.className = 'object-list';
+      const netName = row?.name?.status === 'observed' && typeof row.name.value === 'string'
+        ? row.name.value : null;
+      if (netName === null) {
+        pinDetail.textContent = '逻辑 Pin：Net 名称未知，无法安全归类。';
+      } else if (netNameCounts.get(netName) !== 1) {
+        pinDetail.textContent = '逻辑 Pin：Net 名称重复，无法安全归类。';
+      } else {
+        const matchingPins = pinsForNet(netName);
+        const visiblePins = matchingPins.filter(pin => !query || netName.toLowerCase().includes(query) ||
+          pinSearchText(pin).includes(query));
+        if (visiblePins.length) {
+          const pinTitle = document.createElement('strong');
+          pinTitle.textContent = '已观测逻辑 Pin（不保证完整；不表示 Pin→Pad 映射）：';
+          pinDetail.append(pinTitle);
+          const pinRows = document.createElement('ul');
+          pinRows.className = 'schematic-pin-net-rows';
+          for (const pin of visiblePins) {
+            const pinRow = document.createElement('li');
+            pinRow.className = 'schematic-pin-net-row';
+            const designator = textFact(pin?.designator, value => String(value));
+            const primitiveId = textFact(pin?.primitiveId, value => String(value));
+            pinRow.textContent = `${designator} · Pin ${formatPin(pin)} · ID ${primitiveId}`;
+            pinRows.append(pinRow);
+          }
+          pinDetail.append(pinRows);
+        } else {
+          pinDetail.textContent = query
+            ? '当前筛选没有匹配的已观测逻辑 Pin。'
+            : '未捕获到 Net 名称完全匹配的已观测逻辑 Pin；这不表示该 Net 没有 Pin。';
+        }
+      }
+      article.append(pinDetail);
+    }
     if (documentType === 3) {
       const padDetail = document.createElement('div');
       padDetail.className = 'object-list';
@@ -2172,6 +2216,6 @@ exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematic
 copperPrimitiveFilter.addEventListener('input', () => renderCopperPrimitiveInventory(
   currentCopperPrimitives, currentCopperPrimitiveDocument));
 netFilter.addEventListener('input', () => renderNetInventory(
-  currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents));
+  currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents, currentNetPins));
 renderTaskState({ busy: false, active: null, error: null });
 readCurrentDocument();
