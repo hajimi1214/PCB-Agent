@@ -1719,6 +1719,47 @@ test('component location preview requires a PCB and a unique observed ID', async
   }
 });
 
+test('panel shows footprint-local library pad definitions without claiming PCB instance bindings', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const observed = value => ({ status: 'observed', value });
+    const unknown = reason => ({ status: 'unknown', value: null, reason });
+    const component = {
+      primitiveId: observed('component-u1'), designator: observed('U1'), name: observed('MCU'),
+      footprintName: observed('QFN-32'), footprintLibraryUuid: observed('footprint-library'),
+      footprintUuid: observed('footprint-qfn32'), x: unknown('not_captured'), y: unknown('not_captured'),
+      rotation: unknown('not_captured'), mirror: unknown('not_captured'), layer: unknown('not_captured'),
+      primitiveLock: unknown('not_captured'),
+    };
+    importedPanel.renderInventory({
+      currentDocument: observed({ documentType: 3 }),
+      statistics: { components: observed({ count: 1, scope: 'current_pcb_document' }), nets: observed({ count: 0 }) },
+      details: {
+        components: [component], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [],
+        footprints: [{
+          libraryUuid: observed('footprint-library'), uuid: observed('footprint-qfn32'),
+          geometry: observed({ pads: observed([{
+            padId: observed('pad-a1'), padNumber: observed('A1'), x: observed(25), y: unknown('pad_y_missing'),
+            shape: observed('RECT'), width: observed(40), height: unknown('pad_height_missing'),
+          }]) }),
+        }],
+      },
+    });
+
+    const card = panelNodes.get('inventory').children.find(row => row.className === 'component-row');
+    const details = card.children.find(child => child.className.includes('footprint-library-pad-details'));
+    assert.ok(details);
+    assert.match(deepText(details), /封装库焊盘定义（封装局部）/);
+    assert.match(deepText(details), /不代表 PCB 实例焊盘坐标、网络归属或 Pin→Pad 绑定/);
+    assert.match(deepText(details), /库 UUID footprint-library · 封装 UUID footprint-qfn32/);
+    assert.match(deepText(details), /Pad A1 · ID pad-a1 · 局部 X 25 mil · Y 未知（pad_y_missing） · 形状 RECT · 尺寸 40 mil × 未知（pad_height_missing）/);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('PCB Net rows list only exact-name observed physical Pads and preserve duplicate numbers and unknown owners', () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;

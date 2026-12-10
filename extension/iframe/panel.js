@@ -477,6 +477,9 @@ export function renderInventory(snapshot) {
       for (const pad of pads) appendPadRawGeometry(padLine, pad);
       article.append(padLine);
     }
+    if (snapshot.currentDocument?.status === 'observed' && snapshot.currentDocument.value?.documentType === 3) {
+      appendFootprintLibraryPadDetails(article, component, snapshot.details?.footprints);
+    }
     inventory.append(article);
   }
 
@@ -495,6 +498,84 @@ export function renderInventory(snapshot) {
     inventory.append(unassociated);
   }
   inventoryFilter.refresh();
+}
+
+function appendFootprintLibraryPadDetails(container, component, footprints) {
+  const section = document.createElement('section');
+  section.className = 'object-list footprint-library-pad-details';
+  const heading = document.createElement('h4');
+  heading.textContent = '封装库焊盘定义（封装局部）';
+  section.append(heading);
+
+  const note = document.createElement('p');
+  note.className = 'message';
+  note.textContent = '以下是封装库坐标（mil），不代表 PCB 实例焊盘坐标、网络归属或 Pin→Pad 绑定。';
+  section.append(note);
+
+  const libraryUuid = component.footprintLibraryUuid;
+  const footprintUuid = component.footprintUuid;
+  const identityObserved = libraryUuid?.status === 'observed' && typeof libraryUuid.value === 'string' && libraryUuid.value &&
+    footprintUuid?.status === 'observed' && typeof footprintUuid.value === 'string' && footprintUuid.value;
+  const identity = document.createElement('p');
+  identity.className = 'message mono';
+  identity.textContent = identityObserved
+    ? `库 UUID ${libraryUuid.value} · 封装 UUID ${footprintUuid.value}`
+    : `封装库身份未知（${libraryUuid?.reason || footprintUuid?.reason || 'footprint_library_identity_not_observed'}）`;
+  section.append(identity);
+
+  if (!identityObserved) {
+    container.append(section);
+    return;
+  }
+  const matches = (Array.isArray(footprints) ? footprints : []).filter(row =>
+    row?.libraryUuid?.status === 'observed' && row.libraryUuid.value === libraryUuid.value &&
+    row?.uuid?.status === 'observed' && row.uuid.value === footprintUuid.value);
+  if (matches.length !== 1) {
+    const unavailable = document.createElement('p');
+    unavailable.className = 'empty';
+    unavailable.textContent = matches.length > 1
+      ? '封装库几何记录不唯一；焊盘定义未展示。'
+      : '封装焊盘定义未知（footprint_geometry_not_captured）。';
+    section.append(unavailable);
+    container.append(section);
+    return;
+  }
+
+  const geometry = matches[0].geometry;
+  const padRows = geometry?.status === 'observed' && Array.isArray(geometry.value?.pads?.value)
+    ? geometry.value.pads.value : null;
+  if (padRows === null) {
+    const unavailable = document.createElement('p');
+    unavailable.className = 'empty';
+    unavailable.textContent = `封装焊盘定义未知（${geometry?.reason || 'footprint_geometry_not_observed'}）。`;
+    section.append(unavailable);
+    container.append(section);
+    return;
+  }
+  if (!padRows.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '封装 API 返回 0 个焊盘。';
+    section.append(empty);
+  }
+  const rows = document.createElement('ul');
+  rows.className = 'footprint-library-pad-rows';
+  for (const pad of padRows) {
+    const row = document.createElement('li');
+    const fact = (value, formatter = item => String(item)) => value?.status === 'observed'
+      ? formatter(value.value) : `未知（${value?.reason || 'not_observed'}）`;
+    const number = fact(pad.padNumber);
+    const id = fact(pad.padId);
+    const x = fact(pad.x, value => `${value} mil`);
+    const y = fact(pad.y, value => `${value} mil`);
+    const shape = fact(pad.shape);
+    const width = fact(pad.width, value => `${value} mil`);
+    const height = fact(pad.height, value => `${value} mil`);
+    row.textContent = `Pad ${number} · ID ${id} · 局部 X ${x} · Y ${y} · 形状 ${shape} · 尺寸 ${width} × ${height}`;
+    rows.append(row);
+  }
+  section.append(rows);
+  container.append(section);
 }
 
 function renderComponentRollup(snapshot) {
