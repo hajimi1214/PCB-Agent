@@ -3271,14 +3271,32 @@ function renderSnapshot(snapshot) {
 
 function renderBoardInventory(fact, currentProjectUuid) {
   const note = byId('board-inventory-note');
+  const countsNode = byId('board-inventory-counts');
   const list = byId('board-inventory-list');
   list.replaceChildren();
   if (fact?.status !== 'observed' || !Array.isArray(fact.value)) {
     note.textContent = fact?.reason || 'Board 文档关系清单未知。';
+    countsNode.textContent = 'Board 关系分类计数未知。';
     return;
   }
   const displayFact = (field, label) => field?.status === 'observed'
     ? String(field.value) : `未知（${field?.reason || `${label}_not_observed`}）`;
+  const counts = { current: 0, otherBoard: 0, otherProject: 0, unknown: 0 };
+  for (const board of fact.value) {
+    const parentProjectUuid = board?.parentProjectUuid;
+    if (parentProjectUuid?.status === 'observed' && typeof currentProjectUuid === 'string' &&
+      parentProjectUuid.value !== currentProjectUuid) {
+      counts.otherProject += 1;
+    } else if (parentProjectUuid?.status !== 'observed' || parentProjectUuid.value !== currentProjectUuid ||
+      board?.current?.status !== 'observed' || typeof board.current.value !== 'boolean') {
+      counts.unknown += 1;
+    } else if (board.current.value) {
+      counts.current += 1;
+    } else {
+      counts.otherBoard += 1;
+    }
+  }
+  countsNode.textContent = `当前焦点关联 ${counts.current} · 同工程其他 Board ${counts.otherBoard} · 其他工程记录 ${counts.otherProject} · 关联未知 ${counts.unknown}（仅统计 API 返回的关系行）`;
   note.textContent = `API 返回 ${fact.value.length} 条 Board 关系元数据；器件、Pin、Pad、Net、图层及铜对象仅按当前焦点读取，其他 Board 的对象数据未读取。`;
   for (const board of fact.value) {
     const row = document.createElement('li');

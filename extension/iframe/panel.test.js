@@ -942,6 +942,8 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(boardRows[2], /Other Project Board.*原理图 other-schematic.*PCB 未知.*其他工程记录/);
     assert.match(nodes.get('board-inventory-note').textContent,
       /其他 Board 的对象数据未读取/);
+    assert.match(nodes.get('board-inventory-counts').textContent,
+      /当前焦点关联 1.*同工程其他 Board 1.*其他工程记录 1.*关联未知 0/);
     const boardExport = nodes.get('export-board-inventory-csv');
     assert.equal(boardExport.disabled, false, 'A captured Board relationship inventory can be exported.');
     exportKind = 'board-inventory-csv';
