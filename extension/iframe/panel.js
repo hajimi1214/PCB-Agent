@@ -23,6 +23,7 @@ import { buildComponentRollupCsv } from './component-rollup-csv.js';
 import { buildPinPadCandidateReport } from './pin-pad-candidates.js';
 import { buildPinPadCandidateCsv } from './pin-pad-candidate-csv.js';
 import { comparePcbComponentSnapshots } from './component-snapshot-diff.js';
+import { buildComponentSnapshotDiffCsv } from './component-snapshot-diff-csv.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -101,6 +102,7 @@ const pcbPreview = createPcbPreview({
 });
 let lastSnapshot = null;
 let lastSuccessfulPcbSnapshot = null;
+let lastSuccessfulPcbCapturedAt = null;
 let lastSnapshotCapturedAt = null;
 let lastSnapshotTarget = null;
 const footprintRenderObjectUrls = new Set();
@@ -140,6 +142,8 @@ let candidateSchematicTarget = null;
 let candidateSchematicCapturedAt = null;
 let currentPinPadCandidateReport = null;
 let footprintPadFilterSequence = 0;
+let currentComponentSnapshotDiff = null;
+let currentComponentSnapshotDiffMetadata = null;
 
 function showMessage(text, tone = 'neutral') {
   byId('message').textContent = text;
@@ -3622,15 +3626,18 @@ function exportPinPadCandidateReportCsv() {
 }
 
 function renderSnapshot(snapshot) {
+  const capturedAt = new Date().toISOString();
   const currentPcbSnapshot = isCapturedPcbTarget(snapshot) ? snapshot : null;
-  renderComponentSnapshotDiff(lastSuccessfulPcbSnapshot, currentPcbSnapshot);
+  renderComponentSnapshotDiff(lastSuccessfulPcbSnapshot, currentPcbSnapshot,
+    lastSuccessfulPcbCapturedAt, capturedAt);
   lastSuccessfulPcbSnapshot = currentPcbSnapshot;
+  lastSuccessfulPcbCapturedAt = currentPcbSnapshot ? capturedAt : null;
   clearIrPreview('工程数据已刷新；可重新生成本地预览。');
   const invalidatedSchematic = snapshot?.currentDocument?.status === 'observed' &&
     snapshot.currentDocument.value?.documentType === 1 && candidateSchematicSnapshot !== null;
   if (invalidatedSchematic) clearStagedSchematicCandidates();
   lastSnapshot = snapshot;
-  lastSnapshotCapturedAt = new Date().toISOString();
+  lastSnapshotCapturedAt = capturedAt;
   lastSnapshotTarget = null;
   const generation = ++snapshotTargetGeneration;
   void targetForSnapshot(snapshot).then(target => {
@@ -3729,27 +3736,44 @@ function renderSnapshot(snapshot) {
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
 }
 
-function renderComponentSnapshotDiff(before, after) {
+function renderComponentSnapshotDiff(before, after, beforeCapturedAt, afterCapturedAt) {
   const status = byId('component-change-status');
   const list = byId('component-change-list');
+  const exportButton = byId('export-component-change-csv');
   list.replaceChildren();
+  currentComponentSnapshotDiff = null;
+  currentComponentSnapshotDiffMetadata = null;
+  exportButton.disabled = true;
   if (!after) {
     status.textContent = '当前焦点不是可确认的 PCB；已清除比较基线。';
+    byId('component-change-export-status').textContent = '当前没有可导出的同一 PCB 连续捕获对照。';
     return;
   }
   if (!before) {
     status.textContent = '已记录此 PCB 的首次成功捕获；再次读取后显示器件姿态变化。';
+    byId('component-change-export-status').textContent = '完成同一 PCB 的连续捕获后可导出本次对照摘要。';
     return;
   }
 
   const result = comparePcbComponentSnapshots(before, after);
+  currentComponentSnapshotDiff = result;
+  currentComponentSnapshotDiffMetadata = {
+    capturedAt: afterCapturedAt,
+    beforeProjectUuid: before.project,
+    afterProjectUuid: after.project,
+    beforeDocumentUuid: before.currentDocument,
+    afterDocumentUuid: after.currentDocument,
+  };
   if (result.status !== 'compared') {
     status.textContent = result.reason === 'target_mismatch'
       ? 'PCB 工程或文档已改变；当前捕获已成为新基线。'
       : '上一份 PCB 捕获不可用于比较；当前捕获已成为新基线。';
+    byId('component-change-export-status').textContent = '本次无法形成同一 PCB 的可比结果，未启用导出。';
     return;
   }
 
+  exportButton.disabled = false;
+  byId('component-change-export-status').textContent = `对照区间：${beforeCapturedAt || '未知'} → ${afterCapturedAt}`;
   const changes = result.rows.length;
   status.textContent = `唯一匹配 ${result.matchedCount} 个器件，完整可比且未变化 ${result.unchangedCount} 个；` +
     `捕获差异 ${changes} 项，跳过未知字段 ${result.unknownFieldCount} 个，无法配对 ${result.ambiguousCount} 行。` +
@@ -4032,6 +4056,10 @@ function clearCapturedSnapshot(message) {
   lastSnapshot = null;
   byId('component-change-status').textContent = '本次捕获失败；上一次成功的 PCB 捕获仍作为后续比较基线。';
   byId('component-change-list').replaceChildren();
+  byId('export-component-change-csv').disabled = true;
+  byId('component-change-export-status').textContent = '本次读取失败，未生成可导出的新对照。';
+  currentComponentSnapshotDiff = null;
+  currentComponentSnapshotDiffMetadata = null;
   lastSnapshotCapturedAt = null;
   lastSnapshotTarget = null;
   snapshotTargetGeneration += 1;
@@ -4805,6 +4833,22 @@ function csvCount(fact) {
     ? String(fact.value.count) : `UNKNOWN:${fact?.reason || 'inventory_count_unavailable'}`;
 }
 
+function exportCapturedComponentSnapshotDiffCsv() {
+  if (!currentComponentSnapshotDiff || !currentComponentSnapshotDiffMetadata ||
+      currentComponentSnapshotDiff.status !== 'compared') return;
+  const csv = buildComponentSnapshotDiffCsv(currentComponentSnapshotDiff, currentComponentSnapshotDiffMetadata);
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-component-snapshot-diff.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('component-change-export-status').textContent =
+    '已导出本次连续捕获对照；变化仅表示 API 捕获差异，不证明 PCB-Agent 执行、工程增删、保存或独立重开。';
+}
+
 function exportCapturedComponentInventoryCsv() {
   if (exportComponentInventoryCsvButton.disabled || !lastSnapshot) return;
   const components = Array.isArray(lastSnapshot.details?.components) ? lastSnapshot.details.components : [];
@@ -5416,6 +5460,7 @@ clearRatlineFilterButton.addEventListener('click', () => {
 exportPadNetCsvButton.addEventListener('click', exportCapturedPadNetCsv);
 exportNetInventoryCsvButton.addEventListener('click', exportCapturedNetInventoryCsv);
 exportComponentInventoryCsvButton.addEventListener('click', exportCapturedComponentInventoryCsv);
+byId('export-component-change-csv').addEventListener('click', exportCapturedComponentSnapshotDiffCsv);
 exportFootprintPadCsvButton.addEventListener('click', exportCapturedFootprintPadCsv);
 exportFootprintPadMatchesCsvButton.addEventListener('click', exportCapturedFootprintPadMatchesCsv);
 exportComponentRollupCsvButton.addEventListener('click', exportCapturedComponentRollupCsv);

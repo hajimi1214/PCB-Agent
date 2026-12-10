@@ -40,6 +40,7 @@ PACKAGE_FILES = (
     "iframe/net-name-compare.js",
     "iframe/component-inventory-csv.js",
     "iframe/component-snapshot-diff.js",
+    "iframe/component-snapshot-diff-csv.js",
     "iframe/footprint-pad-csv.js",
     "iframe/footprint-pad-match.js",
     "iframe/footprint-pad-match-csv.js",
