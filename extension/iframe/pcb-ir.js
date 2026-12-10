@@ -471,7 +471,8 @@ function capturedNetReference(fact, evidence) {
   return factUnknown('native_net_value_invalid');
 }
 
-function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, knownNetGroups, duplicateNetNames) {
+function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, knownNetGroups, duplicateNetNames,
+  nativeLayerRows) {
   const fieldEvidence = field => evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, field));
   const padEvidence = fieldEvidence('primitiveId');
   const shapeEvidence = fieldEvidence('shape');
@@ -480,6 +481,21 @@ function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, k
   const holeOffsetX = rawDecimalFact(pad.holeOffsetX, fieldEvidence('holeOffsetX'));
   const holeOffsetY = rawDecimalFact(pad.holeOffsetY, fieldEvidence('holeOffsetY'));
   const holeRotation = rawDecimalFact(pad.holeRotation, fieldEvidence('holeRotation'));
+  const nativeLayerId = pad.layer?.status === 'observed' && Number.isSafeInteger(pad.layer.value)
+    ? String(pad.layer.value) : null;
+  const matchingLayerIndices = nativeLayerId === null ? [] : nativeLayerRows.flatMap((row, index) =>
+    row?.id?.status === 'observed' && Number.isSafeInteger(row.id.value) && String(row.id.value) === nativeLayerId
+      ? [index] : []);
+  const layerIds = matchingLayerIndices.length === 1
+    ? { status: 'observed', value: [nativeLayerId], evidence_refs: [
+      fieldEvidence('layer'), evidence(documentType, documentInfo.uuid,
+        apiFieldPath('layers', matchingLayerIndices[0], 'id')),
+    ], limitation_codes: [] }
+    : factUnknown(pad.layer?.status === 'observed'
+      ? nativeLayerId === null ? 'native_pad_layer_id_invalid'
+        : matchingLayerIndices.length ? 'native_pad_layer_id_ambiguous_in_layer_inventory'
+          : 'native_pad_layer_id_not_found_in_layer_inventory'
+      : pad.layer?.reason || 'native_pad_layer_not_observed', fieldEvidence('layer'));
   const shapeFacts = nativePadShapeFacts(pad.shape, pad.hole, shapeEvidence, holeEvidence);
   const nativePose = nativePadPoseJson(pad, fieldEvidence);
   const netName = pad.net?.status === 'observed' && typeof pad.net.value === 'string' ? pad.net.value : null;
@@ -500,7 +516,7 @@ function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, k
     net_id: resolvedNet
       ? factObserved({ net_id: resolvedNet }, fieldEvidence('net'))
       : factUnknown('pad_net_not_resolved_to_one_unique_observed_net_name', fieldEvidence('net')),
-    layer_ids: factUnknown('native_layer_identity_not_mapped', fieldEvidence('layer')),
+    layer_ids: layerIds,
     plated: observedBoolean(pad.metallization, fieldEvidence('metallization')),
     native_pad_type: nativePadType,
     raw_hole_offset_x: holeOffsetX,
@@ -927,7 +943,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         if (!padId || mappedPadIds.has(padId)) continue;
         mappedPadIds.add(padId);
         const physicalPad = buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence,
-          knownNetGroups, duplicateNetNames);
+          knownNetGroups, duplicateNetNames, layerRows(snapshot));
         pads.push(physicalPad);
         const netName = pad.net?.status === 'observed' && typeof pad.net.value === 'string' && pad.net.value
           ? pad.net.value : null;
@@ -989,7 +1005,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         apiFieldPath('pads', padIndex, 'componentPrimitiveId'));
       mappedPadIds.add(padId);
       unassignedPads.push({
-        pad: buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, knownNetGroups, duplicateNetNames),
+        pad: buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, knownNetGroups,
+          duplicateNetNames, layerRows(snapshot)),
         reported_parent_component_primitive_id: reportedParent,
         owner_resolution: factUnknown(ownerReason, ownerEvidence),
       });

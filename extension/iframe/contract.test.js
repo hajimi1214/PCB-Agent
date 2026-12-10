@@ -374,6 +374,21 @@ test('capture projection retains unknown engineering facts and passes the Python
       });
       assert.equal(board.components[0].pads[0].plated.status, 'observed');
       assert.equal(board.components[0].pads[0].plated.value, true);
+      assert.deepEqual(board.components[0].pads[0].layer_ids, {
+        status: 'observed', value: ['1'], evidence_refs: [
+          expectedEvidenceReference(target, '/details/pads/0/layer'),
+          expectedEvidenceReference(target, '/details/layers/0/id'),
+        ], limitation_codes: [],
+      });
+      const ambiguousLayerSnapshot = captureSnapshot('pcb');
+      ambiguousLayerSnapshot.details.layers[1].id = observed(1);
+      const ambiguousTarget = await targetForSnapshot(ambiguousLayerSnapshot);
+      const ambiguousLayerIr = await buildCapturePcbIrV1(ambiguousLayerSnapshot, ambiguousTarget);
+      assert.deepEqual(ambiguousLayerIr.project.boards[0].components[0].pads[0].layer_ids, {
+        status: 'unknown',
+        evidence_refs: [expectedEvidenceReference(ambiguousTarget, '/details/pads/0/layer')],
+        limitation_codes: ['native_pad_layer_id_ambiguous_in_layer_inventory'],
+      });
       assert.equal(board.components[0].pads[0].raw_hole_offset_x.value, '1.25');
       assert.equal(board.components[0].pads[0].raw_hole_offset_y.value, '-0.5');
       assert.equal(board.components[0].pads[0].raw_hole_rotation.value, '90');
