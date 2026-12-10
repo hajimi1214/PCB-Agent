@@ -79,3 +79,5 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 2026-12-11：当前 Pro 4.1.126 内置 `doc api` 分别声明 `IPCB_PrimitiveComponent.getState_X/Y()` 与 `IPCB_PrimitivePad.getState_X/Y()` 返回 number，方法标题分别称 PCB 器件坐标与 Pad 位置；类型没有说明两者的原点/坐标框架变换，也未明确 Pad X/Y 是几何中心。PCB API 的长度单位资料指向 mil，但不足以证明两个 getter 可直接叠加。插件按唯一 Pad ID 和唯一器件归属提供 API 原始 X/Y 文本导航；没有叠加到器件空间图，也不作为 Pad 几何或工程正确性证据。尚未在真实插件宿主验证。
 
 同版 Pro **4.1.126.e878aa07** 内置 `doc api` 与扩展类型包 **0.4.29** 声明 `PCB_Net.highlightNet(net)` / `unhighlightNet(net)` 为 Beta 方法：按网络名称高亮或取消高亮该网络，返回 `Promise<boolean>`；官方备注指出重复高亮或取消未高亮网络仍可能返回 `true`。该文档查询及类型声明仅证明接口契约。面板可基于唯一已捕获 Net 提供用户主动触发的画布辅助；真实插件宿主调用尚未验证，画布高亮不证明铜几何连通或 DRC 通过。
+
+同版 Pro **4.1.126.e878aa07** 内置 `doc api` 与扩展类型包 **0.4.29** 声明 `PCB_SelectControl.doSelectPrimitives(primitiveIds)` 为 Beta，参数类型为 `string | string[]`、返回 `Promise<boolean>`；官方示例按 Pad 图元 ID 选择焊盘。`clearSelected()` 同为 Beta 且会清空全部选中项；未发现单独取消一个图元选择的接口。当前面板可据此提供经唯一 Pad ID 与当前 PCB 复核后的用户主动选择入口，但真实宿主调用及对既有选择的影响仍未验证；类型和文档查询不构成运行证据。

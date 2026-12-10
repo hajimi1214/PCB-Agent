@@ -287,8 +287,54 @@ function appendPadRawGeometry(row, pad) {
   position.className = 'message pad-native-position';
   position.textContent = `API 原始 X ${padRawJson(pad?.x)} / Y ${padRawJson(pad?.y)}（资料单位 mil；坐标框架与锚点未验证，不表示空间位置或 Pad 中心）`;
   details.append(summary, identity, shape, hole, shapeType, position);
+  appendPadSelectionControl(details, pad);
   appendPadNetHighlightControls(details, pad);
   row.append(details);
+}
+
+function appendPadSelectionControl(container, pad) {
+  const padId = pad?.primitiveId?.status === 'observed' && typeof pad.primitiveId.value === 'string'
+    ? pad.primitiveId.value : null;
+  const snapshot = lastSnapshot;
+  const api = globalThis.eda?.pcb_SelectControl;
+  if (!padId || !isCapturedPcbTarget(snapshot) || currentNetDocument !== snapshot.currentDocument ||
+    !uniqueCapturedPad(padId) || typeof api?.doSelectPrimitives !== 'function') return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary pad-selection-action';
+  button.textContent = '在 EDA 中选择此 Pad（Beta）';
+  const note = document.createElement('small');
+  note.className = 'message pad-selection-note';
+  note.textContent = '选择可能替换或影响当前选择；真实插件宿主行为尚未验证。';
+  const status = document.createElement('small');
+  status.className = 'message pad-selection-status';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const eda = globalThis.eda;
+      const project = await eda?.dmt_Project?.getCurrentProjectInfo?.();
+      const current = await eda?.dmt_SelectControl?.getCurrentDocumentInfo?.();
+      const currentPad = uniqueCapturedPad(padId);
+      if (lastSnapshot !== snapshot || !isCapturedPcbTarget(snapshot) ||
+        currentNetDocument !== snapshot.currentDocument || project?.uuid !== snapshot.project.value.uuid ||
+        current?.uuid !== snapshot.currentDocument.value.uuid || current?.documentType !== 3 ||
+        !currentPad || currentPad.primitiveId?.status !== 'observed' || currentPad.primitiveId.value !== padId) {
+        status.textContent = '当前工程、PCB 文档或 Pad 捕获已变化；请重新捕获后操作。';
+        return;
+      }
+      const selected = await eda.pcb_SelectControl.doSelectPrimitives([padId]);
+      status.textContent = selected === true
+        ? 'EDA Beta API 已接受此 Pad 的选择请求；插件未独立回读确认选中状态。'
+        : 'EDA Beta API 未能选择此 Pad。';
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      status.textContent = `EDA Beta API 选择失败${code}。`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  container.append(button, note, status);
 }
 
 function appendPadNetHighlightControls(container, pad) {

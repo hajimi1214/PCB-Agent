@@ -631,6 +631,9 @@ test('panel exposes read-only capture and disables native writes without host at
   let constraintRegionReads = 0;
   let schematicNetReads = 0;
   const netHighlightCalls = [];
+  const padSelectionCalls = [];
+  let activeProjectUuid = 'panel-project';
+  let activeDocumentUuid = null;
   let focusedDocumentType = 3;
   let candidateMappingMode = false;
   const nativePad = {
@@ -737,9 +740,9 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_ParentComponentPrimitiveId: () => 'component-1',
   };
   const api = {
-    dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
+    dmt_Project: { async getCurrentProjectInfo() { return { uuid: activeProjectUuid, name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
     dmt_SelectControl: { async getCurrentDocumentInfo() {
-      return { uuid: focusedDocumentType === 3 ? 'panel-pcb' : 'panel-page', documentType: focusedDocumentType, parentProjectUuid: 'panel-project' };
+      return { uuid: activeDocumentUuid ?? (focusedDocumentType === 3 ? 'panel-pcb' : 'panel-page'), documentType: focusedDocumentType, parentProjectUuid: 'panel-project' };
     } },
     dmt_Board: { async getAllBoardsInfo() {
       return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
@@ -777,6 +780,7 @@ test('panel exposes read-only capture and disables native writes without host at
       ];
     }, async highlightNet(net) { netHighlightCalls.push(['highlightNet', net]); return true; },
     async unhighlightNet(net) { netHighlightCalls.push(['unhighlightNet', net]); return true; } },
+    pcb_SelectControl: { async doSelectPrimitives(ids) { padSelectionCalls.push(ids); return true; } },
     pcb_Layer: { async getAllLayers() {
       layerReads += 1;
       return [
@@ -899,6 +903,23 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(rawPadDetails.children[2].textContent, /shape：\{"shape":"圆, <script>alert\(1\)<\/script>","width":1\.25\}/);
     assert.equal(rawPadDetails.children[3].textContent, 'hole：null');
     assert.equal(rawPadDetails.children[2].children.length, 0, 'Raw geometry is inserted as text, never parsed as HTML.');
+    const selectPadButton = rawPadDetails.children.find(child => child.textContent === '在 EDA 中选择此 Pad（Beta）');
+    assert.ok(selectPadButton, 'A unique Pad ID from the current PCB capture exposes native selection.');
+    assert.match(rawPadDetails.children.find(child => child.className.includes('pad-selection-note')).textContent,
+      /可能替换或影响当前选择.*真实插件宿主行为尚未验证/);
+    await selectPadButton.click();
+    assert.deepEqual(padSelectionCalls, [['pad-u1-gnd']]);
+    const selectionStatus = rawPadDetails.children.find(child => child.className.includes('pad-selection-status'));
+    assert.match(selectionStatus.textContent, /已接受.*未独立回读确认/);
+    activeDocumentUuid = 'other-pcb';
+    await selectPadButton.click();
+    assert.deepEqual(padSelectionCalls, [['pad-u1-gnd']], 'Selection is blocked after the active PCB target changes.');
+    assert.match(selectionStatus.textContent, /PCB 文档或 Pad 捕获已变化/);
+    activeDocumentUuid = null;
+    activeProjectUuid = 'other-project';
+    await selectPadButton.click();
+    assert.deepEqual(padSelectionCalls, [['pad-u1-gnd']], 'Selection is blocked when the active project no longer matches the capture.');
+    activeProjectUuid = 'panel-project';
     const highlightNetButton = rawPadDetails.children.find(child => child.textContent === '高亮该 Net（Beta）');
     const unhighlightNetButton = rawPadDetails.children.find(child => child.textContent === '取消该 Net 高亮');
     assert.ok(highlightNetButton, 'A uniquely observed Pad Net exposes the official canvas highlight action.');
