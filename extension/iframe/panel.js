@@ -780,8 +780,45 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
   summary.textContent = `编号组：唯一匹配 ${report.summary.unique} · 缺失一侧 ${report.summary.missing} · 多重候选 ${report.summary.ambiguous} · 未知 ${report.summary.unknown}`;
   section.append(summary);
 
+  const filter = document.createElement('div');
+  filter.className = 'preview-search footprint-pad-match-filter-control';
+  const searchLabel = document.createElement('label');
+  const filterId = `footprint-pad-match-filter-${++footprintPadFilterSequence}`;
+  searchLabel.setAttribute('for', filterId);
+  searchLabel.textContent = '搜索 Pad 对照';
+  const search = document.createElement('input');
+  search.id = filterId;
+  search.className = 'footprint-pad-match-search';
+  search.type = 'search';
+  search.autocomplete = 'off';
+  search.spellcheck = false;
+  search.placeholder = '编号、ID、属性或原因';
+  const statusLabel = document.createElement('label');
+  statusLabel.setAttribute('for', `${filterId}-status`);
+  statusLabel.textContent = '状态';
+  const statusFilter = document.createElement('select');
+  statusFilter.id = `${filterId}-status`;
+  statusFilter.className = 'footprint-pad-match-status-filter';
+  for (const [value, label] of [
+    ['all', '全部'], ['mismatch', '不一致'], ['unknown', '未知'], ['ambiguous', '歧义'], ['missing', '缺少一侧'],
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    statusFilter.append(option);
+  }
+  filter.append(searchLabel, search, statusLabel, statusFilter);
+  section.append(filter);
+
+  const filterStatus = document.createElement('p');
+  filterStatus.className = 'message footprint-pad-match-filter-status';
+  filterStatus.setAttribute('role', 'status');
+  filterStatus.setAttribute('aria-live', 'polite');
+  section.append(filterStatus);
+
   const rows = document.createElement('ul');
   rows.className = 'footprint-pad-match-rows';
+  const filterRowsData = [];
   const labels = { unique: '唯一编号匹配', missing: '缺少一侧', ambiguous: '编号重复/候选歧义', unknown: '未知' };
   const metallizationLabels = { match: '一致', mismatch: '不一致', unknown: '未知' };
   const holeTypeLabels = { match: '一致', mismatch: '不一致', unknown: '未知' };
@@ -821,6 +858,14 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
     const shape = match.shapeComparison || { typeStatus: 'unknown', dimensionsStatus: 'unknown', reason: 'shape_comparison_not_provided' };
     const shapeComparison = ` · 外形类别：${shapeTypeLabels[shape.typeStatus] || '未知'}（实例 ${shape.instanceType ?? '未知'} · 封装库 ${shape.libraryType ?? '未知'}） · 外形参数：${shapeDimensionLabels[shape.dimensionsStatus] || '未知'}（实例 ${formatRawParameters(shape.instanceDimensions)} · 封装库 ${formatRawParameters(shape.libraryDimensions)}）${shape.reason ? ` · 外形对照原因：${shape.reason}` : ''}`;
     row.textContent = `${padNumber} · ${labels[match.status] || '未知'} · PCB Pad：${instanceIds} · 封装库 Pad：${libraryIds}${metallization}${holeComparison}${shapeComparison}${match.reason ? ` · ${match.reason}` : ''}`;
+    const comparisons = [comparison?.status, hole?.typeStatus, hole?.dimensionsStatus, shape?.typeStatus, shape?.dimensionsStatus];
+    filterRowsData.push({
+      row,
+      search: row.textContent.toLowerCase(),
+      mismatch: comparisons.includes('mismatch'),
+      unknown: match.status === 'unknown' || comparisons.includes('unknown'),
+      status: match.status,
+    });
     rows.append(row);
   }
   if (!report.rows.length) {
@@ -829,6 +874,29 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
     rows.append(empty);
   }
   section.append(rows);
+  const empty = document.createElement('li');
+  empty.className = 'empty footprint-pad-match-filter-empty';
+  empty.textContent = '当前筛选没有匹配的 Pad 对照。';
+  empty.hidden = true;
+  rows.append(empty);
+  const applyFilters = () => {
+    const query = search.value.trim().toLowerCase();
+    const selected = statusFilter.value || 'all';
+    let visible = 0;
+    for (const item of filterRowsData) {
+      const statusMatches = selected === 'all' || selected === 'mismatch' && item.mismatch ||
+        selected === 'unknown' && item.unknown || selected === 'ambiguous' && item.status === 'ambiguous' ||
+        selected === 'missing' && item.status === 'missing';
+      item.row.hidden = !statusMatches || Boolean(query) && !item.search.includes(query);
+      if (!item.row.hidden) visible += 1;
+    }
+    if (!report.rows.length) empty.hidden = true;
+    else empty.hidden = visible !== 0;
+    filterStatus.textContent = `显示 ${visible} / ${report.rows.length} 条 Pad 对照；筛选仅影响此列表，不改变完整 CSV。`;
+  };
+  search.addEventListener('input', applyFilters);
+  statusFilter.addEventListener('change', applyFilters);
+  applyFilters();
   container.append(section);
 }
 

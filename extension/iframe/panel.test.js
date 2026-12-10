@@ -1884,6 +1884,26 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
     assert.ok(padMatchText.includes('外形参数：相同（实例 {"width":15,"height":30,"cornerRatio":0} · 封装库 {"width":15,"height":30}）'));
     assert.match(deepText(padMatches), /孔位置和方向不比较.*参数相同不证明坐标或完整几何一致，也不代表 Pin→Pad 电气绑定/);
     assert.match(deepText(padMatches), /参数相同不证明坐标或完整几何一致，也不代表 Pin→Pad 电气绑定/);
+    const matchFilter = padMatches.children.find(child => child.className.includes('footprint-pad-match-filter-control'));
+    const matchSearch = matchFilter.children.find(child => child.className === 'footprint-pad-match-search');
+    const matchStatus = matchFilter.children.find(child => child.className === 'footprint-pad-match-status-filter');
+    const matchRows = padMatches.children.find(child => child.className === 'footprint-pad-match-rows');
+    const matchFilterStatus = padMatches.children.find(child => child.className === 'message footprint-pad-match-filter-status');
+    assert.ok(matchSearch && matchStatus && matchRows && matchFilterStatus);
+    matchStatus.value = 'mismatch';
+    matchStatus.listeners.get('change')();
+    assert.deepEqual(matchRows.children.slice(0, 2).map(row => row.hidden), [true, false]);
+    assert.match(matchFilterStatus.textContent, /显示 1 \/ 2 条 Pad 对照/);
+    matchStatus.value = 'unknown';
+    matchStatus.listeners.get('change')();
+    assert.deepEqual(matchRows.children.slice(0, 2).map(row => row.hidden), [false, true]);
+    matchSearch.value = 'pad b1';
+    matchSearch.listeners.get('input')();
+    assert.deepEqual(matchRows.children.slice(0, 2).map(row => row.hidden), [true, true]);
+    matchStatus.value = 'all';
+    matchSearch.value = 'B1';
+    matchStatus.listeners.get('change')();
+    assert.deepEqual(matchRows.children.slice(0, 2).map(row => row.hidden), [true, false]);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
