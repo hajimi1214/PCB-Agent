@@ -85,9 +85,11 @@ test('authentication failure state callback immediately disables the real task c
   let socketSendCount = 0;
   const submittedTasks = [];
   const cliStatusRequests = [];
+  const cliExtensionStatusRequests = [];
   let cliStatusResult = { connected: true, version_match: true, client_version: '4.1.126.e878aa07',
     bridge_version: '4.1.126.e878aa07', mode: 'online' };
   let cliStatusError = null;
+  let cliExtensionStatusResult = { recognized: true, session_count: 2, inspected_sessions: 2, complete: true };
   const storageValues = new Map();
   const emitResponse = async (request, status, result) => {
     const response = {
@@ -159,6 +161,9 @@ test('authentication failure state callback immediately disables the real task c
             } else {
               await emitResponse(request, 'succeeded', cliStatusResult);
             }
+          } else if (request.operation === 'eda.extension.status.get') {
+            cliExtensionStatusRequests.push(request);
+            await emitResponse(request, 'succeeded', cliExtensionStatusResult);
           } else if (request.operation === 'task.submit') {
             submittedTasks.push(request);
             await emitResponse(request, 'accepted', { task_id: request.task_id, status: 'accepted', request_sha256: 'a'.repeat(64) });
@@ -201,6 +206,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent,
       /介电常数 4\.2（API 类型 string）.*损耗角正切 0\.02（API 类型 string）/);
     assert.equal(nodes.get('submit-ir').disabled, true);
+    assert.equal(nodes.get('query-cli-extension-status').disabled, true,
+      'CLI extension diagnostics require an authenticated kernel connection.');
     nodes.get('pairing-token').value = 'short';
     await nodes.get('connect-kernel').click();
     assert.match(nodes.get('kernel-message').textContent, /至少需要 32 个字符/);
@@ -226,6 +233,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('submit-ir').disabled, false);
     assert.equal(nodes.get('submit-geometry').disabled, false);
     assert.equal(nodes.get('refresh-task').disabled, true);
+    assert.equal(nodes.get('query-cli-extension-status').disabled, false);
 
     await nodes.get('query-eda-cli-status').click();
     assert.equal(nodes.get('eda-cli-connected').textContent, '已连接');
@@ -249,6 +257,32 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('eda-cli-status-message').textContent, /查询失败.*eda_cli_unavailable.*状态保持未知/);
     assert.equal(nodes.get('eda-cli-connected').textContent, '未知');
     assert.equal(nodes.get('eda-cli-bridge-version').textContent, '未知');
+
+    const queryCliExtensionStatus = nodes.get('query-cli-extension-status');
+    await queryCliExtensionStatus.click();
+    assert.equal(nodes.get('cli-extension-recognition').textContent, 'CLI 发现 PCB-Agent 扩展注册项');
+    assert.match(nodes.get('cli-extension-status-message').textContent, /已检查 2 \/ 2 个 CLI 会话，检查完整/);
+    assert.match(nodes.get('cli-extension-status-message').textContent,
+      /未发现注册项不等于扩展未安装或不可用.*不证明面板正在运行.*当前 IFrame 工程绑定或授权 EDA 写入/);
+    assert.equal(cliExtensionStatusRequests[0].operation, 'eda.extension.status.get');
+    assert.deepEqual(cliExtensionStatusRequests[0].payload, {});
+    assert.equal(cliExtensionStatusRequests[0].target, null);
+    assert.equal(cliExtensionStatusRequests[0].task_id, null);
+    cliExtensionStatusResult = { recognized: false, session_count: 2, inspected_sessions: 2, complete: true };
+    await queryCliExtensionStatus.click();
+    assert.equal(nodes.get('cli-extension-recognition').textContent, 'CLI 未发现 PCB-Agent 扩展注册项');
+    cliExtensionStatusResult = { recognized: false, session_count: 2, inspected_sessions: 1, complete: false };
+    await queryCliExtensionStatus.click();
+    assert.equal(nodes.get('cli-extension-recognition').textContent, '未知',
+      'An incomplete scan cannot claim the extension is not registered.');
+    assert.match(nodes.get('cli-extension-status-message').textContent, /已检查 1 \/ 2 个 CLI 会话，检查不完整/);
+    cliExtensionStatusResult = { recognized: false, session_count: 2, inspected_sessions: 1,
+      complete: false, private_path: 'C:/private/project.eprj3' };
+    await queryCliExtensionStatus.click();
+    assert.equal(nodes.get('cli-extension-recognition').textContent, '未知');
+    assert.match(nodes.get('cli-extension-status-message').textContent, /cli_extension_status_response_invalid/);
+    assert.doesNotMatch(nodes.get('cli-extension-status-message').textContent, /private|project\.eprj3/,
+      'Unexpected private fields are rejected and never displayed.');
 
     nodes.get('geometry-input').value = JSON.stringify({
       operation: 'relation', context: { board_id: 'sample', frame_id: 'board', unit: 'mm' },

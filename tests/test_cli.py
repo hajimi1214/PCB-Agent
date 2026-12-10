@@ -56,6 +56,66 @@ class CliContractTests(unittest.TestCase):
         })
         self.assertNotIn("endpoint", status)
 
+    def test_read_only_extension_status_detects_registration_without_returning_session_data(self):
+        client = OfficialCli("synthetic-cli.exe")
+        sessions = [
+            {"sessionId": "cli-session-1", "path": "private/project.eprj3", "title": "private title"},
+            {"sessionId": 7, "path": "another/private/project.eprj3", "title": "another title"},
+        ]
+        responses = {
+            "cli-session-1": {"ok": True, "value": [{"extensionUuid": "fc2772281b9343f9ad5a1fdcf366c810"}]},
+            "7": {"ok": True, "value": [{"extensionUuid": "another-extension"}]},
+        }
+        with patch.object(client, "read_only_sessions_value", return_value=sessions), \
+                patch.object(client, "functions_for_session", side_effect=lambda value: responses[str(value)]) as functions:
+            status = client.read_only_extension_status()
+
+        self.assertEqual(status, {
+            "recognized": True, "session_count": 2, "inspected_sessions": 2, "complete": True,
+        })
+        self.assertEqual({call.args[0] for call in functions.call_args_list}, {"cli-session-1", "7"})
+        self.assertNotIn("path", status)
+        self.assertNotIn("sessionId", status)
+        self.assertNotIn("private title", str(status))
+
+    def test_read_only_extension_status_reports_empty_session_inventory(self):
+        client = OfficialCli("synthetic-cli.exe")
+        with patch.object(client, "read_only_sessions_value", return_value=[]), \
+                patch.object(client, "functions_for_session") as functions:
+            status = client.read_only_extension_status()
+
+        self.assertEqual(status, {
+            "recognized": False, "session_count": 0, "inspected_sessions": 0, "complete": True,
+        })
+        functions.assert_not_called()
+
+    def test_read_only_extension_status_keeps_bad_ids_and_cli_failures_unknown(self):
+        client = OfficialCli("synthetic-cli.exe")
+        sessions = [
+            {"sessionId": "--help", "path": "private/a.eprj3"},
+            {"sessionId": "valid-session", "path": "private/b.eprj3"},
+        ]
+        with patch.object(client, "read_only_sessions_value", return_value=sessions), \
+                patch.object(client, "functions_for_session", side_effect=CliError("cli_timeout")) as functions:
+            status = client.read_only_extension_status()
+
+        self.assertEqual(status, {
+            "recognized": None, "session_count": 2, "inspected_sessions": 1, "complete": False,
+        })
+        functions.assert_called_once_with("valid-session")
+
+    def test_read_only_extension_status_caps_cli_session_queries_at_eight(self):
+        client = OfficialCli("synthetic-cli.exe")
+        sessions = [{"sessionId": f"session-{index}"} for index in range(9)]
+        with patch.object(client, "read_only_sessions_value", return_value=sessions), \
+                patch.object(client, "functions_for_session", return_value={"ok": True, "value": []}) as functions:
+            status = client.read_only_extension_status()
+
+        self.assertEqual(status, {
+            "recognized": False, "session_count": 9, "inspected_sessions": 8, "complete": False,
+        })
+        self.assertEqual(functions.call_count, 8)
+
     def test_help_parses_plain_text_with_fixed_read_only_process_contract(self):
         class FakeProcess:
             def __init__(self):

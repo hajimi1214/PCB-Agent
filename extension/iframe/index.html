@@ -309,6 +309,11 @@
         <div class="status-row"><span>Bridge 版本</span><span id="eda-cli-bridge-version">未知</span></div>
         <div class="status-row"><span>运行模式</span><span id="eda-cli-mode">未知</span></div>
         <p id="eda-cli-status-message" class="message" role="status" aria-live="polite">连接本地内核后可查询；CLI 状态不证明当前 IFrame 与工程身份绑定，也不授权 EDA 写入。</p>
+        <div class="task-controls">
+          <button id="query-cli-extension-status" type="button" class="secondary" disabled>检查 CLI 是否识别 PCB-Agent 扩展</button>
+        </div>
+        <div class="status-row"><span>CLI 扩展注册表</span><span id="cli-extension-recognition" class="pill neutral">未知</span></div>
+        <p id="cli-extension-status-message" class="message" role="status" aria-live="polite">只表示 CLI 会话注册表是否列出 PCB-Agent 扩展；不证明面板正在运行、当前 IFrame 工程绑定或写入授权。</p>
       </section>
 
       <section class="card task-card" aria-labelledby="task-heading">

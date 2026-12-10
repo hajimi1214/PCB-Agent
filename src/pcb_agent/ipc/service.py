@@ -704,6 +704,11 @@ class KernelServer:
                 raise ProtocolError("invalid_request")
             result = await asyncio.to_thread(_read_eda_status)
             return _json_response(request["message_id"], None, status="succeeded", result=result)
+        if operation == "eda.extension.status.get":
+            if request["task_id"] is not None or request["target"] is not None or request["payload"]:
+                raise ProtocolError("invalid_request")
+            result = await asyncio.to_thread(_read_eda_extension_status)
+            return _json_response(request["message_id"], None, status="succeeded", result=result)
         if operation not in {"task.submit", "task.status", "task.cancel"}:
             raise ProtocolError("invalid_request")
         if request["target"] is None:
@@ -921,3 +926,23 @@ def _read_eda_status() -> dict[str, Any]:
         raise ProtocolError("eda_cli_unavailable", retryable=True) from None
     except Exception:
         raise ProtocolError("eda_status_unavailable", retryable=True) from None
+
+
+def _read_eda_extension_status() -> dict[str, Any]:
+    from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
+
+    try:
+        # The CLI helper checks at most eight sessions concurrently. The
+        # installed CLI takes several seconds to answer read-only queries.
+        return OfficialCli(timeout=8).read_only_extension_status()
+    except CliError as exc:
+        if exc.code == "cli_timeout":
+            raise ProtocolError("eda_cli_timeout", retryable=True) from None
+        if exc.code.startswith("invalid_") or exc.code in {
+            "invalid_json_envelope", "missing_boolean_ok", "missing_business_value", "cli_reported_failure",
+            "duplicate_json_key", "nonfinite_json_constant", "nonfinite_json_number",
+        }:
+            raise ProtocolError("eda_cli_invalid_response") from None
+        raise ProtocolError("eda_extension_status_unavailable", retryable=True) from None
+    except Exception:
+        raise ProtocolError("eda_extension_status_unavailable", retryable=True) from None

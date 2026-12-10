@@ -494,6 +494,11 @@ export class KernelConnection {
     return this.sendRequest('eda.status.get', {}, EDA_STATUS_TIMEOUT_MS);
   }
 
+  async getEdaExtensionStatus() {
+    if (!this.connected || !this.sessionKey) throw new Error('请先连接并认证本地计算内核。');
+    return this.sendRequest('eda.extension.status.get', {}, EDA_STATUS_TIMEOUT_MS);
+  }
+
   async cancelTask(taskId, target) {
     if (!this.connected || !this.sessionKey) throw new Error('请先连接并认证本地计算内核。');
     const response = await this.sendRequest('task.cancel', {}, REQUEST_TIMEOUT_MS, { taskId, target });

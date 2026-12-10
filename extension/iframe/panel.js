@@ -139,9 +139,11 @@ function setKernelState(state, message) {
   badge.className = `pill ${state === 'connected' ? 'good' : state === 'connecting' ? 'neutral' : state === 'disconnected' ? 'bad' : 'neutral'}`;
   byId('kernel-message').textContent = message;
   byId('query-eda-cli-status').disabled = state !== 'connected';
+  byId('query-cli-extension-status').disabled = state !== 'connected';
   if (state !== 'connected') {
     clearEdaCliStatus();
     byId('eda-cli-status-message').textContent = '连接本地内核后可查询；CLI 状态未知，且不证明当前 IFrame 与工程身份绑定。';
+    clearCliExtensionStatus();
   }
 }
 
@@ -4626,6 +4628,14 @@ function clearEdaCliStatus() {
   byId('eda-cli-mode').textContent = '未知';
 }
 
+function clearCliExtensionStatus() {
+  const recognition = byId('cli-extension-recognition');
+  recognition.textContent = '未知';
+  recognition.className = 'pill neutral';
+  byId('cli-extension-status-message').textContent =
+    '只表示 CLI 会话注册表是否列出 PCB-Agent 扩展；不证明面板正在运行、当前 IFrame 工程绑定或写入授权。';
+}
+
 async function queryEdaCliStatus() {
   const button = byId('query-eda-cli-status');
   const message = byId('eda-cli-status-message');
@@ -4657,6 +4667,69 @@ async function queryEdaCliStatus() {
   }
 }
 
+function validateCliExtensionStatus(response) {
+  const status = response?.result;
+  if (response?.status !== 'succeeded' || !status || typeof status !== 'object' || Array.isArray(status) ||
+    Object.keys(status).sort().join(',') !== 'complete,inspected_sessions,recognized,session_count' ||
+    !(status.recognized === null || typeof status.recognized === 'boolean') ||
+    !Number.isSafeInteger(status.session_count) || status.session_count < 0 ||
+    !Number.isSafeInteger(status.inspected_sessions) || status.inspected_sessions < 0 ||
+    status.inspected_sessions > status.session_count || typeof status.complete !== 'boolean' ||
+    (status.complete && status.inspected_sessions !== status.session_count) ||
+    (status.complete && status.recognized === null) ||
+    (status.recognized === true && status.inspected_sessions === 0)) {
+    throw new Error('cli_extension_status_response_invalid');
+  }
+  return status;
+}
+
+function renderCliExtensionStatus(status) {
+  const recognition = byId('cli-extension-recognition');
+  if (status.recognized === true) {
+    recognition.textContent = 'CLI 发现 PCB-Agent 扩展注册项';
+    recognition.className = 'pill good';
+  } else if (status.recognized === false && status.complete) {
+    recognition.textContent = 'CLI 未发现 PCB-Agent 扩展注册项';
+    recognition.className = 'pill neutral';
+  } else {
+    recognition.textContent = '未知';
+    recognition.className = 'pill neutral';
+  }
+  byId('cli-extension-status-message').textContent =
+    `已检查 ${status.inspected_sessions} / ${status.session_count} 个 CLI 会话，${status.complete ? '检查完整' : '检查不完整'}。` +
+    '这只表示 CLI 注册表信息；未发现注册项不等于扩展未安装或不可用，也不证明面板正在运行、当前 IFrame 工程绑定或授权 EDA 写入。';
+}
+
+async function queryCliExtensionStatus() {
+  const button = byId('query-cli-extension-status');
+  const recognition = byId('cli-extension-recognition');
+  const message = byId('cli-extension-status-message');
+  if (!kernel?.connected) {
+    recognition.textContent = '未知';
+    message.textContent = '请先连接并认证本地计算内核。';
+    return;
+  }
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  recognition.textContent = '查询中';
+  message.textContent = '正在只读检查 CLI 会话的扩展注册表…';
+  try {
+    const response = await kernel.getEdaExtensionStatus();
+    renderCliExtensionStatus(validateCliExtensionStatus(response));
+  } catch (error) {
+    recognition.textContent = '未知';
+    recognition.className = 'pill neutral';
+    const messageCode = error instanceof Error && /^内核请求失败：([a-z0-9_-]{1,64})$/i.exec(error.message)?.[1];
+    const directCode = error instanceof Error && /^[a-z0-9_-]{1,64}$/i.test(error.message) ? error.message : null;
+    const code = typeof error?.code === 'string' && /^[a-z0-9_-]{1,64}$/i.test(error.code)
+      ? error.code : directCode || messageCode || 'unknown_error';
+    message.textContent = `CLI 扩展注册状态查询失败（${code}）；结果未知。`;
+  } finally {
+    button.removeAttribute('aria-busy');
+    button.disabled = !kernel?.connected;
+  }
+}
+
 function snapshotIdentityIsObserved(snapshot) {
   return snapshot?.project?.status === 'observed' && snapshot?.currentDocument?.status === 'observed' &&
     snapshot?.board?.status === 'observed';
@@ -4664,6 +4737,7 @@ function snapshotIdentityIsObserved(snapshot) {
 
 byId('connect-kernel').addEventListener('click', connectKernel);
 byId('query-eda-cli-status').addEventListener('click', queryEdaCliStatus);
+byId('query-cli-extension-status').addEventListener('click', queryCliExtensionStatus);
 byId('copy-kernel-origin').addEventListener('click', copyKernelOrigin);
 byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
 byId('disconnect-kernel').addEventListener('click', () => {

@@ -5,6 +5,7 @@ Returned values may contain private identities and belong in local evidence.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import math
 from pathlib import Path
@@ -17,6 +18,9 @@ from typing import Any
 
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+PCB_AGENT_EXTENSION_UUID = "fc2772281b9343f9ad5a1fdcf366c810"
+MAX_DIAGNOSTIC_SESSIONS = 8
 
 
 class CliError(RuntimeError):
@@ -99,8 +103,11 @@ class OfficialCli:
         self.timeout = float(timeout)
 
     def _run_readonly(self, arguments: list[str]) -> dict[str, Any]:
-        if arguments not in (["--help"], ["doctor"], ["session", "list"], ["mode", "query"]) and arguments[:2] not in (
-                ["doc", "api"], ["doc", "format"]):
+        fixed = arguments in (["--help"], ["doctor"], ["session", "list"], ["mode", "query"])
+        documentation = arguments[:2] in (["doc", "api"], ["doc", "format"])
+        functions = len(arguments) == 3 and arguments[:2] == ["functions", "--session"] and \
+            isinstance(arguments[2], str) and SESSION_ID.fullmatch(arguments[2]) is not None
+        if not (fixed or documentation or functions):
             raise CliError("command_not_allowlisted")
         try:
             process = subprocess.Popen([self.executable, *arguments], shell=False, stdin=subprocess.DEVNULL,
@@ -199,6 +206,71 @@ class OfficialCli:
         if not isinstance(value, list) or any(not isinstance(row, dict) for row in value):
             raise CliError("invalid_session_business_value")
         return value
+
+    @staticmethod
+    def _session_id_argument(value: Any) -> str | None:
+        if type(value) is int and value > 0:
+            return str(value)
+        if isinstance(value, str) and SESSION_ID.fullmatch(value):
+            return value
+        return None
+
+    def functions_for_session(self, session_id: Any) -> dict[str, Any]:
+        argument = self._session_id_argument(session_id)
+        if argument is None:
+            raise CliError("invalid_session_id")
+        return self._run_readonly(["functions", "--session", argument])
+
+    @staticmethod
+    def _contains_extension_uuid(value: Any) -> bool:
+        pending = [value]
+        while pending:
+            item = pending.pop()
+            if item == PCB_AGENT_EXTENSION_UUID and isinstance(item, str):
+                return True
+            if isinstance(item, dict):
+                if PCB_AGENT_EXTENSION_UUID in item:
+                    return True
+                pending.extend(item.values())
+            elif isinstance(item, list):
+                pending.extend(item)
+        return False
+
+    def read_only_extension_status(self) -> dict[str, Any]:
+        """Summarize whether the CLI sees PCB-Agent without returning session identities."""
+        sessions = self.read_only_sessions_value()
+        inspected = sessions[:MAX_DIAGNOSTIC_SESSIONS]
+        complete = len(sessions) <= MAX_DIAGNOSTIC_SESSIONS
+        failed = False
+        recognized = False
+        requests = []
+        for row in inspected:
+            session_id = self._session_id_argument(row.get("sessionId"))
+            if session_id is None:
+                failed = True
+                continue
+            requests.append(session_id)
+
+        with ThreadPoolExecutor(max_workers=MAX_DIAGNOSTIC_SESSIONS,
+                                thread_name_prefix="lceda-readonly-diagnostic") as pool:
+            futures = [pool.submit(self.functions_for_session, session_id) for session_id in requests]
+            for future in as_completed(futures):
+                try:
+                    value = future.result().get("value")
+                    if not isinstance(value, list):
+                        failed = True
+                        continue
+                    if self._contains_extension_uuid(value):
+                        recognized = True
+                except Exception:
+                    failed = True
+
+        return {
+            "recognized": True if recognized else None if failed else False,
+            "session_count": len(sessions),
+            "inspected_sessions": len(requests),
+            "complete": complete and not failed,
+        }
 
     def documentation(self, kind: str, class_name: str, method_name: str | None = None) -> dict[str, Any]:
         if kind not in {"api", "format"} or not IDENTIFIER.fullmatch(class_name):

@@ -225,6 +225,38 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             rejected = await self.send(client, request)
             self.assertEqual(rejected["error"]["code"], "invalid_request")
 
+    async def test_eda_extension_status_is_authenticated_fixed_and_redacted(self) -> None:
+        from pcb_agent.adapters.lceda.cli import CliError
+
+        client = await self.open()
+        await self.authenticate(client)
+        caller_thread = threading.get_ident()
+        summary = {"recognized": None, "session_count": 3, "inspected_sessions": 2, "complete": False}
+
+        def status():
+            self.assertNotEqual(threading.get_ident(), caller_thread)
+            return summary
+
+        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_extension_status", side_effect=status):
+            response = await self.send(client, envelope("eda.extension.status.get", task_id=None, target=None))
+        self.assertEqual(response["status"], "succeeded")
+        self.assertEqual(response["result"], summary)
+        self.assertNotIn("sessionId", response["result"])
+        self.assertNotIn("path", response["result"])
+
+        for request in (
+            envelope("eda.extension.status.get", task_id=str(uuid.uuid4()), target=None),
+            envelope("eda.extension.status.get", task_id=None, target=self.target),
+            envelope("eda.extension.status.get", task_id=None, target=None, payload={"session_id": "manual"}),
+        ):
+            rejected = await self.send(client, request)
+            self.assertEqual(rejected["error"]["code"], "invalid_request")
+
+        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_extension_status",
+                   side_effect=CliError("cli_timeout")):
+            failed = await self.send(client, envelope("eda.extension.status.get", task_id=None, target=None))
+        self.assertEqual(failed["error"], {"code": "eda_cli_timeout", "retryable": True})
+
     async def test_eda_status_cli_errors_are_stable_and_redacted(self) -> None:
         from pcb_agent.adapters.lceda.cli import CliError
 
