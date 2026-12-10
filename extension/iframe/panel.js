@@ -292,7 +292,7 @@ function appendPadRawGeometry(row, pad) {
   row.append(details);
 }
 
-function appendPadSelectionControl(container, pad) {
+function appendPadSelectionControl(container, pad, label = '在 EDA 中选择此 Pad（Beta）') {
   const padId = pad?.primitiveId?.status === 'observed' && typeof pad.primitiveId.value === 'string'
     ? pad.primitiveId.value : null;
   const snapshot = lastSnapshot;
@@ -303,7 +303,7 @@ function appendPadSelectionControl(container, pad) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'secondary pad-selection-action';
-  button.textContent = '在 EDA 中选择此 Pad（Beta）';
+  button.textContent = label;
   const note = document.createElement('small');
   note.className = 'message pad-selection-note';
   note.textContent = '选择可能替换或影响当前选择；真实插件宿主行为尚未验证。';
@@ -2330,6 +2330,7 @@ function appendDrcPadNavigation(article, violation) {
       pad.primitiveId.value === primitiveId);
     if (matches.length !== 1) continue;
     appendPadNetNavigation(article, matches[0]);
+    appendPadSelectionControl(article, matches[0], `在 EDA 中选择 ${objectKey} Pad（Beta）`);
     const owner = netPadOwner(matches[0], components);
     if (!owner.componentPrimitiveId) continue;
 

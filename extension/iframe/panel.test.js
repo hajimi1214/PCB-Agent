@@ -1299,9 +1299,18 @@ test('panel exposes read-only capture and disables native writes without host at
     const padNetButton = locateButtons.find(button => button.textContent === '查看该 Pad 所属 Net');
     const componentLocateButton = locateButtons.find(button => /定位.*器件中心/.test(button.textContent));
     const padPositionButton = locateButtons.find(button => button.textContent === '查看 obj1 Pad 原始 X/Y');
+    const selectDrcPadButton = locateButtons.find(button => button.textContent === '在 EDA 中选择 obj1 Pad（Beta）');
     assert.ok(padNetButton, 'A uniquely matched DRC Pad with a unique observed Net offers Net details.');
     assert.ok(componentLocateButton, 'Only the uniquely mapped Pad provides component preview navigation.');
     assert.ok(padPositionButton, 'A uniquely captured DRC Pad with finite X/Y offers raw position preview.');
+    assert.ok(selectDrcPadButton, 'A uniquely matched DRC Pad offers native selection through the shared Pad control.');
+    assert.equal(locateButtons.some(button => button.textContent === '在 EDA 中选择 obj2 Pad（Beta）'), false,
+      'A DRC Pad ID absent from the capture does not expose a selection action.');
+    selectedPrimitiveIds = ['pad-u1-gnd'];
+    await selectDrcPadButton.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd']);
+    assert.match(drcViolation.children.find(child => child.className.includes('pad-selection-status')).textContent,
+      /已读回确认此 Pad 处于选中状态/);
     padNetButton.click();
     assert.equal(nodes.get('net-inventory').children.length, 1,
       'The DRC Pad shortcut uses exact Net matching rather than a substring search.');
