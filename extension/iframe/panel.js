@@ -3627,9 +3627,9 @@ function exportPinPadCandidateReportCsv() {
 
 function renderSnapshot(snapshot) {
   const capturedAt = new Date().toISOString();
+  const beforeSnapshot = lastSuccessfulPcbSnapshot;
+  const beforeCapturedAt = lastSuccessfulPcbCapturedAt;
   const currentPcbSnapshot = isCapturedPcbTarget(snapshot) ? snapshot : null;
-  renderComponentSnapshotDiff(lastSuccessfulPcbSnapshot, currentPcbSnapshot,
-    lastSuccessfulPcbCapturedAt, capturedAt);
   lastSuccessfulPcbSnapshot = currentPcbSnapshot;
   lastSuccessfulPcbCapturedAt = currentPcbSnapshot ? capturedAt : null;
   clearIrPreview('工程数据已刷新；可重新生成本地预览。');
@@ -3732,6 +3732,7 @@ function renderSnapshot(snapshot) {
   const scope = docType === 3 ? 'PCB' : docType === 1 ? '当前原理图页' : '当前文档';
   showMessage(`已读取${scope}可观测字段。该统计只覆盖当前焦点文档；未知值不作推断。`, 'good');
   renderInventory(snapshot);
+  renderComponentSnapshotDiff(beforeSnapshot, currentPcbSnapshot, beforeCapturedAt, capturedAt);
   pcbPreview.render(snapshot);
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
 }
@@ -3789,6 +3790,10 @@ function renderComponentSnapshotDiff(before, after, beforeCapturedAt, afterCaptu
     else item.textContent = `${name}（${row.primitiveId}）：` + row.changes.map(change =>
       `${labels[change.field] || change.field} ${String(change.before)} → ${String(change.after)}`).join('；') +
       (row.skippedFields.length ? `；未知未比较：${row.skippedFields.map(field => labels[field] || field).join('、')}` : '');
+    if (row.kind !== 'removed' && uniqueCapturedComponent(row.primitiveId)) {
+      appendCapturedPrimitiveSelectionControl(item, row.primitiveId, '在 EDA 中选择此器件（Beta）',
+        uniqueCapturedComponent, ' 器件', 'component');
+    }
     list.append(item);
   }
 }
