@@ -3791,6 +3791,16 @@ function renderComponentSnapshotDiff(before, after, beforeCapturedAt, afterCaptu
       `${labels[change.field] || change.field} ${String(change.before)} → ${String(change.after)}`).join('；') +
       (row.skippedFields.length ? `；未知未比较：${row.skippedFields.map(field => labels[field] || field).join('、')}` : '');
     if (row.kind !== 'removed' && uniqueCapturedComponent(row.primitiveId)) {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'secondary component-diff-preview';
+      locate.textContent = '在位置示意中定位';
+      locate.addEventListener('click', () => {
+        byId('pcb-preview-status').textContent = pcbPreview.selectComponentByPrimitiveId(row.primitiveId)
+          ? `已从捕获差异定位到 ${name} 的器件中心示意；不表示封装或 Pad 几何。`
+          : `${name} 没有可观测器件位置，无法在位置示意中定位。`;
+      });
+      item.append(locate);
       appendCapturedPrimitiveSelectionControl(item, row.primitiveId, '在 EDA 中选择此器件（Beta）',
         uniqueCapturedComponent, ' 器件', 'component');
     }
