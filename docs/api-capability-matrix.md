@@ -90,4 +90,4 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 
 同日，Pro **4.1.126.e878aa07** 内置 CLI `doc api` 声明 `DMT_Board.getAllBoardsInfo()` 无参异步返回 `Array<IDMT_BoardItem>`，内容为当前工程内所有 Board 的详细属性数组。官方说明工程树异步更新后若读到旧数据，应先等待 `DMT_Project.waitForReady` 再读取。该文档查询只证明安装端 API 契约可查，不证明插件宿主调用已通过，也不表示其中所有 Board 的器件、Pin、Pad、Net 或铜对象都已捕获；若面板展示 Board 关系清单，应将未聚焦 Board 的对象数据范围标为未读取/unknown。
 
-同一版本 `doc api` 声明 `DMT_EditorControl.openDocument(documentUuid)` 返回标签页 ID，画布读取前须等待 `waitForDocumentReady(documentUuidOrTabId, timeoutMs?)`；`activateDocument(tabId)` 将指定标签设为活动焦点并返回 boolean。Board 清单可据此提供用户点击触发的 PCB 文档导航，但插件中的真实宿主执行仍未验证；产品实现需在导航后重新读取并核对当前工程和 PCB UUID，且该能力不构成 PCB 编辑/写入验证。
+同一版本 `doc api` 声明 `IDMT_SchematicItem.page` 是 `IDMT_SchematicPageItem[]`，每项具有原理图页 UUID；`DMT_EditorControl.openDocument(documentUuid)` 的官方示例以图页 UUID 打开原理图，返回标签页 ID，画布读取前须等待 `waitForDocumentReady(documentUuidOrTabId, timeoutMs?)`；`activateDocument(tabId)` 将指定标签设为活动焦点并返回 boolean。Board 清单可据此提供用户点击触发的原理图页与 PCB 导航，但插件中的真实宿主执行仍未验证；产品实现需在导航后重新读取并核对当前工程和文档身份，且该能力不构成 PCB 编辑/写入验证。

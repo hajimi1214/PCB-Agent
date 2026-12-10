@@ -15,6 +15,7 @@ test('Board inventory CSV exports captured relations and escapes formula-like va
       parentProjectUuid: observed('project-1'),
       schematicUuid: observed('schematic-1'),
       schematicPageCount: observed(2),
+      schematicPageUuids: observed(['page-1', 'page-2']),
       pcbUuid: unknown('board_pcb_identity_not_observed'),
       current: observed(true),
     }]) },
@@ -26,6 +27,7 @@ test('Board inventory CSV exports captured relations and escapes formula-like va
   assert.match(row, /pcb-agent-board-inventory\/1,board,project-1,schematic-1,1,2026-12-11T10:00:00\.000Z,observed,,1,/);
   assert.ok(row.includes("observed,,'=unsafe"), 'Formula-like Board names are escaped.');
   assert.ok(row.includes('unknown,board_pcb_identity_not_observed,UNKNOWN:board_pcb_identity_not_observed'));
+  assert.ok(row.includes('observed,,"[""page-1"",""page-2""]"'));
   assert.ok(row.includes('observed,,true'));
   assert.ok(row.includes('board_relationship_metadata_only;other_board_objects_not_captured'));
 });

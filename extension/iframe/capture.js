@@ -196,9 +196,14 @@ function boardDocumentMatch(projectUuid, currentDocument, board) {
       !Array.isArray(board.schematic.page)) return null;
     let unknownPage = false;
     let matchesCurrentPage = false;
+    const pageUuids = new Set();
     for (const page of board.schematic.page) {
       if (!isRecord(page) || typeof page.uuid !== 'string' || !page.uuid) unknownPage = true;
-      else if (page.uuid === currentDocument.uuid) matchesCurrentPage = true;
+      else if (pageUuids.has(page.uuid)) unknownPage = true;
+      else {
+        pageUuids.add(page.uuid);
+        if (page.uuid === currentDocument.uuid) matchesCurrentPage = true;
+      }
     }
     if (unknownPage) return null;
     return matchesCurrentPage;
@@ -226,6 +231,10 @@ function capturedBoardRows(projectUuid, currentDocument, boards) {
       parentProjectUuid: nativeStringFact(source.parentProjectUuid, 'board_project_identity_not_observed'),
       schematicUuid: nativeStringFact(schematic?.uuid, 'board_schematic_identity_not_observed'),
       schematicPageCount: pages ? observed(pages.length) : unknown('schematic_page_inventory_not_observed'),
+      schematicPageUuids: pages && pages.every(page => isRecord(page) &&
+        typeof page.uuid === 'string' && page.uuid.length > 0) &&
+        new Set(pages.map(page => page.uuid)).size === pages.length
+        ? observed(pages.map(page => page.uuid)) : unknown('schematic_page_identity_inventory_incomplete'),
       pcbUuid: nativeStringFact(isRecord(source.pcb) ? source.pcb.uuid : undefined,
         'board_pcb_identity_not_observed'),
       current: unknown('current_board_association_pending'),

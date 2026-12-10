@@ -3,6 +3,7 @@ const BOARD_FIELDS = [
   ['parent_project_uuid', 'parentProjectUuid'],
   ['schematic_uuid', 'schematicUuid'],
   ['schematic_page_count', 'schematicPageCount'],
+  ['schematic_page_uuids', 'schematicPageUuids'],
   ['pcb_uuid', 'pcbUuid'],
   ['current_focus_association', 'current'],
 ];
@@ -25,7 +26,7 @@ function factCells(fact, missingReason) {
     return [fact?.status || 'unknown', fact?.reason || missingReason, `UNKNOWN:${fact?.reason || missingReason}`];
   }
   const value = fact.value;
-  return ['observed', '', value === null || value === undefined ? '' : value];
+  return ['observed', '', Array.isArray(value) ? JSON.stringify(value) : value ?? ''];
 }
 
 function nestedIdentity(snapshot, objectKey, fieldKey, missingReason) {

@@ -486,6 +486,7 @@ class BoardRelation:
     name: Fact[str]
     parent_project: Fact[NativeIdentity]
     schematic_document: Fact[NativeIdentity]
+    schematic_page_uuids: Fact[tuple[str, ...]]
     schematic_page_count: Fact[int]
     pcb_document: Fact[NativeIdentity]
     current_focus: Fact[bool]
@@ -1170,7 +1171,7 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
             if not relation.evidence_refs:
                 _add(out, DiagnosticLevel.ERROR, "board_relation_evidence_missing",
                      "Every Board relationship row requires source evidence.", "board_relation", relation_id)
-            for field_name in ("name", "parent_project", "schematic_document", "schematic_page_count",
+            for field_name in ("name", "parent_project", "schematic_document", "schematic_page_uuids", "schematic_page_count",
                                "pcb_document", "current_focus"):
                 _fact(out, getattr(relation, field_name), "board_relation", relation_id, field_name)
             for field_name, expected_type in (("parent_project", project.identity.document_type),
@@ -1198,6 +1199,14 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
             if relation.schematic_page_count.value is not None and relation.schematic_page_count.value < 0:
                 _add(out, DiagnosticLevel.ERROR, "board_relation_page_count_negative",
                      "Schematic page count cannot be negative.", "board_relation", relation_id)
+            page_uuids = relation.schematic_page_uuids.value
+            if page_uuids is not None:
+                if any(not uuid for uuid in page_uuids):
+                    _add(out, DiagnosticLevel.ERROR, "board_relation_page_uuid_empty",
+                         "Observed schematic page UUIDs must be nonempty.", "board_relation", relation_id)
+                if len(page_uuids) != len(set(page_uuids)):
+                    _add(out, DiagnosticLevel.ERROR, "board_relation_page_uuid_duplicate",
+                         "Observed schematic page UUIDs must be unique.", "board_relation", relation_id)
             if relation.current_focus.value is True:
                 focused_relations += 1
         if focused_relations > 1:

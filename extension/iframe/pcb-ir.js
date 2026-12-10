@@ -758,6 +758,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       schematic_document: identityFact(row.schematicUuid, 'schematic', 'schematicUuid',
         'board_schematic_identity_not_observed'),
       schematic_page_count: pageCount,
+      schematic_page_uuids: capturedFact(row.schematicPageUuids, fieldEvidence('schematicPageUuids')),
       pcb_document: identityFact(row.pcbUuid, 'pcb', 'pcbUuid', 'board_pcb_identity_not_observed'),
       current_focus: capturedFact(row.current, fieldEvidence('current')),
       evidence_refs: [relationEvidence],

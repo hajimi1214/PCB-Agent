@@ -277,6 +277,9 @@
         "schematic_document": {
           "$ref": "#/$defs/Fact_NativeIdentity"
         },
+        "schematic_page_uuids": {
+          "$ref": "#/$defs/Fact_tuple_str"
+        },
         "schematic_page_count": {
           "$ref": "#/$defs/Fact_int"
         },
@@ -298,6 +301,7 @@
         "name",
         "parent_project",
         "schematic_document",
+        "schematic_page_uuids",
         "schematic_page_count",
         "pcb_document",
         "current_focus",

@@ -147,6 +147,7 @@ test('capture preserves all Board relations, marks the unique focus, and leaves 
   assert.equal(inventory.status, 'observed');
   assert.deepEqual(inventory.value.map(row => row.name.value), ['Current', 'Second', 'Incomplete', 'Other project']);
   assert.deepEqual(inventory.value.slice(0, 2).map(row => row.current), [observedFact(true), observedFact(false)]);
+  assert.deepEqual(inventory.value[0].schematicPageUuids, observedFact(['page-1', 'page-2']));
   assert.deepEqual(inventory.value[2].pcbUuid, { status: 'unknown', value: null, reason: 'board_pcb_identity_not_observed' });
   assert.deepEqual(inventory.value[2].current, observedFact(false));
   assert.equal(inventory.value[3].parentProjectUuid.value, 'other-project');
@@ -188,7 +189,27 @@ test('a matching schematic Board with a malformed sibling page keeps current ass
   assert.deepEqual(snapshot.details.boardInventory.value[0].current, {
     status: 'unknown', value: null, reason: 'board_document_association_incomplete',
   });
+  assert.deepEqual(snapshot.details.boardInventory.value[0].schematicPageUuids, {
+    status: 'unknown', value: null, reason: 'schematic_page_identity_inventory_incomplete',
+  });
   assert.equal(snapshot.board.status, 'unknown');
+});
+
+test('duplicate schematic page UUIDs do not produce a unique Board association or navigable page list', async () => {
+  const api = schematicApi();
+  api.dmt_Board.getAllBoardsInfo = async () => [{
+    name: 'Repeated page identity', parentProjectUuid: 'project',
+    schematic: { uuid: 'sch', page: [{ uuid: 'page-1' }, { uuid: 'page-1' }] }, pcb: { uuid: 'pcb' },
+  }];
+
+  const snapshot = await captureCurrentScope(api);
+  assert.equal(snapshot.board.status, 'unknown');
+  assert.deepEqual(snapshot.details.boardInventory.value[0].current, {
+    status: 'unknown', value: null, reason: 'board_document_association_incomplete',
+  });
+  assert.deepEqual(snapshot.details.boardInventory.value[0].schematicPageUuids, {
+    status: 'unknown', value: null, reason: 'schematic_page_identity_inventory_incomplete',
+  });
 });
 
 function nativeNetlistApi(netlist, { size, byteLength } = {}) {

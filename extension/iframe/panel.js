@@ -3308,17 +3308,37 @@ function renderBoardInventory(fact, currentProjectUuid) {
         ? board.current.value ? '当前焦点关联' : '非当前焦点关联'
         : `当前关联未知（${board?.current?.reason || 'not_observed'}）`;
     row.textContent = `Board ${board?.ordinal || '未知'} · ${displayFact(board?.name, 'board_name')} · 项目 ${displayFact(board?.parentProjectUuid, 'board_project_identity')} · 原理图 ${displayFact(board?.schematicUuid, 'board_schematic_identity')} · 页面数 ${displayFact(board?.schematicPageCount, 'schematic_page_count')} · PCB ${displayFact(board?.pcbUuid, 'board_pcb_identity')} · ${current}`;
-    if (parentProjectUuid?.status === 'observed' && parentProjectUuid.value === currentProjectUuid &&
-      board?.pcbUuid?.status === 'observed' && typeof board.pcbUuid.value === 'string' && board.pcbUuid.value) {
+    const canNavigate = parentProjectUuid?.status === 'observed' && parentProjectUuid.value === currentProjectUuid;
+    const editor = globalThis.eda?.dmt_EditorControl;
+    const navigationAvailable = typeof editor?.openDocument === 'function' &&
+      typeof editor?.waitForDocumentReady === 'function' && typeof editor?.activateDocument === 'function';
+    if (canNavigate && board?.schematicPageUuids?.status === 'observed' &&
+      Array.isArray(board.schematicPageUuids.value)) {
+      board.schematicPageUuids.value.forEach((pageUuid, pageIndex) => {
+        if (typeof pageUuid !== 'string' || !pageUuid) return;
+        const openPage = document.createElement('button');
+        openPage.type = 'button';
+        openPage.className = 'secondary';
+        openPage.textContent = `打开原理图页 ${pageIndex + 1}`;
+        openPage.disabled = !navigationAvailable;
+        if (openPage.disabled) openPage.title = '当前客户端未提供完整的打开、就绪等待和标签激活 API。';
+        openPage.addEventListener('click', () => {
+          void openBoardDocument(board, openPage, pageUuid, 1, '原理图页');
+        });
+        row.append(openPage);
+      });
+    }
+    if (canNavigate && board?.pcbUuid?.status === 'observed' &&
+      typeof board.pcbUuid.value === 'string' && board.pcbUuid.value) {
       const openPcb = document.createElement('button');
       openPcb.type = 'button';
       openPcb.className = 'secondary';
       openPcb.textContent = '打开此 Board 的 PCB';
-      const editor = globalThis.eda?.dmt_EditorControl;
-      openPcb.disabled = typeof editor?.openDocument !== 'function' ||
-        typeof editor?.waitForDocumentReady !== 'function' || typeof editor?.activateDocument !== 'function';
+      openPcb.disabled = !navigationAvailable;
       if (openPcb.disabled) openPcb.title = '当前客户端未提供完整的打开、就绪等待和标签激活 API。';
-      openPcb.addEventListener('click', () => { void openBoardPcb(board, openPcb); });
+      openPcb.addEventListener('click', () => {
+        void openBoardDocument(board, openPcb, board.pcbUuid.value, 3, 'PCB');
+      });
       row.append(openPcb);
     }
     list.append(row);
@@ -3330,11 +3350,10 @@ function renderBoardInventory(fact, currentProjectUuid) {
   }
 }
 
-async function openBoardPcb(board, button) {
+async function openBoardDocument(board, button, documentUuid, documentType, label) {
   const snapshot = lastSnapshot;
   const projectUuid = snapshot?.project?.status === 'observed' ? snapshot.project.value?.uuid : null;
-  const pcbUuid = board?.pcbUuid?.status === 'observed' ? board.pcbUuid.value : null;
-  if (!snapshot || typeof projectUuid !== 'string' || typeof pcbUuid !== 'string' ||
+  if (!snapshot || typeof projectUuid !== 'string' || typeof documentUuid !== 'string' || !documentUuid ||
     board?.parentProjectUuid?.status !== 'observed' || board.parentProjectUuid.value !== projectUuid) return;
   const api = globalThis.eda;
   const editor = api?.dmt_EditorControl;
@@ -3345,30 +3364,30 @@ async function openBoardPcb(board, button) {
     return;
   }
   button.disabled = true;
-  button.textContent = '正在打开 PCB…';
+  button.textContent = `正在打开${label}…`;
   try {
     if (lastSnapshot !== snapshot || (await api.dmt_Project.getCurrentProjectInfo())?.uuid !== projectUuid) {
       throw new Error('当前工程已变化，请重新读取后再打开 Board。');
     }
-    const tabId = await editor.openDocument(pcbUuid);
-    if (typeof tabId !== 'string' || !tabId) throw new Error('EDA 未返回 PCB 标签页。');
-    if (!await editor.waitForDocumentReady(tabId)) throw new Error('PCB 文档未在等待期限内就绪。');
+    const tabId = await editor.openDocument(documentUuid);
+    if (typeof tabId !== 'string' || !tabId) throw new Error(`EDA 未返回${label}标签页。`);
+    if (!await editor.waitForDocumentReady(tabId)) throw new Error(`${label}文档未在等待期限内就绪。`);
     if (lastSnapshot !== snapshot || (await api.dmt_Project.getCurrentProjectInfo())?.uuid !== projectUuid) {
-      throw new Error('打开期间当前工程已变化，已停止激活 PCB 文档。');
+      throw new Error('打开期间当前工程已变化，已停止激活目标文档。');
     }
-    if (!await editor.activateDocument(tabId)) throw new Error('EDA 未能激活 PCB 标签页。');
+    if (!await editor.activateDocument(tabId)) throw new Error(`EDA 未能激活${label}标签页。`);
     const [project, focused] = await Promise.all([
       api.dmt_Project.getCurrentProjectInfo(), api.dmt_SelectControl.getCurrentDocumentInfo(),
     ]);
     if (project?.uuid !== projectUuid || focused?.parentProjectUuid !== projectUuid ||
-      focused?.uuid !== pcbUuid || focused?.documentType !== 3) {
-      throw new Error('打开后焦点工程或 PCB 身份不符，已停止后续读取。');
+      focused?.uuid !== documentUuid || focused?.documentType !== documentType) {
+      throw new Error(`打开后焦点工程或${label}身份不符，已停止后续读取。`);
     }
-    button.textContent = '已打开，正在刷新…';
+    button.textContent = `已打开${label}，正在刷新…`;
     await readCurrentDocument();
   } catch (error) {
     button.disabled = false;
-    button.textContent = error instanceof Error ? `打开失败：${error.message}` : '打开 PCB 失败';
+    button.textContent = error instanceof Error ? `打开失败：${error.message}` : `打开${label}失败`;
   }
 }
 

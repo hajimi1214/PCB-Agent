@@ -803,7 +803,7 @@ test('panel exposes read-only capture and disables native writes without host at
       async openDocument(uuid) {
         boardNavigationCalls.push(['openDocument', uuid]);
         activeDocumentUuid = uuid;
-        focusedDocumentType = 3;
+        focusedDocumentType = uuid === 'panel-page' ? 1 : 3;
         return 'panel-pcb-tab';
       },
       async waitForDocumentReady(tabId) {
@@ -1943,14 +1943,26 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(deepText(rollup), /1 个已捕获器件因身份不完整而未归并/);
     assert.match(deepText(rollup), /U3：device_library_uuid_device_library_missing/);
     assert.match(deepText(rollup), /真实价格、库存和兼容性尚未接入/);
-    const boardRow = nodes.get('board-inventory-list').children[0];
+    let boardRow = nodes.get('board-inventory-list').children[0];
+    const openSchematicPage = boardRow.children.find(child => child.textContent === '打开原理图页 1');
+    assert.ok(openSchematicPage && !openSchematicPage.disabled,
+      'A confirmed current-project schematic page offers document navigation.');
+    const readsBeforeNavigation = boardInventoryReads;
+    await openSchematicPage.click();
+    await waitFor(() => boardNavigationCalls.some(([method, uuid]) => method === 'openDocument' && uuid === 'panel-page') &&
+      boardInventoryReads > readsBeforeNavigation);
+    assert.deepEqual(boardNavigationCalls.slice(0, 3), [
+      ['openDocument', 'panel-page'], ['waitForDocumentReady', 'panel-pcb-tab'],
+      ['activateDocument', 'panel-pcb-tab'],
+    ]);
+    boardRow = nodes.get('board-inventory-list').children[0];
     const openBoard = boardRow.children.find(child => child.textContent === '打开此 Board 的 PCB');
     assert.ok(openBoard && !openBoard.disabled, 'A confirmed current-project PCB relationship offers document navigation.');
-    const readsBeforeNavigation = boardInventoryReads;
+    const readsBeforePcbNavigation = boardInventoryReads;
     await openBoard.click();
     await waitFor(() => boardNavigationCalls.some(([method]) => method === 'activateDocument') &&
-      boardInventoryReads > readsBeforeNavigation);
-    assert.deepEqual(boardNavigationCalls, [
+      boardInventoryReads > readsBeforePcbNavigation && activeDocumentUuid === 'panel-pcb');
+    assert.deepEqual(boardNavigationCalls.slice(3), [
       ['openDocument', 'panel-pcb'], ['waitForDocumentReady', 'panel-pcb-tab'],
       ['activateDocument', 'panel-pcb-tab'],
     ]);
