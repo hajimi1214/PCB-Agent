@@ -906,8 +906,12 @@ function netPadSearchText(pad, components) {
     (typeof fact.value === 'string' || (typeof fact.value === 'number' && Number.isFinite(fact.value)))
     ? String(fact.value) : '未知';
   const owner = netPadOwner(pad, components);
+  const ownerDiagnostics = [pad?.componentPrimitiveId, pad?.parentComponentPrimitiveId]
+    .flatMap(fact => [fact?.status, fact?.reason])
+    .filter(value => typeof value === 'string')
+    .join(' ');
   return `${owner.label} Pad ${value(pad?.number)} ID ${value(pad?.primitiveId)} ` +
-    `X ${value(pad?.x)} Y ${value(pad?.y)} ${value(pad?.rotation)} ${value(pad?.layer)}`.toLowerCase();
+    `X ${value(pad?.x)} Y ${value(pad?.y)} ${value(pad?.rotation)} ${value(pad?.layer)} ${ownerDiagnostics}`.toLowerCase();
 }
 
 const copperPrimitiveLabels = Object.freeze({

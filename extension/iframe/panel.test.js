@@ -1806,6 +1806,26 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
     assert.doesNotMatch(deepText(filteredPadRows[0]), /pad-a/);
     assert.match(panelNodes.get('net-browser-count').textContent, /显示 1 \/ 2 个网络/);
 
+    filter.value = 'pad_owner_not_observed';
+    filter.listeners.get('input')();
+    const reasonFilteredDataRow = panelNodes.get('net-inventory').children.find(row =>
+      row.className === 'component-row' && row.children[0]?.textContent === 'DATA');
+    assert.ok(reasonFilteredDataRow, 'Searching by an owner diagnostic code retains its Net row.');
+    const reasonFilteredPadRows = reasonFilteredDataRow.children.find(child => child.className === 'object-list'
+      && child.children.some(grandchild => grandchild.className === 'pad-net-rows'))
+      .children.find(child => child.className === 'pad-net-rows').children;
+    assert.equal(reasonFilteredPadRows.length, 1);
+    assert.match(deepText(reasonFilteredPadRows[0]), /pad-b/);
+
+    filter.value = '';
+    filter.listeners.get('input')();
+    const resetDataRow = panelNodes.get('net-inventory').children.find(row =>
+      row.className === 'component-row' && row.children[0]?.textContent === 'DATA');
+    const resetPadRows = resetDataRow.children.find(child => child.className === 'object-list'
+      && child.children.some(grandchild => grandchild.className === 'pad-net-rows'))
+      .children.find(child => child.className === 'pad-net-rows').children;
+    assert.equal(resetPadRows.length, 2, 'Clearing a diagnostic search restores all captured Pads.');
+
     filter.value = 'data';
     filter.listeners.get('input')();
     const namedDataRow = panelNodes.get('net-inventory').children.find(row =>
