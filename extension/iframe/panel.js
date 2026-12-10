@@ -2514,12 +2514,14 @@ function renderDiagnosticSummary(result, target) {
       });
       item.append(locate);
     } else if (diagnostic?.entity_type === 'net' && entityId.startsWith('net:') &&
-      isCapturedPcbTarget(lastSnapshot) && hasUniqueCurrentPcbNet(entityId.slice(4))) {
+      diagnosticTargetMatchesPcb(target, lastSnapshot) && hasUniqueCurrentPcbNet(entityId.slice(4))) {
       const locate = document.createElement('button');
       locate.type = 'button';
       locate.className = 'secondary';
       locate.textContent = '查看 Net 明细';
-      locate.addEventListener('click', () => showNetDetails(entityId.slice(4)));
+      locate.addEventListener('click', () => {
+        if (diagnosticTargetMatchesPcb(target, lastSnapshot)) showNetDetails(entityId.slice(4));
+      });
       item.append(locate);
     }
     list.append(item);

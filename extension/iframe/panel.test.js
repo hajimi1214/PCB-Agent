@@ -103,7 +103,7 @@ test('authentication failure state callback immediately disables the real task c
     } },
     pcb_PrimitiveComponent: { async getAll() { return []; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
-    pcb_Net: { async getAllNets() { return []; } },
+    pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 1 }]; } },
     pcb_Layer: { async getStackup() { return {
       totalThickness: '1.6', unit: 'mm', layers: [{ layerId: 1, layerName: 'Top', layerType: 'SIGNAL',
         kind: 'copper', material: 'Copper', thickness: '0.035', permittivity: '4.2',
@@ -424,7 +424,8 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.match(panelNodes.get('copper-primitive-count').textContent, /对象 preview-track 铜图元匹配 1 \/ 1 条/);
 
     const wrongTarget = { ...previewTarget, documents: [{ kind: 'pcb', native_id: 'other-pcb' }] };
-    for (const [entityId, entityType] of [['preview-component', 'component'], ['preview-pad', 'physical_pad'], ['preview-track', 'primitive']]) {
+    for (const [entityId, entityType] of [['preview-component', 'component'], ['preview-pad', 'physical_pad'],
+      ['preview-track', 'primitive'], ['net:GND', 'net']]) {
       importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
         active: diagnosticTask(entityId, entityType, wrongTarget), error: null });
       assert.equal(panelNodes.get('task-diagnostics').children[0].children.length, 0,
