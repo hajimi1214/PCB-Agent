@@ -1210,6 +1210,9 @@ test('panel exposes read-only capture and disables native writes without host at
     ratlineFilter.listeners.get('input')();
     assert.equal(nodes.get('ratline-rows').children.length, 1);
     assert.match(nodes.get('ratline-rows').children[0].children[0].textContent, /ratline-2/);
+    assert.equal(nodes.get('ratline-rows').children[0].children.filter(button =>
+      button.textContent.includes('Pad 明细')).length, 0,
+    'Unmatched endpoint Pad IDs do not expose captured Pad details navigation.');
     ratlineFilter.value = 'pad-vcc';
     ratlineFilter.listeners.get('input')();
     assert.match(nodes.get('ratline-rows').children[0].textContent, /没有匹配/);
@@ -1220,10 +1223,21 @@ test('panel exposes read-only capture and disables native writes without host at
     const endpointButtons = ratlineRow.children.filter(child => child.className === 'secondary');
     const startNetButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 所属 Net');
     const endNetButton = endpointButtons.find(button => button.textContent === '查看终点 Pad 所属 Net');
+    const startPadDetailsButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 明细');
     const startComponentButton = endpointButtons.find(button => button.textContent === '定位起点器件中心');
     assert.ok(startNetButton, 'A uniquely matched start Pad with a unique Net offers Net details.');
     assert.ok(endNetButton, 'Net navigation works for a uniquely matched Pad without a component owner.');
+    assert.ok(startPadDetailsButton, 'A uniquely matched start Pad offers read-only captured geometry details.');
     assert.ok(startComponentButton, 'Component-center navigation remains available for a uniquely mapped owner.');
+    await startPadDetailsButton.click();
+    assert.equal(nodes.get('inventory-filter').value, 'pad-u1-gnd');
+    const findRatlinePadDetails = element => element?.className === 'pad-raw-geometry' &&
+      element.children?.[1]?.textContent === 'Primitive ID：pad-u1-gnd'
+      ? element : (element?.children || []).map(findRatlinePadDetails).find(Boolean) || null;
+    assert.equal(findRatlinePadDetails(nodes.get('inventory'))?.open, true,
+      'Ratline navigation expands the exact captured start Pad geometry payload.');
+    nodes.get('inventory-filter').value = '';
+    nodes.get('inventory-filter').listeners.get('input')();
     endNetButton.click();
     assert.equal(nodes.get('net-inventory').children.length, 1);
     assert.equal(nodes.get('net-inventory').children[0].children[0].textContent, 'GND');

@@ -102,6 +102,7 @@ let selectedNetName = null;
 let netNameComparisonRunning = false;
 let currentDrcResult = null;
 let currentRatlineExport = null;
+let currentRatlineSnapshot = null;
 let currentTaskReceipt = null;
 let selectedRatlineNet = null;
 let drcRunning = false;
@@ -1371,6 +1372,7 @@ async function compareCurrentPcbNetNames() {
 
 function resetRatlineResult(message, count = '未知') {
   currentRatlineExport = null;
+  currentRatlineSnapshot = null;
   selectedRatlineNet = null;
   ratlineFilter.value = '';
   exportRatlinesButton.disabled = true;
@@ -1821,6 +1823,7 @@ async function readCurrentPcbRatlines(netNameFilter = null) {
         rows: result.rows,
       },
     };
+    currentRatlineSnapshot = snapshot;
     selectedRatlineNet = netNameFilter;
     ratlineFilter.value = '';
     exportRatlinesButton.disabled = false;
@@ -1847,13 +1850,25 @@ async function readCurrentPcbRatlines(netNameFilter = null) {
 }
 
 function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel) {
+  if (typeof padPrimitiveId !== 'string' || !padPrimitiveId || !ratlineCaptureMatchesCurrentPcb()) return;
+  const pad = uniqueCapturedPad(padPrimitiveId);
+  if (!pad) return;
+
+  const inspectPad = document.createElement('button');
+  inspectPad.type = 'button';
+  inspectPad.className = 'secondary';
+  inspectPad.textContent = `查看${endpointLabel} Pad 明细`;
+  inspectPad.addEventListener('click', () => {
+    if (ratlineCaptureMatchesCurrentPcb() && uniqueCapturedPad(padPrimitiveId)) {
+      showCapturedPadDetails(padPrimitiveId);
+    }
+  });
+  article.append(inspectPad);
+
   const pads = Array.isArray(lastSnapshot?.details?.pads) ? lastSnapshot.details.pads : [];
   const components = Array.isArray(lastSnapshot?.details?.components) ? lastSnapshot.details.components : [];
-  const matches = pads.filter(pad => pad?.primitiveId?.status === 'observed' &&
-    pad.primitiveId.value === padPrimitiveId);
-  if (matches.length !== 1) return;
-  appendPadNetNavigation(article, matches[0], `查看${endpointLabel} Pad 所属 Net`);
-  const owner = netPadOwner(matches[0], components);
+  appendPadNetNavigation(article, pad, `查看${endpointLabel} Pad 所属 Net`);
+  const owner = netPadOwner(pad, components);
   if (!owner.componentPrimitiveId) return;
 
   const button = document.createElement('button');
@@ -1869,6 +1884,15 @@ function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel)
     }
   });
   article.append(button);
+}
+
+function ratlineCaptureMatchesCurrentPcb() {
+  const target = currentRatlineExport?.target;
+  const currentBoardIdentity = lastSnapshot?.board?.value?.identity?.value || null;
+  return currentRatlineSnapshot === lastSnapshot && isCapturedPcbTarget(lastSnapshot) &&
+    target?.project_uuid === lastSnapshot.project.value.uuid &&
+    target?.pcb_uuid === lastSnapshot.currentDocument.value.uuid &&
+    target?.board_identity === currentBoardIdentity;
 }
 
 function resetPinPadCandidateReport(message) {
