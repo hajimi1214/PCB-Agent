@@ -7,6 +7,8 @@ const COLUMNS = [
   'metallization_status', 'instance_metallization', 'library_plated', 'metallization_reason',
   'hole_type_status', 'hole_dimensions_status', 'instance_hole_type', 'library_hole_type',
   'instance_hole_dimensions_json', 'library_hole_dimensions_json', 'hole_reason',
+  'shape_type_status', 'shape_dimensions_status', 'instance_shape_type', 'library_shape_type',
+  'instance_shape_parameters_json', 'library_shape_parameters_json', 'shape_reason',
 ];
 
 function unknown(reason) {
@@ -69,10 +71,17 @@ function exportRow(metadata, comparison) {
     jsonNullable(comparison.holeComparison?.instanceDimensions),
     jsonNullable(comparison.holeComparison?.libraryDimensions),
     comparison.holeComparison?.reason || '',
+    comparison.shapeComparison?.typeStatus || 'unknown',
+    comparison.shapeComparison?.dimensionsStatus || 'unknown',
+    comparison.shapeComparison?.instanceType ?? '',
+    comparison.shapeComparison?.libraryType ?? '',
+    jsonNullable(comparison.shapeComparison?.instanceDimensions),
+    jsonNullable(comparison.shapeComparison?.libraryDimensions),
+    comparison.shapeComparison?.reason || '',
   ];
 }
 
-/** Export exact per-component Pad-number, plated-state and documented hole comparisons; this is not Pin-to-Pad binding. */
+/** Export exact per-component Pad-number, plated-state and documented shape/hole comparisons; this is not Pin-to-Pad binding. */
 export function buildFootprintPadMatchCsv(snapshot, capturedAt) {
   const components = Array.isArray(snapshot?.details?.components) ? snapshot.details.components : [];
   const instancePads = Array.isArray(snapshot?.details?.pads) ? snapshot.details.pads : [];
@@ -84,7 +93,7 @@ export function buildFootprintPadMatchCsv(snapshot, capturedAt) {
   }
 
   const common = [
-    'pcb-agent-footprint-pad-match/3',
+    'pcb-agent-footprint-pad-match/4',
     null,
     typeof capturedAt === 'string' && capturedAt.length > 0 ? capturedAt : unknown('capture_time_unavailable'),
     objectField(snapshot?.project, 'uuid', 'project_identity_unavailable'),

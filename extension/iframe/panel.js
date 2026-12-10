@@ -707,7 +707,7 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
 
   const note = document.createElement('p');
   note.className = 'message';
-  note.textContent = '仅在身份唯一的器件实例内按精确 Pad 编号对照；唯一编号匹配时才比较金属化布尔属性与可确认的孔类别/尺寸。孔位置和方向未比较；本对照不证明完整几何一致或 Pin→Pad 电气绑定。归属未知的全局 Pad 不纳入任一器件。';
+  note.textContent = '仅在身份唯一的器件实例内按精确 Pad 编号对照；唯一编号匹配时才比较金属化布尔属性及可确认的孔/外形参数。孔位置和方向不比较；参数相同不证明坐标或完整几何一致，也不代表 Pin→Pad 电气绑定。归属未知的全局 Pad 不纳入任一器件。';
   section.append(note);
 
   const libraryUuid = component.footprintLibraryUuid;
@@ -731,6 +731,10 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
   const metallizationLabels = { match: '一致', mismatch: '不一致', unknown: '未知' };
   const holeTypeLabels = { match: '一致', mismatch: '不一致', unknown: '未知' };
   const holeDimensionLabels = { match: '相同', mismatch: '不同', unknown: '未知', not_applicable: '不适用' };
+  const shapeTypeLabels = { match: '一致', mismatch: '不同', unknown: '未知' };
+  const shapeDimensionLabels = {
+    match: '相同', mismatch: '不同', unknown: '未知', not_applicable: '不可比较', not_comparable: '不可比较',
+  };
   const formatHoleType = (value, status) => value === null
     ? status === 'unknown' ? '未知' : '无孔'
     : typeof value === 'string' ? value : '未知';
@@ -744,6 +748,10 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
       ? entries.map(([key, dimension]) => `${dimensionLabels[key] || key} ${dimension} mil`).join(' × ')
       : '未知';
   };
+  const formatRawParameters = value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return '未知';
+    try { return JSON.stringify(value); } catch { return '未知'; }
+  };
   for (const match of report.rows) {
     const row = document.createElement('li');
     const padNumber = match.padNumber === null ? 'Pad 编号未知' : `Pad ${match.padNumber}`;
@@ -755,7 +763,9 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
     const hole = match.holeComparison;
     const dimensionStatus = holeDimensionLabels[hole?.dimensionsStatus] || '未知';
     const holeComparison = ` · 孔类别：${holeTypeLabels[hole?.typeStatus] || '未知'}（实例 ${formatHoleType(hole?.instanceType, hole?.typeStatus)} · 封装库 ${formatHoleType(hole?.libraryType, hole?.typeStatus)}） · 孔尺寸：${dimensionStatus}（实例 ${formatHoleDimensions(hole?.instanceDimensions, hole?.dimensionsStatus)} · 封装库 ${formatHoleDimensions(hole?.libraryDimensions, hole?.dimensionsStatus)}）${hole?.reason ? ` · 孔对照原因：${hole.reason}` : ''}`;
-    row.textContent = `${padNumber} · ${labels[match.status] || '未知'} · PCB Pad：${instanceIds} · 封装库 Pad：${libraryIds}${metallization}${holeComparison}${match.reason ? ` · ${match.reason}` : ''}`;
+    const shape = match.shapeComparison || { typeStatus: 'unknown', dimensionsStatus: 'unknown', reason: 'shape_comparison_not_provided' };
+    const shapeComparison = ` · 外形类别：${shapeTypeLabels[shape.typeStatus] || '未知'}（实例 ${shape.instanceType ?? '未知'} · 封装库 ${shape.libraryType ?? '未知'}） · 外形参数：${shapeDimensionLabels[shape.dimensionsStatus] || '未知'}（实例 ${formatRawParameters(shape.instanceDimensions)} · 封装库 ${formatRawParameters(shape.libraryDimensions)}）${shape.reason ? ` · 外形对照原因：${shape.reason}` : ''}`;
+    row.textContent = `${padNumber} · ${labels[match.status] || '未知'} · PCB Pad：${instanceIds} · 封装库 Pad：${libraryIds}${metallization}${holeComparison}${shapeComparison}${match.reason ? ` · ${match.reason}` : ''}`;
     rows.append(row);
   }
   if (!report.rows.length) {

@@ -26,6 +26,19 @@ const evidence = (value, reason = 'not_observed') => value === undefined
 const observed = value => ({ status: 'observed', value, reason: null });
 const unknown = reason => ({ status: 'unknown', value: null, reason });
 
+function expectedEvidenceReference(target, fieldPath) {
+  const document = target.documents[0];
+  return {
+    artifact_sha256: document.capture_sha256,
+    adapter_id: 'lceda',
+    editor_version: 'unknown',
+    capture_id: `api-capture-${document.capture_sha256.slice(0, 24)}`,
+    native_document: { adapter_id: 'lceda', document_type: document.kind, native_id: document.native_id },
+    field_path: fieldPath,
+    native_object_id: null,
+  };
+}
+
 function captureSnapshot(kind = 'pcb', overrides = {}) {
   const isSchematic = kind === 'schematic';
   const currentDocument = {
@@ -46,7 +59,7 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     primitiveId: observed('pad-1'), parentComponentPrimitiveId: observed('component-1'),
     componentPrimitiveId: observed('component-1'), number: observed('1'), net: observed('GND'),
     layer: observed(1), x: observed(10), y: observed(20), rotation: observed(0),
-    shape: observed(['RECT', 10, 8, 2]), hole: unknown('hole_not_decoded'),
+    shape: observed(['RECT', 10, 8, 50]), hole: unknown('hole_not_decoded'),
     padType: observed(1), holeOffsetX: observed('1.25'), holeOffsetY: observed('-0.5'),
     holeRotation: observed(90), metallization: observed(true),
   };
@@ -254,6 +267,10 @@ test('a task-scoped protocol error must echo the pending task ID or the client c
 test('capture projection retains unknown engineering facts and passes the Python PCB-IR validator', async () => {
   for (const kind of ['schematic', 'pcb']) {
     const snapshot = captureSnapshot(kind);
+    if (kind === 'pcb') {
+      snapshot.details.pads[0].shape = observed(['RECT', 10, 8, 50]);
+      snapshot.details.pads[0].hole = observed(['ROUND', 1.25]);
+    }
     const target = await targetForSnapshot(snapshot);
     const ir = await buildCapturePcbIrV1(snapshot, target);
     assert.equal(ir.schema_id, 'pcb-agent-project-ir/1');
@@ -329,19 +346,21 @@ test('capture projection retains unknown engineering facts and passes the Python
         '/details/components/0/x', '/details/components/0/y',
         '/details/components/0/rotation', '/details/components/0/mirror',
       ]);
-      assert.equal(board.components[0].pads[0].shape.kind.status, 'unknown');
-      assert.deepEqual(board.components[0].pads[0].shape.opaque_payload, {
-        status: 'observed', value: { native_json: '["RECT",10,8,2]' },
-        evidence_refs: [{
-          artifact_sha256: target.documents[0].capture_sha256,
-          adapter_id: 'lceda', editor_version: 'unknown',
-          capture_id: `api-capture-${target.documents[0].capture_sha256.slice(0, 24)}`,
-          native_document: { adapter_id: 'lceda', document_type: 'pcb', native_id: 'pcb-document-1' },
-          field_path: '/details/pads/0/shape', native_object_id: null,
-        }], limitation_codes: [],
+      assert.deepEqual(board.components[0].pads[0].shape.kind, {
+        status: 'observed', value: 'rectangle',
+        evidence_refs: [expectedEvidenceReference(target, '/details/pads/0/shape')], limitation_codes: [],
       });
-      assert.equal(board.components[0].pads[0].shape.width.status, 'unknown',
-        'Native shape dimensions remain unknown until their unit is verified.');
+      assert.deepEqual(board.components[0].pads[0].shape.opaque_payload, {
+        status: 'observed', value: { native_json: '["RECT",10,8,50]', native_hole_json: '["ROUND",1.25]' },
+        evidence_refs: [
+          expectedEvidenceReference(target, '/details/pads/0/shape'),
+          expectedEvidenceReference(target, '/details/pads/0/hole'),
+        ], limitation_codes: [],
+      });
+      assert.deepEqual(board.components[0].pads[0].shape.width.value, { value: '10', unit: 'mil' });
+      assert.deepEqual(board.components[0].pads[0].shape.height.value, { value: '8', unit: 'mil' });
+      assert.deepEqual(board.components[0].pads[0].shape.corner_radius.value, { value: '2', unit: 'mil' });
+      assert.deepEqual(board.components[0].pads[0].shape.hole_diameter.value, { value: '1.25', unit: 'mil' });
       assert.equal(board.components[0].pads[0].local_position.status, 'unknown');
       assert.deepEqual(board.components[0].pads[0].native_pad_type, {
         status: 'observed', value: 1,
@@ -407,6 +426,20 @@ test('capture projection retains unknown engineering facts and passes the Python
     assert.ifError(validation.error);
     assert.equal(validation.status, 0, validation.stderr);
     assert.deepEqual(JSON.parse(validation.stdout), []);
+
+    if (kind === 'pcb') {
+      const noHoleSnapshot = captureSnapshot('pcb');
+      noHoleSnapshot.details.pads[0].hole = observed(null);
+      const noHoleTarget = await targetForSnapshot(noHoleSnapshot);
+      const noHoleIr = await buildCapturePcbIrV1(noHoleSnapshot, noHoleTarget);
+      const padShape = noHoleIr.project.boards[0].components[0].pads[0].shape;
+      assert.equal(padShape.hole_diameter.status, 'unknown');
+      assert.equal(padShape.opaque_payload.value.native_hole_json, 'null');
+      const noHoleValidation = runPythonIrValidator(noHoleIr);
+      assert.ifError(noHoleValidation.error);
+      assert.equal(noHoleValidation.status, 0, noHoleValidation.stderr);
+      assert.deepEqual(JSON.parse(noHoleValidation.stdout), []);
+    }
   }
 });
 
@@ -446,6 +479,55 @@ test('PCB-IR retains a captured pad with unresolved owner without inventing a co
   assert.ifError(validation.error);
   assert.equal(validation.status, 0, validation.stderr);
   assert.deepEqual(JSON.parse(validation.stdout), []);
+});
+
+test('PCB-IR maps documented pad outline kinds and preserves an observed hole when shape is unknown', async () => {
+  for (const [shape, expectedKind] of [
+    [['ELLIPSE', 5, 5], 'circle'],
+    [['OVAL', 10, 5], 'oval'],
+    [['NGON', 8, 6], 'polygon'],
+    [['POLYGON', [[0, 0], [10, 0], [10, 10]]], 'polygon'],
+  ]) {
+    const snapshot = captureSnapshot('pcb');
+    snapshot.details.pads[0].shape = observed(shape);
+    const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+    assert.equal(ir.project.boards[0].components[0].pads[0].shape.kind.value, expectedKind);
+  }
+
+  for (const [rawShape, expectedRadius] of [
+    [['RECT', 35.4, 37.4, 50], '8.85'],
+    [['RECT', 10, 8, 100], '4'],
+  ]) {
+    const snapshot = captureSnapshot('pcb');
+    snapshot.details.pads[0].shape = observed(rawShape);
+    const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+    assert.deepEqual(ir.project.boards[0].components[0].pads[0].shape.corner_radius.value,
+      { value: expectedRadius, unit: 'mil' });
+  }
+
+  const oversizedRound = captureSnapshot('pcb');
+  oversizedRound.details.pads[0].shape = observed(['RECT', 10, 8, 101]);
+  const oversizedIr = await buildCapturePcbIrV1(oversizedRound, await targetForSnapshot(oversizedRound));
+  assert.equal(oversizedIr.project.boards[0].components[0].pads[0].shape.corner_radius.status, 'unknown');
+
+  const malformedPolygon = captureSnapshot('pcb');
+  malformedPolygon.details.pads[0].shape = observed(['POLYGON', {}]);
+  const malformedIr = await buildCapturePcbIrV1(malformedPolygon, await targetForSnapshot(malformedPolygon));
+  assert.equal(malformedIr.project.boards[0].components[0].pads[0].shape.kind.status, 'unknown');
+  assert.equal(malformedIr.project.boards[0].components[0].pads[0].shape.opaque_payload.status, 'observed');
+
+  const snapshot = captureSnapshot('pcb');
+  snapshot.details.pads[0].shape = unknown('native_shape_unavailable');
+  snapshot.details.pads[0].hole = observed(['SLOT', 1, 2]);
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const shape = ir.project.boards[0].components[0].pads[0].shape;
+  assert.equal(shape.kind.status, 'unknown');
+  assert.equal(shape.hole_diameter.status, 'unknown');
+  assert.deepEqual(shape.opaque_payload, {
+    status: 'observed', value: { native_hole_json: '["SLOT",1,2]' },
+    evidence_refs: [expectedEvidenceReference(target, '/details/pads/0/hole')], limitation_codes: [],
+  });
 });
 
 test('PCB-IR component Pad coverage counts rows with duplicate native Pad identities', async () => {

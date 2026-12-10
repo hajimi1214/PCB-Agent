@@ -71,3 +71,5 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 同一安装端的 Beta `PCB_PrimitiveComponent.getAllPinsByPrimitiveId(primitiveId)` 文档声明返回该器件的 Pad 图元数组（不包含封装中的非 Pad 图元）。插件捕获仅在实例 `getAllPins()` 缺失、抛错或返回非数组时调用此静态 API；软件回退定向测试通过。没有对当前用户工程调用该 API，真实插件宿主返回、Pad 身份与完整性仍待验证。
 
 安装端还提供 Beta `LIB_Footprint.getRenderImage({footprintUuid, libraryUuid})`，文档返回 `Blob | undefined`（示例为 PNG），可由插件 IFrame 直接显示。已接入用户按需按钮，渲染图只作为视觉参考，不用于几何校验；本次仅查询了安装端签名并以 fixture 验证 UI，未在真实 EDA 插件宿主调用或显示真实封装图。
+
+同一安装端 Pro **4.1.126.e878aa07**（类型包 **0.3.99.0eaabe05**）的 `getState_Pad()` / `TPCB_PrimitivePadShape` 与 `ILIB_FootprintPadGeometry` 文档映射显示：`ELLIPSE`、`OVAL` 及圆角比例为零的 `RECT` 可按类别和宽高比较；`OVAL` 官方定义为胶囊形；矩形圆角比例范围为 0–100，实际半径为 `round × min(width,height) / 200`。非零圆角 `RECT` 的实例圆角比例在库几何中不可表示；`NGON` 和复杂 `POLYGON` 只能对齐到库侧 `POLYGON` 类别，不能据此确认边数或轮廓。封装几何 API 声明坐标为封装局部系、单位 mil，Pad 自身旋转不含封装旋转；当前预览保留原始角度且不把它宣称为完整板级坐标。此处不作 Pad 电气绑定或完整轮廓比较。文档枚举语义亦对应 `EPCB_PrimitivePadType` 的 `NORMAL` / `TEST` / `MARK_POINT` 与 `ELIB_FootprintPadType` 的 `NORMAL` / `TEST` / `MARKER`。以上是安装端 CLI 文档及随附类型定义的映射，不是对真实插件宿主 Pad 值的观察；宿主返回仍待验证。

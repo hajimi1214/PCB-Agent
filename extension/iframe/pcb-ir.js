@@ -155,8 +155,7 @@ function rawIntegerFact(fact, evidence, missingReason) {
     : factUnknown(fact?.reason || missingReason, evidence);
 }
 
-function rawPadShapePayload(fact, evidence) {
-  if (fact?.status !== 'observed') return factUnknown(fact?.reason || 'native_pad_shape_not_observed', evidence);
+function rawPadShapePayload(fact, evidence, holeFact = null, holeEvidence = null) {
   const seen = new Set();
   let items = 0;
   const isJsonValue = (value, depth = 0) => {
@@ -170,16 +169,169 @@ function rawPadShapePayload(fact, evidence) {
     seen.delete(value);
     return valid;
   };
-  if (!isJsonValue(fact.value)) return factUnknown('native_pad_shape_not_bounded_plain_json', evidence);
   try {
-    const nativeJson = JSON.stringify(fact.value);
-    if (typeof nativeJson !== 'string' || new TextEncoder().encode(nativeJson).byteLength > 8192) {
-      return factUnknown('native_pad_shape_not_bounded_plain_json', evidence);
+    const payload = {};
+    const evidenceRefs = [];
+    if (fact?.status === 'observed') {
+      if (!isJsonValue(fact.value)) return factUnknown('native_pad_shape_not_bounded_plain_json', evidence);
+      const nativeJson = JSON.stringify(fact.value);
+      if (typeof nativeJson !== 'string' || new TextEncoder().encode(nativeJson).byteLength > 8192) {
+        return factUnknown('native_pad_shape_not_bounded_plain_json', evidence);
+      }
+      payload.native_json = nativeJson;
+      evidenceRefs.push(evidence);
     }
-    return factObserved({ native_json: nativeJson }, evidence);
+    if (holeFact?.status === 'observed') {
+      if (!isJsonValue(holeFact.value)) return factUnknown('native_pad_hole_not_bounded_plain_json', holeEvidence);
+      const nativeHoleJson = JSON.stringify(holeFact.value);
+      if (typeof nativeHoleJson !== 'string' || new TextEncoder().encode(nativeHoleJson).byteLength > 8192) {
+        return factUnknown('native_pad_hole_not_bounded_plain_json', holeEvidence);
+      }
+      payload.native_hole_json = nativeHoleJson;
+      evidenceRefs.push(holeEvidence);
+    }
+    if (evidenceRefs.length === 0) {
+      return factUnknown(fact?.reason || holeFact?.reason || 'native_pad_shape_not_observed', evidence);
+    }
+    return { status: 'observed', value: payload, evidence_refs: evidenceRefs, limitation_codes: [] };
   } catch {
     return factUnknown('native_pad_shape_not_bounded_plain_json', evidence);
   }
+}
+
+function decimalParts(value) {
+  if (typeof value !== 'string' || value.length > 128 || !CANONICAL_DECIMAL.test(value)) return null;
+  const negative = value.startsWith('-');
+  const unsigned = negative ? value.slice(1) : value;
+  const [integer, fraction = ''] = unsigned.split('.');
+  const coefficient = BigInt(`${integer}${fraction}`) * (negative ? -1n : 1n);
+  return { coefficient, scale: fraction.length };
+}
+
+function compareDecimalParts(left, right) {
+  const scale = Math.max(left.scale, right.scale);
+  const leftValue = left.coefficient * 10n ** BigInt(scale - left.scale);
+  const rightValue = right.coefficient * 10n ** BigInt(scale - right.scale);
+  return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
+}
+
+function decimalText(coefficient, scale) {
+  const negative = coefficient < 0n;
+  let digits = (negative ? -coefficient : coefficient).toString();
+  if (scale > 0) {
+    digits = digits.padStart(scale + 1, '0');
+    const point = digits.length - scale;
+    digits = `${digits.slice(0, point)}.${digits.slice(point)}`.replace(/\.?0+$/, '');
+    if (!digits || digits === '.') digits = '0';
+  }
+  return `${negative ? '-' : ''}${digits}`;
+}
+
+function roundedRectangleRadius(width, height, roundRatio) {
+  const widthParts = decimalParts(width);
+  const heightParts = decimalParts(height);
+  const ratioParts = decimalParts(roundRatio);
+  if (!widthParts || !heightParts || !ratioParts || ratioParts.coefficient < 0n ||
+    compareDecimalParts(ratioParts, { coefficient: 100n, scale: 0 }) > 0) return null;
+  const minimum = compareDecimalParts(widthParts, heightParts) <= 0 ? widthParts : heightParts;
+  // The documented round value is measured in 1/200 of the shorter side.
+  return decimalText(ratioParts.coefficient * minimum.coefficient * 5n,
+    ratioParts.scale + minimum.scale + 3);
+}
+
+function padDimension(value, fieldEvidence) {
+  const raw = rawDecimalFact({ status: 'observed', value }, fieldEvidence, { positive: true });
+  return raw.status === 'observed'
+    ? factObserved({ value: raw.value, unit: 'mil' }, fieldEvidence)
+    : factUnknown(raw.limitation_codes[0] || 'native_pad_dimension_invalid', fieldEvidence);
+}
+
+function nativePadShapeFacts(shapeFact, holeFact, shapeEvidence, holeEvidence) {
+  const unknown = (reason, evidence = shapeEvidence) => factUnknown(reason, evidence);
+  const holeDiameter = () => {
+    if (holeFact?.status !== 'observed') {
+      return unknown(holeFact?.reason || 'native_pad_hole_not_observed', holeEvidence);
+    }
+    if (holeFact.value === null) return unknown('native_pad_hole_not_applicable', holeEvidence);
+    if (Array.isArray(holeFact.value) && holeFact.value[0] === 'ROUND' && holeFact.value.length === 2) {
+      return padDimension(holeFact.value[1], holeEvidence);
+    }
+    return unknown('native_pad_hole_is_not_a_round_drill', holeEvidence);
+  };
+  const unknownShape = reason => ({
+    kind: unknown(reason),
+    width: unknown('native_pad_shape_dimensions_not_mapped'),
+    height: unknown('native_pad_shape_dimensions_not_mapped'),
+    corner_radius: unknown('native_pad_corner_radius_not_mapped'),
+    hole_diameter: holeDiameter(),
+  });
+  const malformedShape = reason => unknownShape(reason);
+  if (shapeFact?.status !== 'observed') return unknownShape(shapeFact?.reason || 'native_pad_shape_not_observed');
+  const shape = shapeFact.value;
+  if (!Array.isArray(shape) || typeof shape[0] !== 'string') return unknownShape('native_pad_shape_tuple_invalid');
+
+  let kind;
+  let width = unknown('native_pad_shape_dimensions_not_mapped');
+  let height = unknown('native_pad_shape_dimensions_not_mapped');
+  let cornerRadius = unknown('native_pad_corner_radius_not_mapped');
+  const observedKind = value => factObserved(value, shapeEvidence);
+  const dimensions = (rawWidth, rawHeight) => ({
+    width: padDimension(rawWidth, shapeEvidence),
+    height: padDimension(rawHeight, shapeEvidence),
+  });
+
+  if ((shape[0] === 'ELLIPSE' || shape[0] === 'OVAL') && shape.length === 3) {
+    const mapped = dimensions(shape[1], shape[2]);
+    width = mapped.width;
+    height = mapped.height;
+    if (width.status !== 'observed' || height.status !== 'observed') {
+      return malformedShape('native_pad_shape_dimensions_invalid');
+    }
+    const parsedWidth = width.status === 'observed' ? decimalParts(width.value?.value) : null;
+    const parsedHeight = height.status === 'observed' ? decimalParts(height.value?.value) : null;
+    if (!parsedWidth || !parsedHeight) return malformedShape('native_pad_shape_dimensions_invalid');
+    if (shape[0] === 'ELLIPSE' && compareDecimalParts(parsedWidth, parsedHeight) === 0) {
+      kind = observedKind('circle');
+    } else {
+      kind = observedKind('oval');
+    }
+  } else if (shape[0] === 'RECT' && shape.length === 4) {
+    const mapped = dimensions(shape[1], shape[2]);
+    width = mapped.width;
+    height = mapped.height;
+    if (width.status !== 'observed' || height.status !== 'observed') {
+      return malformedShape('native_pad_shape_dimensions_invalid');
+    }
+    kind = observedKind('rectangle');
+    const widthValue = width.status === 'observed' ? width.value.value : null;
+    const heightValue = height.status === 'observed' ? height.value.value : null;
+    const ratio = rawDecimalFact({ status: 'observed', value: shape[3] }, shapeEvidence);
+    const radius = ratio.status === 'observed'
+      ? roundedRectangleRadius(widthValue, heightValue, ratio.value) : null;
+    if (radius === null) {
+      return malformedShape('native_pad_corner_radius_invalid_or_unsupported');
+    }
+    cornerRadius = factObserved({ value: radius, unit: 'mil' }, shapeEvidence);
+  } else if (shape[0] === 'NGON' && shape.length === 3) {
+    const diameter = rawDecimalFact({ status: 'observed', value: shape[1] }, shapeEvidence, { positive: true });
+    if (diameter.status !== 'observed' || !Number.isSafeInteger(shape[2]) || shape[2] <= 2) {
+      return malformedShape('native_pad_polygon_parameters_invalid');
+    }
+    kind = observedKind('polygon');
+  } else if (shape[0] === 'POLYGON' && shape.length === 2) {
+    const commands = new Set(['L', 'ARC', 'CARC', 'C', 'R', 'CIRCLE']);
+    const isPolygonSource = source => Array.isArray(source) && source.length > 0 && source.every(value =>
+      (typeof value === 'number' && Number.isFinite(value)) || commands.has(value));
+    const source = shape[1];
+    if (!isPolygonSource(source) && !(Array.isArray(source) && source.length > 0 && source.every(isPolygonSource))) {
+      return malformedShape('native_pad_polygon_source_invalid');
+    }
+    kind = observedKind('polygon');
+  } else {
+    return unknownShape('native_pad_shape_format_not_mapped');
+  }
+
+  return { kind, width, height, corner_radius: cornerRadius, hole_diameter: holeDiameter() };
 }
 
 function rawValueFact(fact, evidence, missingReason) {
@@ -325,10 +477,13 @@ function capturedNetReference(fact, evidence) {
 function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, knownNetGroups, duplicateNetNames) {
   const fieldEvidence = field => evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, field));
   const padEvidence = fieldEvidence('primitiveId');
+  const shapeEvidence = fieldEvidence('shape');
+  const holeEvidence = fieldEvidence('hole');
   const nativePadType = rawIntegerFact(pad.padType, fieldEvidence('padType'), 'native_pad_type_not_observed');
   const holeOffsetX = rawDecimalFact(pad.holeOffsetX, fieldEvidence('holeOffsetX'));
   const holeOffsetY = rawDecimalFact(pad.holeOffsetY, fieldEvidence('holeOffsetY'));
   const holeRotation = rawDecimalFact(pad.holeRotation, fieldEvidence('holeRotation'));
+  const shapeFacts = nativePadShapeFacts(pad.shape, pad.hole, shapeEvidence, holeEvidence);
   const nativePose = nativePadPoseJson(pad, fieldEvidence);
   const netName = pad.net?.status === 'observed' && typeof pad.net.value === 'string' ? pad.net.value : null;
   const resolvedNet = netName && knownNetGroups.has(netName) && !duplicateNetNames.has(netName)
@@ -342,12 +497,8 @@ function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, k
     local_angle_degrees: factUnknown('pad_rotation_convention_not_verified'),
     mirrored_x: factUnknown('pad_mirror_state_not_read'),
     shape: {
-      kind: factUnknown('native_pad_shape_format_not_mapped'),
-      width: factUnknown('pad_shape_dimensions_not_mapped'),
-      height: factUnknown('pad_shape_dimensions_not_mapped'),
-      corner_radius: factUnknown('pad_shape_dimensions_not_mapped'),
-      hole_diameter: factUnknown('native_hole_shape_not_mapped'),
-      opaque_payload: rawPadShapePayload(pad.shape, fieldEvidence('shape')),
+      ...shapeFacts,
+      opaque_payload: rawPadShapePayload(pad.shape, shapeEvidence, pad.hole, holeEvidence),
     },
     net_id: resolvedNet
       ? factObserved({ net_id: resolvedNet }, fieldEvidence('net'))

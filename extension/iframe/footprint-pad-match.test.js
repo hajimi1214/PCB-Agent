@@ -14,20 +14,22 @@ function component(overrides = {}) {
   };
 }
 
-function instancePad(id, number, owner = 'component-1', metallization = observed(true), hole = observed(null)) {
+function instancePad(id, number, owner = 'component-1', metallization = observed(true), hole = observed(null), shape = unknown('shape_unavailable')) {
   return {
     primitiveId: observed(id),
     componentPrimitiveId: owner === null ? unknown('owner_unknown') : observed(owner),
     number: typeof number === 'string' ? observed(number) : number,
     metallization,
     hole,
+    shape,
   };
 }
 
-function libraryPad(id, number, plated = observed(true), holeType = observed(null), holeDiameter = unknown('not_applicable'), slotSize = unknown('not_applicable')) {
+function libraryPad(id, number, plated = observed(true), holeType = observed(null), holeDiameter = unknown('not_applicable'), slotSize = unknown('not_applicable'),
+  shape = unknown('shape_unavailable'), width = unknown('width_unavailable'), height = unknown('height_unavailable')) {
   return {
     padId: observed(id), padNumber: typeof number === 'string' ? observed(number) : number,
-    plated, holeType, holeDiameter, slotSize,
+    plated, holeType, holeDiameter, slotSize, shape, width, height,
   };
 }
 
@@ -51,7 +53,88 @@ test('reports unique exact-number matches only within the owning component', () 
       typeStatus: 'match', dimensionsStatus: 'not_applicable', instanceType: null, libraryType: null,
       instanceDimensions: null, libraryDimensions: null, reason: null,
     },
+    shapeComparison: {
+      typeStatus: 'unknown', dimensionsStatus: 'unknown', instanceType: null, libraryType: null,
+      instanceDimensions: null, libraryDimensions: null, reason: 'shape_unavailable',
+    },
   });
+});
+
+test('compares ellipse and square-corner rectangle dimensions for unique number matches', () => {
+  const ellipse = buildFootprintPadMatches(component(), [
+    instancePad('instance-ellipse', '1', 'component-1', observed(true), observed(null), observed(['ELLIPSE', 10, 20])),
+  ], footprint([libraryPad('library-ellipse', '1', observed(true), observed(null), unknown('n/a'), unknown('n/a'),
+    observed('ELLIPSE'), observed(10), observed(20))]));
+  assert.deepEqual(ellipse.rows[0].shapeComparison, {
+    typeStatus: 'match', dimensionsStatus: 'match', instanceType: 'ELLIPSE', libraryType: 'ELLIPSE',
+    instanceDimensions: { width: 10, height: 20 }, libraryDimensions: { width: 10, height: 20 }, reason: null,
+  });
+
+  const rectangle = buildFootprintPadMatches(component(), [
+    instancePad('instance-rect', '2', 'component-1', observed(true), observed(null), observed(['RECT', 12, 8, 0])),
+  ], footprint([libraryPad('library-rect', '2', observed(true), observed(null), unknown('n/a'), unknown('n/a'),
+    observed('RECT'), observed(12), observed(8))]));
+  assert.deepEqual(rectangle.rows[0].shapeComparison, {
+    typeStatus: 'match', dimensionsStatus: 'match', instanceType: 'RECT', libraryType: 'RECT',
+    instanceDimensions: { width: 12, height: 8, cornerRatio: 0 }, libraryDimensions: { width: 12, height: 8 }, reason: null,
+  });
+});
+
+test('keeps rounded rectangles and polygons type-only, and unsupported or non-unique shapes unknown', () => {
+  const rounded = buildFootprintPadMatches(component(), [
+    instancePad('instance-rounded', '1', 'component-1', observed(true), observed(null), observed(['RECT', 12, 8, 2])),
+  ], footprint([libraryPad('library-rounded', '1', observed(true), observed(null), unknown('n/a'), unknown('n/a'),
+    observed('RECT'), observed(12), observed(8))]));
+  assert.deepEqual(rounded.rows[0].shapeComparison, {
+    typeStatus: 'match', dimensionsStatus: 'not_comparable', instanceType: 'RECT', libraryType: 'RECT',
+    instanceDimensions: { width: 12, height: 8, cornerRatio: 2 }, libraryDimensions: { width: 12, height: 8 },
+    reason: 'library_corner_radius_not_exposed',
+  });
+
+  const invalidCornerRatio = buildFootprintPadMatches(component(), [
+    instancePad('instance-invalid-round', '1', 'component-1', observed(true), observed(null), observed(['RECT', 12, 8, 101])),
+  ], footprint([libraryPad('library-rounded', '1', observed(true), observed(null), unknown('n/a'), unknown('n/a'),
+    observed('RECT'), observed(12), observed(8))]));
+  assert.equal(invalidCornerRatio.rows[0].shapeComparison.typeStatus, 'unknown');
+  assert.equal(invalidCornerRatio.rows[0].shapeComparison.reason, 'instance_shape_corner_ratio_invalid');
+
+  const polygon = buildFootprintPadMatches(component(), [
+    instancePad('instance-ngon', '1', 'component-1', observed(true), observed(null), observed(['NGON', 10, 6])),
+  ], footprint([libraryPad('library-polygon', '1', observed(true), observed(null), unknown('n/a'), unknown('n/a'),
+    observed('POLYGON'), observed(10), observed(20))]));
+  assert.equal(polygon.rows[0].shapeComparison.typeStatus, 'match');
+  assert.equal(polygon.rows[0].shapeComparison.dimensionsStatus, 'not_comparable');
+  assert.deepEqual(polygon.rows[0].shapeComparison.instanceDimensions, { diameter: 10, sideCount: 6 });
+
+  const complexOutline = { paths: [{ points: [[0, 0], [10, 0], [0, 10]] }] };
+  const complexPolygon = buildFootprintPadMatches(component(), [
+    instancePad('instance-complex-polygon', '1', 'component-1', observed(true), observed(null), observed(['POLYGON', complexOutline])),
+  ], footprint([libraryPad('library-polygon', '1', observed(true), observed(null), unknown('n/a'), unknown('n/a'),
+    observed('POLYGON'), observed(10), observed(10))]));
+  assert.deepEqual(complexPolygon.rows[0].shapeComparison, {
+    typeStatus: 'match', dimensionsStatus: 'not_comparable', instanceType: 'POLYGON', libraryType: 'POLYGON',
+    instanceDimensions: null, libraryDimensions: { width: 10, height: 10 },
+    reason: 'polygon_outline_not_exposed',
+  });
+
+  const unsupported = buildFootprintPadMatches(component(), [
+    instancePad('instance-star', '1', 'component-1', observed(true), observed(null), observed(['STAR', 10, 20])),
+  ], footprint([libraryPad('library-rect', '1', observed(true), observed(null), unknown('n/a'), unknown('n/a'),
+    observed('RECT'), observed(10), observed(20))]));
+  assert.equal(unsupported.rows[0].shapeComparison.typeStatus, 'unknown');
+
+  const unsupportedLibrary = buildFootprintPadMatches(component(), [
+    instancePad('instance-ngon', '1', 'component-1', observed(true), observed(null), observed(['NGON', 10, 6])),
+  ], footprint([libraryPad('library-ngon', '1', observed(true), observed(null), unknown('n/a'), unknown('n/a'),
+    observed('NGON'), observed(10), observed(20))]));
+  assert.equal(unsupportedLibrary.rows[0].shapeComparison.typeStatus, 'unknown');
+
+  const nonUnique = buildFootprintPadMatches(component(), [
+    instancePad('instance-a', '1', 'component-1', observed(true), observed(null), observed(['ELLIPSE', 10, 20])),
+    instancePad('instance-b', '1', 'component-1', observed(true), observed(null), observed(['ELLIPSE', 10, 20])),
+  ], footprint([libraryPad('library-ellipse', '1', observed(true), observed(null), unknown('n/a'), unknown('n/a'),
+    observed('ELLIPSE'), observed(10), observed(20))]));
+  assert.equal(nonUnique.rows[0].shapeComparison.reason, 'pad_number_match_not_unique');
 });
 
 test('compares round and normalized slot-hole dimensions only for an exact unique Pad match', () => {

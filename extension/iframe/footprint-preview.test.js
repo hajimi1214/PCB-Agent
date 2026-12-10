@@ -41,20 +41,34 @@ function fixture() {
   return { svg, status, details, preview: createFootprintPreview({ svg, status, details, documentRef }) };
 }
 
-test('draws raw local geometry with rotation-aware bounds and dashed envelopes for other shapes', () => {
+test('draws supported local shapes and dashed envelopes with rotation-aware bounds', () => {
   const { svg, status, preview } = fixture();
-  preview.render(footprint([pad(), pad({ padId: observed('pad-2'), shape: observed('OVAL'), x: observed(160) })]));
-  assert.equal(svg.children.length, 2);
-  const shape = svg.children[0].children.find(child => child.name === 'rect');
-  assert.equal(shape.getAttribute('transform'), 'translate(100 200) rotate(90)');
-  assert.equal(shape.getAttribute('width'), '40');
-  assert.equal(shape.getAttribute('height'), '20');
-  assert.equal(shape.getAttribute('stroke-dasharray'), null);
-  assert.equal(svg.children[1].children.find(child => child.name === 'rect').getAttribute('stroke-dasharray'), '4 3');
+  preview.render(footprint([
+    pad(),
+    pad({ padId: observed('pad-2'), shape: observed('OVAL'), x: observed(160) }),
+    pad({ padId: observed('pad-3'), shape: observed('ELLIPSE'), x: observed(220), width: observed(30), height: observed(10), rotation: observed(15) }),
+    pad({ padId: observed('pad-4'), shape: observed('POLYGON'), x: observed(280) }),
+  ]));
+  assert.equal(svg.children.length, 4);
+  const rect = svg.children[0].children.find(child => child.name === 'rect');
+  assert.equal(rect.getAttribute('transform'), 'translate(100 200) rotate(90)');
+  assert.equal(rect.getAttribute('width'), '40');
+  assert.equal(rect.getAttribute('height'), '20');
+  assert.equal(rect.getAttribute('stroke-dasharray'), '4 3');
+  const oval = svg.children[1].children.find(child => child.name === 'rect');
+  assert.equal(oval.getAttribute('rx'), '10');
+  assert.equal(oval.getAttribute('ry'), '10');
+  assert.equal(oval.getAttribute('stroke-dasharray'), null);
+  const ellipse = svg.children[2].children.find(child => child.name === 'ellipse');
+  assert.equal(ellipse.getAttribute('rx'), '15');
+  assert.equal(ellipse.getAttribute('ry'), '5');
+  assert.equal(ellipse.getAttribute('transform'), 'translate(220 200) rotate(15)');
+  const polygonEnvelope = svg.children[3].children.find(child => child.name === 'rect');
+  assert.equal(polygonEnvelope.getAttribute('stroke-dasharray'), '4 3');
   const [x, y, width, height] = svg.getAttribute('viewBox').split(' ').map(Number);
-  assert.ok(x < 90 && x + width > 170 && y < 180 && y + height > 220);
-  assert.match(status.textContent, /显示 2 \/ 2/);
-  assert.match(status.textContent, /1 个虚线尺寸包围框不是真实轮廓/);
+  assert.ok(x < 90 && x + width > 300 && y < 180 && y + height > 220);
+  assert.match(status.textContent, /显示 4 \/ 4/);
+  assert.match(status.textContent, /1 个椭圆；1 个长圆轮廓；2 个虚线尺寸包围框不是真实轮廓/);
   assert.match(status.textContent, /X 向右、Y 向下.*CAD 角度约定未验证/);
 });
 

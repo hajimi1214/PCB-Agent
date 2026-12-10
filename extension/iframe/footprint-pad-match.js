@@ -20,10 +20,18 @@ function unknownRow(padNumber, reason, instancePads = [], libraryPads = []) {
       status: 'unknown', instanceValue: null, libraryValue: null, reason: 'pad_number_match_not_unique',
     },
     holeComparison: unknownHoleComparison('pad_number_match_not_unique'),
+    shapeComparison: unknownShapeComparison('pad_number_match_not_unique'),
   };
 }
 
 function unknownHoleComparison(reason) {
+  return {
+    typeStatus: 'unknown', dimensionsStatus: 'unknown', instanceType: null, libraryType: null,
+    instanceDimensions: null, libraryDimensions: null, reason,
+  };
+}
+
+function unknownShapeComparison(reason) {
   return {
     typeStatus: 'unknown', dimensionsStatus: 'unknown', instanceType: null, libraryType: null,
     instanceDimensions: null, libraryDimensions: null, reason,
@@ -171,7 +179,121 @@ function compareHoles(instancePads, libraryPads, padNumberMatchStatus) {
   };
 }
 
-/** Compare exact Pad numbers plus documented plated/hole facts; this does not establish electrical binding or full geometric equivalence. */
+const INSTANCE_SHAPE_TYPES = new Set(['ELLIPSE', 'OVAL', 'RECT', 'NGON', 'POLYGON']);
+const LIBRARY_SHAPE_TYPES = new Set(['ELLIPSE', 'OVAL', 'RECT', 'POLYGON']);
+
+function parseInstanceShape(pad) {
+  const fact = pad?.shape;
+  const raw = fact?.status === 'observed' ? fact.value : undefined;
+  if (raw === undefined) return { known: false, reason: fact?.reason || 'instance_shape_unknown' };
+  if (!Array.isArray(raw) || typeof raw[0] !== 'string' || !INSTANCE_SHAPE_TYPES.has(raw[0])) {
+    return { known: false, type: Array.isArray(raw) && typeof raw[0] === 'string' ? raw[0] : null,
+      reason: 'instance_shape_unsupported_or_invalid' };
+  }
+  const [type, first, second, cornerRatio] = raw;
+  const expectedLength = type === 'RECT' ? 4 : type === 'POLYGON' ? 2 : 3;
+  if (raw.length !== expectedLength) return { known: false, type, reason: 'instance_shape_tuple_invalid' };
+  if (type === 'POLYGON') {
+    if (first === undefined || first === null) return { known: false, type, reason: 'instance_polygon_payload_unknown' };
+    return { known: true, type, canonicalType: 'POLYGON', dimensions: null, comparableDimensions: false };
+  }
+  if (type === 'NGON') {
+    if (!Number.isFinite(first) || first <= 0 || !Number.isSafeInteger(second) || second < 3) {
+      return { known: false, type, reason: 'instance_shape_dimensions_invalid' };
+    }
+    return {
+      known: true, type, canonicalType: 'POLYGON', dimensions: { diameter: first, sideCount: second },
+      comparableDimensions: false,
+    };
+  }
+  const width = first;
+  const height = second;
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
+    return { known: false, type, reason: 'instance_shape_dimensions_invalid' };
+  }
+  if (type === 'RECT' && (!Number.isFinite(cornerRatio) || cornerRatio < 0 || cornerRatio > 100)) {
+    return { known: false, type, reason: 'instance_shape_corner_ratio_invalid' };
+  }
+  return {
+    known: true,
+    type,
+    canonicalType: type === 'NGON' ? 'POLYGON' : type,
+    dimensions: type === 'RECT' ? { width, height, cornerRatio } : { width, height },
+    comparableDimensions: type !== 'RECT' || cornerRatio === 0,
+  };
+}
+
+function parseLibraryShape(pad) {
+  const typeFact = pad?.shape;
+  const type = typeFact?.status === 'observed' ? typeFact.value : undefined;
+  if (type === undefined) return { known: false, reason: typeFact?.reason || 'library_shape_unknown' };
+  if (typeof type !== 'string' || !LIBRARY_SHAPE_TYPES.has(type)) {
+    return { known: false, type: typeof type === 'string' ? type : null, reason: 'library_shape_unsupported_or_invalid' };
+  }
+  const widthFact = pad?.width;
+  const heightFact = pad?.height;
+  const width = widthFact?.status === 'observed' ? widthFact.value : undefined;
+  const height = heightFact?.status === 'observed' ? heightFact.value : undefined;
+  const dimensions = Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
+    ? { width, height } : null;
+  return {
+    known: true, type, canonicalType: type,
+    dimensions,
+    dimensionsReason: dimensions ? null : widthFact?.reason || heightFact?.reason || 'library_shape_dimensions_unknown',
+  };
+}
+
+function compareShapes(instancePads, libraryPads, padNumberMatchStatus) {
+  if (padNumberMatchStatus !== 'unique') return unknownShapeComparison('pad_number_match_not_unique');
+  const instance = parseInstanceShape(instancePads[0]);
+  const library = parseLibraryShape(libraryPads[0]);
+  if (!instance.known || !library.known) {
+    return {
+      ...unknownShapeComparison(!instance.known ? instance.reason : library.reason),
+      instanceType: instance.type ?? null,
+      libraryType: library.type ?? null,
+      instanceDimensions: instance.dimensions ?? null,
+      libraryDimensions: library.dimensions ?? null,
+    };
+  }
+  const typeStatus = instance.canonicalType === library.canonicalType ? 'match' : 'mismatch';
+  if (typeStatus === 'mismatch') {
+    return {
+      typeStatus, dimensionsStatus: 'unknown', instanceType: instance.type, libraryType: library.type,
+      instanceDimensions: instance.dimensions, libraryDimensions: library.dimensions, reason: 'shape_type_mismatch',
+    };
+  }
+  if (instance.canonicalType === 'POLYGON') {
+    return {
+      typeStatus, dimensionsStatus: 'not_comparable', instanceType: instance.type, libraryType: library.type,
+      instanceDimensions: instance.dimensions, libraryDimensions: library.dimensions,
+      reason: 'polygon_outline_not_exposed',
+    };
+  }
+  if (instance.type === 'RECT' && instance.dimensions.cornerRatio > 0) {
+    return {
+      typeStatus, dimensionsStatus: 'not_comparable', instanceType: instance.type, libraryType: library.type,
+      instanceDimensions: instance.dimensions, libraryDimensions: library.dimensions,
+      reason: 'library_corner_radius_not_exposed',
+    };
+  }
+  if (!instance.comparableDimensions || !instance.dimensions || !library.dimensions) {
+    return {
+      typeStatus, dimensionsStatus: 'unknown', instanceType: instance.type, libraryType: library.type,
+      instanceDimensions: instance.dimensions, libraryDimensions: library.dimensions,
+      reason: instance.dimensions ? library.dimensionsReason || 'shape_dimensions_unknown' : 'shape_dimensions_unknown',
+    };
+  }
+  const dimensionsStatus = instance.dimensions.width === library.dimensions.width &&
+    instance.dimensions.height === library.dimensions.height ? 'match' : 'mismatch';
+  return {
+    typeStatus, dimensionsStatus, instanceType: instance.type, libraryType: library.type,
+    instanceDimensions: instance.dimensions, libraryDimensions: library.dimensions,
+    reason: dimensionsStatus === 'mismatch' ? 'shape_dimensions_mismatch' : null,
+  };
+}
+
+/** Compare exact Pad numbers plus documented plated/shape/hole facts; this does not establish electrical binding or full geometric equivalence. */
 export function buildFootprintPadMatches(component, instancePads, footprintRecord, componentIdentityUnique = true,
   physicalPadCoverage = null) {
   const componentId = factText(component?.primitiveId);
@@ -244,6 +366,7 @@ export function buildFootprintPadMatches(component, instancePads, footprintRecor
       libraryPadIds: library.map(pad => factText(pad?.padId)).filter(Boolean),
       metallizationComparison: compareMetallization(instance, library, status),
       holeComparison: compareHoles(instance, library, status),
+      shapeComparison: compareShapes(instance, library, status),
     });
   }
   return report(rows);

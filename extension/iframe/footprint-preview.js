@@ -54,8 +54,9 @@ function padGeometry(row) {
   const halfY = (Math.abs(Math.sin(angle)) * width + Math.abs(Math.cos(angle)) * height) / 2;
   const bounds = { minX: x - halfX, maxX: x + halfX, minY: y - halfY, maxY: y + halfY };
   if (!(bounds.maxX > bounds.minX && bounds.maxY > bounds.minY)) return { reason: 'pad_bounds_not_renderable' };
-  return { row, x, y, width, height, rotation, bounds,
-    rectangle: row.shape?.status === 'observed' && row.shape.value === 'RECT' };
+  const shape = row.shape?.status === 'observed' ? row.shape.value : null;
+  const contour = shape === 'ELLIPSE' ? 'ellipse' : shape === 'OVAL' ? 'oval' : 'envelope';
+  return { row, x, y, width, height, rotation, bounds, contour };
 }
 
 export function createFootprintPreview({ svg, status, details, documentRef = globalThis.document }) {
@@ -75,7 +76,10 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
     heading.textContent = `Pad ${factText(pad.row.padNumber)} · ID ${factText(pad.row.padId)}`;
     const facts = documentRef.createElement('p');
     facts.className = 'preview-facts';
-    facts.textContent = `局部 X ${factText(pad.row.x)} mil · Y ${factText(pad.row.y)} mil · 宽 ${factText(pad.row.width)} mil · 高 ${factText(pad.row.height)} mil · 旋转原值 ${factText(pad.row.rotation)}° · 形状 ${factText(pad.row.shape)}。${pad.rectangle ? 'RECT 矩形尺寸示意。' : '虚线仅表示尺寸包围框，不是真实轮廓。'}孔及板层形状未绘制。`;
+    const contourNote = pad.contour === 'ellipse' ? '按尺寸绘制椭圆轮廓。'
+      : pad.contour === 'oval' ? '按尺寸绘制长圆（胶囊）轮廓。'
+        : '虚线仅表示尺寸包围框，不是真实轮廓。';
+    facts.textContent = `局部 X ${factText(pad.row.x)} mil · Y ${factText(pad.row.y)} mil · 宽 ${factText(pad.row.width)} mil · 高 ${factText(pad.row.height)} mil · 旋转原值 ${factText(pad.row.rotation)}° · 形状 ${factText(pad.row.shape)}。${contourNote}孔及板层形状未绘制。`;
     const nativeFacts = documentRef.createElement('p');
     nativeFacts.className = 'preview-facts';
     nativeFacts.textContent = `原始孔字段：${originalHoleText(pad.row)} · 层 ID：${originalLayerIdsText(pad.row.layerIds)}。仅显示 API 字段，不代表孔位验证。`;
@@ -155,14 +159,23 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
       const group = svgElement(documentRef, 'g', { role: 'button', tabindex: '0',
         'aria-label': label, 'aria-pressed': 'false', 'data-footprint-pad-index': index, style: 'cursor:pointer' });
       const title = svgElement(documentRef, 'title');
-      title.textContent = `${label}，形状 ${factText(pad.row.shape)}${pad.rectangle ? '' : '，虚线尺寸包围框，不是真实轮廓'}`;
-      // shortcut: only RECT has a drawn contour; add other contours when their exact API geometry is verified.
-      const shape = svgElement(documentRef, 'rect', {
-        x: -pad.width / 2, y: -pad.height / 2, width: pad.width, height: pad.height,
-        transform: `translate(${pad.x} ${pad.y}) rotate(${pad.rotation})`,
-        fill: pad.rectangle ? '#d8ecf2' : 'none', 'vector-effect': 'non-scaling-stroke',
-        ...(pad.rectangle ? {} : { 'stroke-dasharray': '4 3' }),
-      });
+      const actualContour = pad.contour === 'ellipse' || pad.contour === 'oval';
+      title.textContent = `${label}，形状 ${factText(pad.row.shape)}${actualContour ? '' : '，虚线尺寸包围框，不是真实轮廓'}`;
+      const transform = `translate(${pad.x} ${pad.y}) rotate(${pad.rotation})`;
+      const shape = pad.contour === 'ellipse'
+        ? svgElement(documentRef, 'ellipse', {
+          cx: 0, cy: 0, rx: pad.width / 2, ry: pad.height / 2, transform,
+          fill: '#d8ecf2', 'vector-effect': 'non-scaling-stroke',
+        })
+        : svgElement(documentRef, 'rect', {
+          x: -pad.width / 2, y: -pad.height / 2, width: pad.width, height: pad.height,
+          transform,
+          fill: pad.contour === 'oval' ? '#d8ecf2' : 'none',
+          'vector-effect': 'non-scaling-stroke',
+          ...(pad.contour === 'oval'
+            ? { rx: Math.min(pad.width, pad.height) / 2, ry: Math.min(pad.width, pad.height) / 2 }
+            : { 'stroke-dasharray': '4 3' }),
+        });
       const text = svgElement(documentRef, 'text', { x: pad.x, y: pad.y,
         'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': fontSize, fill: '#273844' });
       text.textContent = factText(pad.row.padNumber);
@@ -170,8 +183,15 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
       svg.append(group);
       markers.push({ group, shape });
     }
-    const envelopes = pads.filter(pad => !pad.rectangle).length;
-    status.textContent = `显示 ${pads.length} / ${rows.length} 个 Pad；${skipNote}${envelopes ? `${envelopes} 个虚线尺寸包围框不是真实轮廓。` : ''}${NOTE}`;
+    const ellipses = pads.filter(pad => pad.contour === 'ellipse').length;
+    const ovals = pads.filter(pad => pad.contour === 'oval').length;
+    const envelopes = pads.length - ellipses - ovals;
+    const contourSummary = [
+      ellipses && `${ellipses} 个椭圆`,
+      ovals && `${ovals} 个长圆轮廓`,
+      envelopes && `${envelopes} 个虚线尺寸包围框不是真实轮廓`,
+    ].filter(Boolean).join('；');
+    status.textContent = `显示 ${pads.length} / ${rows.length} 个 Pad；${skipNote}${contourSummary ? `${contourSummary}。` : ''}${NOTE}`;
     select(0);
   }
 

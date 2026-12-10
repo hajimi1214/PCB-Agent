@@ -13,20 +13,22 @@ function component(overrides = {}) {
   };
 }
 
-function instancePad(id, number, owner = 'component-1', metallization = observed(true), hole = observed(null)) {
+function instancePad(id, number, owner = 'component-1', metallization = observed(true), hole = observed(null), shape = unknown('shape_unavailable')) {
   return {
     primitiveId: observed(id),
     number: typeof number === 'string' ? observed(number) : number,
     componentPrimitiveId: owner === null ? unknown('owner_unknown') : observed(owner),
     metallization,
     hole,
+    shape,
   };
 }
 
-function libraryPad(id, number, plated = observed(true), holeType = observed(null), holeDiameter = unknown('not_applicable'), slotSize = unknown('not_applicable')) {
+function libraryPad(id, number, plated = observed(true), holeType = observed(null), holeDiameter = unknown('not_applicable'), slotSize = unknown('not_applicable'),
+  shape = unknown('shape_unavailable'), width = unknown('width_unavailable'), height = unknown('height_unavailable')) {
   return {
     padId: observed(id), padNumber: typeof number === 'string' ? observed(number) : number,
-    plated, holeType, holeDiameter, slotSize,
+    plated, holeType, holeDiameter, slotSize, shape, width, height,
   };
 }
 
@@ -58,7 +60,7 @@ test('exports per-component ambiguous, unknown, and missing-side observations wi
   );
   const csv = buildFootprintPadMatchCsv(input, '2026-12-10T02:03:04.000Z');
   assert.deepEqual([...Buffer.from(csv).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
-  assert.match(csv, /pcb-agent-footprint-pad-match\/3,pad_number_match,2026-12-10T02:03:04\.000Z,project-1,pcb-1,'=U1,component-1,footprint-1,library-1/);
+  assert.match(csv, /pcb-agent-footprint-pad-match\/4,pad_number_match,2026-12-10T02:03:04\.000Z,project-1,pcb-1,'=U1,component-1,footprint-1,library-1/);
   assert.match(csv, /,1,unknown,instance_pad_number_unknown,"\[""instance-1""\]","\[""library-pad-1""\]",unknown,,,pad_number_match_not_unique/);
   assert.match(csv, /,2,ambiguous,,"\[""instance-2a"",""instance-2b""\]","\[""library-pad-2""\]",unknown,,,pad_number_match_not_unique/);
   assert.match(csv, /,3,unknown,instance_pad_number_unknown,\[\],"\[""library-pad-3""\]",unknown,,,pad_number_match_not_unique/);
@@ -68,10 +70,10 @@ test('exports per-component ambiguous, unknown, and missing-side observations wi
   assert.ok(csv.endsWith('\r\n'));
 });
 
-test('exports the /3 schema and observed plated and hole comparisons for a unique match', () => {
+test('exports the /4 schema and observed plated, hole, and shape comparisons for a unique match', () => {
   const csv = buildFootprintPadMatchCsv(snapshot(), 'capture-time');
-  assert.match(csv, /schema_id,row_type,captured_at,project_uuid,document_uuid,component_designator,component_primitive_id,footprint_uuid,footprint_library_uuid,pad_number,status,reason,instance_pad_ids,library_pad_ids,metallization_status,instance_metallization,library_plated,metallization_reason,hole_type_status,hole_dimensions_status,instance_hole_type,library_hole_type,instance_hole_dimensions_json,library_hole_dimensions_json,hole_reason/);
-  assert.match(csv, /pcb-agent-footprint-pad-match\/3,pad_number_match,capture-time,project-1,pcb-1,U1,component-1,footprint-1,library-1,1,unique,,"\[""instance-1""\]","\[""library-pad-1""\]",match,true,true,,match,not_applicable,,,,,/);
+  assert.match(csv, /schema_id,row_type,captured_at,project_uuid,document_uuid,component_designator,component_primitive_id,footprint_uuid,footprint_library_uuid,pad_number,status,reason,instance_pad_ids,library_pad_ids,metallization_status,instance_metallization,library_plated,metallization_reason,hole_type_status,hole_dimensions_status,instance_hole_type,library_hole_type,instance_hole_dimensions_json,library_hole_dimensions_json,hole_reason,shape_type_status,shape_dimensions_status,instance_shape_type,library_shape_type,instance_shape_parameters_json,library_shape_parameters_json,shape_reason/);
+  assert.match(csv, /pcb-agent-footprint-pad-match\/4,pad_number_match,capture-time,project-1,pcb-1,U1,component-1,footprint-1,library-1,1,unique,,"\[""instance-1""\]","\[""library-pad-1""\]",match,true,true,,match,not_applicable,,,,,,unknown,unknown,,,,,shape_unavailable/);
 });
 
 test('exports normalized round-hole dimensions as JSON', () => {
@@ -80,7 +82,17 @@ test('exports normalized round-hole dimensions as JSON', () => {
   input.details.footprints[0].geometry.value.pads.value[0] = libraryPad(
     'library-pad-1', '1', observed(true), observed('ROUND'), observed(10));
   const csv = buildFootprintPadMatchCsv(input, 'capture-time');
-  assert.match(csv, /,match,match,ROUND,ROUND,"\{""diameter"":10\}","\{""diameter"":10\}",\r\n/);
+  assert.match(csv, /,match,match,ROUND,ROUND,"\{""diameter"":10\}","\{""diameter"":10\}",,unknown,unknown,,,,,shape_unavailable\r\n/);
+});
+
+test('exports normalized ellipse shape parameters as JSON', () => {
+  const input = snapshot();
+  input.details.pads[0].shape = observed(['ELLIPSE', 8, 12]);
+  input.details.footprints[0].geometry.value.pads.value[0] = libraryPad(
+    'library-pad-1', '1', observed(true), observed(null), unknown('n/a'), unknown('n/a'),
+    observed('ELLIPSE'), observed(8), observed(12));
+  const csv = buildFootprintPadMatchCsv(input, 'capture-time');
+  assert.match(csv, /,match,match,ELLIPSE,ELLIPSE,"\{""width"":8,""height"":12\}","\{""width"":8,""height"":12\}",\r\n/);
 });
 
 test('downgrades absence to unknown when physical Pad inventory is incomplete', () => {
@@ -107,6 +119,6 @@ test('duplicate component IDs stay unknown and unknown owner Pads are not attrib
 test('empty component inventory emits a safe summary row', () => {
   const input = snapshot({ details: { components: [], pads: [], footprints: [] } });
   const csv = buildFootprintPadMatchCsv(input, 'capture-time');
-  assert.match(csv, /pcb-agent-footprint-pad-match\/3,summary,capture-time,project-1,pcb-1,UNKNOWN:component_inventory_empty_or_unavailable/);
+  assert.match(csv, /pcb-agent-footprint-pad-match\/4,summary,capture-time,project-1,pcb-1,UNKNOWN:component_inventory_empty_or_unavailable/);
   assert.ok(csv.endsWith('\r\n'));
 });
