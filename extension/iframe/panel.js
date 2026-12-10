@@ -2209,6 +2209,23 @@ function appendDrcPadNavigation(article, violation) {
       }
     });
     article.append(button);
+    const captured = uniqueCapturedPad(primitiveId);
+    if (captured?.x?.status === 'observed' && Number.isFinite(captured.x.value) &&
+      captured?.y?.status === 'observed' && Number.isFinite(captured.y.value)) {
+      const positionButton = document.createElement('button');
+      positionButton.type = 'button';
+      positionButton.className = 'secondary drc-pad-position-focus';
+      positionButton.textContent = `定位 ${objectKey} Pad 原始位置示意`;
+      positionButton.addEventListener('click', () => {
+        if (pcbPreview.selectPadByPrimitiveId(primitiveId)) {
+          byId('pcb-preview-status').textContent = '已按 API 原始 X/Y 显示该 DRC Pad 的位置字段；坐标框架和锚点未验证，不用于几何判定，也不是 DRC 自动修复。';
+          byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        } else {
+          byId('pcb-preview-status').textContent = '该 DRC Pad 原始位置示意不可用：Pad ID、器件归属或坐标无法唯一确认。';
+        }
+      });
+      article.append(positionButton);
+    }
   }
 }
 
