@@ -1175,6 +1175,13 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /ID 1 · Top · SIGNAL/);
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /Unused · SIGNAL · 未使用/);
     assert.match(nodes.get('pcb-layers').children.map(row => row.textContent).join('\n'), /ID 未知（property_missing:id） · Unused/);
+    const topLayerRow = nodes.get('pcb-layers').children.find(row => row.textContent.includes('ID 1 · Top'));
+    const filterTopLayerCopper = topLayerRow.children.find(child => child.className.includes('layer-copper-filter'));
+    assert.ok(filterTopLayerCopper, 'A unique observed PCB layer offers exact filtering over captured copper primitives.');
+    await filterTopLayerCopper.click();
+    assert.equal(nodes.get('copper-primitives').children.length, 2,
+      'The exact Layer ID filter includes only captured copper primitives observed on Layer 1.');
+    assert.match(nodes.get('copper-primitive-count').textContent, /API Layer ID 1.*未知 Layer ID 已排除.*不代表该层完整覆盖/);
     const layerExport = nodes.get('export-layer-inventory-csv');
     assert.equal(layerExport.disabled, false);
     exportKind = 'layer-inventory-csv';

@@ -1820,7 +1820,8 @@ function addCopperPrimitiveFields(fields, primitive) {
   }
 }
 
-function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = null, primitiveIdFilter = null) {
+function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = null, primitiveIdFilter = null,
+  layerIdFilter = null) {
   const list = byId('copper-primitives');
   const count = byId('copper-primitive-count');
   currentCopperPrimitives = rows;
@@ -1851,13 +1852,16 @@ function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = n
   const query = String(copperPrimitiveFilter.value || '').trim().toLowerCase();
   const scoped = rows.filter(row => (netNameFilter === null ||
       (row?.net?.status === 'observed' && row.net.value === netNameFilter)) &&
-    (primitiveIdFilter === null || observedSearchValue(row?.primitiveId) === primitiveIdFilter));
+    (primitiveIdFilter === null || observedSearchValue(row?.primitiveId) === primitiveIdFilter) &&
+    (layerIdFilter === null || observedLayerId(row?.layer) === layerIdFilter));
   const matching = scoped.filter(row => primitiveMatches(row, query));
   const visible = matching.slice(0, 200);
   const filterLabel = primitiveIdFilter !== null ? `对象 ${primitiveIdFilter} 铜图元`
-    : netNameFilter === null ? '本次捕获明细' : `Net ${netNameFilter} 铜图元`;
-  count.textContent = `${filterLabel}` +
-    `匹配 ${matching.length} / ${scoped.length} 条${matching.length > visible.length ? `；显示前 ${visible.length} 条` : ''}`;
+    : layerIdFilter !== null ? `API Layer ID ${layerIdFilter}（精确匹配已捕获图元）`
+      : netNameFilter === null ? '本次捕获明细' : `Net ${netNameFilter} 铜图元`;
+  count.textContent = `${filterLabel}${layerIdFilter !== null ? ' ·' : ''}` +
+    `匹配 ${matching.length} / ${scoped.length} 条${matching.length > visible.length ? `；显示前 ${visible.length} 条` : ''}` +
+    (layerIdFilter !== null ? '；未知 Layer ID 已排除，结果不代表该层完整覆盖。' : '');
   if (matching.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'empty';
@@ -3470,10 +3474,18 @@ function renderCopperLayerInventory(fact, layerRows) {
   }
   note.textContent = layerRows.length ? '显示 API 返回的图层 ID、名称、类型与使用状态；不推断 ID 含义。' : 'API 未返回图层行。';
   const factText = (value, missing) => value?.status === 'observed' ? value.value : missing;
+  const idCounts = new Map();
+  for (const layer of layerRows) {
+    const id = observedLayerId(layer?.id);
+    if (id !== null) idCounts.set(id, (idCounts.get(id) || 0) + 1);
+  }
+  const snapshot = lastSnapshot;
+  const capturedDocument = snapshot?.currentDocument;
+  const capturedCopper = snapshot?.details?.copperPrimitives;
   for (const layer of layerRows) {
     const row = document.createElement('li');
-    const id = layer?.id?.status === 'observed'
-      ? String(layer.id.value) : `未知（${layer?.id?.reason || '未观测'}）`;
+    const nativeId = observedLayerId(layer?.id);
+    const id = nativeId === null ? `未知（${layer?.id?.reason || '未观测'}）` : nativeId;
     const nameValue = factText(layer?.name, '名称未知');
     const name = typeof nameValue === 'string' && nameValue.length ? nameValue : '名称未知';
     const typeValue = factText(layer?.type, '类型未知');
@@ -3484,8 +3496,34 @@ function renderCopperLayerInventory(fact, layerRows) {
         : rawStatus === 2 ? '隐藏'
           : rawStatus === null ? '状态未知' : String(rawStatus);
     row.textContent = `ID ${id} · ${name} · ${type} · ${status}`;
+    if (nativeId !== null && idCounts.get(nativeId) === 1 && isCapturedPcbTarget(snapshot) &&
+      capturedDocument?.value?.documentType === 3 && Array.isArray(capturedCopper) && capturedCopper.length > 0) {
+      const filterButton = document.createElement('button');
+      filterButton.type = 'button';
+      filterButton.className = 'secondary layer-copper-filter';
+      filterButton.textContent = '筛选此 Layer 的已捕获铜图元';
+      filterButton.addEventListener('click', () => {
+        if (lastSnapshot !== snapshot || !isCapturedPcbTarget(snapshot) ||
+          currentCopperPrimitiveDocument !== capturedDocument || currentCopperPrimitives !== capturedCopper ||
+          currentNetDocument !== capturedDocument || observedLayerId(layer?.id) !== nativeId ||
+          idCounts.get(nativeId) !== 1) {
+          byId('copper-primitive-count').textContent = '当前捕获或图层身份已变化；请重新读取后筛选。';
+          return;
+        }
+        copperPrimitiveFilter.value = '';
+        renderCopperPrimitiveInventory(capturedCopper, capturedDocument, null, null, nativeId);
+        byId('copper-primitives').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      });
+      row.append(filterButton);
+    }
     list.append(row);
   }
+}
+
+function observedLayerId(fact) {
+  if (fact?.status !== 'observed') return null;
+  if (typeof fact.value === 'string') return fact.value.length ? fact.value : null;
+  return typeof fact.value === 'number' && Number.isSafeInteger(fact.value) ? String(fact.value) : null;
 }
 
 function renderPhysicalStackup(fact) {
