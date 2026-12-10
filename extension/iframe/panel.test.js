@@ -631,6 +631,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let constraintRegionReads = 0;
   let schematicNetReads = 0;
   const netHighlightCalls = [];
+  const netSelectionCalls = [];
   const padSelectionCalls = [];
   let activeProjectUuid = 'panel-project';
   let activeDocumentUuid = null;
@@ -781,7 +782,8 @@ test('panel exposes read-only capture and disables native writes without host at
         { net: 'GND' }, { net: 'VCC', length: '=1+1' },
       ];
     }, async highlightNet(net) { netHighlightCalls.push(['highlightNet', net]); return true; },
-    async unhighlightNet(net) { netHighlightCalls.push(['unhighlightNet', net]); return true; } },
+    async unhighlightNet(net) { netHighlightCalls.push(['unhighlightNet', net]); return true; },
+    async selectNet(net) { netSelectionCalls.push(net); return true; } },
     pcb_SelectControl: {
       async doSelectPrimitives(ids) { padSelectionCalls.push(ids); return true; },
       async getAllSelectedPrimitives_PrimitiveId() {
@@ -911,6 +913,31 @@ test('panel exposes read-only capture and disables native writes without host at
       /当前工程、PCB 文档或 Net 捕获已变化/);
     activeDocumentUuid = null;
     netHighlightCalls.length = 0;
+    const gndSelectNet = gndRow.children.find(child => child.textContent === '在 EDA 中选择该 Net（Beta）');
+    assert.ok(gndSelectNet, 'A uniquely observed PCB Net row offers native selection.');
+    assert.match(gndRow.children.find(child => child.className.includes('net-selection-note')).textContent,
+      /可能替换或影响当前选择.*捕获可能不完整/);
+    selectedPrimitiveIds = ['pad-u1-gnd'];
+    await gndSelectNet.click();
+    assert.deepEqual(netSelectionCalls, ['GND']);
+    assert.match(gndRow.children.find(child => child.className.includes('net-selection-status')).textContent,
+      /已读回确认至少一个已捕获 Net “GND”图元处于选中状态/);
+    selectedPrimitiveIds = [];
+    await gndSelectNet.click();
+    assert.deepEqual(netSelectionCalls, ['GND', 'GND']);
+    assert.match(gndRow.children.find(child => child.className.includes('net-selection-status')).textContent,
+      /读回未确认任何已捕获图元/);
+    selectionReadbackFails = true;
+    await gndSelectNet.click();
+    assert.deepEqual(netSelectionCalls, ['GND', 'GND', 'GND']);
+    assert.match(gndRow.children.find(child => child.className.includes('net-selection-status')).textContent,
+      /选择请求，但选中 ID 读回失败/);
+    selectionReadbackFails = false;
+    activeDocumentUuid = 'other-pcb';
+    await gndSelectNet.click();
+    assert.deepEqual(netSelectionCalls, ['GND', 'GND', 'GND'], 'Net selection is blocked when the active PCB target changes.');
+    activeDocumentUuid = null;
+    selectedPrimitiveIds = ['pad-u1-gnd'];
     const gndPads = gndRow.children.find(child => child.className === 'object-list'
       && child.children.some(grandchild => grandchild.className === 'pad-net-rows'));
     assert.ok(gndPads, 'The GND row should list its observed physical Pad.');

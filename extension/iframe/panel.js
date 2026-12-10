@@ -422,6 +422,81 @@ function appendNetHighlightControls(container, netName, highlightLabel = '高亮
   container.append(status);
 }
 
+function appendNetSelectionControl(container, netName) {
+  const snapshot = lastSnapshot;
+  const capturedDocument = currentNetDocument;
+  const api = globalThis.eda?.pcb_Net;
+  const capturedPrimitiveIds = currentNetPrimitiveIds(netName, snapshot);
+  if (!hasUniqueCurrentPcbNet(netName) || !isCapturedPcbTarget(snapshot) ||
+    capturedDocument !== snapshot.currentDocument || typeof api?.selectNet !== 'function') return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary net-selection-action';
+  button.textContent = '在 EDA 中选择该 Net（Beta）';
+  const note = document.createElement('small');
+  note.className = 'message net-selection-note';
+  note.textContent = '选择可能替换或影响当前选择；捕获可能不完整，真实宿主行为尚未验证。';
+  const status = document.createElement('small');
+  status.className = 'message net-selection-status';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const eda = globalThis.eda;
+      const project = await eda?.dmt_Project?.getCurrentProjectInfo?.();
+      const current = await eda?.dmt_SelectControl?.getCurrentDocumentInfo?.();
+      if (lastSnapshot !== snapshot || currentNetDocument !== capturedDocument ||
+        !isCapturedPcbTarget(snapshot) || project?.uuid !== snapshot.project.value.uuid ||
+        current?.uuid !== capturedDocument.value.uuid || current?.documentType !== 3 ||
+        !hasUniqueCurrentPcbNet(netName) ||
+        !capturedPrimitiveIds.every(id => currentNetPrimitiveIds(netName, snapshot).includes(id))) {
+        status.textContent = '当前工程、PCB 文档或 Net 捕获已变化或没有可核对图元；请重新捕获后操作。';
+        return;
+      }
+      const selected = await eda.pcb_Net.selectNet(netName);
+      if (selected !== true) {
+        status.textContent = `官方 Beta API 未能选择 Net “${netName}”。`;
+        return;
+      }
+      const readSelectedIds = eda.pcb_SelectControl?.getAllSelectedPrimitives_PrimitiveId;
+      if (typeof readSelectedIds !== 'function') {
+        status.textContent = `API 已接受对 Net “${netName}”的选择请求；无法读取选中 ID 确认。`;
+        return;
+      }
+      let selectedIds;
+      try {
+        selectedIds = await readSelectedIds.call(eda.pcb_SelectControl);
+      } catch {
+        status.textContent = `API 已接受对 Net “${netName}”的选择请求，但选中 ID 读回失败；结果未确认。`;
+        return;
+      }
+      status.textContent = Array.isArray(selectedIds) && capturedPrimitiveIds.some(id => selectedIds.includes(id))
+        ? `已读回确认至少一个已捕获 Net “${netName}”图元处于选中状态；捕获可能不完整，不表示网络连通。`
+        : `API 已接受对 Net “${netName}”的选择请求，但读回未确认任何已捕获图元；结果未知。`;
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      status.textContent = `官方 Beta API 选择 Net 失败${code}。`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  container.append(button, note, status);
+}
+
+function currentNetPrimitiveIds(netName, snapshot) {
+  const pads = Array.isArray(snapshot?.details?.pads) ? snapshot.details.pads : [];
+  const copper = Array.isArray(snapshot?.details?.copperPrimitives) ? snapshot.details.copperPrimitives : [];
+  const counts = new Map();
+  for (const primitive of [...pads, ...copper]) {
+    const id = primitive?.primitiveId;
+    if (primitive?.net?.status === 'observed' && primitive.net.value === netName &&
+      id?.status === 'observed' && typeof id.value === 'string' && id.value) {
+      counts.set(id.value, (counts.get(id.value) || 0) + 1);
+    }
+  }
+  return [...counts].filter(([, count]) => count === 1).map(([id]) => id);
+}
+
 function nativePadShapeType(fact) {
   if (fact?.status !== 'observed' || !Array.isArray(fact.value) || typeof fact.value[0] !== 'string') {
     return '官方 API 外形枚举未知；原始 payload 保留于上方。';
@@ -1334,6 +1409,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
       ? row.name.value : null;
     if (documentType === 3 && netNameForHighlight && netNameCounts.get(netNameForHighlight) === 1) {
       appendNetHighlightControls(article, netNameForHighlight);
+      appendNetSelectionControl(article, netNameForHighlight);
     }
 
     const detail = document.createElement('p');
