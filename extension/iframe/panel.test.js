@@ -686,6 +686,7 @@ test('panel exposes read-only capture and disables native writes without host at
   const ratlinePadWithoutOwner = {
     getState_PrimitiveId: () => 'pad-2',
     getState_Net: () => 'GND',
+    getState_ParentComponentPrimitiveId: () => 'component-1',
   };
   const api = {
     dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
@@ -867,8 +868,9 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(downloadedPadNetCsv, /,'=1\+1,/,
       'CSV prefixes formula-like EDA text so spreadsheet apps treat it as text.');
     assert.match(downloadedPadNetCsv, /UNKNOWN:api_missing:getState_Net/);
-    assert.match(downloadedPadNetCsv, /UNKNOWN:component_owner_unresolved/);
-    assert.match(downloadedPadNetCsv, /pcb-agent-pad-net-capture\/1/);
+    assert.match(downloadedPadNetCsv,
+      /UNKNOWN:component_owner_unresolved,component-1,unknown,parent_component_not_present_in_component_inventory/);
+    assert.match(downloadedPadNetCsv, /pcb-agent-pad-net-capture\/2/);
     assert.equal(downloadedPadNetCsv.match(/\r\n/g)?.length, 5, 'CSV contains all captured Pad rows plus a header.');
     assert.match(nodes.get('pad-net-export-message').textContent, /不受搜索筛选影响/);
     const netInventoryExport = nodes.get('export-net-inventory-csv');
@@ -1593,6 +1595,8 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
       pad('pad-orphan', unknown, observed('missing-component')),
       pad('pad-duplicate-parent', unknown, observed('duplicate-id')),
       pad('pad-conflicting-parent', observed('component-1'), observed('duplicate-id')),
+      pad('pad-capture-conflict', { status: 'unknown', value: null, reason: 'pad_parent_component_conflict' },
+        observed('component-1')),
       pad('pad-unknown-owner', unknown, unknown),
       pad('pad-known-owner', observed('component-1'), unknown),
       { ...pad('pad-large-shape', unknown, unknown), shape: observed('x'.repeat(9000)) },
@@ -1623,7 +1627,7 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
       && deepText(row).includes('未关联或归属未知物理 Pad：'));
     assert.ok(unassociatedPads);
     const unknownOwnerRawGeometry = unassociatedPads.children.filter(child => child.className === 'pad-raw-geometry');
-    assert.equal(unknownOwnerRawGeometry.length, 7);
+    assert.equal(unknownOwnerRawGeometry.length, 8);
     assert.ok(unknownOwnerRawGeometry.slice(0, 5).every(details => /UNKNOWN:not_observed/.test(deepText(details))));
     assert.match(deepText(unknownOwnerRawGeometry.find(details => /pad-large-shape/.test(deepText(details)))), /TRUNCATED/);
     assert.match(deepText(unknownOwnerRawGeometry.find(details => /pad-cyclic-shape/.test(deepText(details)))), /UNKNOWN:serialization_failed/);
@@ -1631,7 +1635,8 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
     assert.match(deepText(unassociatedPads), /pad-orphan.*引用器件不存在/);
     assert.match(deepText(unassociatedPads), /pad-duplicate-parent.*器件 ID 不唯一/);
     assert.match(deepText(unassociatedPads), /pad-conflicting-parent.*组件归属证据冲突/);
-    assert.match(deepText(unassociatedPads), /pad-unknown-owner.*组件归属未观测/);
+    assert.match(deepText(unassociatedPads), /pad-capture-conflict.*组件归属证据冲突/);
+    assert.match(deepText(unassociatedPads), /pad-unknown-owner.*组件归属未确认/);
     const knownComponent = inventoryRows.find(row => row.className === 'component-row'
       && row.children[1]?.textContent === 'component-1');
     assert.ok(knownComponent?.children.some(child => child.className === 'object-list'

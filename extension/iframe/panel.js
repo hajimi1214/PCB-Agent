@@ -310,6 +310,13 @@ function groupPadsByComponent(components, pads) {
     let reason = null;
     if ((componentFact.observed && componentFact.invalid) || (parentFact.observed && parentFact.invalid)) {
       reason = '组件 ID 为空或无效';
+    } else if (pad?.componentPrimitiveId && !componentFact.id) {
+      const reportedParent = parentFact.id;
+      const parentCount = reportedParent ? idCounts.get(reportedParent) || 0 : 0;
+      reason = String(pad.componentPrimitiveId.reason || '').includes('conflict')
+        ? '组件归属证据冲突'
+        : reportedParent && parentCount === 0 ? '引用器件不存在'
+          : reportedParent && parentCount > 1 ? '器件 ID 不唯一' : '组件归属未确认';
     } else {
       const owners = [componentFact.id, parentFact.id].filter(Boolean);
       const uniqueOwners = new Set(owners);
@@ -830,11 +837,12 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
 }
 
 function netPadOwner(pad, components) {
-  const ownerIds = [pad?.componentPrimitiveId, pad?.parentComponentPrimitiveId]
-    .map(observedComponentId);
+  const ownerFact = pad?.componentPrimitiveId || pad?.parentComponentPrimitiveId;
+  const ownerIds = [ownerFact, pad?.parentComponentPrimitiveId].map(observedComponentId);
   const validIds = ownerIds.filter(identity => identity.id).map(identity => identity.id);
   const uniqueOwnerIds = new Set(validIds);
-  if (uniqueOwnerIds.size !== 1 || ownerIds.some(identity => identity.invalid)) {
+  if (uniqueOwnerIds.size !== 1 || ownerIds.some(identity => identity.invalid) ||
+    (pad?.componentPrimitiveId && pad.componentPrimitiveId.status !== 'observed')) {
     return { label: '器件归属未知', componentPrimitiveId: null };
   }
   const [ownerId] = uniqueOwnerIds;
@@ -845,6 +853,45 @@ function netPadOwner(pad, components) {
     label: designator === '未知' ? '器件位号未知' : designator,
     componentPrimitiveId: ownerId,
   };
+}
+
+function capturedPadOwnerResolution(pad, components) {
+  const componentFact = pad?.componentPrimitiveId;
+  const parentFact = pad?.parentComponentPrimitiveId;
+  const componentId = observedComponentId(componentFact);
+  const parentId = observedComponentId(parentFact);
+  if ((componentId.observed && componentId.invalid) || (parentId.observed && parentId.invalid)) {
+    return { status: 'unknown', reason: 'owner_id_empty_or_invalid', componentPrimitiveId: null };
+  }
+  if (componentFact && componentFact.status !== 'observed') {
+    return {
+      status: componentFact.reason?.includes('conflict') ? 'conflict' : 'unknown',
+      reason: componentFact.reason || 'component_owner_not_observed',
+      componentPrimitiveId: null,
+    };
+  }
+  const ownerIds = new Set([componentId.id, parentId.id].filter(Boolean));
+  if (ownerIds.size > 1 || [componentFact, parentFact].some(fact =>
+    fact?.status === 'unknown' && fact.reason === 'pad_parent_component_conflict')) {
+    return { status: 'conflict', reason: 'pad_owner_evidence_conflict', componentPrimitiveId: null };
+  }
+  if (ownerIds.size === 0) {
+    return {
+      status: 'unknown',
+      reason: componentFact?.reason || parentFact?.reason || 'pad_owner_not_observed',
+      componentPrimitiveId: null,
+    };
+  }
+  const [ownerId] = ownerIds;
+  const matches = components.filter(component => observedComponentId(component?.primitiveId).id === ownerId);
+  if (matches.length !== 1) {
+    return {
+      status: 'unknown',
+      reason: matches.length ? 'component_identity_not_unique_in_capture' : 'component_not_present_in_capture',
+      componentPrimitiveId: null,
+    };
+  }
+  return { status: 'resolved', reason: 'unique_observed_component_in_capture', componentPrimitiveId: ownerId };
 }
 
 function netPadSearchText(pad, components) {
@@ -3213,12 +3260,13 @@ function exportCapturedPadNetCsv() {
     'schema_id', 'row_type', 'project_uuid', 'document_uuid', 'board_uuid', 'captured_at',
     'pad_inventory_status', 'pad_inventory_reason', 'pad_count_reported',
     'net_inventory_status', 'net_inventory_reason', 'net_count_reported',
-    'pad_primitive_id', 'component_primitive_id', 'parent_component_primitive_id', 'component_designator',
+    'pad_primitive_id', 'component_primitive_id', 'parent_component_primitive_id', 'owner_resolution_status',
+    'owner_resolution_reason', 'component_designator',
     'pad_number', 'net_name', 'layer', 'x', 'y', 'rotation', 'pad_type_raw', 'hole_offset_x_raw',
     'hole_offset_y_raw', 'hole_rotation_raw', 'metallization', 'shape_json', 'hole_json',
   ];
   const metadata = [
-    'pcb-agent-pad-net-capture/1', null, snapshot.project.value.uuid, snapshot.currentDocument.value.uuid,
+    'pcb-agent-pad-net-capture/2', null, snapshot.project.value.uuid, snapshot.currentDocument.value.uuid,
     csvFact(snapshot.board.value.pcbUuid), lastSnapshotCapturedAt || 'UNKNOWN:capture_time_unavailable',
     padCoverage?.status || 'unknown', padCoverage?.reason || '', csvCount(padCoverage),
     netCoverage?.status || 'unknown', netCoverage?.reason || '', csvCount(netCoverage),
@@ -3226,14 +3274,15 @@ function exportCapturedPadNetCsv() {
   const padRows = pads.length ? pads : [null];
   const rows = padRows.map(pad => {
     if (!pad) return [...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(columns.length - metadata.length).fill('')];
-    const owner = netPadOwner(pad, components);
+    const owner = capturedPadOwnerResolution(pad, components);
     const designator = owner.componentPrimitiveId
       ? components.find(component => observedComponentId(component?.primitiveId).id === owner.componentPrimitiveId)?.designator
       : null;
     return [
       ...metadata.slice(0, 1), 'pad', ...metadata.slice(2),
       csvFact(pad.primitiveId), owner.componentPrimitiveId || 'UNKNOWN:component_owner_unresolved',
-      csvFact(pad.parentComponentPrimitiveId), designator ? csvFact(designator) : 'UNKNOWN:component_designator_unavailable',
+      csvFact(pad.parentComponentPrimitiveId), owner.status, owner.reason,
+      designator ? csvFact(designator) : 'UNKNOWN:component_designator_unavailable',
       csvFact(pad.number), csvFact(pad.net), csvFact(pad.layer), csvFact(pad.x), csvFact(pad.y), csvFact(pad.rotation),
       csvFact(pad.padType), csvFact(pad.holeOffsetX), csvFact(pad.holeOffsetY), csvFact(pad.holeRotation),
       csvFact(pad.metallization), csvJsonFact(pad.shape), csvJsonFact(pad.hole),
@@ -3248,7 +3297,7 @@ function exportCapturedPadNetCsv() {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  byId('pad-net-export-message').textContent = `已导出本次捕获的 ${pads.length} 条 Pad 记录；文件保留覆盖状态和未知字段，不受搜索筛选影响，也不表示 Pin→Pad 映射或电气连通。`;
+  byId('pad-net-export-message').textContent = `已导出本次捕获的 ${pads.length} 条 Pad 记录；归属状态只根据已捕获证据判断，保留覆盖状态和未知字段，不受搜索筛选影响，也不表示 Pin→Pad 映射或电气连通。`;
 }
 
 function exportCapturedNetInventoryCsv() {
