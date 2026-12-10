@@ -76,6 +76,44 @@ test('exports every candidate row regardless of the panel display cap', () => {
   assert.match(rows.at(-1), /pad-300/);
 });
 
+test('exports PCB Pad reference checks as typed rows without inventing a schematic Pin', () => {
+  const input = report([]);
+  input.unreferencedPads = [
+    {
+      status: 'unreferenced', reason: '=no_exact_schematic_designator_and_number_key',
+      componentDesignator: observed('U1'),
+      pad: {
+        primitiveId: observed('extra-pad'), componentPrimitiveId: observed('pcb-component-1'),
+        parentComponentPrimitiveId: observed('pcb-component-1'), number: observed('99'), net: observed('GND'),
+      },
+    },
+    {
+      status: 'unknown', reason: 'pad_owner_not_captured', componentDesignator: unknown('pad_owner_not_captured'),
+      pad: { primitiveId: observed('unknown-pad'), number: unknown('pad_number_not_captured') },
+    },
+  ];
+  const csv = buildPinPadCandidateCsv(input, target(1, 'schematic-1'), target(3, 'pcb-1'));
+  const [header, ...lines] = csv.replace(/^\uFEFF/, '').trimEnd().split('\r\n');
+  const columns = header.split(',');
+  const rows = lines.map(line => line.split(','));
+  const rowType = columns.indexOf('row_type');
+  const byType = rows.filter(row => row[rowType] === 'pad_reference');
+  assert.equal(byType.length, 2);
+  const column = name => columns.indexOf(name);
+  const extraPad = byType.find(row => row[column('pad_primitive_id')] === 'extra-pad');
+  assert.ok(extraPad);
+  assert.equal(extraPad[column('pin_primitive_id')], '');
+  assert.equal(extraPad[column('pin_number')], '');
+  assert.equal(extraPad[column('candidate_status')], 'unreferenced');
+  assert.equal(extraPad[column('reasons')], "'=no_exact_schematic_designator_and_number_key");
+  const unknownPad = byType.find(row => row[column('pad_primitive_id')] === 'unknown-pad');
+  assert.ok(unknownPad);
+  assert.equal(unknownPad[column('candidate_status')], 'unknown');
+  assert.equal(unknownPad[column('pad_number')], 'UNKNOWN:pad_number_not_captured');
+  assert.equal(unknownPad[column('reasons')], 'pad_owner_not_captured');
+  assert.equal(rows.some(row => row[rowType] === 'summary'), false);
+});
+
 test('unavailable reports retain reason and coverage in a summary row', () => {
   const unavailable = {
     status: 'unavailable', reason: 'board_identity_unknown',

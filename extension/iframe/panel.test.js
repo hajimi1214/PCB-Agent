@@ -936,7 +936,7 @@ test('panel exposes read-only capture and disables native writes without host at
     const footprintPadCsvBytes = new Uint8Array(await exportedFootprintPadCsv);
     assert.deepEqual([...footprintPadCsvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
     const footprintPadCsv = new TextDecoder().decode(footprintPadCsvBytes);
-    assert.match(footprintPadCsv, /pcb-agent-footprint-pad-library\/1/);
+    assert.match(footprintPadCsv, /pcb-agent-footprint-pad-library\/2/);
     assert.match(footprintPadCsv, /footprint-library,fp-456/);
     assert.match(footprintPadCsv, /library-pad-1/);
     assert.match(footprintPadCsv, /,'=1\+1,/,
@@ -1479,6 +1479,9 @@ test('panel exposes read-only capture and disables native writes without host at
     const candidateReport = nodes.get('pin-pad-candidate-report');
     assert.match(deepText(candidateReport), /只读捕获来源：原理图 panel-page · SHA-256 [0-9a-f]{12}… · .*；PCB panel-pcb · SHA-256 [0-9a-f]{12}… · /);
     assert.match(deepText(candidateReport), /摘要标识各自捕获内容，不认证当前 EDA 会话或工程路径/);
+    assert.match(deepText(candidateReport), /PCB Pad 反向引用检查/);
+    assert.match(deepText(candidateReport), /不表示 Pad 电气未连接或设计错误/);
+    assert.match(deepText(candidateReport), /pad-u1-gnd/);
     assert.match(deepText(candidateReport), /U1 · Pin 3 ↔ Pad 3 · 歧义候选/);
     assert.match(deepText(candidateReport), /Pin Net SDA · Pad ID pad-u1-gnd · Pad Net SDA · Net 对照 名称一致/);
     assert.match(deepText(candidateReport), /候选均未确认绑定|候选/);
@@ -1519,9 +1522,9 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(candidateCsv, /U1,schematic-pin-1.*pad-u1-gnd/);
     assert.match(candidateCsv, /ambiguous,match,/);
     assert.match(candidateCsv, /unconfirmed_candidate_only/);
-    assert.equal(candidateCsv.split('\r\n').filter(Boolean).length, 5,
-      'CSV exports every compared schematic Pin row, including unmatched Pins.');
-    assert.match(nodes.get('pin-pad-candidate-export-message').textContent, /4 条候选对照记录.*不受面板显示上限影响.*未确认绑定/);
+    assert.equal(candidateCsv.split('\r\n').filter(Boolean).length, 8,
+      'CSV includes all four schematic Pin rows and three reverse Pad-reference rows.');
+    assert.match(nodes.get('pin-pad-candidate-export-message').textContent, /4 条候选对照记录及 3 条 PCB Pad 反向引用状态.*不受面板显示上限影响.*未确认绑定/);
     const candidateCsvDownload = globalThis.document.createdElements.find(element =>
       element.download === 'pcb-agent-pin-pad-candidates.csv');
     assert.ok(candidateCsvDownload);

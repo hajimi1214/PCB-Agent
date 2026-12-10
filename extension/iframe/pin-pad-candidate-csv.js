@@ -90,12 +90,28 @@ function rowFields(row) {
   ];
 }
 
-/** Export every generated candidate row, preserving unknowns and capture coverage. */
+function padReferenceFields(row) {
+  const pad = row?.pad;
+  return [
+    factValue(row?.componentDesignator),
+    '', '', '', '', '', '',
+    factValue(pad?.primitiveId), factValue(pad?.componentPrimitiveId),
+    factValue(pad?.parentComponentPrimitiveId), factValue(pad?.number), factValue(pad?.net),
+    row?.status || 'unknown', 'unknown', '', row?.reason || 'pad_reference_status_unknown',
+  ];
+}
+
+/** Export candidate and reverse Pad-reference evidence, preserving unknowns and coverage. */
 export function buildPinPadCandidateCsv(report, schematicSnapshot, pcbSnapshot) {
   const metadata = reportMetadata(report, schematicSnapshot, pcbSnapshot);
   const rows = Array.isArray(report?.rows) ? report.rows : [];
-  const outputRows = rows.length
-    ? rows.map(row => [...metadata.slice(0, 1), 'candidate', ...metadata.slice(2), ...rowFields(row)])
+  const unreferencedPads = Array.isArray(report?.unreferencedPads) ? report.unreferencedPads : [];
+  const hasRows = rows.length > 0 || unreferencedPads.length > 0;
+  const outputRows = hasRows
+    ? [
+      ...rows.map(row => [...metadata.slice(0, 1), 'candidate', ...metadata.slice(2), ...rowFields(row)]),
+      ...unreferencedPads.map(row => [...metadata.slice(0, 1), 'pad_reference', ...metadata.slice(2), ...padReferenceFields(row)]),
+    ]
     : [[...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(COLUMNS.length - metadata.length).fill('')]];
   return `\uFEFF${[COLUMNS, ...outputRows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }

@@ -90,6 +90,44 @@ test('an exact unique designator and number match remains an unconfirmed candida
   assert.equal('binding' in result.rows[0], false);
 });
 
+test('reports unreferenced PCB Pads only when their owner, number, and schematic key coverage are known', () => {
+  const { schematic, pcb } = makeSnapshots({ pcbPads: [
+    { primitiveId: observed('matched-pad'), componentPrimitiveId: observed('pcb-component-1'), number: observed('1'), net: observed('VCC') },
+    { primitiveId: observed('extra-pad'), componentPrimitiveId: observed('pcb-component-1'), number: observed('2'), net: observed('GND') },
+    { primitiveId: observed('owner-unknown-pad'), componentPrimitiveId: unknown('pad_owner_not_captured'), number: observed('3') },
+    { primitiveId: observed('number-unknown-pad'), componentPrimitiveId: observed('pcb-component-1'), number: unknown('pad_number_not_captured') },
+  ] });
+  const result = buildPinPadCandidateReport(schematic, pcb);
+
+  assert.deepEqual(result.unreferencedPads.map(row => [row.pad.primitiveId.value, row.status]), [
+    ['extra-pad', 'unreferenced'],
+    ['owner-unknown-pad', 'unknown'],
+    ['number-unknown-pad', 'unknown'],
+  ]);
+  assert.equal(result.unreferencedPads[0].componentDesignator.value, 'U1');
+  assert.equal(result.unreferencedPads[0].reason, 'no_exact_schematic_designator_and_number_key');
+  assert.match(result.unreferencedPads[1].reason, /pad_owner_not_captured/);
+  assert.match(result.unreferencedPads[2].reason, /pad_number_not_captured/);
+
+  const unknownSchematicPin = {
+    primitiveId: observed('sch-pin-unknown-number'), componentPrimitiveId: observed('sch-component-1'),
+    designator: observed('U1'), number: unknown('schematic_pin_number_not_captured'),
+  };
+  const incompleteKeys = makeSnapshots({ schematicPins: [
+    schematic.details.pins[0], unknownSchematicPin,
+  ], pcbPads: [
+    { primitiveId: observed('possibly-referenced-pad'), componentPrimitiveId: observed('pcb-component-1'), number: observed('2') },
+  ] });
+  const incompleteKeyReport = buildPinPadCandidateReport(incompleteKeys.schematic, incompleteKeys.pcb);
+  assert.equal(incompleteKeyReport.unreferencedPads[0].status, 'unknown');
+  assert.match(incompleteKeyReport.unreferencedPads[0].reason, /schematic_pin_keys_incomplete/);
+
+  incompleteKeys.schematic.statistics.logicalPins = observed({ count: 3 });
+  const incompleteInventoryReport = buildPinPadCandidateReport(incompleteKeys.schematic, incompleteKeys.pcb);
+  assert.equal(incompleteInventoryReport.unreferencedPads[0].status, 'unknown');
+  assert.match(incompleteInventoryReport.unreferencedPads[0].reason, /schematic_pin_inventory_incomplete/);
+});
+
 test('an explicitly unknown conflicting Pad owner cannot fall back to its reported parent', () => {
   const conflictPad = {
     primitiveId: observed('pad-owner-conflict'),

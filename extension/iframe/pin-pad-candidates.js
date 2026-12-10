@@ -29,6 +29,7 @@ function unavailable(reason, schematicCoverage, pcbCoverage) {
     coverage: { schematicPins: schematicCoverage, pcbPads: pcbCoverage },
     summary: { candidateCount: 0, ambiguousCount: 0, unmatchedCount: 0, conflictCount: 0 },
     rows: [],
+    unreferencedPads: [],
   };
 }
 
@@ -179,6 +180,7 @@ export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, sourc
   const pcbPadRows = Array.isArray(pads) ? pads : [];
   const pinsByKey = new Map();
   const padsByKey = new Map();
+  let schematicKeysComplete = schematicCoverage.complete && schematicComponentCoverageComplete;
   const unknownOwnerPadNumbers = new Set();
   const unknownOwnerReasonsByPadNumber = new Map();
   const resolvedPads = pcbPadRows.map(pad => ({ pad, owner: ownerDesignator(pad, pcbComponents) }));
@@ -187,8 +189,12 @@ export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, sourc
     const owner = ownerDesignator(pin, schematicComponents);
     const number = pin?.number;
     const designator = observedString(pin?.designator) ? pin.designator : owner.fact;
-    if (observedString(designator) && observedString(number)) {
+    const designatorConflictsWithOwner = observedString(pin?.designator) && observedString(owner.fact) &&
+      pin.designator.value !== owner.fact.value;
+    if (observedString(designator) && observedString(number) && !designatorConflictsWithOwner) {
       addIndex(pinsByKey, designator.value, number.value, pin);
+    } else {
+      schematicKeysComplete = false;
     }
   }
   for (const { pad, owner } of resolvedPads) {
@@ -206,6 +212,7 @@ export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, sourc
   }
 
   const rows = [];
+  const referencedPads = new Set();
   for (const pin of schematicPinRows) {
     const owner = ownerDesignator(pin, schematicComponents);
     const designator = observedString(pin?.designator) ? pin.designator : owner.fact;
@@ -233,6 +240,7 @@ export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, sourc
 
     const sameKeyPins = pinsByKey.get(designator.value)?.get(pinNumber.value) || [];
     for (const match of matches) {
+      referencedPads.add(match.pad);
       const ambiguity = [];
       if (sameKeyPins.length !== 1) ambiguity.push('schematic_pin_key_not_unique');
       if ((schematicComponents.designatorCounts.get(designator.value) || 0) > 1) ambiguity.push('schematic_designator_not_unique');
@@ -258,6 +266,24 @@ export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, sourc
     }
   }
 
+  const unreferencedPads = resolvedPads.flatMap(({ pad, owner }) => {
+    if (referencedPads.has(pad)) return [];
+    const reasons = [];
+    const designator = owner.fact;
+    const number = pad?.number;
+    if (!observedString(designator)) reasons.push(designator?.reason || 'pad_owner_unknown');
+    if (!observedString(number)) reasons.push(number?.reason || 'physical_pad_number_unknown');
+    if (!schematicCoverage.complete) reasons.push('schematic_pin_inventory_incomplete');
+    if (!schematicComponentCoverageComplete) reasons.push('schematic_component_inventory_incomplete');
+    if (!schematicKeysComplete) reasons.push('schematic_pin_keys_incomplete');
+    return [{
+      status: reasons.length ? 'unknown' : 'unreferenced',
+      reason: reasons.length ? [...new Set(reasons)].join(';') : 'no_exact_schematic_designator_and_number_key',
+      componentDesignator: designator,
+      pad,
+    }];
+  });
+
   return {
     status: 'available',
     reason: null,
@@ -270,5 +296,6 @@ export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, sourc
       conflictCount: rows.filter(row => row.netStatus === 'mismatch' || row.conflicts.includes('explicit_nc_pad_connected')).length,
     },
     rows,
+    unreferencedPads,
   };
 }

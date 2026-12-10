@@ -2531,6 +2531,44 @@ function renderPinPadCandidateReport(report) {
   coverageNote.textContent = `捕获范围：原理图 Pin ${pinCoverage?.status || 'unknown'}${pinCoverage?.reason ? `（${pinCoverage.reason}）` : ''}；PCB Pad ${padCoverage?.status || 'unknown'}${padCoverage?.reason ? `（${padCoverage.reason}）` : ''}。覆盖不完整时，缺行不表示不存在。`;
   container.append(coverageNote);
 
+  const unreferencedPads = Array.isArray(report.unreferencedPads) ? report.unreferencedPads : [];
+  const padReferenceSection = document.createElement('section');
+  padReferenceSection.className = 'object-list pin-pad-reverse-coverage';
+  const padReferenceHeading = document.createElement('h4');
+  padReferenceHeading.textContent = `PCB Pad 反向引用检查：未找到精确原理图编号引用 ${unreferencedPads.filter(row => row?.status === 'unreferenced').length} · 状态未知 ${unreferencedPads.filter(row => row?.status !== 'unreferenced').length}`;
+  padReferenceSection.append(padReferenceHeading);
+  const padReferenceNote = document.createElement('p');
+  padReferenceNote.className = 'message';
+  padReferenceNote.textContent = '“未找到精确原理图编号引用”只表示当前两份捕获中没有相同位号与编号的 Pin；不表示 Pad 电气未连接或设计错误。unknown 表示捕获覆盖或字段不足，不能据此判断是否存在对应 Pin。';
+  padReferenceSection.append(padReferenceNote);
+  for (const row of unreferencedPads.slice(0, 300)) {
+    const item = document.createElement('article');
+    item.className = 'component-row';
+    const heading = document.createElement('h5');
+    heading.textContent = `${row?.status === 'unreferenced' ? '未找到精确原理图编号引用' : '引用状态未知'} · 位号 ${factValueText(row?.componentDesignator)} · Pad ${factValueText(row?.pad?.number)} · ID ${factValueText(row?.pad?.primitiveId)}`;
+    item.append(heading);
+    const reason = document.createElement('p');
+    reason.className = 'message';
+    reason.textContent = `原因：${row?.reason || 'pad_reference_reason_unknown'}；Net 原值：${factValueText(row?.pad?.net)}；器件 ID：${factValueText(row?.pad?.componentPrimitiveId)}；父器件 ID：${factValueText(row?.pad?.parentComponentPrimitiveId)}`;
+    item.append(reason);
+    const raw = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = '查看完整 PCB Pad 捕获字段';
+    const rawValue = document.createElement('pre');
+    try { rawValue.textContent = JSON.stringify(row?.pad ?? null, null, 2); }
+    catch { rawValue.textContent = '未知（pad_capture_not_serializable）'; }
+    raw.append(summary, rawValue);
+    item.append(raw);
+    padReferenceSection.append(item);
+  }
+  if (unreferencedPads.length > 300) {
+    const cap = document.createElement('p');
+    cap.className = 'message';
+    cap.textContent = `反向引用状态共 ${unreferencedPads.length} 项，仅显示前 300 项；完整报告仍可导出。`;
+    padReferenceSection.append(cap);
+  }
+  container.append(padReferenceSection);
+
   if (!rows.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
@@ -2667,8 +2705,9 @@ function exportPinPadCandidateReportCsv() {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   const rowCount = Array.isArray(report.rows) ? report.rows.length : 0;
+  const padReferenceCount = Array.isArray(report.unreferencedPads) ? report.unreferencedPads.length : 0;
   byId('pin-pad-candidate-export-message').textContent =
-    `已导出 ${rowCount} 条候选对照记录（含全部报告行，不受面板显示上限影响）；候选未确认绑定，不含价格。`;
+    `已导出 ${rowCount} 条候选对照记录及 ${padReferenceCount} 条 PCB Pad 反向引用状态（含完整报告，不受面板显示上限影响）；候选未确认绑定，不含价格。`;
 }
 
 function renderSnapshot(snapshot) {
