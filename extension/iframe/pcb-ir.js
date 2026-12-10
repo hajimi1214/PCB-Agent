@@ -514,7 +514,7 @@ function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, k
   };
 }
 
-function rawNativeGeometryFact(fact) {
+function rawNativeGeometryFact(fact, limitationCodes = []) {
   if (fact?.status !== 'observed') {
     return { status: 'unknown', reason: fact?.reason || 'native_geometry_field_not_observed' };
   }
@@ -524,7 +524,7 @@ function rawNativeGeometryFact(fact) {
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, convert(item)]));
     return value;
   };
-  return { status: 'observed', value: convert(fact.value) };
+  return { status: 'observed', value: convert(fact.value), ...(limitationCodes.length ? { limitation_codes: limitationCodes } : {}) };
 }
 
 function footprintPadDefinition(pad, padIndex, footprintIndex, documentType, documentInfo, frameId, evidence) {
@@ -559,6 +559,7 @@ function footprintPadDefinition(pad, padIndex, footprintIndex, documentType, doc
     holeType: rawNativeGeometryFact(pad.holeType),
     slotSize: rawNativeGeometryFact(pad.slotSize),
     layerIds: rawNativeGeometryFact(pad.layerIds),
+    bbox: rawNativeGeometryFact(pad.bbox, ['native_bbox_frame_not_projected']),
   };
   const nativeGeometryEvidence = Object.keys(nativeGeometryFields).map(fieldEvidence);
   const nativeGeometryObserved = Object.values(nativeGeometryFields).some(field => field.status === 'observed');

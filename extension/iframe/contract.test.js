@@ -625,6 +625,7 @@ test('PCB-IR maps observed library footprint pads to their mil local frame witho
       rotation: observed(90), width: observed(40), height: observed(20),
       layerIds: observed([1, 4]), holeType: observed('SLOT'),
       slotSize: observed({ length: 15.5, width: 2.5 }), holeDiameter: unknown('property_missing:holeDiameter'),
+      bbox: observed({ minX: 5, minY: -60, maxX: 45, maxY: -40 }),
     }]) }),
   }];
 
@@ -645,6 +646,8 @@ test('PCB-IR maps observed library footprint pads to their mil local frame witho
     holeType: { status: 'observed', value: 'SLOT' },
     slotSize: { status: 'observed', value: { length: '15.5', width: '2.5' } },
     layerIds: { status: 'observed', value: [1, 4] },
+    bbox: { status: 'observed', value: { minX: 5, minY: -60, maxX: 45, maxY: -40 },
+      limitation_codes: ['native_bbox_frame_not_projected'] },
   });
   assert.equal(footprint.pads[0].net_id.status, 'unknown');
   assert.equal(ir.project.boards[0].bindings.length, 0);
