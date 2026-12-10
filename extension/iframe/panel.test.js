@@ -1677,6 +1677,8 @@ test('panel exposes read-only capture and disables native writes without host at
     const unhighlightStartPadNet = endpointButtons.find(button => button.textContent === '取消起点 Pad 所属 Net 高亮');
     const startPadDetailsButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 明细');
     const selectStartPadButton = endpointButtons.find(button => button.textContent === '在 EDA 中选择起点 Pad（Beta）');
+    const selectRatlinePairButton = endpointButtons.find(button =>
+      button.textContent === '在 EDA 中选择此飞线的两个端点（Beta）');
     const startPadPositionButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 原始 X/Y');
     const startComponentButton = endpointButtons.find(button => button.textContent === '定位起点器件中心');
     assert.ok(startNetButton, 'A uniquely matched start Pad with a unique Net offers Net details.');
@@ -1685,6 +1687,9 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.ok(unhighlightStartPadNet);
     assert.ok(startPadDetailsButton, 'A uniquely matched start Pad offers read-only captured geometry details.');
     assert.ok(selectStartPadButton, 'A uniquely matched ratline endpoint Pad offers native selection.');
+    assert.ok(selectRatlinePairButton, 'A ratline with two unique captured endpoint Pads offers paired selection.');
+    assert.match(ratlineRow.children.find(child => child.className.includes('ratline-pair-selection-note')).textContent,
+      /仅选择此行已捕获飞线的起止 Pad.*不代表飞线清单完整.*真实宿主行为尚未验证/);
     assert.ok(startPadPositionButton, 'A uniquely matched start Pad with finite X/Y offers raw position fields.');
     assert.ok(startComponentButton, 'Component-center navigation remains available for a uniquely mapped owner.');
     await highlightStartPadNet.click();
@@ -1695,6 +1700,36 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd']);
     assert.match(ratlineRow.children.find(child => child.className.includes('pad-selection-status')).textContent,
       /已读回确认此 Pad 处于选中状态/);
+    selectedPrimitiveIds = ['pad-u1-gnd', 'pad-2'];
+    await selectRatlinePairButton.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd', 'pad-2']);
+    const ratlinePairStatus = ratlineRow.children.find(child =>
+      child.className.includes('ratline-pair-selection-status'));
+    assert.match(ratlinePairStatus.textContent, /已读回确认此飞线的两个端点 Pad 均处于选中状态/);
+    const unmatchedRatlineRow = nodes.get('ratline-rows').children.find(row =>
+      deepText(row).includes('飞线 ratline-2'));
+    assert.equal(unmatchedRatlineRow.children.some(child =>
+      child.className.includes('ratline-pair-selection-action')), false,
+    'A ratline without two unique captured endpoint Pads has no paired-selection action.');
+    assert.match(unmatchedRatlineRow.children.find(child =>
+      child.className.includes('ratline-pair-selection-note')).textContent,
+    /至少一个端点 Pad 未唯一出现在当前捕获中/);
+    selectedPrimitiveIds = ['pad-u1-gnd'];
+    await selectRatlinePairButton.click();
+    assert.match(ratlinePairStatus.textContent, /读回未包含两个端点 ID；结果未确认/);
+    const callsBeforeRatlinePairTargetMismatch = padSelectionCalls.length;
+    activeProjectUuid = 'changed-project';
+    await selectRatlinePairButton.click();
+    assert.equal(padSelectionCalls.length, callsBeforeRatlinePairTargetMismatch,
+      'A stale project target blocks ratline pair selection before the API call.');
+    assert.match(ratlinePairStatus.textContent, /当前工程、PCB 焦点、飞线结果或端点 Pad 捕获已变化/);
+    activeProjectUuid = 'panel-project';
+    selectedPrimitiveIds = ['pad-u1-gnd', 'pad-2'];
+    selectionReadbackChangesProject = true;
+    await selectRatlinePairButton.click();
+    assert.match(ratlinePairStatus.textContent, /读回期间变化；结果未确认/,
+      'A project change during selection readback cannot be reported as confirmed.');
+    activeProjectUuid = 'panel-project';
     await startPadDetailsButton.click();
     assert.equal(nodes.get('inventory-filter').value, 'pad-u1-gnd');
     const findRatlinePadDetails = element => element?.className === 'pad-raw-geometry' &&

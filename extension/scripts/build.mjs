@@ -49,6 +49,7 @@ async function main() {
     'iframe/tasks.js',
     'iframe/drc.js',
     'iframe/ratlines.js',
+    'iframe/ratline-endpoint-selection.js',
     'iframe/geometry-preview.js',
     'iframe/inventory-filter.js',
     'iframe/net-name-compare.js',

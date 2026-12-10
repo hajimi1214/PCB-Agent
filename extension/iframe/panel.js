@@ -5,6 +5,7 @@ import { createPcbPreview } from './preview.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
 import { runPcbDrc } from './drc.js';
 import { readPcbRatlines } from './ratlines.js';
+import { resolveRatlineEndpointSelection } from './ratline-endpoint-selection.js';
 import { createGeometryPreview } from './geometry-preview.js';
 import { createInventoryFilter } from './inventory-filter.js';
 import { compareNetNameInventories } from './net-name-compare.js';
@@ -2375,6 +2376,7 @@ function renderRatlineCapture() {
     article.append(detail);
     appendRatlineEndpointNavigation(article, row.startId, '起点');
     appendRatlineEndpointNavigation(article, row.endId, '终点');
+    appendRatlineEndpointPairSelection(article, row);
     rowsElement.append(article);
   }
 }
@@ -3052,6 +3054,101 @@ function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel)
     }
   });
   article.append(button);
+}
+
+function appendRatlineEndpointPairSelection(article, row) {
+  const capture = currentRatlineExport;
+  const snapshot = currentRatlineSnapshot;
+  const pads = lastSnapshot?.details?.pads;
+  const pair = resolveRatlineEndpointSelection(row, pads);
+  const api = globalThis.eda?.pcb_SelectControl;
+  const note = document.createElement('small');
+  note.className = 'message ratline-pair-selection-note';
+  note.textContent = '仅选择此行已捕获飞线的起止 Pad，不代表飞线清单完整；选择可能替换或影响当前选集，真实宿主行为尚未验证。';
+
+  if (!ratlineCaptureMatchesCurrentPcb() || pair.status !== 'observed' ||
+    typeof api?.doSelectPrimitives !== 'function' ||
+    typeof api?.getAllSelectedPrimitives_PrimitiveId !== 'function') {
+    const reason = pair.reason === 'endpoint_pad_ambiguous' ? '端点 Pad ID 在当前捕获中有歧义。'
+      : pair.reason === 'endpoint_pad_not_uniquely_captured' ? '至少一个端点 Pad 未唯一出现在当前捕获中。'
+        : pair.reason === 'endpoint_ids_not_distinct' ? '飞线端点 ID 相同，不能安全选择一对 Pad。'
+          : pair.reason === 'endpoint_id_unavailable' ? '飞线端点 ID 未知。'
+            : pair.reason === 'pad_capture_unavailable' ? '当前没有可用的 Pad 捕获。'
+              : !ratlineCaptureMatchesCurrentPcb() ? '飞线捕获与当前 PCB 不匹配。'
+                : '当前客户端没有完整的选择与选中 ID 读回 API。';
+    note.textContent = `不能选择此飞线的两个端点：${reason} ${note.textContent}`;
+    article.append(note);
+    return;
+  }
+
+  const result = capture.result;
+  const status = document.createElement('small');
+  status.className = 'message ratline-pair-selection-status';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary ratline-pair-selection-action';
+  button.textContent = '在 EDA 中选择此飞线的两个端点（Beta）';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const eda = globalThis.eda;
+      let before;
+      try {
+        before = await readDrcTarget(eda);
+      } catch {
+        status.textContent = '当前工程、PCB 焦点、飞线结果或端点 Pad 捕获已变化；请重新读取后操作。';
+        return;
+      }
+      const currentPair = resolveRatlineEndpointSelection(row, lastSnapshot?.details?.pads);
+      if (currentRatlineExport !== capture || currentRatlineSnapshot !== snapshot ||
+        currentRatlineExport?.result !== result || !result.rows.includes(row) ||
+        lastSnapshot !== snapshot || currentNetDocument !== snapshot.currentDocument ||
+        !ratlineCaptureMatchesCurrentPcb() || !drcTargetMatchesSnapshot(before, snapshot) ||
+        currentPair.status !== 'observed' || currentPair.startId !== pair.startId || currentPair.endId !== pair.endId) {
+        status.textContent = '当前工程、PCB 焦点、飞线结果或端点 Pad 捕获已变化；请重新读取后操作。';
+        return;
+      }
+      if (await eda.pcb_SelectControl.doSelectPrimitives(pair.ids) !== true) {
+        status.textContent = 'EDA Beta API 未接受此飞线两个端点的选择请求。';
+        return;
+      }
+
+      let selectedIds;
+      let readbackFailed = false;
+      try {
+        selectedIds = await eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId();
+      } catch {
+        readbackFailed = true;
+      }
+      let after;
+      try {
+        after = await readDrcTarget(eda);
+      } catch { /* An accepted request without a stable post-read target remains unconfirmed. */ }
+      const afterPair = resolveRatlineEndpointSelection(row, lastSnapshot?.details?.pads);
+      if (currentRatlineExport !== capture || currentRatlineSnapshot !== snapshot ||
+        currentRatlineExport?.result !== result || !result.rows.includes(row) ||
+        lastSnapshot !== snapshot || currentNetDocument !== snapshot.currentDocument ||
+        !ratlineCaptureMatchesCurrentPcb() || !drcTargetMatchesSnapshot(after || {}, snapshot) ||
+        !sameDrcTarget(before, after || {}) || afterPair.status !== 'observed' ||
+        afterPair.startId !== pair.startId || afterPair.endId !== pair.endId) {
+        status.textContent = 'API 已接受选择请求，但工程、PCB 焦点或端点捕获在读回期间变化；结果未确认。';
+        return;
+      }
+      if (readbackFailed) {
+        status.textContent = 'API 已接受两个端点的选择请求，但选中 ID 读回失败；结果未确认。';
+        return;
+      }
+      status.textContent = Array.isArray(selectedIds) && pair.ids.every(id => selectedIds.includes(id))
+        ? '已读回确认此飞线的两个端点 Pad 均处于选中状态。'
+        : 'API 已接受选择请求，但读回未包含两个端点 ID；结果未确认。';
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      status.textContent = `选择飞线端点失败${code}。`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  article.append(button, note, status);
 }
 
 function ratlineCaptureMatchesCurrentPcb() {
