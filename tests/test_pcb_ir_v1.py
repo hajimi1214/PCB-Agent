@@ -59,6 +59,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     SymbolDefinition,
     DeviceDefinition,
     FootprintDefinition,
+    UnassignedPad,
     build_ir,
     canonical_json_bytes,
     decode_ir,
@@ -998,6 +999,75 @@ class PcbIrV1Tests(unittest.TestCase):
         changed = Component(**{**component.__dict__, "pins": (component.pins[0], pin)})
         valid = build_ir(Project(**{**self.project.__dict__, "boards": (Board(**{**board.__dict__, "components": (changed,)}),)}), self.ir.adapter)
         self.assertNotIn("pin_net_missing", [row.code for row in validate_ir(valid)])
+
+    def _project_with_unassigned_pad(self, pad_id="PAD-U"):
+        board = self.project.boards[0]
+        source_pad = board.components[0].pads[0]
+        pad = replace(source_pad, pad_id=pad_id)
+        unassigned = UnassignedPad(
+            pad,
+            unknown("parent_component_not_observed"),
+            unknown("component_owner_unresolved"),
+        )
+        changed_board = replace(
+            board,
+            coverage={**board.coverage, "pads": complete(3)},
+            unassigned_pads=(unassigned,),
+        )
+        return replace(self.project, boards=(changed_board,))
+
+    def test_unassigned_board_pad_facts_round_trip_and_count_toward_board_coverage(self):
+        project = self._project_with_unassigned_pad()
+        ir = build_ir(project, self.ir.adapter)
+        diagnostics = validate_ir(ir)
+        self.assertFalse([row for row in diagnostics if row.level == DiagnosticLevel.ERROR])
+        board = ir.project.boards[0]
+        self.assertEqual(board.coverage["pads"], complete(3))
+        self.assertEqual(board.unassigned_pads[0].pad.pad_id, "PAD-U")
+        self.assertEqual(board.unassigned_pads[0].reported_parent_component_primitive_id.limitation_codes,
+                         ("parent_component_not_observed",))
+        decoded = decode_ir(canonical_json_bytes(to_dict(ir)))
+        self.assertEqual(decoded.project.boards[0].unassigned_pads, board.unassigned_pads)
+        self.assertIn("UnassignedPad", load_schema()["$defs"])
+        self.assertIn("unassigned_pads", load_schema()["$defs"]["Board"]["properties"])
+
+    def test_unassigned_pad_cannot_satisfy_component_scoped_net_or_binding_edges(self):
+        project = self._project_with_unassigned_pad()
+        board = project.boards[0]
+        net = replace(
+            board.nets[0],
+            members=(*board.nets[0].members, NetMember(NetMemberKind.PHYSICAL_PAD, "BC-1", "PAD-U", (E,))),
+            member_coverage=complete(4),
+        )
+        binding = PinPadBinding("BIND-U", "SCH-DOC-1", "SC-1", "SPIN-1", "BC-1", "PIN-1", "PAD-U",
+                                observed("native_exact"), (E,))
+        changed_board = replace(
+            board,
+            nets=(net,),
+            bindings=(*board.bindings, binding),
+            coverage={**board.coverage, "bindings": complete(3)},
+        )
+        diagnostics = self._diagnostics_for(replace(project, boards=(changed_board,)))
+        codes = [row.code for row in diagnostics]
+        self.assertIn("net_member_unassigned_pad", codes)
+        self.assertIn("binding_unassigned_pad", codes)
+
+    def test_board_pad_ids_are_unique_across_attached_and_unassigned_records(self):
+        project = self._project_with_unassigned_pad("PAD-A")
+        diagnostics = self._diagnostics_for(project)
+        self.assertIn("duplicate_board_physical_pad_id", [row.code for row in diagnostics])
+
+    def test_legacy_v1_payload_without_unassigned_pads_keeps_digest(self):
+        document = to_dict(self.ir)
+        board_data = document["project"]["boards"][0]
+        self.assertNotIn("unassigned_pads", board_data)
+        original_digest = document["payload_sha256"]
+
+        decoded = decode_ir(json.dumps(document, separators=(",", ":")))
+
+        self.assertIsNone(decoded.project.boards[0].unassigned_pads)
+        self.assertEqual(decoded.payload_sha256, original_digest)
+        self.assertEqual(to_dict(decoded)["payload_sha256"], original_digest)
 
     def test_strict_decoder_rejects_unknown_fields_and_digest_mismatch(self):
         document = to_dict(self.ir)

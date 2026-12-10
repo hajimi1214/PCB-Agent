@@ -410,6 +410,68 @@ test('capture projection retains unknown engineering facts and passes the Python
   }
 });
 
+test('PCB-IR retains a captured pad with unresolved owner without inventing a component Net member', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.details.pads.push({
+    ...snapshot.details.pads[0],
+    primitiveId: observed('pad-unassigned'),
+    parentComponentPrimitiveId: observed('component-missing'),
+    componentPrimitiveId: unknown('parent_component_not_present_in_component_inventory'),
+    number: observed('2'),
+  });
+  snapshot.statistics.physicalPads = observed({ count: 2, scope: 'current_pcb_document' });
+
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const board = ir.project.boards[0];
+  const unassigned = board.unassigned_pads[0];
+
+  assert.equal(board.components[0].pads.length, 1);
+  assert.equal(board.components[0].pads[0].pad_id, 'pad-1');
+  assert.equal(unassigned.pad.pad_id, 'pad-unassigned');
+  assert.equal(unassigned.pad.pad_number.value, '2');
+  assert.deepEqual(unassigned.reported_parent_component_primitive_id.value, 'component-missing');
+  assert.equal(unassigned.owner_resolution.status, 'unknown');
+  assert.equal(unassigned.pad.shape.opaque_payload.value.native_json, JSON.stringify(['RECT', 10, 8, 2]));
+  const nativePose = JSON.parse(unassigned.pad.native_pose_json.value);
+  assert.equal(nativePose.fields.x.value, 10);
+  assert.equal(nativePose.fields.y.value, 20);
+  assert.equal(nativePose.coordinate_unit, 'unknown');
+  assert.deepEqual(board.coverage.pads, { status: 'complete', expected: 2, observed: 2, omitted_reason: null });
+  assert.deepEqual(board.nets[0].members.map(member => [member.component_id, member.terminal_id]), [
+    ['component-1', 'pad-1'],
+  ]);
+
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout), []);
+});
+
+test('PCB-IR component Pad coverage counts rows with duplicate native Pad identities', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.details.pads.push(
+    ...[0, 1].map(() => ({ ...snapshot.details.pads[0], primitiveId: observed('pad-duplicate') })),
+  );
+  snapshot.statistics.physicalPads = observed({ count: 3, scope: 'current_pcb_document' });
+
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const board = ir.project.boards[0];
+
+  assert.equal(board.components[0].pads.length, 1);
+  assert.deepEqual(board.components[0].coverage.pads, {
+    status: 'partial', expected: 3, observed: 1, omitted_reason: 'pad_owner_or_native_identity_may_be_incomplete',
+  });
+  assert.deepEqual(board.coverage.pads, {
+    status: 'partial', expected: 3, observed: 1, omitted_reason: 'physical_pad_identity_or_inventory_count_incomplete',
+  });
+
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout), []);
+});
+
 test('PCB-IR preserves observed library identities without claiming library completeness', async () => {
   const snapshot = captureSnapshot('pcb');
   Object.assign(snapshot.details.components[0], {

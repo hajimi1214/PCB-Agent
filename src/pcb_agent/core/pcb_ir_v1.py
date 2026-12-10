@@ -249,6 +249,15 @@ class PhysicalPad:
 
 
 @dataclass(frozen=True)
+class UnassignedPad:
+    """A board-level physical pad whose component ownership is unresolved."""
+
+    pad: PhysicalPad
+    reported_parent_component_primitive_id: Fact[str]
+    owner_resolution: Fact[str]
+
+
+@dataclass(frozen=True)
 class Component:
     component_id: str
     identity: NativeIdentity
@@ -489,6 +498,8 @@ class Board:
     # Keep the vendor physical stackup separate from StackupEntry.layer_id:
     # the API has not established that these IDs share the board-layer namespace.
     physical_stackup: Fact[PhysicalStackup] | None = field(default=None, metadata={"omit_none": True})
+    # Optional for backwards compatibility with earlier PCB-IR V1 payload hashes.
+    unassigned_pads: tuple[UnassignedPad, ...] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1244,6 +1255,7 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
     if len(board_ids) != len(set(board_ids)):
         _add(out, DiagnosticLevel.ERROR, "duplicate_board_id", "Board IDs must be unique.", "project", project.project_id)
     for board in project.boards:
+        unassigned_pads = board.unassigned_pads or ()
         all_native_ids.append(_identity_key(board.identity))
         _fact(out, board.pcb_document, "board", board.board_id, "pcb_document")
         if board.pcb_document.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED):
@@ -1267,8 +1279,11 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                                 ("bindings", board.bindings), ("no_connects", board.no_connects),
                                 ("constraints", board.constraints)):
             _collection_coverage(out, board.coverage, key, len(collection), f"board[{board.board_id}]")
-        _collection_coverage(out, board.coverage, "pads", sum(len(component.pads) for component in board.components),
-                             f"board[{board.board_id}]")
+        _collection_coverage(
+            out, board.coverage, "pads",
+            sum(len(component.pads) for component in board.components) + len(unassigned_pads),
+            f"board[{board.board_id}]",
+        )
 
         physical_stackup = board.physical_stackup
         if physical_stackup is not None:
@@ -1409,6 +1424,34 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
             if entry.copper_weight_oz.value is not None and (not entry.copper_weight_oz.value.is_finite() or entry.copper_weight_oz.value < 0):
                 _add(out, DiagnosticLevel.ERROR, "copper_weight_invalid", "Copper weight must be finite and nonnegative.", "stackup", entry.layer_id)
 
+        def validate_physical_pad(pad: PhysicalPad) -> None:
+            for field_name in ("pad_number", "local_position", "local_angle_degrees", "mirrored_x", "net_id", "layer_ids",
+                               "plated"):
+                _fact(out, getattr(pad, field_name), "physical_pad", pad.pad_id, field_name)
+            for field_name in ("native_pad_type", "raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation", "native_pose_json"):
+                if getattr(pad, field_name) is not None:
+                    _fact(out, getattr(pad, field_name), "physical_pad", pad.pad_id, field_name)
+            for field_name in ("raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
+                fact = getattr(pad, field_name)
+                if fact is not None and fact.value is not None and not fact.value.is_finite():
+                    _add(out, DiagnosticLevel.ERROR, "pad_native_value_nonfinite",
+                         f"{field_name} must be finite when observed.", "physical_pad", pad.pad_id)
+            if pad.local_position.value is not None:
+                if pad.local_position.value.frame_id in frames and frames[pad.local_position.value.frame_id].kind != FrameKind.FOOTPRINT_LOCAL:
+                    _add(out, DiagnosticLevel.ERROR, "pad_local_frame_invalid", "Footprint pad position must be expressed in a footprint-local frame.", "physical_pad", pad.pad_id)
+                _check_frame_point(out, pad.local_position.value, frames, "physical_pad", pad.pad_id)
+            coordinate_unit = pad.local_position.value.x.unit if pad.local_position.value is not None else None
+            _pad_shape_checks(out, pad.shape, "physical_pad", pad.pad_id, coordinate_unit)
+            if pad.local_angle_degrees.value is not None and not pad.local_angle_degrees.value.is_finite():
+                _add(out, DiagnosticLevel.ERROR, "pad_angle_nonfinite", "Pad rotation must be finite.", "physical_pad", pad.pad_id)
+            if pad.shape.kind is not None and pad.shape.kind.value in (ShapeKind.UNKNOWN, ShapeKind.OPAQUE):
+                if pad.shape.opaque_payload is not None and pad.shape.opaque_payload.status == EvidenceStatus.OBSERVED and pad.shape.opaque_payload.value is None:
+                    _add(out, DiagnosticLevel.ERROR, "pad_shape_payload_missing", "Opaque pad shape must retain its observed native payload.", "physical_pad", pad.pad_id)
+            if pad.layer_ids.value is not None:
+                for layer_id in pad.layer_ids.value:
+                    if layer_id not in layers:
+                        _add(out, DiagnosticLevel.ERROR, "pad_layer_missing", "Physical pad references an unknown board layer.", "physical_pad", pad.pad_id)
+
         component_ids = [component.component_id for component in board.components]
         if len(component_ids) != len(set(component_ids)):
             _add(out, DiagnosticLevel.ERROR, "duplicate_board_component_id", "Board component IDs must be unique.", "board", board.board_id)
@@ -1446,37 +1489,31 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 if pin.explicit_no_connect.value is True and pin.net_id.value is not None and pin.net_id.value.net_id is not None:
                     _add(out, DiagnosticLevel.ERROR, "no_connect_net_conflict", "An explicitly NC pin cannot declare a connected net.", "pin", pin.pin_id)
             for pad in component.pads:
-                for field_name in ("pad_number", "local_position", "local_angle_degrees", "mirrored_x", "net_id", "layer_ids",
-                                   "plated"):
-                    _fact(out, getattr(pad, field_name), "physical_pad", pad.pad_id, field_name)
-                for field_name in ("native_pad_type", "raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation", "native_pose_json"):
-                    if getattr(pad, field_name) is not None:
-                        _fact(out, getattr(pad, field_name), "physical_pad", pad.pad_id, field_name)
-                for field_name in ("raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
-                    fact = getattr(pad, field_name)
-                    if fact is not None and fact.value is not None and not fact.value.is_finite():
-                        _add(out, DiagnosticLevel.ERROR, "pad_native_value_nonfinite",
-                             f"{field_name} must be finite when observed.", "physical_pad", pad.pad_id)
-                if pad.local_position.value is not None:
-                    if pad.local_position.value.frame_id in frames and frames[pad.local_position.value.frame_id].kind != FrameKind.FOOTPRINT_LOCAL:
-                        _add(out, DiagnosticLevel.ERROR, "pad_local_frame_invalid", "Footprint pad position must be expressed in a footprint-local frame.", "physical_pad", pad.pad_id)
-                    _check_frame_point(out, pad.local_position.value, frames, "physical_pad", pad.pad_id)
-                coordinate_unit = pad.local_position.value.x.unit if pad.local_position.value is not None else None
-                _pad_shape_checks(out, pad.shape, "physical_pad", pad.pad_id, coordinate_unit)
-                if pad.local_angle_degrees.value is not None and not pad.local_angle_degrees.value.is_finite():
-                    _add(out, DiagnosticLevel.ERROR, "pad_angle_nonfinite", "Pad rotation must be finite.", "physical_pad", pad.pad_id)
-                if pad.shape.kind is not None and pad.shape.kind.value in (ShapeKind.UNKNOWN, ShapeKind.OPAQUE):
-                    if pad.shape.opaque_payload is not None and pad.shape.opaque_payload.status == EvidenceStatus.OBSERVED and pad.shape.opaque_payload.value is None:
-                        _add(out, DiagnosticLevel.ERROR, "pad_shape_payload_missing", "Opaque pad shape must retain its observed native payload.", "physical_pad", pad.pad_id)
-                if pad.layer_ids.value is not None:
-                    for layer_id in pad.layer_ids.value:
-                        if layer_id not in layers:
-                            _add(out, DiagnosticLevel.ERROR, "pad_layer_missing", "Physical pad references an unknown board layer.", "physical_pad", pad.pad_id)
+                validate_physical_pad(pad)
+
+        attached_pad_ids = [pad.pad_id for component in board.components for pad in component.pads]
+        unassigned_pad_ids = [row.pad.pad_id for row in unassigned_pads]
+        all_board_pad_ids = attached_pad_ids + unassigned_pad_ids
+        if len(all_board_pad_ids) != len(set(all_board_pad_ids)):
+            _add(out, DiagnosticLevel.ERROR, "duplicate_board_physical_pad_id",
+                 "Physical pad instance IDs must be unique across all board pad records.", "board", board.board_id)
+        for row in unassigned_pads:
+            pad_id = row.pad.pad_id
+            _fact(out, row.reported_parent_component_primitive_id, "unassigned_pad", pad_id,
+                  "reported_parent_component_primitive_id")
+            _fact(out, row.owner_resolution, "unassigned_pad", pad_id, "owner_resolution")
+            validate_physical_pad(row.pad)
 
         net_ids = [net.net_id for net in board.nets]
         if len(net_ids) != len(set(net_ids)):
             _add(out, DiagnosticLevel.ERROR, "duplicate_net_id", "Board net IDs must be unique.", "board", board.board_id)
         nets = {net.net_id: net for net in board.nets}
+        unassigned_pad_id_set = set(unassigned_pad_ids)
+        for row in unassigned_pads:
+            pad = row.pad
+            net_id = pad.net_id.value.net_id if pad.net_id.value is not None else None
+            if net_id is not None and net_id not in nets:
+                _add(out, DiagnosticLevel.ERROR, "pad_net_missing", "Physical pad references an unknown board net.", "physical_pad", pad.pad_id)
         for net in board.nets:
             all_native_ids.append(_identity_key(net.identity))
             _fact(out, net.name, "net", net.net_id, "name")
@@ -1488,6 +1525,10 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 if key in member_keys:
                     _add(out, DiagnosticLevel.ERROR, "duplicate_net_member", "Net member is duplicated.", "net", net.net_id)
                 member_keys.add(key)
+                if member.kind == NetMemberKind.PHYSICAL_PAD and member.terminal_id in unassigned_pad_id_set:
+                    _add(out, DiagnosticLevel.ERROR, "net_member_unassigned_pad",
+                         "An unassigned physical pad cannot have a component-scoped net membership edge.",
+                         "net", net.net_id)
                 component = components.get(member.component_id)
                 if component is None:
                     _add(out, DiagnosticLevel.ERROR, "net_member_component_missing", "Net member references another or unknown board component.", "net", net.net_id)
@@ -1549,7 +1590,11 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
             if schematic is None or binding.pin_id not in {pin.pin_id for pin in schematic.pins}:
                 _add(out, DiagnosticLevel.ERROR, "binding_pin_missing", "Binding references an unknown schematic pin.", "binding", binding.binding_id)
             component = components.get(binding.board_component_id)
-            if component is None or binding.physical_pad_id not in {pad.pad_id for pad in component.pads}:
+            if binding.physical_pad_id in unassigned_pad_id_set:
+                _add(out, DiagnosticLevel.ERROR, "binding_unassigned_pad",
+                     "An unassigned physical pad cannot satisfy a component-scoped PinPadBinding.",
+                     "binding", binding.binding_id)
+            elif component is None or binding.physical_pad_id not in {pad.pad_id for pad in component.pads}:
                 _add(out, DiagnosticLevel.ERROR, "binding_pad_missing", "Binding references an unknown physical pad instance.", "binding", binding.binding_id)
             board_pin = next((row for row in component.pins if row.pin_id == binding.board_pin_id), None) if component else None
             if board_pin is None:
