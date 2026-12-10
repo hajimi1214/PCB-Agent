@@ -104,6 +104,7 @@ test('unknown geometry and missing pad facts remain explicit', () => {
   assert.equal(unknownSummary[11], 'UNKNOWN:footprint_geometry_read_failed');
   assert.equal(padRow[1], 'footprint_pad');
   assert.equal(padRow[13], 'UNKNOWN:pad_number_not_observed');
+  assert.equal(padRow[23], 'UNKNOWN:property_missing:holeType');
   assert.equal(padRow[17], 'UNKNOWN:pad_x_not_observed');
   assert.equal(padRow[26], 'UNKNOWN:footprint_pad_bbox_not_captured');
 });
@@ -125,6 +126,14 @@ test('zero-pad and unavailable pad lists emit one summary row per footprint', ()
   assert.equal(unknownSummary[7], 'footprint-2');
   assert.equal(unknownSummary[10], 'api_pad_list_unavailable');
   assert.equal(unknownSummary[11], 'UNKNOWN:api_pad_list_unavailable');
+});
+
+test('documented no-hole values export as NONE while unknown remains explicit', () => {
+  const csv = buildFootprintPadCsv(snapshot([footprint(undefined, {
+    geometry: observed({ uuid: observed('footprint-1'), pads: observed([pad({ holeType: observed(null) })]) }),
+  })]), 'captured');
+  const [, row] = parseCsv(csv);
+  assert.equal(row[23], 'NONE');
 });
 
 test('formula-like pad text is escaped and CSV metacharacters remain quoted', () => {

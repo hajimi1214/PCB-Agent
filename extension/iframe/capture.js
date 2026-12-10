@@ -27,6 +27,11 @@ function readFootprintGeometryField(pad, property, type) {
   return unknown(`value_invalid:footprint_pad.${property}`);
 }
 
+function readFootprintHoleType(pad) {
+  if (!Object.hasOwn(pad, 'holeType') || pad.holeType === undefined || pad.holeType === null) return observed(null);
+  return readFootprintGeometryField(pad, 'holeType', 'string');
+}
+
 function readFootprintSlotSize(pad) {
   const slotSize = readPlain(pad, 'slotSize');
   if (slotSize.status !== 'observed') return slotSize;
@@ -43,7 +48,7 @@ function footprintGeometryPad(pad) {
     return { padId: unknown('footprint_pad_entry_invalid') };
   }
   const layerIds = readPlain(pad, 'layerIds');
-  const holeType = readFootprintGeometryField(pad, 'holeType', 'string');
+  const holeType = readFootprintHoleType(pad);
   const validHoleTypes = new Set(['ROUND', 'RECT', 'SLOT', 'ROUND_RECT', 'HEXAGON', 'OCTAGON']);
   return {
     padId: readFootprintGeometryField(pad, 'padId', 'string'),
@@ -58,7 +63,7 @@ function footprintGeometryPad(pad) {
     height: readFootprintGeometryField(pad, 'height', 'number'),
     layerIds: layerIds.status === 'observed' && Array.isArray(layerIds.value) &&
       layerIds.value.every(id => Number.isSafeInteger(id)) ? layerIds : unknown('footprint_pad_layer_ids_invalid'),
-    holeType: holeType.status === 'observed' && validHoleTypes.has(holeType.value)
+    holeType: holeType.status === 'observed' && (holeType.value === null || validHoleTypes.has(holeType.value))
       ? holeType : unknown(holeType.status === 'observed' ? 'footprint_pad_hole_type_invalid' : holeType.reason),
     holeDiameter: readFootprintGeometryField(pad, 'holeDiameter', 'number'),
     slotSize: readFootprintSlotSize(pad),

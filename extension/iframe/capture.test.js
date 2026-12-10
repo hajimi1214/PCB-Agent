@@ -416,7 +416,8 @@ test('PCB capture reads footprint geometry from the exact captured library ident
       padId: 'library-pad-1', padNumber: '1', shape: 'RECT', type: 'NORMAL', plated: true,
       x: 25, y: -50, rotation: 90, width: 40, height: 20, layerIds: [1], holeType: 'SLOT',
       holeDiameter: 10, slotSize: { length: 15.5, width: 2.5 },
-    }] };
+    }, { padId: 'library-pad-no-hole', padNumber: '2' },
+    { padId: 'library-pad-undefined-hole', padNumber: '3', holeType: undefined }] };
   } };
 
   const snapshot = await captureCurrentScope(api);
@@ -425,6 +426,10 @@ test('PCB capture reads footprint geometry from the exact captured library ident
   assert.deepEqual(capturedPad.x, observedFact(25));
   assert.deepEqual(capturedPad.holeType, observedFact('SLOT'));
   assert.deepEqual(capturedPad.slotSize, observedFact({ length: 15.5, width: 2.5 }));
+  const capturedPads = snapshot.details.footprints[0].geometry.value.pads.value;
+  assert.deepEqual(capturedPads[1].holeType, observedFact(null));
+  assert.deepEqual(capturedPads[2].holeType, observedFact(null));
+  assert.deepEqual(snapshot.details.pads[0].hole, observedFact(null));
 });
 
 test('PCB footprint geometry stays unknown when its identity or library data is unavailable', async () => {

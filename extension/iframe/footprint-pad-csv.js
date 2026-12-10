@@ -27,6 +27,11 @@ function factValue(fact, missingReason) {
   return fact.value === null || fact.value === undefined ? unknown('observed_value_missing') : fact.value;
 }
 
+function holeTypeValue(fact) {
+  return fact?.status === 'observed' && fact.value === null ? 'NONE'
+    : factValue(fact, 'footprint_pad_hole_type_unavailable');
+}
+
 function objectField(objectFact, key, missingReason) {
   if (objectFact?.status !== 'observed') return unknown(objectFact?.reason || missingReason);
   const value = objectFact.value;
@@ -86,7 +91,7 @@ function padRow(metadata, pad) {
     factValue(pad?.width, 'footprint_pad_width_unavailable'),
     factValue(pad?.height, 'footprint_pad_height_unavailable'),
     jsonFact(pad?.layerIds, 'footprint_pad_layer_ids_unavailable'),
-    factValue(pad?.holeType, 'footprint_pad_hole_type_unavailable'),
+    holeTypeValue(pad?.holeType),
     factValue(pad?.holeDiameter, 'footprint_pad_hole_diameter_unavailable'),
     jsonFact(pad?.slotSize, 'footprint_pad_slot_size_unavailable'),
     unknown('footprint_pad_bbox_not_captured'),

@@ -5,6 +5,8 @@ const COLUMNS = [
   'component_designator', 'component_primitive_id', 'footprint_uuid', 'footprint_library_uuid',
   'pad_number', 'status', 'reason', 'instance_pad_ids', 'library_pad_ids',
   'metallization_status', 'instance_metallization', 'library_plated', 'metallization_reason',
+  'hole_type_status', 'hole_dimensions_status', 'instance_hole_type', 'library_hole_type',
+  'instance_hole_dimensions_json', 'library_hole_dimensions_json', 'hole_reason',
 ];
 
 function unknown(reason) {
@@ -37,6 +39,11 @@ function jsonList(values) {
   try { return JSON.stringify(values); } catch { return unknown('serialization_failed'); }
 }
 
+function jsonNullable(value) {
+  if (value === null || value === undefined) return '';
+  try { return JSON.stringify(value); } catch { return unknown('serialization_failed'); }
+}
+
 function footprintForComponent(component, footprints) {
   const uuid = factText(component?.footprintUuid);
   const libraryUuid = factText(component?.footprintLibraryUuid);
@@ -55,10 +62,17 @@ function exportRow(metadata, comparison) {
     comparison.metallizationComparison?.instanceValue ?? '',
     comparison.metallizationComparison?.libraryValue ?? '',
     comparison.metallizationComparison?.reason || '',
+    comparison.holeComparison?.typeStatus || 'unknown',
+    comparison.holeComparison?.dimensionsStatus || 'unknown',
+    comparison.holeComparison?.instanceType ?? '',
+    comparison.holeComparison?.libraryType ?? '',
+    jsonNullable(comparison.holeComparison?.instanceDimensions),
+    jsonNullable(comparison.holeComparison?.libraryDimensions),
+    comparison.holeComparison?.reason || '',
   ];
 }
 
-/** Export exact per-component Pad-number and plated-state comparisons; this is not Pin-to-Pad binding. */
+/** Export exact per-component Pad-number, plated-state and documented hole comparisons; this is not Pin-to-Pad binding. */
 export function buildFootprintPadMatchCsv(snapshot, capturedAt) {
   const components = Array.isArray(snapshot?.details?.components) ? snapshot.details.components : [];
   const instancePads = Array.isArray(snapshot?.details?.pads) ? snapshot.details.pads : [];
@@ -70,7 +84,7 @@ export function buildFootprintPadMatchCsv(snapshot, capturedAt) {
   }
 
   const common = [
-    'pcb-agent-footprint-pad-match/2',
+    'pcb-agent-footprint-pad-match/3',
     null,
     typeof capturedAt === 'string' && capturedAt.length > 0 ? capturedAt : unknown('capture_time_unavailable'),
     objectField(snapshot?.project, 'uuid', 'project_identity_unavailable'),
@@ -100,7 +114,7 @@ export function buildFootprintPadMatchCsv(snapshot, capturedAt) {
     rows.push([
       ...common.slice(0, 1), 'summary', ...common.slice(2),
       unknown(components.length ? 'pad_match_rows_unavailable' : 'component_inventory_empty_or_unavailable'),
-      '', '', '', '', '', '', '', '', '', '', '', '', '',
+      ...Array(COLUMNS.length - 6).fill(''),
     ]);
   }
 

@@ -14,17 +14,21 @@ function component(overrides = {}) {
   };
 }
 
-function instancePad(id, number, owner = 'component-1', metallization = observed(true)) {
+function instancePad(id, number, owner = 'component-1', metallization = observed(true), hole = observed(null)) {
   return {
     primitiveId: observed(id),
     componentPrimitiveId: owner === null ? unknown('owner_unknown') : observed(owner),
     number: typeof number === 'string' ? observed(number) : number,
     metallization,
+    hole,
   };
 }
 
-function libraryPad(id, number, plated = observed(true)) {
-  return { padId: observed(id), padNumber: typeof number === 'string' ? observed(number) : number, plated };
+function libraryPad(id, number, plated = observed(true), holeType = observed(null), holeDiameter = unknown('not_applicable'), slotSize = unknown('not_applicable')) {
+  return {
+    padId: observed(id), padNumber: typeof number === 'string' ? observed(number) : number,
+    plated, holeType, holeDiameter, slotSize,
+  };
 }
 
 function footprint(pads, overrides = {}) {
@@ -43,6 +47,52 @@ test('reports unique exact-number matches only within the owning component', () 
     padNumber: '1', status: 'unique', reason: null,
     instancePadIds: ['instance-1'], libraryPadIds: ['library-pad-1'],
     metallizationComparison: { status: 'match', instanceValue: true, libraryValue: true, reason: null },
+    holeComparison: {
+      typeStatus: 'match', dimensionsStatus: 'not_applicable', instanceType: null, libraryType: null,
+      instanceDimensions: null, libraryDimensions: null, reason: null,
+    },
+  });
+});
+
+test('compares round and normalized slot-hole dimensions only for an exact unique Pad match', () => {
+  const round = buildFootprintPadMatches(component(), [instancePad('instance-round', '1', 'component-1', observed(true), observed(['ROUND', 10]))],
+    footprint([libraryPad('library-round', '1', observed(true), observed('ROUND'), observed(10))]));
+  assert.deepEqual(round.rows[0].holeComparison, {
+    typeStatus: 'match', dimensionsStatus: 'match', instanceType: 'ROUND', libraryType: 'ROUND',
+    instanceDimensions: { diameter: 10 }, libraryDimensions: { diameter: 10 }, reason: null,
+  });
+
+  const slot = buildFootprintPadMatches(component(), [instancePad('instance-slot', '2', 'component-1', observed(true), observed(['SLOT', 2.5, 1]))],
+    footprint([libraryPad('library-slot', '2', observed(true), observed('SLOT'), unknown('not_applicable'), observed({ width: 2.5, length: 1 }))]));
+  assert.deepEqual(slot.rows[0].holeComparison, {
+    typeStatus: 'match', dimensionsStatus: 'match', instanceType: 'SLOT', libraryType: 'SLOT',
+    instanceDimensions: { width: 2.5, length: 2.5 }, libraryDimensions: { width: 2.5, length: 2.5 }, reason: null,
+  });
+});
+
+test('square hole size and malformed, unknown, or non-unique hole matches stay inconclusive', () => {
+  const square = buildFootprintPadMatches(component(), [instancePad('instance-square', '1', 'component-1', observed(true), observed(['RECT', 5]))],
+    footprint([libraryPad('library-square', '1', observed(true), observed('RECT'), observed(5))]));
+  assert.equal(square.rows[0].holeComparison.typeStatus, 'match');
+  assert.equal(square.rows[0].holeComparison.dimensionsStatus, 'unknown');
+
+  const malformed = buildFootprintPadMatches(component(), [instancePad('instance-bad', '1', 'component-1', observed(true), observed(['ROUND', 5, 99]))],
+    footprint([libraryPad('library-round', '1', observed(true), observed('ROUND'), observed(5))]));
+  assert.equal(malformed.rows[0].holeComparison.typeStatus, 'unknown');
+  assert.equal(malformed.rows[0].holeComparison.reason, 'instance_hole_tuple_invalid');
+
+  const fieldUnknown = buildFootprintPadMatches(component(), [instancePad('instance-unknown', '1', 'component-1', observed(true), unknown('hole_api_unavailable'))],
+    footprint([libraryPad('library-round', '1', observed(true), observed('ROUND'), observed(5))]));
+  assert.equal(fieldUnknown.rows[0].holeComparison.typeStatus, 'unknown');
+  assert.equal(fieldUnknown.rows[0].holeComparison.reason, 'hole_api_unavailable');
+
+  const nonUnique = buildFootprintPadMatches(component(), [
+    instancePad('instance-a', '1', 'component-1', observed(true), observed(['ROUND', 5])),
+    instancePad('instance-b', '1', 'component-1', observed(true), observed(['ROUND', 5])),
+  ], footprint([libraryPad('library-round', '1', observed(true), observed('ROUND'), observed(5))]));
+  assert.deepEqual(nonUnique.rows[0].holeComparison, {
+    typeStatus: 'unknown', dimensionsStatus: 'unknown', instanceType: null, libraryType: null,
+    instanceDimensions: null, libraryDimensions: null, reason: 'pad_number_match_not_unique',
   });
 });
 
