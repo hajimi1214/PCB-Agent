@@ -56,6 +56,10 @@
 
 2026-12-10 在 `Component` 增加可选 `native_pose_json`，保留捕获到的 X/Y/rotation/mirror 原值及逐字段 evidence；单位、坐标框架、旋转与镜像约定保持 unknown，现有可计算 `pose` 不变。元件锁定值仅在原始字段为 Boolean 时映射，其他类型仍为 unknown。字段由现有 PCB-IR V1 Schema 生成器产出，并保持旧记录可解码。定向检查：新增 Python IR 用例 1/1、扩展合同捕获用例 1/1（包含 Python PCB-IR 校验），`git diff --check` 通过；未运行全量测试或扩展构建。此为软件模型与 fixture 验证，不代表真实 EDA 捕获或宿主运行，G1 状态仍为 **IN PROGRESS**。
 
+随后已推送四项 G1 用户功能切片：`dcc1dc2` 为 Pin—Pad 候选报告标明原理图与 PCB 各自的文档 UUID、捕获摘要和时间，并在原理图重读时作废旧暂存（候选、CSV、面板定向测试 25 项通过）；`86c48e2` 在 DRC 对象 ID 唯一匹配捕获元件时提供器件中心示意定位（面板定向测试 16 项通过）；`515b2f7` 将飞线坐标和长度明确标成 API 原始值、单位未验证（定向测试 1 项通过）；`0c35b34` 在来源唯一时将文档类型、文档 ID 和捕获 SHA-256 前缀加入 PCB-IR 下载文件名及状态提示（面板定向测试 2 项通过）。以上均为软件面板/CSV 行为，不代表真实 EDA 宿主运行或会话身份认证，G1 门槛未变。
+
+包清单修正提交 `3509b64` 的 GitHub Actions run [48443990678](https://github.com/hajimi1214/PCB-Agent/actions/runs/48443990678) 整体失败；随后提交 `0c35b34` 的 run [48449753395](https://github.com/hajimi1214/PCB-Agent/actions/runs/48449753395) 也有相同结果。公开注释中两次都只显示 `Official SDK install package` 第 6 步失败；Windows/Ubuntu job 只有 action 运行时弃用警告，未见包内容校验失败注释，因此两平台包成员检查看起来已通过，但不能据此把整条 CI 判为通过。官方 SDK 打包在 CI 固定 Node 20.17.0 环境仍失败；固定 SDK 在本机 Windows 已成功打包，但公开日志页要求登录、日志 API 受限，故 CI 根因仍未验证，不作推测。G1 继续 **IN PROGRESS**，强制验收门槛不变。
+
 G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unknown、`.elibu` opaque、Source/disk 不等价、DRC/铜连通/制造/功能未知等历史限制继续保留，见[G0 报告](g0-acceptance-report.md)和[G0 能力矩阵](api-capability-matrix.md)。项目许可证尚未选择；选项见[许可证方案比较](license-options.md)。
 
 ## 赛事补充对齐（不改变以上 12 项门槛）
