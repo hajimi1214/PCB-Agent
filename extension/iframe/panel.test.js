@@ -630,6 +630,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let copperPrimitiveReads = 0;
   let constraintRegionReads = 0;
   let schematicNetReads = 0;
+  const netHighlightCalls = [];
   let focusedDocumentType = 3;
   let candidateMappingMode = false;
   const nativePad = {
@@ -774,7 +775,8 @@ test('panel exposes read-only capture and disables native writes without host at
       return [
         { net: 'GND' }, { net: 'VCC', length: '=1+1' },
       ];
-    } },
+    }, async highlightNet(net) { netHighlightCalls.push(['highlightNet', net]); return true; },
+    async unhighlightNet(net) { netHighlightCalls.push(['unhighlightNet', net]); return true; } },
     pcb_Layer: { async getAllLayers() {
       layerReads += 1;
       return [
@@ -897,6 +899,14 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(rawPadDetails.children[2].textContent, /shape：\{"shape":"圆, <script>alert\(1\)<\/script>","width":1\.25\}/);
     assert.equal(rawPadDetails.children[3].textContent, 'hole：null');
     assert.equal(rawPadDetails.children[2].children.length, 0, 'Raw geometry is inserted as text, never parsed as HTML.');
+    const highlightNetButton = rawPadDetails.children.find(child => child.textContent === '高亮该 Net（Beta）');
+    const unhighlightNetButton = rawPadDetails.children.find(child => child.textContent === '取消该 Net 高亮');
+    assert.ok(highlightNetButton, 'A uniquely observed Pad Net exposes the official canvas highlight action.');
+    assert.ok(unhighlightNetButton);
+    await highlightNetButton.click();
+    await unhighlightNetButton.click();
+    assert.deepEqual(netHighlightCalls, [['highlightNet', 'GND'], ['unhighlightNet', 'GND']]);
+    assert.match(rawPadDetails.children.at(-1).textContent, /不表示铜连通或 DRC 通过/);
     const exportPadNetCsv = nodes.get('export-pad-net-csv');
     assert.equal(exportPadNetCsv.disabled, false);
     const netFilter = nodes.get('net-filter');

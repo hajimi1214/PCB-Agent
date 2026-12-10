@@ -287,7 +287,61 @@ function appendPadRawGeometry(row, pad) {
   position.className = 'message pad-native-position';
   position.textContent = `API 原始 X ${padRawJson(pad?.x)} / Y ${padRawJson(pad?.y)}（资料单位 mil；坐标框架与锚点未验证，不表示空间位置或 Pad 中心）`;
   details.append(summary, identity, shape, hole, shapeType, position);
+  appendPadNetHighlightControls(details, pad);
   row.append(details);
+}
+
+function appendPadNetHighlightControls(container, pad) {
+  const netName = pad?.net?.status === 'observed' && typeof pad.net.value === 'string' && pad.net.value.length > 0
+    ? pad.net.value : null;
+  const padId = pad?.primitiveId?.status === 'observed' && typeof pad.primitiveId.value === 'string'
+    ? pad.primitiveId.value : null;
+  const api = globalThis.eda?.pcb_Net;
+  if (!netName || !padId || !hasUniqueCurrentPcbNet(netName) ||
+    typeof api?.highlightNet !== 'function' || typeof api?.unhighlightNet !== 'function') return;
+
+  const status = document.createElement('small');
+  status.className = 'message pad-net-highlight-status';
+  const appendAction = (label, method, successLabel) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary pad-net-highlight-action';
+    button.textContent = label;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const eda = globalThis.eda;
+        const project = await eda?.dmt_Project?.getCurrentProjectInfo?.();
+        const current = await eda?.dmt_SelectControl?.getCurrentDocumentInfo?.();
+        const expectedProject = lastSnapshot?.project?.value?.uuid;
+        const expectedDocument = currentNetDocument?.value?.uuid;
+        const snapshotDocument = lastSnapshot?.currentDocument?.value?.uuid;
+        const currentPad = uniqueCapturedPad(padId);
+        if (!isCapturedPcbTarget(lastSnapshot) || !expectedProject || !expectedDocument ||
+          currentNetDocument !== lastSnapshot?.currentDocument || snapshotDocument !== expectedDocument ||
+          project?.uuid !== expectedProject ||
+          current?.uuid !== expectedDocument || current?.documentType !== 3 ||
+          !hasUniqueCurrentPcbNet(netName) || currentPad?.net?.status !== 'observed' ||
+          currentPad.net.value !== netName) {
+          status.textContent = '当前工程、文档或 Pad 捕获已变化；请重新捕获后操作。';
+          return;
+        }
+        const result = await eda.pcb_Net[method](netName);
+        status.textContent = result
+          ? `${successLabel} “${netName}”。这是画布辅助，不表示铜连通或 DRC 通过。`
+          : `官方 API 未能${successLabel} “${netName}”。`;
+      } catch (error) {
+        const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+        status.textContent = `官方 Beta API 调用失败${code}。`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+    container.append(button);
+  };
+  appendAction('高亮该 Net（Beta）', 'highlightNet', '已高亮 Net');
+  appendAction('取消该 Net 高亮', 'unhighlightNet', '已取消高亮 Net');
+  container.append(status);
 }
 
 function nativePadShapeType(fact) {
