@@ -16,6 +16,7 @@ class Element {
   set textContent(value) { this._textContent = String(value); this.replaceChildren(); }
   get lastChild() { return this.children.at(-1) ?? null; }
   addEventListener(type, handler) { this.listeners.set(type, handler); }
+  focus() { this.focused = true; }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   append(...children) {
@@ -140,6 +141,56 @@ test('designator search highlights matches without hiding devices and clears on 
   assert.doesNotMatch(status.textContent, /未找到匹配位号/);
   assert.equal(search.value, '');
   assert.equal(svg.children.length, 0);
+});
+
+test('marker keyboard navigation follows the active search and focuses the new selection', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const details = new Element('details');
+  const search = new Element('search');
+  const preview = createPcbPreview({ svg, status, details, search, documentRef });
+  const navigate = (key, targetIndex) => {
+    let prevented = false;
+    svg.listeners.get('keydown')({
+      key,
+      target: svg.children[targetIndex],
+      preventDefault() { prevented = true; },
+    });
+    return prevented;
+  };
+
+  preview.render(snapshot(3, 'pcb-1', [
+    component('U1', 1, 2), component('R1', 3, 4), component('R2', 5, 6), component('J1', 7, 8),
+  ]));
+  search.value = 'r';
+  search.listeners.get('input')();
+
+  assert.equal(navigate('ArrowDown', 1), true);
+  assert.match(details.textContent, /R2/);
+  assert.match(svg.children[2].getAttribute('class'), /selected/);
+  assert.equal(svg.children[2].focused, true);
+  assert.equal(svg.children[0].getAttribute('aria-pressed'), 'false');
+  assert.equal(navigate('ArrowRight', 2), true);
+  assert.match(details.textContent, /R1/);
+  assert.equal(svg.children[1].focused, true, 'Arrow navigation wraps to the first matching component.');
+  assert.equal(navigate('Home', 2), true);
+  assert.match(details.textContent, /R1/);
+  assert.equal(navigate('End', 1), true);
+  assert.match(details.textContent, /R2/);
+  assert.equal(svg.children[2].focused, true);
+  assert.equal(navigate('ArrowLeft', 2), true);
+  assert.match(details.textContent, /R1/);
+
+  search.value = 'missing';
+  search.listeners.get('input')();
+  const beforeDetails = details.textContent;
+  const beforePressed = svg.children.map(marker => marker.getAttribute('aria-pressed'));
+  assert.equal(navigate('ArrowDown', 0), false);
+  assert.equal(details.textContent, beforeDetails);
+  assert.deepEqual(svg.children.map(marker => marker.getAttribute('aria-pressed')), beforePressed);
+
+  assert.equal(navigate('Enter', 3), true, 'Existing Enter selection remains available on a marker.');
+  assert.match(details.textContent, /J1/);
 });
 
 test('Pad navigation selects only one observed component identity and clears designator search', () => {

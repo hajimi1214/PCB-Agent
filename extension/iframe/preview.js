@@ -253,11 +253,30 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
 
   svg.addEventListener('click', event => select(markerIndexFrom(event.target)));
   svg.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
     const index = markerIndexFrom(event.target);
     if (index < 0) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      select(index);
+      return;
+    }
+
+    const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+    const backward = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+    if (!forward && !backward && event.key !== 'Home' && event.key !== 'End') return;
+    const matchingIndices = model.components.flatMap((component, componentIndex) =>
+      filterMatches(component) ? [componentIndex] : []);
+    if (!matchingIndices.length) return;
+
+    const currentPosition = matchingIndices.indexOf(index);
+    const nextPosition = event.key === 'Home' ? 0
+      : event.key === 'End' ? matchingIndices.length - 1
+        : currentPosition < 0 ? (forward ? 0 : matchingIndices.length - 1)
+          : (currentPosition + (forward ? 1 : -1) + matchingIndices.length) % matchingIndices.length;
+    const nextIndex = matchingIndices[nextPosition];
     event.preventDefault();
-    select(index);
+    select(nextIndex);
+    markers[nextIndex]?.focus?.();
   });
 
   function draw() {
