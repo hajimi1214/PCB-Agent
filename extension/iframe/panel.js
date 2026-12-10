@@ -3451,6 +3451,7 @@ function renderPinPadCandidateReport(report) {
       });
       article.append(locate);
     }
+    appendCandidatePadSelectionControl(article, report, row, padId);
     const reasons = Array.isArray(row.reasons) ? row.reasons : row.reason ? [row.reason] : [];
     if (reasons.length) {
       const reason = document.createElement('p');
@@ -3466,6 +3467,84 @@ function renderPinPadCandidateReport(report) {
     cap.textContent = `当前筛选匹配 ${filteredRows.length} 条，仅显示前 300 条；完整 ${rows.length} 条报告仍可导出。`;
     container.append(cap);
   }
+}
+
+function appendCandidatePadSelectionControl(article, report, row, padId) {
+  const snapshot = lastSnapshot;
+  const api = globalThis.eda?.pcb_SelectControl;
+  if (!padId || !candidateReportMatchesCurrentPcb(report) || !uniqueCapturedPad(padId) ||
+    typeof api?.doSelectPrimitives !== 'function' ||
+    typeof api?.getAllSelectedPrimitives_PrimitiveId !== 'function') return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary pin-pad-candidate-pad-selection-action';
+  button.textContent = '在 EDA 中选择此候选 Pad（Beta）';
+  const note = document.createElement('small');
+  note.className = 'message pin-pad-candidate-pad-selection-note';
+  note.textContent = '仅选择此候选 Pad，不确认 Pin→Pad 绑定；可能影响当前选集，真实宿主行为尚未验证。';
+  const status = document.createElement('small');
+  status.className = 'message pin-pad-candidate-pad-selection-status';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    let targetChanged = false;
+    try {
+      const eda = globalThis.eda;
+      let before;
+      try {
+        before = await readDrcTarget(eda);
+      } catch {
+        targetChanged = true;
+        status.textContent = '当前工程或 PCB 焦点不可确认；请重新读取工程并生成 Pin—Pad 候选报告。';
+        return;
+      }
+      if (currentPinPadCandidateReport !== report || !report.rows.includes(row) ||
+        lastSnapshot !== snapshot || currentNetDocument !== snapshot.currentDocument ||
+        !candidateReportMatchesCurrentPcb(report) || !drcTargetMatchesSnapshot(before, snapshot) ||
+        !uniqueCapturedPad(padId)) {
+        targetChanged = true;
+        status.textContent = '当前工程、PCB 焦点、候选报告或 Pad 捕获已变化；请重新读取并生成候选报告。';
+        return;
+      }
+      if (await eda.pcb_SelectControl.doSelectPrimitives([padId]) !== true) {
+        status.textContent = 'EDA Beta API 未接受候选 Pad 的选择请求。';
+        return;
+      }
+
+      let selectedIds;
+      let readbackFailed = false;
+      try {
+        selectedIds = await eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId();
+      } catch {
+        readbackFailed = true;
+      }
+      let after;
+      try {
+        after = await readDrcTarget(eda);
+      } catch { /* An accepted request without a stable post-read target remains unconfirmed. */ }
+      if (currentPinPadCandidateReport !== report || !report.rows.includes(row) ||
+        lastSnapshot !== snapshot || currentNetDocument !== snapshot.currentDocument ||
+        !candidateReportMatchesCurrentPcb(report) || !drcTargetMatchesSnapshot(after || {}, snapshot) ||
+        !sameDrcTarget(before, after || {}) || !uniqueCapturedPad(padId)) {
+        targetChanged = true;
+        status.textContent = 'API 已接受选择请求，但候选报告、Pad 捕获或工程目标在读回期间变化；结果未确认。';
+        return;
+      }
+      if (readbackFailed) {
+        status.textContent = 'API 已接受选择请求，但选中 ID 读回失败；结果未确认。';
+        return;
+      }
+      status.textContent = Array.isArray(selectedIds) && selectedIds.includes(padId)
+        ? '已读回确认此候选 Pad 处于选中状态；Pin→Pad 关系仍未确认。'
+        : 'API 已接受选择请求，但选中 ID 读回未包含此候选 Pad；结果未确认。';
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      status.textContent = `选择候选 Pad 失败${code}。`;
+    } finally {
+      if (!targetChanged) button.disabled = false;
+    }
+  });
+  article.append(button, note, status);
 }
 
 function clearStagedSchematicCandidates() {

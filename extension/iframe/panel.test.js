@@ -1978,6 +1978,42 @@ test('panel exposes read-only capture and disables native writes without host at
       deepText(row).includes('pad-u1-gnd'));
     const inspectPad = mappedPadRow?.children.find(child => child.textContent === '查看捕获的 Pad 明细');
     assert.ok(inspectPad, 'A candidate from the current PCB capture with a unique observed Pad ID offers details navigation.');
+    const selectCandidatePad = mappedPadRow.children.find(child =>
+      child.className.includes('pin-pad-candidate-pad-selection-action'));
+    assert.ok(selectCandidatePad, 'A current candidate with a unique captured Pad ID offers native Pad selection.');
+    assert.match(mappedPadRow.children.find(child =>
+      child.className.includes('pin-pad-candidate-pad-selection-note')).textContent,
+    /仅选择此候选 Pad，不确认 Pin→Pad 绑定.*可能影响当前选集.*真实宿主行为尚未验证/);
+    selectedPrimitiveIds = ['pad-u1-gnd'];
+    await selectCandidatePad.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd'],
+      'Selecting a Pin→Pad candidate sends only its exact unique PCB Pad ID.');
+    const candidatePadSelectionStatus = mappedPadRow.children.find(child =>
+      child.className.includes('pin-pad-candidate-pad-selection-status'));
+    assert.match(candidatePadSelectionStatus.textContent,
+      /已读回确认此候选 Pad 处于选中状态；Pin→Pad 关系仍未确认/);
+    const candidatePadCallsBeforeStaleTarget = padSelectionCalls.length;
+    activeProjectUuid = 'changed-project';
+    await selectCandidatePad.click();
+    assert.equal(padSelectionCalls.length, candidatePadCallsBeforeStaleTarget,
+      'A stale project target blocks candidate Pad selection before the API call.');
+    assert.match(candidatePadSelectionStatus.textContent, /工程或 PCB 焦点不可确认/);
+    activeProjectUuid = 'panel-project';
+    nodes.get('pin-pad-candidate-filter').listeners.get('input')();
+    const refreshedCandidateRow = candidateReport.children.find(row => row.className === 'component-row' &&
+      deepText(row).includes('pad-u1-gnd'));
+    const refreshedCandidatePadSelection = refreshedCandidateRow.children.find(child =>
+      child.className.includes('pin-pad-candidate-pad-selection-action'));
+    const refreshedCandidatePadSelectionStatus = refreshedCandidateRow.children.find(child =>
+      child.className.includes('pin-pad-candidate-pad-selection-status'));
+    selectedPrimitiveIds = ['pad-u1-gnd'];
+    selectionReadbackChangesProject = true;
+    await refreshedCandidatePadSelection.click();
+    assert.equal(padSelectionCalls.length, candidatePadCallsBeforeStaleTarget + 1,
+      'The API request may be accepted before post-readback target drift is detected.');
+    assert.match(refreshedCandidatePadSelectionStatus.textContent,
+      /API 已接受选择请求，但候选报告、Pad 捕获或工程目标在读回期间变化；结果未确认/);
+    activeProjectUuid = 'panel-project';
     await inspectPad.click();
     assert.equal(nodes.get('inventory-filter').value, 'pad-u1-gnd');
     const findPadDetails = element => element?.className === 'pad-raw-geometry' &&
