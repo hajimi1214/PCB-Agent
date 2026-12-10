@@ -1410,6 +1410,17 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(deepText(candidateReport), /Pin Net SDA · Pad ID pad-u1-gnd · Pad Net SDA · Net 对照 名称一致/);
     assert.match(deepText(candidateReport), /候选均未确认绑定|候选/);
     assert.match(deepText(candidateReport), /覆盖不完整时，缺行不表示不存在/);
+    const mappedPadRow = candidateReport.children.find(row => row.className === 'component-row' &&
+      deepText(row).includes('pad-u1-gnd'));
+    const inspectPad = mappedPadRow?.children.find(child => child.textContent === '查看捕获的 Pad 明细');
+    assert.ok(inspectPad, 'A candidate from the current PCB capture with a unique observed Pad ID offers details navigation.');
+    await inspectPad.click();
+    assert.equal(nodes.get('inventory-filter').value, 'pad-u1-gnd');
+    const findPadDetails = element => element?.className === 'pad-raw-geometry' &&
+      element.children?.[1]?.textContent === 'Primitive ID：pad-u1-gnd'
+      ? element : (element?.children || []).map(findPadDetails).find(Boolean) || null;
+    const candidatePadDetails = findPadDetails(nodes.get('inventory'));
+    assert.equal(candidatePadDetails?.open, true, 'The candidate shortcut expands the exact captured Pad payload.');
     const candidateFilter = nodes.get('pin-pad-candidate-filter');
     const candidateStatusFilter = nodes.get('pin-pad-candidate-status-filter');
     assert.equal(candidateFilter.disabled, false);

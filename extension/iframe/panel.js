@@ -1264,6 +1264,11 @@ function isCapturedPcbTarget(snapshot) {
     board.value?.pcbUuid?.value === currentDocument.value.uuid;
 }
 
+function canRenderPanelState() {
+  return typeof document !== 'undefined' && typeof document.getElementById === 'function' &&
+    Boolean(document.getElementById('task-message'));
+}
+
 function updateDrcButton() {
   runPcbDrcButton.disabled = drcRunning ||
     refreshButton.getAttribute('aria-busy') === 'true' || !isCapturedPcbTarget(lastSnapshot);
@@ -1876,6 +1881,46 @@ function resetPinPadCandidateReport(message) {
   byId('pin-pad-candidate-report').replaceChildren();
 }
 
+function candidateReportMatchesCurrentPcb(report) {
+  const source = report?.provenance?.pcb;
+  const targetDocument = lastSnapshotTarget?.documents?.find(row => row.kind === 'pcb');
+  return isCapturedPcbTarget(lastSnapshot) && source?.projectUuid?.status === 'observed' &&
+    source.projectUuid.value === lastSnapshotTarget?.project?.native_id &&
+    source.documentUuid?.status === 'observed' && source.documentUuid.value === targetDocument?.native_id &&
+    source.documentUuid.value === lastSnapshot.currentDocument.value.uuid &&
+    source.captureSha256?.status === 'observed' && source.captureSha256.value === targetDocument?.capture_sha256;
+}
+
+function uniqueCapturedPad(primitiveId) {
+  const pads = lastSnapshot?.details?.pads;
+  if (!isCapturedPcbTarget(lastSnapshot) || !Array.isArray(pads)) return null;
+  const matches = pads.filter(pad => pad?.primitiveId?.status === 'observed' &&
+    pad.primitiveId.value === primitiveId);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function showCapturedPadDetails(primitiveId) {
+  if (!uniqueCapturedPad(primitiveId)) return;
+  inventoryFilterInput.value = primitiveId;
+  inventoryFilter.refresh();
+  const findDetails = (element, componentRow = null, objectList = null) => {
+    if (element?.className === 'component-row') componentRow = element;
+    else if (element?.className === 'object-list') objectList = element;
+    if (element?.className === 'pad-raw-geometry' && element.children?.[1]?.textContent === `Primitive ID：${primitiveId}`) {
+      return { details: element, scrollTarget: componentRow || objectList };
+    }
+    for (const child of element?.children || []) {
+      const match = findDetails(child, componentRow, objectList);
+      if (match) return match;
+    }
+    return null;
+  };
+  const match = findDetails(inventory);
+  if (!match) return;
+  match.details.open = true;
+  match.scrollTarget?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+}
+
 function updatePinPadCandidateControls(snapshot) {
   const documentType = snapshot?.currentDocument?.status === 'observed'
     ? snapshot.currentDocument.value?.documentType : null;
@@ -1995,6 +2040,19 @@ function renderPinPadCandidateReport(report) {
       ? ` · 冲突标记 ${row.conflicts.join('、')}` : '';
     metadata.textContent = `Pin ID ${factValueText(row.pin?.primitiveId)} · Pin Net ${pinNet} · Pad ID ${factValueText(row.pad?.primitiveId)} · Pad Net ${padNet} · Net 对照 ${netStatus}${conflicts}`;
     article.append(metadata);
+    const padId = row.pad?.primitiveId?.status === 'observed' &&
+      typeof row.pad.primitiveId.value === 'string' && row.pad.primitiveId.value.length > 0
+      ? row.pad.primitiveId.value : null;
+    if (padId && candidateReportMatchesCurrentPcb(report) && uniqueCapturedPad(padId)) {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'secondary';
+      locate.textContent = '查看捕获的 Pad 明细';
+      locate.addEventListener('click', () => {
+        if (candidateReportMatchesCurrentPcb(report) && uniqueCapturedPad(padId)) showCapturedPadDetails(padId);
+      });
+      article.append(locate);
+    }
     const reasons = Array.isArray(row.reasons) ? row.reasons : row.reason ? [row.reason] : [];
     if (reasons.length) {
       const reason = document.createElement('p');
@@ -2056,6 +2114,7 @@ async function buildCurrentPinPadCandidateReport() {
       resetPinPadCandidateReport('候选生成期间工程捕获已变化；请基于当前两份捕获重新生成。');
       return;
     }
+    lastSnapshotTarget = pcbTarget;
     renderPinPadCandidateReport(buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, {
       schematic: { target: schematicTarget, capturedAt: schematicCapturedAt },
       pcb: { target: pcbTarget, capturedAt: pcbCapturedAt },
@@ -2094,11 +2153,13 @@ function renderSnapshot(snapshot) {
   void targetForSnapshot(snapshot).then(target => {
     if (generation !== snapshotTargetGeneration || lastSnapshot !== snapshot) return;
     lastSnapshotTarget = target;
+    if (!canRenderPanelState()) return;
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
       error: modelTasks?.error ?? null });
   }).catch(() => {
     if (generation !== snapshotTargetGeneration || lastSnapshot !== snapshot) return;
     lastSnapshotTarget = null;
+    if (!canRenderPanelState()) return;
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
       error: modelTasks?.error ?? null });
   });
