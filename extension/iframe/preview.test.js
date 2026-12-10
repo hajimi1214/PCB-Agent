@@ -172,7 +172,7 @@ test('Pad navigation selects only one observed component identity and clears des
   assert.equal(preview.selectComponentByPrimitiveId('missing-id'), false);
 });
 
-test('Pad raw-position markers use only unique observed owners and finite API positions', () => {
+test('Pad raw positions stay textual and require unique observed owner and identity', () => {
   const components = [component('U1', 0, 0, 0, 'component-1'), component('R2', 100, 100, 90, 'component-2')];
   const pads = [
     physicalPad('pad-1', '1', 'component-1', -10, 5),
@@ -188,23 +188,23 @@ test('Pad raw-position markers use only unique observed owners and finite API po
   assert.equal(model.pads.length, 2);
   assert.deepEqual(model.pads.map(pad => pad.row.primitiveId.value), ['pad-1', 'pad-2']);
   assert.equal(model.padCount, pads.length);
-  assert.ok(model.pads.every(pad => Number.isFinite(pad.screenX) && Number.isFinite(pad.screenY)));
+  assert.ok(model.pads.every(pad => !Object.hasOwn(pad, 'screenX') && !Object.hasOwn(pad, 'screenY')));
 
   const svg = new Element('svg');
   const status = new Element('status');
   const details = new Element('details');
   const preview = createPcbPreview({ svg, status, details, documentRef });
   preview.render(source);
-  const padMarkers = svg.children.filter(marker => marker.getAttribute('data-preview-pad-index') !== null);
-  assert.equal(padMarkers.length, 2);
-  assert.match(padMarkers[0].getAttribute('aria-label'), /U1 物理 Pad 1，ID pad-1.*坐标框架和锚点未验证/);
-  assert.match(status.textContent, /示 2 个.*Pad 原始位置字段（坐标框架与锚点未验证）/);
+  assert.equal(svg.children.filter(marker => marker.name === 'g').length, 2,
+    'The spatial plot contains component markers only.');
+  assert.match(status.textContent, /2 个唯一器件归属的 Pad 可按 ID 查看原始 X\/Y 字段（坐标框架与锚点未验证）/);
   assert.match(status.textContent, /5 个 Pad 因归属、ID 或坐标未知\/歧义未标记/);
-  svg.listeners.get('click')({ target: padMarkers[0].children[1] });
+  assert.equal(preview.selectPadByPrimitiveId('pad-1'), true);
   assert.match(details.textContent, /U1/);
   assert.match(details.textContent, /物理 Pad 1 · ID pad-1/);
   assert.match(details.textContent, /X -10 \/ Y 5 mil/);
-  assert.match(details.textContent, /Pad 锚点及其与器件坐标的框架关系未验证.*Pin→Pad 电气映射/);
+  assert.match(details.textContent, /坐标框架及几何锚点未验证.*不叠加到器件位置图.*Pin→Pad 电气映射/);
+  assert.equal(svg.children.filter(marker => marker.name === 'g').length, 2);
   assert.equal(preview.selectPadByPrimitiveId('pad-2'), true);
   assert.match(details.textContent, /物理 Pad 1 · ID pad-2/);
   assert.equal(preview.selectPadByPrimitiveId('duplicate-pad'), false);

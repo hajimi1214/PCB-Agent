@@ -1016,11 +1016,13 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
     assert.match(nodes.get('pcb-preview-status').textContent, /选择该器件中心；此示意不表示 Pad 坐标/);
-    const locatePadPosition = gndPadRow.children.find(child => child.textContent === '定位 Pad 原始位置示意');
-    assert.ok(locatePadPosition, 'A uniquely identified Pad with finite coordinates should expose raw position preview.');
+    const locatePadPosition = gndPadRow.children.find(child => child.textContent === '查看 Pad 原始 X/Y');
+    assert.ok(locatePadPosition, 'A uniquely identified Pad with finite coordinates should expose raw field navigation.');
     await locatePadPosition.click();
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /物理 Pad 1,"A" · ID pad-u1-gnd/);
-    assert.match(nodes.get('pcb-preview-status').textContent, /坐标框架和锚点未验证，不用于几何判定/);
+    assert.match(nodes.get('pcb-preview-status').textContent, /坐标框架和锚点未验证，未叠加到器件位置图/);
+    assert.equal(nodes.get('pcb-preview').children.filter(child => child.getAttribute('data-preview-pad-index') !== null).length, 0,
+      'Pad raw coordinates are not overlaid on the component position plot.');
     let previewScrolls = 0;
     nodes.get('preview-card').scrollIntoView = () => { previewScrolls += 1; };
     const componentRow = nodes.get('inventory').children.find(row => row.className === 'component-row');
@@ -1239,7 +1241,7 @@ test('panel exposes read-only capture and disables native writes without host at
     const locateButtons = drcViolation.children.filter(child => child.className === 'secondary');
     const padNetButton = locateButtons.find(button => button.textContent === '查看该 Pad 所属 Net');
     const componentLocateButton = locateButtons.find(button => /定位.*器件中心/.test(button.textContent));
-    const padPositionButton = locateButtons.find(button => button.textContent === '定位 obj1 Pad 原始位置示意');
+    const padPositionButton = locateButtons.find(button => button.textContent === '查看 obj1 Pad 原始 X/Y');
     assert.ok(padNetButton, 'A uniquely matched DRC Pad with a unique observed Net offers Net details.');
     assert.ok(componentLocateButton, 'Only the uniquely mapped Pad provides component preview navigation.');
     assert.ok(padPositionButton, 'A uniquely captured DRC Pad with finite X/Y offers raw position preview.');
@@ -1256,7 +1258,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview-status').textContent, /不表示 Pad 几何.*不是 DRC 自动修复/);
     await padPositionButton.click();
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /物理 Pad 1,"A" · ID pad-u1-gnd/);
-    assert.match(nodes.get('pcb-preview-status').textContent, /坐标框架和锚点未验证.*不是 DRC 自动修复/);
+    assert.match(nodes.get('pcb-preview-status').textContent, /坐标框架和锚点未验证.*未叠加到器件位置图.*不是 DRC 自动修复/);
     const gndPcbNet = nodes.get('net-inventory').children.find(row => row.children[0]?.textContent === 'GND');
     const gndNetActions = gndPcbNet.children.find(child => child.className === 'task-controls');
     const readGndRatlines = gndNetActions.children.find(button => button.textContent === '读取并筛选此 Net 飞线');

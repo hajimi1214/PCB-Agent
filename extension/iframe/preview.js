@@ -77,9 +77,8 @@ export function collectPcbPositions(snapshot) {
     });
   }
 
-  const points = [...components, ...pads];
-  const xs = points.map(point => point.x);
-  const ys = points.map(point => point.y);
+  const xs = components.map(component => component.x);
+  const ys = components.map(component => component.y);
   const minX = Math.min(...xs);
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys);
@@ -102,11 +101,7 @@ export function collectPcbPositions(snapshot) {
       screenX: WIDTH / 2 + (component.x - centreX) * scale,
       screenY: HEIGHT / 2 - (component.y - centreY) * scale,
     })),
-    pads: pads.map(pad => ({
-      ...pad,
-      screenX: WIDTH / 2 + (pad.x - centreX) * scale,
-      screenY: HEIGHT / 2 - (pad.y - centreY) * scale,
-    })),
+    pads,
     padCount: padRows.length,
   };
 }
@@ -130,7 +125,6 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
   let activeTarget = null;
   let selectedIndex = -1;
   let markers = [];
-  let padMarkers = [];
   let selectedPadIndex = -1;
   let baseStatus = '尚未读取 PCB。';
   let filterValue = '';
@@ -163,7 +157,7 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
     if (selectedPad?.component.sourceIndex === selected.sourceIndex) {
       const padFacts = documentRef.createElement('p');
       padFacts.className = 'preview-facts';
-      padFacts.textContent = `物理 Pad ${factText(selectedPad.row.number)} · ID ${factText(selectedPad.row.primitiveId)} · API 原始位置 X ${factText(selectedPad.row.x)} / Y ${factText(selectedPad.row.y)} mil。图中圆点只是位置字段示意；Pad 锚点及其与器件坐标的框架关系未验证，不表示封装轮廓、Pin→Pad 电气映射或实际 EDA 选中状态。`;
+      padFacts.textContent = `物理 Pad ${factText(selectedPad.row.number)} · ID ${factText(selectedPad.row.primitiveId)} · API 原始 X ${factText(selectedPad.row.x)} / Y ${factText(selectedPad.row.y)} mil。Pad 坐标框架及几何锚点未验证；这里只显示字段，不叠加到器件位置图，也不表示封装轮廓、Pin→Pad 电气映射或实际 EDA 选中状态。`;
       details.append(padFacts);
     }
   }
@@ -212,15 +206,6 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
       marker.setAttribute('aria-pressed', String(markerIndex === selectedIndex));
       marker.setAttribute('class', classes.join(' '));
     });
-    padMarkers.forEach((marker, markerIndex) => {
-      const pad = model.pads[markerIndex];
-      const classes = ['preview-pad-marker'];
-      if (filterValue && filterMatches(pad.component)) classes.push('match');
-      if (filterValue && !filterMatches(pad.component)) classes.push('dimmed');
-      if (markerIndex === selectedPadIndex) classes.push('selected');
-      marker.setAttribute('class', classes.join(' '));
-      marker.setAttribute('aria-pressed', String(markerIndex === selectedPadIndex));
-    });
     if (model.kind !== 'positions') {
       status.textContent = baseStatus;
       return;
@@ -256,28 +241,9 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
     return -1;
   }
 
-  function padMarkerIndexFrom(target) {
-    while (target && target !== svg) {
-      const value = target.getAttribute?.('data-preview-pad-index');
-      if (value !== null && value !== undefined) return Number(value);
-      target = target.parentNode;
-    }
-    return -1;
-  }
-
-  svg.addEventListener('click', event => {
-    const padIndex = padMarkerIndexFrom(event.target);
-    if (padIndex >= 0) selectPad(padIndex);
-    else select(markerIndexFrom(event.target));
-  });
+  svg.addEventListener('click', event => select(markerIndexFrom(event.target)));
   svg.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
-    const padIndex = padMarkerIndexFrom(event.target);
-    if (padIndex >= 0) {
-      event.preventDefault();
-      selectPad(padIndex);
-      return;
-    }
     const index = markerIndexFrom(event.target);
     if (index < 0) return;
     event.preventDefault();
@@ -287,7 +253,6 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
   function draw() {
     svg.replaceChildren();
     markers = [];
-    padMarkers = [];
     if (model.kind !== 'positions') {
       status.textContent = baseStatus;
       renderDetails();
@@ -295,7 +260,7 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
     }
 
     svg.setAttribute('viewBox', `0 0 ${WIDTH} ${HEIGHT}`);
-    svg.setAttribute('aria-label', '可观测器件中心和旋转方向；另示有唯一器件归属的物理 Pad 原始 X/Y 位置字段，坐标框架与锚点未验证');
+    svg.setAttribute('aria-label', '可观测器件中心和旋转方向的位置示意；Pad 原始坐标只在详情中以文本展示');
     for (const [index, component] of model.components.entries()) {
       const radians = component.rotation * Math.PI / 180;
       const dx = Math.cos(radians);
@@ -330,28 +295,6 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
       svg.append(marker);
       markers.push(marker);
     }
-    for (const [index, pad] of (model.pads || []).entries()) {
-      const componentName = pad.component.designator || `器件 ${pad.component.sourceIndex + 1}`;
-      const padNumber = observedText(pad.row.number) || '编号未知';
-      const padId = observedText(pad.row.primitiveId);
-      const accessibleName = `${componentName} 物理 Pad ${padNumber}，ID ${padId}，API 原始 X ${pad.x}、Y ${pad.y} mil；坐标框架和锚点未验证，不表示电气映射`;
-      const marker = svgElement(documentRef, 'g', {
-        class: 'preview-pad-marker',
-        role: 'button',
-        tabindex: '0',
-        'aria-label': accessibleName,
-        'aria-pressed': 'false',
-        'data-preview-pad-index': index,
-      });
-      const title = svgElement(documentRef, 'title');
-      title.textContent = accessibleName;
-      marker.append(title, svgElement(documentRef, 'circle', {
-        cx: pad.screenX, cy: pad.screenY, r: 3.5,
-        fill: '#e76f51', stroke: '#7c2d12', 'stroke-width': 1.5,
-      }));
-      svg.append(marker);
-      padMarkers.push(marker);
-    }
     selectedIndex = model.components.length ? 0 : -1;
     selectedPadIndex = -1;
     updateSearch();
@@ -362,7 +305,6 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
     activeTarget = null;
     selectedIndex = -1;
     markers = [];
-    padMarkers = [];
     selectedPadIndex = -1;
     filterValue = '';
     baseStatus = message;
@@ -401,7 +343,7 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
       const pads = model.pads?.length || 0;
       const skippedPads = (model.padCount || 0) - pads;
       const padNote = pads
-        ? `；另示 ${pads} 个有唯一器件归属及 ID 的 Pad 原始位置字段（坐标框架与锚点未验证）`
+        ? `；另有 ${pads} 个唯一器件归属的 Pad 可按 ID 查看原始 X/Y 字段（坐标框架与锚点未验证）`
         : '';
       const skippedPadNote = skippedPads > 0
         ? `；${skippedPads} 个 Pad 因归属、ID 或坐标未知/歧义未标记`
@@ -420,7 +362,6 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
     filterValue = '';
     if (searchInput) searchInput.value = '';
     selectPad(matches[0]);
-    padMarkers[matches[0]]?.focus?.();
     return true;
   }
 

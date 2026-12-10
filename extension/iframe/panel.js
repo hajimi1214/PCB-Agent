@@ -1273,13 +1273,13 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
                 const locatePosition = document.createElement('button');
                 locatePosition.type = 'button';
                 locatePosition.className = 'secondary pad-net-position-focus';
-                locatePosition.textContent = '定位 Pad 原始位置示意';
+                locatePosition.textContent = '查看 Pad 原始 X/Y';
                 locatePosition.addEventListener('click', () => {
                   if (pcbPreview.selectPadByPrimitiveId(padId)) {
-                    byId('pcb-preview-status').textContent = '已按 API 原始 X/Y 显示该 Pad 位置字段；坐标框架和锚点未验证，不用于几何判定。';
+                    byId('pcb-preview-status').textContent = '已显示该 Pad 的 API 原始 X/Y 字段；坐标框架和锚点未验证，未叠加到器件位置图。';
                     byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
                   } else {
-                    byId('pcb-preview-status').textContent = '该 Pad 原始位置示意不可用：Pad ID、器件归属或坐标无法唯一确认。';
+                    byId('pcb-preview-status').textContent = '该 Pad 原始 X/Y 当前无法显示：Pad ID、器件归属或器件预览位置无法唯一确认。';
                   }
                 });
                 padRow.append(locatePosition);
@@ -2215,13 +2215,13 @@ function appendDrcPadNavigation(article, violation) {
       const positionButton = document.createElement('button');
       positionButton.type = 'button';
       positionButton.className = 'secondary drc-pad-position-focus';
-      positionButton.textContent = `定位 ${objectKey} Pad 原始位置示意`;
+      positionButton.textContent = `查看 ${objectKey} Pad 原始 X/Y`;
       positionButton.addEventListener('click', () => {
         if (pcbPreview.selectPadByPrimitiveId(primitiveId)) {
-          byId('pcb-preview-status').textContent = '已按 API 原始 X/Y 显示该 DRC Pad 的位置字段；坐标框架和锚点未验证，不用于几何判定，也不是 DRC 自动修复。';
+          byId('pcb-preview-status').textContent = '已显示该 DRC Pad 的 API 原始 X/Y 字段；坐标框架和锚点未验证，未叠加到器件位置图，也不是 DRC 自动修复。';
           byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
         } else {
-          byId('pcb-preview-status').textContent = '该 DRC Pad 原始位置示意不可用：Pad ID、器件归属或坐标无法唯一确认。';
+          byId('pcb-preview-status').textContent = '该 DRC Pad 的原始 X/Y 当前无法显示：Pad ID、器件归属或器件预览位置无法唯一确认。';
         }
       });
       article.append(positionButton);
