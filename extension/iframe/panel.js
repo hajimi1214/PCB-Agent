@@ -2616,7 +2616,8 @@ function pinPadCandidateRowMatches(row, query, selectedStatus) {
   const searchableText = value => value && typeof value === 'object' && Object.hasOwn(value, 'status')
     ? factValueText(value) : value ?? '';
   const searchable = [row?.componentDesignator, row?.pin?.primitiveId, row?.pin?.number, row?.pin?.name,
-    row?.pin?.net, row?.pad?.primitiveId, row?.pad?.number, row?.pad?.net, row?.status, row?.netStatus,
+    row?.pin?.net, row?.pad?.primitiveId, row?.pad?.number, row?.pad?.net, row?.pad?.x, row?.pad?.y,
+    row?.status, row?.netStatus,
     ...conflicts, ...reasons].map(searchableText).join(' ').toLowerCase();
   return searchable.includes(query);
 }
@@ -2627,7 +2628,8 @@ function pinPadReferenceRowMatches(row, query, selectedStatus) {
   const searchableText = value => value && typeof value === 'object' && Object.hasOwn(value, 'status')
     ? factValueText(value) : value ?? '';
   return !query || [row?.componentDesignator, row?.pad?.primitiveId, row?.pad?.componentPrimitiveId,
-    row?.pad?.parentComponentPrimitiveId, row?.pad?.number, row?.pad?.net, row?.reason, status]
+    row?.pad?.parentComponentPrimitiveId, row?.pad?.number, row?.pad?.net, row?.pad?.x, row?.pad?.y,
+    row?.reason, status]
     .map(searchableText).join(' ').toLowerCase().includes(query);
 }
 

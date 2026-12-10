@@ -721,7 +721,11 @@ test('panel exposes read-only capture and disables native writes without host at
       },
     },
   })], { type: 'application/json' });
-  const unknownPad = { getState_PrimitiveId: () => 'pad-unknown-net' };
+  const unknownPad = {
+    getState_PrimitiveId: () => 'pad-unknown-net',
+    getState_X: () => 8.75,
+    getState_Y: () => -11.25,
+  };
   const formulaPad = {
     getState_PrimitiveId: () => 'pad-formula',
     getState_Net: () => '=1+1',
@@ -1591,16 +1595,22 @@ test('panel exposes read-only capture and disables native writes without host at
     candidateFilter.value = 'pad-u1-gnd';
     candidateFilter.listeners.get('input')();
     assert.match(nodes.get('pin-pad-candidate-filter-status').textContent, /搜索“pad-u1-gnd”：显示 1 \/ 1 条/);
+    candidateFilter.value = '6.25';
+    candidateFilter.listeners.get('input')();
+    assert.match(nodes.get('pin-pad-candidate-filter-status').textContent, /搜索“6\.25”：显示 1 \/ 1 条/,
+      'Observed candidate Pad X/Y values participate in candidate search.');
     candidateFilter.value = 'not-a-captured-id';
     candidateFilter.listeners.get('input')();
     assert.match(deepText(candidateReport), /当前状态与搜索条件没有匹配行/);
     candidateStatusFilter.value = 'unknown';
-    candidateFilter.value = 'pad-unknown-net';
+    candidateFilter.value = '-11.25';
     candidateStatusFilter.listeners.get('change')();
     const filteredReverseRows = candidateReport.children.find(row => row.className === 'object-list pin-pad-reverse-coverage')
       .children.filter(row => row.className === 'component-row');
     assert.equal(filteredReverseRows.length, 1);
     assert.match(deepText(filteredReverseRows[0]), /pad-unknown-net/);
+    assert.match(nodes.get('pin-pad-candidate-filter-status').textContent, /搜索“-11\.25”/,
+      'Observed reverse-reference Pad X/Y values participate in the shared search.');
     assert.match(nodes.get('pin-pad-candidate-filter-status').textContent, /反向 Pad 显示 1 \/ 1 项/);
     const candidateCsvButton = nodes.get('export-pin-pad-candidates-csv');
     assert.equal(candidateCsvButton.disabled, false);
