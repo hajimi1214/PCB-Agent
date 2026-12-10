@@ -487,9 +487,9 @@ export function renderInventory(snapshot) {
       article.append(padLine);
     }
     if (snapshot.currentDocument?.status === 'observed' && snapshot.currentDocument.value?.documentType === 3) {
-      appendFootprintLibraryPadDetails(article, component, snapshot.details?.footprints);
+      const footprintPadDetails = appendFootprintLibraryPadDetails(article, component, snapshot.details?.footprints);
       appendFootprintPadMatches(article, component, snapshot.details?.pads, snapshot.details?.footprints,
-        key !== null, snapshot.statistics?.physicalPads);
+        key !== null, snapshot.statistics?.physicalPads, footprintPadDetails);
       appendOfficialFootprintRender(article, component);
     }
     inventory.append(article);
@@ -619,7 +619,7 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
 
   if (!identityObserved) {
     container.append(section);
-    return;
+    return null;
   }
   const matches = (Array.isArray(footprints) ? footprints : []).filter(row =>
     row?.libraryUuid?.status === 'observed' && row.libraryUuid.value === libraryUuid.value &&
@@ -632,7 +632,7 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
       : '封装焊盘定义未知（footprint_geometry_not_captured）。';
     section.append(unavailable);
     container.append(section);
-    return;
+    return null;
   }
 
   const geometry = matches[0].geometry;
@@ -644,7 +644,7 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     unavailable.textContent = `封装焊盘定义未知（${geometry?.reason || 'footprint_geometry_not_observed'}）。`;
     section.append(unavailable);
     container.append(section);
-    return;
+    return null;
   }
   if (!padRows.length) {
     const empty = document.createElement('p');
@@ -654,6 +654,10 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
   }
   let padFilterInput = null;
   let padFilterStatus = null;
+  let previewButton = null;
+  let previewContainer = null;
+  let preview = null;
+  let filterRows = () => {};
   if (padRows.length) {
     const filter = document.createElement('div');
     filter.className = 'preview-search footprint-pad-filter-control';
@@ -675,12 +679,12 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     padFilterStatus.setAttribute('role', 'status');
     padFilterStatus.setAttribute('aria-live', 'polite');
 
-    const previewButton = document.createElement('button');
+    previewButton = document.createElement('button');
     previewButton.type = 'button';
     previewButton.className = 'secondary footprint-preview-toggle';
     previewButton.textContent = '预览封装局部 Pad';
     previewButton.setAttribute('aria-expanded', 'false');
-    const previewContainer = document.createElement('div');
+    previewContainer = document.createElement('div');
     previewContainer.className = 'footprint-preview';
     previewContainer.hidden = true;
     const canvas = document.createElement('div');
@@ -693,7 +697,6 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     const details = document.createElement('div');
     details.className = 'preview-details';
     previewContainer.append(canvas, status, details);
-    let preview = null;
     previewButton.addEventListener('click', () => {
       previewContainer.hidden = !previewContainer.hidden;
       previewButton.setAttribute('aria-expanded', String(!previewContainer.hidden));
@@ -708,6 +711,8 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
   const rows = document.createElement('ul');
   rows.className = 'footprint-library-pad-rows';
   const rowSearchValues = [];
+  const libraryPadRowsById = new Map();
+  const duplicateLibraryPadIds = new Set();
   for (const pad of padRows) {
     const row = document.createElement('li');
     const fact = (value, formatter = item => String(item)) => value?.status === 'observed'
@@ -726,6 +731,10 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     rowSearchValues.push([
       pad.padNumber, pad.padId, pad.shape, pad.type, pad.width, pad.height, pad.layerIds, pad.bbox,
     ].map(searchableFact).join(' ').toLowerCase());
+    if (pad.padId?.status === 'observed' && typeof pad.padId.value === 'string' && pad.padId.value) {
+      if (libraryPadRowsById.has(pad.padId.value)) duplicateLibraryPadIds.add(pad.padId.value);
+      else libraryPadRowsById.set(pad.padId.value, row);
+    }
     rows.append(row);
   }
   section.append(rows);
@@ -735,7 +744,7 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     empty.textContent = '当前搜索没有匹配的封装 Pad。';
     empty.hidden = true;
     section.append(empty);
-    const filterRows = () => {
+    filterRows = () => {
       const query = padFilterInput.value.trim().toLowerCase();
       let visible = 0;
       for (let index = 0; index < rows.children.length; index += 1) {
@@ -750,10 +759,34 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     filterRows();
   }
   container.append(section);
+  return {
+    focusPad(padId) {
+      const row = libraryPadRowsById.get(padId);
+      if (!row || duplicateLibraryPadIds.has(padId)) return false;
+      if (padFilterInput) {
+        padFilterInput.value = '';
+        filterRows();
+      }
+      row.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      if (previewContainer && previewButton) {
+        if (previewContainer.hidden) previewButton.click();
+        if (preview && preview.selectByPadId(padId)) return true;
+        if (!preview) {
+          preview = createFootprintPreview({
+            svg: previewContainer.children[0]?.children[0],
+            status: previewContainer.children[1], details: previewContainer.children[2],
+          });
+          preview.render(matches[0]);
+          if (preview.selectByPadId(padId)) return true;
+        }
+      }
+      return false;
+    },
+  };
 }
 
 function appendFootprintPadMatches(container, component, instancePads, footprints, componentIdentityUnique,
-  physicalPadCoverage) {
+  physicalPadCoverage, footprintPadDetails = null) {
   const section = document.createElement('section');
   section.className = 'object-list footprint-pad-match-details';
   const heading = document.createElement('h4');
@@ -858,6 +891,18 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
     const shape = match.shapeComparison || { typeStatus: 'unknown', dimensionsStatus: 'unknown', reason: 'shape_comparison_not_provided' };
     const shapeComparison = ` · 外形类别：${shapeTypeLabels[shape.typeStatus] || '未知'}（实例 ${shape.instanceType ?? '未知'} · 封装库 ${shape.libraryType ?? '未知'}） · 外形参数：${shapeDimensionLabels[shape.dimensionsStatus] || '未知'}（实例 ${formatRawParameters(shape.instanceDimensions)} · 封装库 ${formatRawParameters(shape.libraryDimensions)}）${shape.reason ? ` · 外形对照原因：${shape.reason}` : ''}`;
     row.textContent = `${padNumber} · ${labels[match.status] || '未知'} · PCB Pad：${instanceIds} · 封装库 Pad：${libraryIds}${metallization}${holeComparison}${shapeComparison}${match.reason ? ` · ${match.reason}` : ''}`;
+    if (match.status === 'unique' && match.libraryPadIds.length === 1 && footprintPadDetails) {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'secondary footprint-pad-match-focus';
+      locate.textContent = '在封装预览中定位';
+      locate.addEventListener('click', () => {
+        const selected = footprintPadDetails.focusPad(match.libraryPadIds[0]);
+        locate.textContent = selected ? '已在封装预览中定位' : '无法在封装预览中定位';
+        if (selected) locate.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      });
+      row.append(locate);
+    }
     const comparisons = [comparison?.status, hole?.typeStatus, hole?.dimensionsStatus, shape?.typeStatus, shape?.dimensionsStatus];
     filterRowsData.push({
       row,

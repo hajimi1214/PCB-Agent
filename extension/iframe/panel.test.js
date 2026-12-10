@@ -1910,6 +1910,85 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
   }
 });
 
+test('unique Pad match locates its footprint preview and reports a skipped Pad', async () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(panelNodes);
+  globalThis.eda = undefined;
+  try {
+    const observed = value => ({ status: 'observed', value });
+    const unknown = reason => ({ status: 'unknown', value: null, reason });
+    const component = {
+      primitiveId: observed('component-focus'), designator: observed('U1'), name: observed('MCU'),
+      footprintName: observed('QFN'), footprintLibraryUuid: observed('footprint-library'),
+      footprintUuid: observed('footprint-qfn'), x: unknown('not_captured'), y: unknown('not_captured'),
+      rotation: unknown('not_captured'), mirror: unknown('not_captured'), layer: unknown('not_captured'),
+      primitiveLock: unknown('not_captured'),
+    };
+    const numbers = ['A1', 'B1', 'C1'];
+    const instancePads = numbers.map(number => ({
+      primitiveId: observed(`instance-${number}`), componentPrimitiveId: observed('component-focus'),
+      number: observed(number), net: observed('GND'), metallization: observed(true),
+      shape: observed(['RECT', 10, 10, 0]),
+    }));
+    const libraryPads = numbers.map((number, index) => ({
+      padId: observed(`library-${number}`), padNumber: observed(number),
+      x: observed(index * 20), y: number === 'A1' ? unknown('pad_y_missing') : observed(20),
+      shape: observed('RECT'), width: observed(10), height: observed(10), rotation: observed(0),
+      plated: observed(true), holeType: observed(null), layerIds: observed([1]),
+    }));
+
+    panelNodes.get('inventory-filter').value = '';
+    panelNodes.get('inventory-filter').listeners.get('input')?.();
+    importedPanel.renderInventory({
+      currentDocument: observed({ documentType: 3 }),
+      statistics: { physicalPads: observed({ count: instancePads.length, scope: 'current_pcb_document' }) },
+      details: {
+        components: [component], pins: [], pads: instancePads, nets: [],
+        footprints: [{ libraryUuid: observed('footprint-library'), uuid: observed('footprint-qfn'),
+          geometry: observed({ pads: observed(libraryPads) }) }],
+      },
+    });
+
+    const card = panelNodes.get('inventory').children.find(row => row.className === 'component-row');
+    const matchSection = card.children.find(child => child.className === 'object-list footprint-pad-match-details');
+    const matchRows = matchSection.children.find(child => child.className === 'footprint-pad-match-rows');
+    const locate = number => {
+      const row = matchRows.children.find(item => deepText(item).includes(`PCB Pad：instance-${number}`));
+      assert.ok(row, deepText(matchSection));
+      const button = row.children.find(child => child.className.includes('footprint-pad-match-focus'));
+      assert.ok(button, deepText(row));
+      return button;
+    };
+    const librarySearch = card.children.find(child => child.className.includes('footprint-library-pad-details'))
+      .children.find(child => child.className.includes('footprint-pad-filter-control'))
+      .children.find(child => child.className === 'footprint-pad-filter');
+    const librarySearchStatus = card.children.find(child => child.className.includes('footprint-library-pad-details'))
+      .children.find(child => child.className === 'message footprint-pad-filter-status');
+    librarySearch.value = 'no-match';
+    librarySearch.listeners.get('input')();
+    assert.match(librarySearchStatus.textContent, /显示 0 \/ 3 个封装 Pad/);
+
+    await locate('C1').click();
+    assert.equal(locate('C1').textContent, '已在封装预览中定位');
+    assert.equal(librarySearch.value, '', 'Locating a Pad clears the footprint-list filter.');
+    assert.match(librarySearchStatus.textContent, /显示 3 \/ 3 个封装 Pad/);
+    const preview = card.children.find(child => child.className.includes('footprint-library-pad-details'))
+      .children.find(child => child.className === 'footprint-preview');
+    assert.match(deepText(preview.children[2]), /Pad C1 · ID library-C1/);
+
+    await locate('A1').click();
+    assert.equal(locate('A1').textContent, '无法在封装预览中定位',
+      'A captured library row whose geometry was skipped must not claim the preview selected it.');
+    assert.match(deepText(preview.children[2]), /Pad C1 · ID library-C1/,
+      'A failed preview selection leaves the previously selected Pad details intact.');
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('PCB Net rows list only exact-name observed physical Pads and preserve duplicate numbers and unknown owners', () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;

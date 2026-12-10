@@ -87,6 +87,23 @@ test('click and keyboard selection keep duplicate Pad numbers distinct by ID and
   assert.equal(svg.children[1].getAttribute('aria-pressed'), 'false');
 });
 
+test('selects a captured preview Pad by its unique native ID', () => {
+  const { svg, preview } = fixture();
+  preview.render(footprint([pad(), pad({ padId: observed('pad-2'), padNumber: observed('1') })]));
+  assert.equal(preview.selectByPadId('pad-2'), true);
+  assert.equal(svg.children[0].getAttribute('aria-pressed'), 'false');
+  assert.equal(svg.children[1].getAttribute('aria-pressed'), 'true');
+  assert.equal(preview.selectByPadId('missing'), false);
+});
+
+test('does not select a Pad when its native ID is duplicated', () => {
+  const { svg, preview } = fixture();
+  preview.render(footprint([pad(), pad({ padNumber: observed('2') })]));
+  assert.equal(preview.selectByPadId('pad-1'), false);
+  assert.equal(svg.children[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(svg.children[1].getAttribute('aria-pressed'), 'false');
+});
+
 test('selected Pad details show raw hole fields and layer IDs without implying hole-position validation', () => {
   const { svg, details, preview } = fixture();
   preview.render(footprint([

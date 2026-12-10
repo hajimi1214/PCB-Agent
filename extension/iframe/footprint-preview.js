@@ -195,5 +195,13 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
     select(0);
   }
 
-  return { render };
+  function selectByPadId(padId) {
+    const matches = pads.flatMap((pad, index) =>
+      pad.row.padId?.status === 'observed' && pad.row.padId.value === padId ? [index] : []);
+    if (matches.length !== 1) return false;
+    select(matches[0]);
+    return true;
+  }
+
+  return { render, selectByPadId };
 }
