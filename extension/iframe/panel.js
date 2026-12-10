@@ -484,7 +484,8 @@ export function renderInventory(snapshot) {
     }
     if (snapshot.currentDocument?.status === 'observed' && snapshot.currentDocument.value?.documentType === 3) {
       appendFootprintLibraryPadDetails(article, component, snapshot.details?.footprints);
-      appendFootprintPadMatches(article, component, snapshot.details?.pads, snapshot.details?.footprints, key !== null);
+      appendFootprintPadMatches(article, component, snapshot.details?.pads, snapshot.details?.footprints,
+        key !== null, snapshot.statistics?.physicalPads);
     }
     inventory.append(article);
   }
@@ -584,7 +585,8 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
   container.append(section);
 }
 
-function appendFootprintPadMatches(container, component, instancePads, footprints, componentIdentityUnique) {
+function appendFootprintPadMatches(container, component, instancePads, footprints, componentIdentityUnique,
+  physicalPadCoverage) {
   const section = document.createElement('section');
   section.className = 'object-list footprint-pad-match-details';
   const heading = document.createElement('h4');
@@ -603,7 +605,8 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
   const matches = componentIdentityObserved ? (Array.isArray(footprints) ? footprints : []).filter(row =>
     row?.libraryUuid?.status === 'observed' && row.libraryUuid.value === libraryUuid.value &&
     row?.uuid?.status === 'observed' && row.uuid.value === footprintUuid.value) : [];
-  const report = buildFootprintPadMatches(component, instancePads, matches.length === 1 ? matches[0] : null, componentIdentityUnique);
+  const report = buildFootprintPadMatches(component, instancePads, matches.length === 1 ? matches[0] : null,
+    componentIdentityUnique, physicalPadCoverage);
 
   const summary = document.createElement('p');
   summary.className = 'message';

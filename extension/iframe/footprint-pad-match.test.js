@@ -47,12 +47,17 @@ test('reports unique exact-number matches only within the owning component', () 
 test('reports an absent side and duplicate candidates without collapsing their identities', () => {
   const result = buildFootprintPadMatches(component(), [
     instancePad('instance-2a', '2'), instancePad('instance-2b', '2'), instancePad('instance-3', '3'),
-  ], footprint([libraryPad('library-pad-2', '2'), libraryPad('library-pad-4', '4')]));
+  ], footprint([libraryPad('library-pad-2', '2'), libraryPad('library-pad-4', '4')]), true, observed({ count: 3 }));
   assert.deepEqual(result.summary, { unique: 0, missing: 2, ambiguous: 1, unknown: 0 });
   assert.deepEqual(result.rows.find(row => row.padNumber === '2').instancePadIds, ['instance-2a', 'instance-2b']);
   assert.equal(result.rows.find(row => row.padNumber === '2').status, 'ambiguous');
   assert.equal(result.rows.find(row => row.padNumber === '3').status, 'missing');
   assert.equal(result.rows.find(row => row.padNumber === '4').status, 'missing');
+
+  const incomplete = buildFootprintPadMatches(component(), [instancePad('instance-3', '3')],
+    footprint([libraryPad('library-pad-5', '5')]), true, unknown('pad_inventory_incomplete'));
+  assert.equal(incomplete.rows[0].status, 'unknown');
+  assert.equal(incomplete.rows[0].reason, 'pad_inventory_incomplete');
 });
 
 test('keeps unknown Pad numbers separate and does not assign Pads with unknown owner', () => {

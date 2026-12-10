@@ -26,7 +26,8 @@ function addToGroups(groups, number, value) {
 }
 
 /** Compare per-instance and library pad numbers only; this does not establish electrical binding or coordinate equivalence. */
-export function buildFootprintPadMatches(component, instancePads, footprintRecord, componentIdentityUnique = true) {
+export function buildFootprintPadMatches(component, instancePads, footprintRecord, componentIdentityUnique = true,
+  physicalPadCoverage = null) {
   const componentId = factText(component?.primitiveId);
   const footprintUuid = factText(component?.footprintUuid);
   const libraryUuid = factText(component?.footprintLibraryUuid);
@@ -74,8 +75,9 @@ export function buildFootprintPadMatches(component, instancePads, footprintRecor
       ? 'ambiguous' : instance.length === 1 && library.length === 1 ? 'unique' : 'missing';
     rows.push({
       padNumber,
-      status,
-      reason: null,
+      status: status === 'missing' && physicalPadCoverage?.status !== 'observed' ? 'unknown' : status,
+      reason: status === 'missing' && physicalPadCoverage?.status !== 'observed'
+        ? physicalPadCoverage?.reason || 'physical_pad_inventory_incomplete' : null,
       instancePadIds: instance.map(pad => factText(pad?.primitiveId)).filter(Boolean),
       libraryPadIds: library.map(pad => factText(pad?.padId)).filter(Boolean),
     });

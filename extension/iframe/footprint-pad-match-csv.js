@@ -77,7 +77,8 @@ export function buildFootprintPadMatchCsv(snapshot, capturedAt) {
     const componentId = factText(component?.primitiveId);
     const identityUnique = componentId === null || componentIdCounts.get(componentId) === 1;
     const footprint = footprintForComponent(component, footprints);
-    const comparison = buildFootprintPadMatches(component, instancePads, footprint, identityUnique);
+    const comparison = buildFootprintPadMatches(component, instancePads, footprint, identityUnique,
+      snapshot?.statistics?.physicalPads);
     const componentMetadata = [
       ...common.slice(0, 1), null, ...common.slice(2),
       factValue(component?.designator, 'component_designator_unavailable'),
@@ -86,11 +87,7 @@ export function buildFootprintPadMatchCsv(snapshot, capturedAt) {
       factValue(component?.footprintLibraryUuid, 'footprint_library_uuid_unavailable'),
     ];
     for (const match of comparison.rows) {
-      // Missing means one side had no observed number; incomplete project-wide Pad coverage weakens that absence to unknown.
-      const coverage = snapshot?.statistics?.physicalPads;
-      const row = coverage?.status === 'observed' || match.status !== 'missing'
-        ? match : { ...match, status: 'unknown', reason: coverage?.reason || 'physical_pad_inventory_incomplete' };
-      rows.push(exportRow(componentMetadata, row));
+      rows.push(exportRow(componentMetadata, match));
     }
   }
 

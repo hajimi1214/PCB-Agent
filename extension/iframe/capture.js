@@ -541,6 +541,22 @@ function hasNonEmptyObservedPadParent(pad) {
   return parent?.status === 'observed' && parent.value !== '' && parent.value !== null;
 }
 
+async function readComponentPads(api, component, componentId) {
+  if (typeof component?.getAllPins === 'function') {
+    try {
+      const pads = await component.getAllPins();
+      if (Array.isArray(pads)) return pads;
+    } catch { /* Use the documented static API fallback below. */ }
+  }
+  if (!hasApi(api, 'pcb_PrimitiveComponent', 'getAllPinsByPrimitiveId')) return null;
+  try {
+    const pads = await api.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(componentId);
+    return Array.isArray(pads) ? pads : null;
+  } catch {
+    return null;
+  }
+}
+
 async function capturePcb(api) {
   const componentsApi = hasApi(api, 'pcb_PrimitiveComponent', 'getAll');
   const padsApi = hasApi(api, 'pcb_PrimitivePad', 'getAll');
@@ -580,12 +596,7 @@ async function capturePcb(api) {
           continue;
         }
         componentIds.add(id.value);
-        if (typeof component?.getAllPins !== 'function') {
-          componentPadInventoriesComplete = false;
-          continue;
-        }
-        let nativePads;
-        try { nativePads = await component.getAllPins(); } catch { nativePads = null; }
+        const nativePads = await readComponentPads(api, component, id.value);
         if (!Array.isArray(nativePads)) {
           componentPadInventoriesComplete = false;
           continue;

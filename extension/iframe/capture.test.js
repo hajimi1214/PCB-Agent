@@ -251,6 +251,53 @@ test('reconcile native pad angle rounding without accepting a changed angle', as
   assert.equal(changed.statistics.physicalPads.status, 'unknown');
 });
 
+test('uses the component Pad getter first and falls back to the documented static getter', async () => {
+  const preferredApi = pcbApi(-90);
+  let staticCalls = 0;
+  preferredApi.pcb_PrimitiveComponent.getAllPinsByPrimitiveId = async () => {
+    staticCalls += 1;
+    return [];
+  };
+  const preferred = await captureCurrentScope(preferredApi);
+  assert.equal(preferred.statistics.physicalPads.status, 'observed');
+  assert.equal(staticCalls, 0, 'A valid instance getter result remains the preferred path.');
+
+  for (const primaryFailure of ['missing', 'throws', 'invalid']) {
+    const api = pcbApi(-90);
+    const [component] = await api.pcb_PrimitiveComponent.getAll();
+    if (primaryFailure === 'missing') delete component.getAllPins;
+    else if (primaryFailure === 'throws') component.getAllPins = async () => { throw new Error('instance_getter_failed'); };
+    else component.getAllPins = async () => ({ malformed: true });
+    api.pcb_PrimitiveComponent.getAll = async () => [component];
+    const calls = [];
+    api.pcb_PrimitiveComponent.getAllPinsByPrimitiveId = async id => {
+      calls.push(id);
+      return [pad(-90.00000000000001)];
+    };
+
+    const snapshot = await captureCurrentScope(api);
+    assert.deepEqual(calls, ['component-1'], `Static fallback should run when the instance getter ${primaryFailure}.`);
+    assert.equal(snapshot.statistics.physicalPads.status, 'observed');
+    assert.equal(snapshot.details.pads.length, 1);
+    assert.equal(snapshot.details.pads[0].componentPrimitiveId.value, 'component-1');
+  }
+});
+
+test('keeps Pad inventory unknown when both component Pad getters fail', async () => {
+  const api = pcbApi(-90);
+  const [component] = await api.pcb_PrimitiveComponent.getAll();
+  delete component.getAllPins;
+  api.pcb_PrimitiveComponent.getAll = async () => [component];
+  api.pcb_PrimitiveComponent.getAllPinsByPrimitiveId = async () => ({ malformed: true });
+
+  const snapshot = await captureCurrentScope(api);
+  assert.equal(snapshot.statistics.physicalPads.status, 'unknown');
+  assert.equal(snapshot.statistics.physicalPads.reason, 'component_and_global_pad_inventories_not_fully_reconciled');
+  assert.deepEqual(snapshot.details.pads[0].componentPrimitiveId, {
+    status: 'unknown', value: null, reason: 'parent_component_not_present_in_component_inventory',
+  });
+});
+
 test('pad parent conflicts clear component ownership while empty parent facts do not conflict', async () => {
   const containerConflictApi = pcbApi(-90);
   const [component] = await containerConflictApi.pcb_PrimitiveComponent.getAll();
