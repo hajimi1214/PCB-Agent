@@ -14,6 +14,7 @@ class Element {
   get textContent() { return this._textContent + this.children.map(child => child.textContent).join(''); }
   set textContent(value) { this._textContent = String(value); this.replaceChildren(); }
   addEventListener(type, listener) { this.listeners.set(type, listener); }
+  focus() { this.focused = true; }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   append(...children) { for (const child of children) { child.parentNode = this; this.children.push(child); } }
@@ -85,6 +86,49 @@ test('click and keyboard selection keep duplicate Pad numbers distinct by ID and
   assert.equal(prevented, true);
   assert.match(details.textContent, /ID pad-1/);
   assert.equal(svg.children[1].getAttribute('aria-pressed'), 'false');
+});
+
+test('Pad marker keyboard navigation wraps over drawable Pads and keeps focus and details in sync', () => {
+  const { svg, details, preview } = fixture();
+  preview.render(footprint([
+    pad(),
+    pad({ padId: observed('unrenderable'), x: observed(150), width: observed(0) }),
+    pad({ padId: observed('pad-3'), padNumber: observed('3'), x: observed(200) }),
+    pad({ padId: observed('pad-4'), padNumber: observed('4'), x: observed(300) }),
+  ]));
+  assert.equal(svg.children.length, 3, 'Pads with unsupported geometry are absent from the selectable marker sequence.');
+
+  const press = (key, target, expectedPrevented = true) => {
+    let prevented = false;
+    svg.listeners.get('keydown')({ key, target, preventDefault() { prevented = true; } });
+    assert.equal(prevented, expectedPrevented);
+  };
+
+  press('ArrowRight', svg.children[0]);
+  assert.match(details.textContent, /ID pad-3/);
+  assert.equal(svg.children[1].getAttribute('aria-pressed'), 'true');
+  assert.equal(svg.children[1].focused, true);
+
+  press('ArrowDown', svg.children[1]);
+  assert.match(details.textContent, /ID pad-4/);
+  press('ArrowRight', svg.children[2]);
+  assert.match(details.textContent, /ID pad-1/, 'Forward navigation wraps to the first drawable Pad.');
+  press('ArrowLeft', svg.children[0]);
+  assert.match(details.textContent, /ID pad-4/, 'Backward navigation wraps to the last drawable Pad.');
+  press('ArrowUp', svg.children[2]);
+  assert.match(details.textContent, /ID pad-3/);
+  press('Home', svg.children[1]);
+  assert.match(details.textContent, /ID pad-1/);
+  press('End', svg.children[0]);
+  assert.match(details.textContent, /ID pad-4/);
+  assert.equal(svg.children[2].focused, true);
+
+  press('ArrowRight', svg, false);
+  assert.match(details.textContent, /ID pad-4/, 'Keys from outside a Pad marker do not change selection.');
+  press('Enter', svg.children[0]);
+  assert.match(details.textContent, /ID pad-1/, 'Enter remains a supported marker selection key.');
+  press(' ', svg.children[2]);
+  assert.match(details.textContent, /ID pad-4/, 'Space remains a supported marker selection key.');
 });
 
 test('selects a captured preview Pad by its unique native ID', () => {

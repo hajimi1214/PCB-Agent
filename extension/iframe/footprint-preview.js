@@ -97,11 +97,25 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
 
   svg.addEventListener('click', event => select(indexFrom(event.target)));
   svg.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
     const index = indexFrom(event.target);
     if (index < 0) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      select(index);
+      return;
+    }
+
+    const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+    const backward = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+    if (!forward && !backward && event.key !== 'Home' && event.key !== 'End') return;
+    if (!markers.length) return;
+
+    const nextIndex = event.key === 'Home' ? 0
+      : event.key === 'End' ? markers.length - 1
+        : (index + (forward ? 1 : -1) + markers.length) % markers.length;
     event.preventDefault();
-    select(index);
+    select(nextIndex);
+    markers[nextIndex]?.group.focus?.();
   });
 
   function render(footprintRecord) {
