@@ -634,6 +634,8 @@ test('panel exposes read-only capture and disables native writes without host at
   const padSelectionCalls = [];
   let activeProjectUuid = 'panel-project';
   let activeDocumentUuid = null;
+  let selectedPrimitiveIds = ['pad-u1-gnd'];
+  let selectionReadbackFails = false;
   let focusedDocumentType = 3;
   let candidateMappingMode = false;
   const nativePad = {
@@ -780,7 +782,13 @@ test('panel exposes read-only capture and disables native writes without host at
       ];
     }, async highlightNet(net) { netHighlightCalls.push(['highlightNet', net]); return true; },
     async unhighlightNet(net) { netHighlightCalls.push(['unhighlightNet', net]); return true; } },
-    pcb_SelectControl: { async doSelectPrimitives(ids) { padSelectionCalls.push(ids); return true; } },
+    pcb_SelectControl: {
+      async doSelectPrimitives(ids) { padSelectionCalls.push(ids); return true; },
+      async getAllSelectedPrimitives_PrimitiveId() {
+        if (selectionReadbackFails) throw new Error('readback_failed');
+        return selectedPrimitiveIds;
+      },
+    },
     pcb_Layer: { async getAllLayers() {
       layerReads += 1;
       return [
@@ -910,15 +918,29 @@ test('panel exposes read-only capture and disables native writes without host at
     await selectPadButton.click();
     assert.deepEqual(padSelectionCalls, [['pad-u1-gnd']]);
     const selectionStatus = rawPadDetails.children.find(child => child.className.includes('pad-selection-status'));
-    assert.match(selectionStatus.textContent, /已接受.*未独立回读确认/);
+    assert.match(selectionStatus.textContent, /已接受请求，并已读回确认此 Pad 处于选中状态/);
+    selectedPrimitiveIds = [];
+    await selectPadButton.click();
+    assert.deepEqual(padSelectionCalls, [['pad-u1-gnd'], ['pad-u1-gnd']]);
+    assert.match(selectionStatus.textContent, /已接受请求，但选中 ID 读回未包含此 Pad/);
+    selectionReadbackFails = true;
+    await selectPadButton.click();
+    assert.match(selectionStatus.textContent, /已接受请求，但选中 ID 读回失败/);
+    selectionReadbackFails = false;
+    const selectApi = api.pcb_SelectControl;
+    const readSelectedIds = selectApi.getAllSelectedPrimitives_PrimitiveId;
+    selectApi.getAllSelectedPrimitives_PrimitiveId = undefined;
+    await selectPadButton.click();
+    assert.match(selectionStatus.textContent, /已接受选择请求.*没有可用的选中 ID 读回/);
+    selectApi.getAllSelectedPrimitives_PrimitiveId = readSelectedIds;
     activeDocumentUuid = 'other-pcb';
     await selectPadButton.click();
-    assert.deepEqual(padSelectionCalls, [['pad-u1-gnd']], 'Selection is blocked after the active PCB target changes.');
+    assert.equal(padSelectionCalls.length, 4, 'Selection is blocked after the active PCB target changes.');
     assert.match(selectionStatus.textContent, /PCB 文档或 Pad 捕获已变化/);
     activeDocumentUuid = null;
     activeProjectUuid = 'other-project';
     await selectPadButton.click();
-    assert.deepEqual(padSelectionCalls, [['pad-u1-gnd']], 'Selection is blocked when the active project no longer matches the capture.');
+    assert.equal(padSelectionCalls.length, 4, 'Selection is blocked when the active project no longer matches the capture.');
     activeProjectUuid = 'panel-project';
     const highlightNetButton = rawPadDetails.children.find(child => child.textContent === '高亮该 Net（Beta）');
     const unhighlightNetButton = rawPadDetails.children.find(child => child.textContent === '取消该 Net 高亮');

@@ -324,9 +324,23 @@ function appendPadSelectionControl(container, pad) {
         return;
       }
       const selected = await eda.pcb_SelectControl.doSelectPrimitives([padId]);
-      status.textContent = selected === true
-        ? 'EDA Beta API 已接受此 Pad 的选择请求；插件未独立回读确认选中状态。'
-        : 'EDA Beta API 未能选择此 Pad。';
+      if (selected !== true) {
+        status.textContent = 'EDA Beta API 未能选择此 Pad。';
+        return;
+      }
+      const readSelectedIds = eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId;
+      if (typeof readSelectedIds !== 'function') {
+        status.textContent = 'EDA Beta API 已接受选择请求；当前客户端没有可用的选中 ID 读回，无法确认。';
+        return;
+      }
+      try {
+        const selectedIds = await readSelectedIds.call(eda.pcb_SelectControl);
+        status.textContent = Array.isArray(selectedIds) && selectedIds.includes(padId)
+          ? 'EDA Beta API 已接受请求，并已读回确认此 Pad 处于选中状态。'
+          : 'EDA Beta API 已接受请求，但选中 ID 读回未包含此 Pad，未确认其处于选中状态。';
+      } catch {
+        status.textContent = 'EDA Beta API 已接受请求，但选中 ID 读回失败，未确认其处于选中状态。';
+      }
     } catch (error) {
       const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
       status.textContent = `EDA Beta API 选择失败${code}。`;
