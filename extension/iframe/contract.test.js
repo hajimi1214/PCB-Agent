@@ -538,7 +538,8 @@ test('PCB-IR component Pad coverage counts rows with duplicate native Pad identi
   );
   snapshot.statistics.physicalPads = observed({ count: 3, scope: 'current_pcb_document' });
 
-  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
   const board = ir.project.boards[0];
 
   assert.equal(board.components[0].pads.length, 1);
@@ -630,11 +631,22 @@ test('PCB-IR maps observed library footprint pads to their mil local frame witho
     }]) }),
   }];
 
-  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
   const footprint = ir.project.footprints[0];
   assert.equal(footprint.coverage.pads.status, 'complete');
   assert.equal(footprint.pads[0].pad_number.value, 'A1');
   assert.equal(footprint.pads[0].shape.kind.value, 'ellipse');
+  assert.deepEqual(footprint.pads[0].shape.width, {
+    status: 'observed', value: { value: '40', unit: 'mil' },
+    evidence_refs: [expectedEvidenceReference(target, '/details/footprints/0/geometry/value/pads/0/width')],
+    limitation_codes: [],
+  });
+  assert.deepEqual(footprint.pads[0].shape.height, {
+    status: 'observed', value: { value: '20', unit: 'mil' },
+    evidence_refs: [expectedEvidenceReference(target, '/details/footprints/0/geometry/value/pads/0/height')],
+    limitation_codes: [],
+  });
   assert.deepEqual(footprint.pads[0].local_position.value, {
     x: { value: '25', unit: 'mil' }, y: { value: '-50', unit: 'mil' },
     frame_id: footprint.local_frame_id.value,

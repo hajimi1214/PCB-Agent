@@ -576,9 +576,9 @@ function footprintPadDefinition(pad, padIndex, footprintIndex, documentType, doc
         ? factUnknown(nativeShape.status === 'observed' ? 'footprint_pad_shape_not_mapped' : nativeShape.reason,
           fieldEvidence('shape'))
         : factObserved(shapeKind, fieldEvidence('shape')),
-      width: ['rectangle', 'oval', 'polygon'].includes(shapeKind) ? dimension('width', 'footprint_pad_width_not_observed')
+      width: ['rectangle', 'oval', 'ellipse', 'polygon'].includes(shapeKind) ? dimension('width', 'footprint_pad_width_not_observed')
         : factUnknown('footprint_pad_width_not_mapped_for_native_shape', fieldEvidence('width')),
-      height: ['rectangle', 'oval', 'polygon'].includes(shapeKind) ? dimension('height', 'footprint_pad_height_not_observed')
+      height: ['rectangle', 'oval', 'ellipse', 'polygon'].includes(shapeKind) ? dimension('height', 'footprint_pad_height_not_observed')
         : factUnknown('footprint_pad_height_not_mapped_for_native_shape', fieldEvidence('height')),
       corner_radius: factUnknown('footprint_pad_corner_radius_not_provided_by_geometry_api'),
       hole_diameter: dimension('holeDiameter', 'footprint_pad_hole_diameter_not_observed'),
