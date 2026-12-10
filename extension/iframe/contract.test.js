@@ -102,8 +102,11 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
           startX: observed(50), startY: observed(60), endX: observed(70), endY: observed(80), lineWidth: observed(8), arcAngle: observed(45) },
         { kind: 'via', primitiveId: observed('via-1'), net: observed('GND'), layer: unknown('via_layer_span_not_exposed_by_current_api'),
           x: observed(90), y: observed(100), holeDiameter: observed(20), diameter: observed(40) },
-        { kind: 'board_outline', primitiveId: observed('outline-1'), net: unknown('net_not_observed'), layer: observed(11), lineWidth: observed(5) },
-        { kind: 'copper_pour', primitiveId: observed('pour-1'), net: observed('GND'), layer: observed(1), lineWidth: observed(6) },
+        { kind: 'board_outline', primitiveId: observed('outline-1'), net: unknown('net_not_observed'), layer: observed(11),
+          lineWidth: observed(5), polygonSource: observed(['R', 100, 200, 300, 400, 0, 0]) },
+        { kind: 'copper_pour', primitiveId: observed('pour-1'), net: observed('GND'), layer: observed(1), lineWidth: observed(6),
+          pourFillMethod: observed(2), pourName: observed('GND plane'),
+          complexPolygonSource: observed(['M', 10, 20, 30, 40]) },
       ],
       constraintRegions: isSchematic ? [] : [{
         primitiveId: observed('region-1'), ruleType: observed([2, 5]), layer: observed(1),
@@ -269,6 +272,32 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.equal(board.layers[2].enabled.value, false);
       assert.deepEqual(board.primitives.map(item => item.kind), ['track', 'arc', 'via', 'board_outline', 'copper_region']);
       assert.equal(board.primitives[0].geometry.status, 'unknown');
+      const rawTrackGeometry = JSON.parse(board.primitives[0].native_geometry_json.value);
+      assert.deepEqual(rawTrackGeometry, {
+        schema_id: 'pcb-agent-native-geometry/1', source_kind: 'line',
+        coordinate_unit: 'unknown', coordinate_frame: 'unknown',
+        fields: {
+          startX: { status: 'observed', valueType: 'number', value: 10 },
+          startY: { status: 'observed', valueType: 'number', value: 20 },
+          endX: { status: 'observed', valueType: 'number', value: 30 },
+          endY: { status: 'observed', valueType: 'number', value: 40 },
+          lineWidth: { status: 'observed', valueType: 'number', value: 6 },
+        },
+      });
+      assert.deepEqual(board.primitives[0].native_geometry_json.evidence_refs.map(item => item.field_path), [
+        '/details/copperPrimitives/0/startX', '/details/copperPrimitives/0/startY',
+        '/details/copperPrimitives/0/endX', '/details/copperPrimitives/0/endY',
+        '/details/copperPrimitives/0/lineWidth',
+      ]);
+      const rawViaGeometry = JSON.parse(board.primitives[2].native_geometry_json.value);
+      assert.equal(rawViaGeometry.fields.x.value, 90);
+      assert.deepEqual(rawViaGeometry.fields.viaType, { status: 'unknown', reason: 'native_geometry_field_not_observed' });
+      assert.equal(rawViaGeometry.coordinate_unit, 'unknown');
+      const rawOutlineGeometry = JSON.parse(board.primitives[3].native_geometry_json.value);
+      assert.deepEqual(rawOutlineGeometry.fields.polygonSource.value, ['R', 100, 200, 300, 400, 0, 0]);
+      const rawCopperPourGeometry = JSON.parse(board.primitives[4].native_geometry_json.value);
+      assert.deepEqual(rawCopperPourGeometry.fields.complexPolygonSource.value, ['M', 10, 20, 30, 40]);
+      assert.equal(rawCopperPourGeometry.fields.pourName.value, 'GND plane');
       assert.equal(board.primitives[0].layer_ids.value[0], '1');
       assert.equal(board.primitives[0].net_id.value.net_id, 'net:GND');
       assert.equal(board.primitives[2].layer_ids.status, 'unknown');

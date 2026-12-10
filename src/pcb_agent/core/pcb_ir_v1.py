@@ -454,6 +454,7 @@ class BoardPrimitive:
     layer_ids: Fact[tuple[str, ...]]
     net_id: Fact[NetReference]
     evidence_refs: tuple[EvidenceRef, ...]
+    native_geometry_json: Fact[str] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)

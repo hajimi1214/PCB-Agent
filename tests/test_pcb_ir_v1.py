@@ -229,6 +229,35 @@ class PcbIrV1Tests(unittest.TestCase):
         self.assertNotEqual(decoded.project.boards[0].components[0].pads[0].pad_id,
                             decoded.project.boards[0].components[0].pads[1].pad_id)
 
+    def test_native_primitive_geometry_json_is_optional_and_provenance_bound(self):
+        board = self.project.boards[0]
+        primitive = board.primitives[0]
+        raw_json = '{"startX":10,"startY":20,"endX":30,"endY":40,"unit":"unknown"}'
+        with_payload = replace(primitive, native_geometry_json=observed(raw_json))
+        project = replace(self.project, boards=(replace(board, primitives=(with_payload,)),))
+        ir = build_ir(project, self.ir.adapter)
+        errors = [item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR]
+        self.assertEqual(errors, [])
+        decoded = decode_ir(json.dumps(to_dict(ir)))
+        restored = decoded.project.boards[0].primitives[0]
+        self.assertEqual(restored.native_geometry_json, observed(raw_json))
+        self.assertEqual(restored.geometry, primitive.geometry,
+                         "Opaque source JSON must not be converted into typed geometry or frame claims.")
+
+        legacy = to_dict(self.ir)
+        self.assertNotIn("native_geometry_json", legacy["project"]["boards"][0]["primitives"][0])
+        self.assertIsNone(decode_ir(json.dumps(legacy)).project.boards[0].primitives[0].native_geometry_json)
+
+        schema = load_schema()["$defs"]["BoardPrimitive"]
+        self.assertNotIn("native_geometry_json", schema["required"])
+        self.assertEqual(schema["properties"]["native_geometry_json"], {
+            "anyOf": [{"$ref": "#/$defs/Fact_str"}, {"type": "null"}],
+        })
+
+        missing_evidence = replace(with_payload, native_geometry_json=Fact(EvidenceStatus.OBSERVED, raw_json, (), ()))
+        invalid_project = replace(self.project, boards=(replace(board, primitives=(missing_evidence,)),))
+        self.assertIn("fact_evidence_missing", [item.code for item in self._diagnostics_for(invalid_project)])
+
     def test_legacy_payload_without_physical_stackup_keeps_its_digest(self):
         legacy_digest = "af6ddead7e1f03ee3facfc0997e4713f796167c958294d5e2cd48c5375369800"
         legacy_document = to_dict(self.ir)

@@ -204,6 +204,61 @@ function constraintRegionRows(snapshot) {
   return Array.isArray(snapshot.details?.constraintRegions) ? snapshot.details.constraintRegions : [];
 }
 
+const nativeGeometryFieldsByKind = {
+  line: ['startX', 'startY', 'endX', 'endY', 'lineWidth'],
+  arc: ['startX', 'startY', 'endX', 'endY', 'lineWidth', 'arcAngle'],
+  via: ['x', 'y', 'holeDiameter', 'diameter', 'viaType', 'blindViaRule'],
+  board_outline: ['lineWidth', 'polygonSource'],
+  copper_pour: ['lineWidth', 'pourFillMethod', 'pourName', 'complexPolygonSource'],
+};
+
+function nativeGeometryJson(row) {
+  const fields = {};
+  const seen = new Set();
+  let itemCount = 0;
+  const copyJsonValue = (value, depth = 0) => {
+    if (++itemCount > 8192 || depth > 8) throw new Error('native_geometry_payload_too_large');
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) throw new Error('native_geometry_value_not_finite');
+      return value;
+    }
+    if (Array.isArray(value)) return value.map(item => copyJsonValue(item, depth + 1));
+    if (typeof value !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(value)) || seen.has(value)) {
+      throw new Error('native_geometry_value_not_plain_json');
+    }
+    seen.add(value);
+    try {
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyJsonValue(item, depth + 1)]));
+    } finally {
+      seen.delete(value);
+    }
+  };
+
+  for (const field of nativeGeometryFieldsByKind[row.kind] || []) {
+    const fact = row[field];
+    if (fact?.status !== 'observed') {
+      fields[field] = { status: 'unknown', reason: fact?.reason || 'native_geometry_field_not_observed' };
+      continue;
+    }
+    try {
+      fields[field] = { status: 'observed', valueType: fact.value === null ? 'null' : Array.isArray(fact.value) ? 'array' : typeof fact.value,
+        value: copyJsonValue(fact.value) };
+    } catch (error) {
+      fields[field] = { status: 'unknown', reason: error instanceof Error ? error.message : 'native_geometry_value_invalid' };
+    }
+  }
+
+  const serialized = JSON.stringify({
+    schema_id: 'pcb-agent-native-geometry/1',
+    source_kind: row.kind,
+    coordinate_unit: 'unknown',
+    coordinate_frame: 'unknown',
+    fields,
+  });
+  return new TextEncoder().encode(serialized).byteLength <= 65_536 ? serialized : null;
+}
+
 function capturedFact(fact, evidence) {
   return fact?.status === 'observed'
     ? factObserved(fact.value, evidence)
@@ -672,10 +727,17 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     const netName = row.net?.status === 'observed' && typeof row.net.value === 'string' && row.net.value
       ? row.net.value : null;
     const netId = netName && !duplicateNetNames.has(netName) ? netIdByName.get(netName) : null;
+    const rawGeometryJson = nativeGeometryJson(row);
+    const geometryEvidence = (nativeGeometryFieldsByKind[row.kind] || []).map(field =>
+      evidence(documentType, documentInfo.uuid, apiFieldPath('copperPrimitives', index, field)));
     mappedBoardPrimitives.push({
       primitive_id: primitiveId,
       kind,
-      geometry: factUnknown('native_geometry_captured_for_display_but_coordinate_units_and_board_frame_are_unverified'),
+      geometry: factUnknown('native_geometry_frame_and_unit_unverified_payload_preserved'),
+      native_geometry_json: rawGeometryJson === null
+        ? { status: 'unknown', evidence_refs: geometryEvidence, limitation_codes: ['native_geometry_payload_exceeds_65536_bytes'] }
+        : { status: 'observed', value: rawGeometryJson, evidence_refs: geometryEvidence,
+          limitation_codes: ['raw_native_geometry_only_units_and_frame_unknown'] },
       layer_ids: layerId
         ? factObserved([layerId], evidence(documentType, documentInfo.uuid, apiFieldPath('copperPrimitives', index, 'layer')))
         : factUnknown('primitive_layer_not_resolved_to_observed_board_layer'),
