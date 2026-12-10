@@ -418,7 +418,7 @@ export class KernelConnection {
         core_version: identity.coreVersion,
         client_nonce: clientNonce,
         protocol_versions: [PROTOCOL],
-        capabilities: ['session.hello', 'session.prove', 'health.get'],
+        capabilities: ['session.hello', 'session.prove', 'health.get', 'eda.status.get'],
       });
       const challenge = hello.result;
       if (hello.status !== 'challenge' || challenge.protocol !== PROTOCOL ||

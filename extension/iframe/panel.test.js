@@ -84,6 +84,9 @@ test('authentication failure state callback immediately disables the real task c
   let socketRegisterCount = 0;
   let socketSendCount = 0;
   const submittedTasks = [];
+  const cliStatusRequests = [];
+  let cliStatusResult = { connected: true, version_match: true, bridge_version: '4.1.126.e878aa07', mode: 'online' };
+  let cliStatusError = null;
   const storageValues = new Map();
   const emitResponse = async (request, status, result) => {
     const response = {
@@ -141,6 +144,20 @@ test('authentication failure state callback immediately disables the real task c
             await emitResponse(request, 'succeeded', { authenticated: true, session_id: challenge.session_id, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0' });
           } else if (request.operation === 'health.get') {
             await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate'] });
+          } else if (request.operation === 'eda.status.get') {
+            cliStatusRequests.push(request);
+            if (cliStatusError) {
+              const response = {
+                protocol: 'pcb-agent-ipc/1', kind: 'response',
+                message_id: `00000000-0000-0000-0000-${String(responseCounter++).padStart(12, '0')}`,
+                in_reply_to: request.message_id, task_id: null, status: 'failed',
+                error: { code: cliStatusError, retryable: false }, auth_mac: null,
+              };
+              response.auth_mac = await responseAuthMac(sessionKey, response);
+              receive({ data: JSON.stringify(response) });
+            } else {
+              await emitResponse(request, 'succeeded', cliStatusResult);
+            }
           } else if (request.operation === 'task.submit') {
             submittedTasks.push(request);
             await emitResponse(request, 'accepted', { task_id: request.task_id, status: 'accepted', request_sha256: 'a'.repeat(64) });
@@ -208,6 +225,27 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('submit-ir').disabled, false);
     assert.equal(nodes.get('submit-geometry').disabled, false);
     assert.equal(nodes.get('refresh-task').disabled, true);
+
+    await nodes.get('query-eda-cli-status').click();
+    assert.equal(nodes.get('eda-cli-connected').textContent, '已连接');
+    assert.equal(nodes.get('eda-cli-version-match').textContent, '匹配');
+    assert.equal(nodes.get('eda-cli-bridge-version').textContent, '4.1.126.e878aa07');
+    assert.equal(nodes.get('eda-cli-mode').textContent, '在线');
+    assert.match(nodes.get('eda-cli-status-message').textContent, /不证明当前 IFrame 与工程身份绑定/);
+    assert.equal(cliStatusRequests[0].operation, 'eda.status.get');
+    assert.deepEqual(cliStatusRequests[0].payload, {});
+    assert.equal(cliStatusRequests[0].target, null);
+    assert.equal(cliStatusRequests[0].task_id, null);
+    cliStatusResult = { connected: false, version_match: false, bridge_version: null, mode: 'unknown' };
+    await nodes.get('query-eda-cli-status').click();
+    assert.equal(nodes.get('eda-cli-connected').textContent, '未连接');
+    assert.equal(nodes.get('eda-cli-version-match').textContent, '不匹配');
+    assert.equal(nodes.get('eda-cli-mode').textContent, '未知');
+    cliStatusError = 'eda_cli_unavailable';
+    await nodes.get('query-eda-cli-status').click();
+    assert.match(nodes.get('eda-cli-status-message').textContent, /查询失败.*eda_cli_unavailable.*状态保持未知/);
+    assert.equal(nodes.get('eda-cli-connected').textContent, '未知');
+    assert.equal(nodes.get('eda-cli-bridge-version').textContent, '未知');
 
     nodes.get('geometry-input').value = JSON.stringify({
       operation: 'relation', context: { board_id: 'sample', frame_id: 'board', unit: 'mm' },

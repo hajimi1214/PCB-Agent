@@ -191,6 +191,50 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["result"]["result"], {"echo": data})
         self.assertGreaterEqual(response["result"]["last_sequence"], 3)
 
+    async def test_eda_status_is_authenticated_fixed_and_redacted(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+        caller_thread = threading.get_ident()
+
+        def status():
+            self.assertNotEqual(threading.get_ident(), caller_thread)
+            return {
+                "connected": True,
+                "version_match": True,
+                "bridge_version": "4.1.126.e878aa07",
+                "mode": "online",
+            }
+
+        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_status", side_effect=status):
+            response = await self.send(client, envelope("eda.status.get", task_id=None, target=None))
+        self.assertEqual(response["status"], "succeeded")
+        self.assertEqual(response["result"], {
+            "connected": True,
+            "version_match": True,
+            "bridge_version": "4.1.126.e878aa07",
+            "mode": "online",
+        })
+        self.assertNotIn("endpoint", response["result"])
+        for request in (
+            envelope("eda.status.get", task_id=str(uuid.uuid4()), target=None),
+            envelope("eda.status.get", task_id=None, target=self.target),
+            envelope("eda.status.get", task_id=None, target=None, payload={"command": "session list"}),
+        ):
+            rejected = await self.send(client, request)
+            self.assertEqual(rejected["error"]["code"], "invalid_request")
+
+    async def test_eda_status_cli_errors_are_stable_and_redacted(self) -> None:
+        from pcb_agent.adapters.lceda.cli import CliError
+
+        client = await self.open()
+        await self.authenticate(client)
+        for failure, expected in ((CliError("cli_timeout"), "eda_cli_timeout"),
+                                  (RuntimeError("private path should not escape"), "eda_status_unavailable")):
+            with self.subTest(expected=expected), patch(
+                    "pcb_agent.adapters.lceda.cli.OfficialCli.read_only_status", side_effect=failure):
+                response = await self.send(client, envelope("eda.status.get", task_id=None, target=None))
+                self.assertEqual(response["error"], {"code": expected, "retryable": True})
+
     async def test_native_copy_registration_rpc_is_not_exposed(self) -> None:
         client = await self.open()
         authenticated = await self.authenticate(client)

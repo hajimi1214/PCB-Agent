@@ -138,6 +138,11 @@ function setKernelState(state, message) {
   badge.textContent = state === 'connected' ? '已认证' : state === 'connecting' ? '连接中' : '未连接';
   badge.className = `pill ${state === 'connected' ? 'good' : state === 'connecting' ? 'neutral' : state === 'disconnected' ? 'bad' : 'neutral'}`;
   byId('kernel-message').textContent = message;
+  byId('query-eda-cli-status').disabled = state !== 'connected';
+  if (state !== 'connected') {
+    clearEdaCliStatus();
+    byId('eda-cli-status-message').textContent = '连接本地内核后可查询；CLI 状态未知，且不证明当前 IFrame 与工程身份绑定。';
+  }
 }
 
 function kernelStateChanged(state, message) {
@@ -4194,12 +4199,64 @@ async function connectKernel() {
   }
 }
 
+function renderEdaCliStatus(status) {
+  const connected = byId('eda-cli-connected');
+  connected.textContent = status.connected ? '已连接' : '未连接';
+  connected.className = `pill ${status.connected ? 'good' : 'bad'}`;
+  const versionMatch = byId('eda-cli-version-match');
+  versionMatch.textContent = status.version_match ? '匹配' : '不匹配';
+  versionMatch.className = `pill ${status.version_match ? 'good' : 'bad'}`;
+  byId('eda-cli-bridge-version').textContent = status.bridge_version || '未知';
+  byId('eda-cli-mode').textContent = ({ online: '在线', half_offline: '半离线', offline: '离线', unknown: '未知' })[status.mode];
+  byId('eda-cli-status-message').textContent = '状态由固定只读 CLI 查询取得；它不证明当前 IFrame 与工程身份绑定，也不授权 EDA 写入。';
+}
+
+function clearEdaCliStatus() {
+  for (const id of ['eda-cli-connected', 'eda-cli-version-match']) {
+    byId(id).textContent = '未知';
+    byId(id).className = 'pill neutral';
+  }
+  byId('eda-cli-bridge-version').textContent = '未知';
+  byId('eda-cli-mode').textContent = '未知';
+}
+
+async function queryEdaCliStatus() {
+  const button = byId('query-eda-cli-status');
+  const message = byId('eda-cli-status-message');
+  if (!kernel?.connected) {
+    message.textContent = '请先连接并认证本地计算内核。';
+    return;
+  }
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  message.textContent = '正在查询嘉立创 EDA CLI 状态…';
+  try {
+    const response = await kernel.sendRequest('eda.status.get', {});
+    const status = response.result;
+    if (response.status !== 'succeeded' || !status || typeof status !== 'object' || Array.isArray(status) ||
+      Object.keys(status).sort().join(',') !== 'bridge_version,connected,mode,version_match' ||
+      typeof status.connected !== 'boolean' || typeof status.version_match !== 'boolean' ||
+      !(status.bridge_version === null || typeof status.bridge_version === 'string') ||
+      !['online', 'half_offline', 'offline', 'unknown'].includes(status.mode)) {
+      throw new Error('eda_status_response_invalid');
+    }
+    renderEdaCliStatus(status);
+  } catch (error) {
+    clearEdaCliStatus();
+    message.textContent = `嘉立创 EDA CLI 状态查询失败（${error instanceof Error ? error.message : 'unknown_error'}）；状态保持未知。`;
+  } finally {
+    button.removeAttribute('aria-busy');
+    button.disabled = !kernel?.connected;
+  }
+}
+
 function snapshotIdentityIsObserved(snapshot) {
   return snapshot?.project?.status === 'observed' && snapshot?.currentDocument?.status === 'observed' &&
     snapshot?.board?.status === 'observed';
 }
 
 byId('connect-kernel').addEventListener('click', connectKernel);
+byId('query-eda-cli-status').addEventListener('click', queryEdaCliStatus);
 byId('copy-kernel-origin').addEventListener('click', copyKernelOrigin);
 byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
 byId('disconnect-kernel').addEventListener('click', () => {

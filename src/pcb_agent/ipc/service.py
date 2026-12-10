@@ -699,6 +699,11 @@ class KernelServer:
                 "kernel_version": "0.1.0",
                 "capabilities": self.capabilities(),
             })
+        if operation == "eda.status.get":
+            if request["task_id"] is not None or request["target"] is not None or request["payload"]:
+                raise ProtocolError("invalid_request")
+            result = await asyncio.to_thread(_read_eda_status)
+            return _json_response(request["message_id"], None, status="succeeded", result=result)
         if operation not in {"task.submit", "task.status", "task.cancel"}:
             raise ProtocolError("invalid_request")
         if request["target"] is None:
@@ -898,3 +903,21 @@ class KernelServer:
         expired = [key for key, task in self._tasks.items() if task.terminal and now - task.deadline_at > 3_600]
         for key in expired:
             self._tasks.pop(key, None)
+
+
+def _read_eda_status() -> dict[str, Any]:
+    from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
+
+    try:
+        return OfficialCli(timeout=8).read_only_status()
+    except CliError as exc:
+        if exc.code == "cli_timeout":
+            raise ProtocolError("eda_cli_timeout", retryable=True) from None
+        if exc.code.startswith("invalid_") or exc.code in {
+            "invalid_json_envelope", "missing_boolean_ok", "missing_business_value", "cli_reported_failure",
+            "duplicate_json_key", "nonfinite_json_constant", "nonfinite_json_number",
+        }:
+            raise ProtocolError("eda_cli_invalid_response") from None
+        raise ProtocolError("eda_cli_unavailable", retryable=True) from None
+    except Exception:
+        raise ProtocolError("eda_status_unavailable", retryable=True) from None

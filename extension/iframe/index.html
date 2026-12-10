@@ -300,6 +300,14 @@
         </div>
         <div class="status-row"><span>连接状态</span><span id="kernel-state" class="pill neutral">尚未连接</span></div>
         <p id="kernel-message" class="message" role="status">配对口令只在面板内存中使用。连接成功后可提交受限的 PCB-IR V1 校验任务。</p>
+        <div class="task-controls">
+          <button id="query-eda-cli-status" type="button" class="secondary" disabled>查询嘉立创 EDA CLI 状态</button>
+        </div>
+        <div class="status-row"><span>CLI 连接</span><span id="eda-cli-connected" class="pill neutral">未知</span></div>
+        <div class="status-row"><span>版本匹配</span><span id="eda-cli-version-match" class="pill neutral">未知</span></div>
+        <div class="status-row"><span>Bridge 版本</span><span id="eda-cli-bridge-version">未知</span></div>
+        <div class="status-row"><span>运行模式</span><span id="eda-cli-mode">未知</span></div>
+        <p id="eda-cli-status-message" class="message" role="status" aria-live="polite">连接本地内核后可查询；CLI 状态不证明当前 IFrame 与工程身份绑定，也不授权 EDA 写入。</p>
       </section>
 
       <section class="card task-card" aria-labelledby="task-heading">

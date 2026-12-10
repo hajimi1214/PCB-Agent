@@ -39,6 +39,31 @@ class CliContractTests(unittest.TestCase):
             client._run_readonly(["open", "--path", "ignored.eprj3"])
         self.assertEqual(raised.exception.code, "command_not_allowlisted")
 
+    def test_read_only_status_normalizes_whitelisted_cli_facts(self):
+        client = OfficialCli("synthetic-cli.exe")
+        with patch.object(client, "doctor", return_value={"ok": True, "value": {
+                "endpoint": "private-endpoint", "connected": True, "versionMatch": True,
+                "bridgeVersion": "4.1.126.e878aa07", "resultChannel": True,
+        }}), patch.object(client, "run_mode", return_value="online"):
+            status = client.read_only_status()
+        self.assertEqual(status, {
+            "connected": True, "version_match": True,
+            "bridge_version": "4.1.126.e878aa07", "mode": "online",
+        })
+        self.assertNotIn("endpoint", status)
+
+    def test_mode_query_is_allowlisted_and_unknown_modes_are_not_guessed(self):
+        client = OfficialCli("synthetic-cli.exe")
+        for raw, expected in (("ONLINE", "online"), ("HALF_OFFLINE", "half_offline"),
+                              ("FUTURE", "unknown")):
+            with self.subTest(raw=raw), patch.object(
+                    client, "_run_readonly", return_value={"ok": True, "value": {"mode": raw}}) as run:
+                self.assertEqual(client.run_mode(), expected)
+                run.assert_called_once_with(["mode", "query"])
+        with self.assertRaises(CliError) as raised:
+            client._run_readonly(["mode", "switch", "offline"])
+        self.assertEqual(raised.exception.code, "command_not_allowlisted")
+
     def test_core_preserves_units_and_unknown_evidence(self):
         point = Coordinate2D(Quantity.create("25.4", "mm"), Quantity.create("0", "mil"), "synthetic", EvidenceStatus.UNKNOWN)
         converted = point.in_unit("mil")

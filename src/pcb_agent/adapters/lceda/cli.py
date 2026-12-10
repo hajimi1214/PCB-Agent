@@ -84,7 +84,7 @@ class OfficialCli:
         self.timeout = float(timeout)
 
     def _run_readonly(self, arguments: list[str]) -> dict[str, Any]:
-        if arguments not in (["--help"], ["doctor"], ["session", "list"]) and arguments[:2] not in (
+        if arguments not in (["--help"], ["doctor"], ["session", "list"], ["mode", "query"]) and arguments[:2] not in (
                 ["doc", "api"], ["doc", "format"]):
             raise CliError("command_not_allowlisted")
         try:
@@ -144,6 +144,29 @@ class OfficialCli:
 
     def doctor(self) -> dict[str, Any]:
         return self._run_readonly(["doctor"])
+
+    def run_mode(self) -> str:
+        value = self._run_readonly(["mode", "query"]).get("value")
+        mode = value.get("mode") if isinstance(value, dict) else None
+        normalized = mode.casefold() if isinstance(mode, str) else ""
+        return normalized if normalized in {"online", "half_offline", "offline"} else "unknown"
+
+    def read_only_status(self) -> dict[str, Any]:
+        """Return only bounded client health facts; omit endpoint and session paths."""
+        value = self.doctor().get("value")
+        if not isinstance(value, dict) or type(value.get("connected")) is not bool \
+                or type(value.get("versionMatch")) is not bool:
+            raise CliError("invalid_doctor_status")
+        bridge_version = value.get("bridgeVersion")
+        if bridge_version is not None and (not isinstance(bridge_version, str)
+                                           or not re.fullmatch(r"[A-Za-z0-9._+-]{1,128}", bridge_version)):
+            raise CliError("invalid_doctor_status")
+        return {
+            "connected": value["connected"],
+            "version_match": value["versionMatch"],
+            "bridge_version": bridge_version,
+            "mode": self.run_mode(),
+        }
 
     def help(self) -> dict[str, Any]:
         return self._run_readonly(["--help"])
