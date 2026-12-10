@@ -1404,16 +1404,24 @@ test('panel exposes read-only capture and disables native writes without host at
     const endpointButtons = ratlineRow.children.filter(child => child.className.includes('secondary'));
     const startNetButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 所属 Net');
     const endNetButton = endpointButtons.find(button => button.textContent === '查看终点 Pad 所属 Net');
+    const highlightStartPadNet = endpointButtons.find(button => button.textContent === '高亮起点 Pad 所属 Net（Beta）');
+    const unhighlightStartPadNet = endpointButtons.find(button => button.textContent === '取消起点 Pad 所属 Net 高亮');
     const startPadDetailsButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 明细');
     const selectStartPadButton = endpointButtons.find(button => button.textContent === '在 EDA 中选择起点 Pad（Beta）');
     const startPadPositionButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 原始 X/Y');
     const startComponentButton = endpointButtons.find(button => button.textContent === '定位起点器件中心');
     assert.ok(startNetButton, 'A uniquely matched start Pad with a unique Net offers Net details.');
     assert.ok(endNetButton, 'Net navigation works for a uniquely matched Pad without a component owner.');
+    assert.ok(highlightStartPadNet, 'A uniquely matched ratline endpoint Net offers direct canvas highlighting.');
+    assert.ok(unhighlightStartPadNet);
     assert.ok(startPadDetailsButton, 'A uniquely matched start Pad offers read-only captured geometry details.');
     assert.ok(selectStartPadButton, 'A uniquely matched ratline endpoint Pad offers native selection.');
     assert.ok(startPadPositionButton, 'A uniquely matched start Pad with finite X/Y offers raw position fields.');
     assert.ok(startComponentButton, 'Component-center navigation remains available for a uniquely mapped owner.');
+    await highlightStartPadNet.click();
+    assert.deepEqual(netHighlightCalls.at(-1), ['highlightNet', 'GND']);
+    await unhighlightStartPadNet.click();
+    assert.deepEqual(netHighlightCalls.at(-1), ['unhighlightNet', 'GND']);
     await selectStartPadButton.click();
     assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd']);
     assert.match(ratlineRow.children.find(child => child.className.includes('pad-selection-status')).textContent,
