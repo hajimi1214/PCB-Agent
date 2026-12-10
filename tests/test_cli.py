@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from decimal import Decimal
@@ -51,6 +52,55 @@ class CliContractTests(unittest.TestCase):
             "bridge_version": "4.1.126.e878aa07", "mode": "online",
         })
         self.assertNotIn("endpoint", status)
+
+    def test_help_parses_plain_text_with_fixed_read_only_process_contract(self):
+        class FakeProcess:
+            def __init__(self):
+                self.stdout = io.BytesIO(b"JLCEDA Pro 4.1.126.e878aa07\r\n\r\nUsage:\r\n  lceda-pro <command>\r\n")
+                self.stderr = io.BytesIO()
+                self.wait_timeout = None
+
+            def wait(self, timeout):
+                self.wait_timeout = timeout
+                return 0
+
+            def kill(self):
+                raise AssertionError("help process should not be killed")
+
+        process = FakeProcess()
+        client = OfficialCli("lceda-pro.exe", timeout=7)
+        with patch("pcb_agent.adapters.lceda.cli.subprocess.Popen", return_value=process) as popen:
+            result = client.help()
+
+        popen.assert_called_once()
+        command = popen.call_args.args[0]
+        kwargs = popen.call_args.kwargs
+        self.assertEqual(command, ["lceda-pro.exe", "--help"])
+        self.assertIs(kwargs["shell"], False)
+        self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
+        self.assertIs(kwargs["stdout"], subprocess.PIPE)
+        self.assertIs(kwargs["stderr"], subprocess.PIPE)
+        self.assertEqual(process.wait_timeout, 7)
+        self.assertEqual(result["value"]["format"], "text")
+        self.assertEqual(result["value"]["first_line"], "JLCEDA Pro 4.1.126.e878aa07")
+        self.assertIn("Usage:", result["value"]["text"])
+
+    def test_help_rejects_output_over_two_mebibytes(self):
+        class FakeProcess:
+            def __init__(self):
+                self.stdout = io.BytesIO(b"JLCEDA Pro 4.1.126\n" + b"x" * (2 * 1024 * 1024))
+                self.stderr = io.BytesIO()
+
+            def wait(self, timeout):
+                return 0
+
+            def kill(self):
+                pass
+
+        with patch("pcb_agent.adapters.lceda.cli.subprocess.Popen", return_value=FakeProcess()):
+            with self.assertRaises(CliError) as raised:
+                OfficialCli("lceda-pro.exe").help()
+        self.assertEqual(raised.exception.code, "output_limit_exceeded")
 
     def test_mode_query_is_allowlisted_and_unknown_modes_are_not_guessed(self):
         client = OfficialCli("synthetic-cli.exe")

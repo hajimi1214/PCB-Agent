@@ -71,6 +71,21 @@ def parse_envelope(raw: bytes) -> dict[str, Any]:
     return value
 
 
+def parse_help_text(raw: bytes) -> dict[str, Any]:
+    """Parse the installed CLI's bounded, human-readable ``--help`` output."""
+    if not raw or len(raw) > MAX_OUTPUT_BYTES:
+        raise CliError("invalid_help_output")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeError:
+        raise CliError("invalid_help_output") from None
+    lines = text.splitlines()
+    first_line = next((line.strip() for line in lines if line.strip()), "")
+    if not first_line or not text.strip():
+        raise CliError("invalid_help_output")
+    return {"ok": True, "value": {"format": "text", "first_line": first_line, "text": text}}
+
+
 class OfficialCli:
     def __init__(self, executable: str | Path | None = None, timeout: float = 30):
         resolved = str(executable) if executable else (shutil.which("lceda-pro") or shutil.which("easyeda-pro"))
@@ -134,7 +149,8 @@ class OfficialCli:
         if overflow.is_set():
             raise CliError("output_limit_exceeded")
         try:
-            response = parse_envelope(bytes(buffers["stdout"]))
+            response = parse_help_text(bytes(buffers["stdout"])) if arguments == ["--help"] \
+                else parse_envelope(bytes(buffers["stdout"]))
         except CliError as exc:
             exc.exit_code = status
             raise
