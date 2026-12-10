@@ -1769,7 +1769,13 @@ test('component location preview requires a PCB and a unique observed ID', async
 test('panel shows footprint-local library pad definitions without claiming PCB instance bindings', async () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
   globalThis.document = panelDocument(panelNodes);
+  const renderRequests = [];
+  globalThis.eda = { lib_Footprint: { async getRenderImage(source) {
+    renderRequests.push(source);
+    return new Blob(['png'], { type: 'image/png' });
+  } } };
   try {
     const observed = value => ({ status: 'observed', value });
     const unknown = reason => ({ status: 'unknown', value: null, reason });
@@ -1825,6 +1831,22 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
     await previewToggle.click();
     assert.equal(preview.hidden, true);
 
+    const officialRender = card.children.find(child => child.className.includes('official-footprint-render'));
+    assert.ok(officialRender, deepText(card));
+    const renderButton = officialRender.children.find(child => child.className === 'secondary');
+    const officialImage = officialRender.children.find(child => child.className === 'footprint-render-image');
+    assert.equal(officialImage.hidden, true);
+    assert.equal(renderRequests.length, 0, 'The Beta API is not called until the user requests the image.');
+    await renderButton.click();
+    assert.deepEqual(renderRequests, [{ footprintUuid: 'footprint-qfn32', libraryUuid: 'footprint-library' }]);
+    assert.equal(officialImage.hidden, false);
+    assert.match(officialRender.children[1].textContent, /官方渲染图.*image\/png.*不提供独立几何检查/);
+    await renderButton.click();
+    assert.equal(officialImage.hidden, true);
+    await renderButton.click();
+    assert.equal(officialImage.hidden, false);
+    assert.equal(renderRequests.length, 1, 'Showing an already loaded image does not query the API again.');
+
     const padMatches = card.children.find(child => child.className.includes('footprint-pad-match-details'));
     assert.ok(padMatches);
     assert.match(deepText(padMatches), /唯一匹配 2 · 缺失一侧 0 · 多重候选 0 · 未知 0/);
@@ -1832,6 +1854,7 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
     assert.match(deepText(padMatches), /不代表 Pin→Pad 电气绑定/);
   } finally {
     globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
   }
 });
 

@@ -69,3 +69,5 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 安装端 `doc api` 确认 `PCB_PrimitiveComponent.getAll()` 返回当前 PCB 的器件；其 `getState_Footprint()` 给出精确的 `libraryUuid` 与封装 `uuid`（内存绑定）。Beta `LIB_Footprint.getGeometry(footprintUuid, libraryUuid)` 返回结构化焊盘几何；`undefined` 表示库项/工程/库不可用，参数错误抛 `INVALID_PARAM`。焊盘坐标是封装局部坐标、单位 mil，焊盘自身旋转不含器件姿态。以上为本机文档查询证据；插件真实宿主中的封装查询及返回数据仍待验证，身份缺失/查询失败继续保留 `unknown`。
 
 同一安装端的 Beta `PCB_PrimitiveComponent.getAllPinsByPrimitiveId(primitiveId)` 文档声明返回该器件的 Pad 图元数组（不包含封装中的非 Pad 图元）。插件捕获仅在实例 `getAllPins()` 缺失、抛错或返回非数组时调用此静态 API；软件回退定向测试通过。没有对当前用户工程调用该 API，真实插件宿主返回、Pad 身份与完整性仍待验证。
+
+安装端还提供 Beta `LIB_Footprint.getRenderImage({footprintUuid, libraryUuid})`，文档返回 `Blob | undefined`（示例为 PNG），可由插件 IFrame 直接显示。已接入用户按需按钮，渲染图只作为视觉参考，不用于几何校验；本次仅查询了安装端签名并以 fixture 验证 UI，未在真实 EDA 插件宿主调用或显示真实封装图。

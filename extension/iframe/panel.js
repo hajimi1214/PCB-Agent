@@ -13,6 +13,7 @@ import { buildFootprintPadCsv } from './footprint-pad-csv.js';
 import { buildFootprintPadMatches } from './footprint-pad-match.js';
 import { buildFootprintPadMatchCsv } from './footprint-pad-match-csv.js';
 import { createFootprintPreview } from './footprint-preview.js';
+import { getFootprintRender } from './footprint-render.js';
 import { buildSchematicPinNetCsv } from './schematic-pin-net-csv.js';
 import { buildSchematicNcCsv } from './schematic-nc-csv.js';
 import { buildComponentRollup } from './component-rollup.js';
@@ -92,6 +93,7 @@ const pcbPreview = createPcbPreview({
 let lastSnapshot = null;
 let lastSnapshotCapturedAt = null;
 let lastSnapshotTarget = null;
+const footprintRenderObjectUrls = new Set();
 let snapshotTargetGeneration = 0;
 let currentCopperPrimitives;
 let currentCopperPrimitiveDocument = null;
@@ -377,6 +379,7 @@ function groupPinsByComponent(components, pins) {
 }
 
 export function renderInventory(snapshot) {
+  releaseFootprintRenderImages();
   if (selectedNetName !== null) {
     selectedNetName = null;
     netFilter.value = '';
@@ -487,6 +490,7 @@ export function renderInventory(snapshot) {
       appendFootprintLibraryPadDetails(article, component, snapshot.details?.footprints);
       appendFootprintPadMatches(article, component, snapshot.details?.pads, snapshot.details?.footprints,
         key !== null, snapshot.statistics?.physicalPads);
+      appendOfficialFootprintRender(article, component);
     }
     inventory.append(article);
   }
@@ -506,6 +510,84 @@ export function renderInventory(snapshot) {
     inventory.append(unassociated);
   }
   inventoryFilter.refresh();
+}
+
+function releaseFootprintRenderImages() {
+  for (const url of footprintRenderObjectUrls) URL.revokeObjectURL(url);
+  footprintRenderObjectUrls.clear();
+}
+
+function appendOfficialFootprintRender(container, component) {
+  const footprintUuid = component.footprintUuid;
+  const libraryUuid = component.footprintLibraryUuid;
+  if (footprintUuid?.status !== 'observed' || typeof footprintUuid.value !== 'string' || !footprintUuid.value ||
+      libraryUuid?.status !== 'observed' || typeof libraryUuid.value !== 'string' || !libraryUuid.value) return;
+
+  const section = document.createElement('section');
+  section.className = 'object-list official-footprint-render';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.textContent = '查看嘉立创官方封装渲染图';
+  button.setAttribute('aria-expanded', 'false');
+  const status = document.createElement('p');
+  status.className = 'message';
+  status.setAttribute('role', 'status');
+  status.textContent = '按需调用 Beta API；渲染图不提供可用于独立几何检查的数据。';
+  const image = document.createElement('img');
+  image.className = 'footprint-render-image';
+  image.alt = '嘉立创 EDA 官方封装库渲染图';
+  image.hidden = true;
+  let loaded = false;
+  let objectUrl = null;
+
+  button.addEventListener('click', async () => {
+    if (loaded) {
+      image.hidden = !image.hidden;
+      button.setAttribute('aria-expanded', String(!image.hidden));
+      button.textContent = image.hidden ? '查看嘉立创官方封装渲染图' : '隐藏官方封装渲染图';
+      return;
+    }
+    const api = globalThis.eda?.lib_Footprint;
+    if (typeof api?.getRenderImage !== 'function') {
+      status.textContent = '官方封装渲染图未知（api_missing:lib_Footprint.getRenderImage）。';
+      return;
+    }
+    button.disabled = true;
+    status.textContent = '正在请求官方封装渲染图…';
+    try {
+      const result = await getFootprintRender(api, footprintUuid.value, libraryUuid.value);
+      if (result.status !== 'observed' || typeof URL?.createObjectURL !== 'function') {
+        status.textContent = '官方封装渲染图未知（render_blob_unavailable）。';
+        return;
+      }
+      const blob = result.value;
+      objectUrl = URL.createObjectURL(blob);
+      footprintRenderObjectUrls.add(objectUrl);
+      image.src = objectUrl;
+      image.hidden = false;
+      image.onerror = () => {
+        if (objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+          footprintRenderObjectUrls.delete(objectUrl);
+          objectUrl = null;
+        }
+        loaded = false;
+        image.hidden = true;
+        status.textContent = '官方封装渲染图加载失败；请重新读取后再试。';
+      };
+      loaded = true;
+      button.textContent = '隐藏官方封装渲染图';
+      button.setAttribute('aria-expanded', 'true');
+      status.textContent = `已取得官方渲染图（${blob.type || 'MIME 未知'}，${blob.size} bytes）；用于显示，不提供独立几何检查。`;
+    } catch {
+      status.textContent = '官方封装渲染图未知（render_request_failed）。';
+    } finally {
+      button.disabled = false;
+    }
+  });
+  section.append(button, status, image);
+  container.append(section);
 }
 
 function appendFootprintLibraryPadDetails(container, component, footprints) {
@@ -2630,6 +2712,7 @@ function renderPcbIrCoverage(model) {
 
 function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
+  releaseFootprintRenderImages();
   lastSnapshot = null;
   lastSnapshotCapturedAt = null;
   lastSnapshotTarget = null;
