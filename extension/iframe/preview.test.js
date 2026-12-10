@@ -45,12 +45,23 @@ function component(designator, x, y, rotation = 0, primitiveId = null) {
     mirror: fact(false), layer: fact(1),
   };
 }
-function snapshot(documentType, uuid, components = []) {
+function snapshot(documentType, uuid, components = [], pads = []) {
   return {
     status: 'observed',
     project: fact({ uuid: 'project-1' }),
     currentDocument: fact({ uuid, documentType }),
-    details: { components },
+    details: { components, pads },
+  };
+}
+
+function physicalPad(id, number, componentId, x, y, parentId = componentId) {
+  return {
+    primitiveId: id === null ? unknown('pad_identity_unavailable') : fact(id),
+    number: number === null ? unknown('pad_number_unavailable') : fact(number),
+    componentPrimitiveId: componentId === null ? unknown('pad_owner_unavailable') : fact(componentId),
+    parentComponentPrimitiveId: parentId === null ? unknown('pad_parent_unavailable') : fact(parentId),
+    x: x === null ? unknown('pad_x_unavailable') : fact(x),
+    y: y === null ? unknown('pad_y_unavailable') : fact(y),
   };
 }
 
@@ -159,4 +170,52 @@ test('Pad navigation selects only one observed component identity and clears des
   ]));
   assert.equal(preview.selectComponentByPrimitiveId('duplicate-id'), false);
   assert.equal(preview.selectComponentByPrimitiveId('missing-id'), false);
+});
+
+test('Pad raw-position markers use only unique observed owners and finite API positions', () => {
+  const components = [component('U1', 0, 0, 0, 'component-1'), component('R2', 100, 100, 90, 'component-2')];
+  const pads = [
+    physicalPad('pad-1', '1', 'component-1', -10, 5),
+    physicalPad('pad-2', '1', 'component-1', 10, 5),
+    physicalPad('pad-no-owner', '2', null, 20, 0),
+    physicalPad('pad-bad-owner', '3', 'missing-component', 30, 0),
+    physicalPad('pad-no-x', '4', 'component-2', null, 10),
+    physicalPad('duplicate-pad', '5', 'component-2', 100, 110),
+    physicalPad('duplicate-pad', '6', 'component-2', 110, 110),
+  ];
+  const source = snapshot(3, 'pcb-1', components, pads);
+  const model = collectPcbPositions(source);
+  assert.equal(model.pads.length, 2);
+  assert.deepEqual(model.pads.map(pad => pad.row.primitiveId.value), ['pad-1', 'pad-2']);
+  assert.equal(model.padCount, pads.length);
+  assert.ok(model.pads.every(pad => Number.isFinite(pad.screenX) && Number.isFinite(pad.screenY)));
+
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const details = new Element('details');
+  const preview = createPcbPreview({ svg, status, details, documentRef });
+  preview.render(source);
+  const padMarkers = svg.children.filter(marker => marker.getAttribute('data-preview-pad-index') !== null);
+  assert.equal(padMarkers.length, 2);
+  assert.match(padMarkers[0].getAttribute('aria-label'), /U1 物理 Pad 1，ID pad-1.*坐标框架和锚点未验证/);
+  assert.match(status.textContent, /示 2 个.*Pad 原始位置字段（坐标框架与锚点未验证）/);
+  assert.match(status.textContent, /5 个 Pad 因归属、ID 或坐标未知\/歧义未标记/);
+  svg.listeners.get('click')({ target: padMarkers[0].children[1] });
+  assert.match(details.textContent, /U1/);
+  assert.match(details.textContent, /物理 Pad 1 · ID pad-1/);
+  assert.match(details.textContent, /X -10 \/ Y 5 mil/);
+  assert.match(details.textContent, /Pad 锚点及其与器件坐标的框架关系未验证.*Pin→Pad 电气映射/);
+  assert.equal(preview.selectPadByPrimitiveId('pad-2'), true);
+  assert.match(details.textContent, /物理 Pad 1 · ID pad-2/);
+  assert.equal(preview.selectPadByPrimitiveId('duplicate-pad'), false);
+});
+
+test('duplicate component identities cannot own a Pad position marker', () => {
+  const duplicateComponents = [
+    component('U1', 0, 0, 0, 'component-1'),
+    component('U2', 10, 10, 0, 'component-1'),
+  ];
+  const model = collectPcbPositions(snapshot(3, 'pcb-1', duplicateComponents,
+    [physicalPad('pad-1', '1', 'component-1', 5, 5)]));
+  assert.equal(model.pads.length, 0);
 });

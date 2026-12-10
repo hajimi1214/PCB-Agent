@@ -1267,6 +1267,23 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
                 }
               });
               padRow.append(locate);
+              const captured = uniqueCapturedPad(padId);
+              if (captured?.x?.status === 'observed' && Number.isFinite(captured.x.value) &&
+                captured?.y?.status === 'observed' && Number.isFinite(captured.y.value)) {
+                const locatePosition = document.createElement('button');
+                locatePosition.type = 'button';
+                locatePosition.className = 'secondary pad-net-position-focus';
+                locatePosition.textContent = '定位 Pad 原始位置示意';
+                locatePosition.addEventListener('click', () => {
+                  if (pcbPreview.selectPadByPrimitiveId(padId)) {
+                    byId('pcb-preview-status').textContent = '已按 API 原始 X/Y 显示该 Pad 位置字段；坐标框架和锚点未验证，不用于几何判定。';
+                    byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+                  } else {
+                    byId('pcb-preview-status').textContent = '该 Pad 原始位置示意不可用：Pad ID、器件归属或坐标无法唯一确认。';
+                  }
+                });
+                padRow.append(locatePosition);
+              }
             }
             const rawValue = fact => fact?.status === 'observed' &&
               (typeof fact.value === 'string' || typeof fact.value === 'boolean' ||

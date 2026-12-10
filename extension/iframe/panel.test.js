@@ -1016,6 +1016,11 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
     assert.match(nodes.get('pcb-preview-status').textContent, /选择该器件中心；此示意不表示 Pad 坐标/);
+    const locatePadPosition = gndPadRow.children.find(child => child.textContent === '定位 Pad 原始位置示意');
+    assert.ok(locatePadPosition, 'A uniquely identified Pad with finite coordinates should expose raw position preview.');
+    await locatePadPosition.click();
+    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /物理 Pad 1,"A" · ID pad-u1-gnd/);
+    assert.match(nodes.get('pcb-preview-status').textContent, /坐标框架和锚点未验证，不用于几何判定/);
     let previewScrolls = 0;
     nodes.get('preview-card').scrollIntoView = () => { previewScrolls += 1; };
     const componentRow = nodes.get('inventory').children.find(row => row.className === 'component-row');

@@ -166,7 +166,7 @@
         </div>
         <div class="net-browser component-row">
           <h3>Net 清单</h3>
-          <p id="net-browser-note" class="message">显示当前 PCB 或当前原理图页实际返回的网络；原理图仅按名称完全匹配唯一 Net 行展示已观测 Pin，PCB 按 Pad Net 原值列物理 Pad。已知 Pad 归属可定位到器件中心示意，不表示 Pad 坐标、Pin→Pad 或电气连通。</p>
+          <p id="net-browser-note" class="message">显示当前 PCB 或当前原理图页实际返回的网络；原理图仅按名称完全匹配唯一 Net 行展示已观测 Pin，PCB 按 Pad Net 原值列物理 Pad。Pad X/Y 的示意要求器件归属唯一；API 未说明其与器件 X/Y 的坐标框架关系或几何锚点，不证明 Pad 中心、Pin→Pad 或电气连通。</p>
           <div class="preview-search">
             <label for="net-filter">筛选 Net 与物理 Pad</label>
             <input id="net-filter" type="search" autocomplete="off" spellcheck="false" placeholder="Net、位号、Pad ID / 编号或坐标">
@@ -281,7 +281,7 @@
         <div id="pcb-preview-details" class="preview-details" aria-live="polite">
           <p class="empty">选择器件后显示已观测字段。</p>
         </div>
-        <p class="preview-note">示意只绘制已观测的器件中心和旋转方向；Net→Pad 定位也只选中器件中心，不代表 Pad 坐标、板框、封装、走线、层信息或准确比例。坐标和角度使用 API 原值。</p>
+        <p class="preview-note">示意绘制已观测的器件中心与旋转方向，并以唯一归属物理 Pad 的 API 原始 X/Y 添加位置字段标记。官方 API 未明确 Pad 坐标相对器件的坐标框架和几何锚点，标记不代表 Pad 中心或实际轮廓，不用于几何判定；也不代表板框、走线、层信息或准确比例。字段使用 API 原值。</p>
       </section>
 
       <section class="card kernel-card" aria-labelledby="kernel-heading">
