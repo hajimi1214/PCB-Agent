@@ -52,6 +52,8 @@
 
 `6a928c6` 在同一 PCB-IR V1 数据底座为 `PhysicalPad` 新增可选 `native_pose_json`，保留已捕获的原始 X/Y/旋转值、逐字段 observed/unknown 状态及 evidence refs。载荷将坐标单位、坐标框架、旋转约定均标为 unknown；可计算的 `local_position`、`local_angle_degrees` 和 `mirrored_x` 仍保持 unknown，不据此生成器件/Pad 变换。旧 V1 记录仍可解码，缺失 evidence 的事实会被校验器拒绝。PCB-IR 定向测试 49/49、扩展合同测试 18/18，`.eext` 构建含 22 项资源（SHA-256 `cfd2ca2b3de3750305225a487deb9f87d11e468ff8e5c1caf2720a3f52ef692d`）且已确认包含最新转换器。以上是软件/schema/打包验证；真实 EDA 捕获、坐标语义和宿主运行仍未验证，G1 门槛状态不变。
 
+提交 `8b347b1` 的 GitHub Actions run [48441197286](https://github.com/hajimi1214/PCB-Agent/actions/runs/48441197286) 在 Windows 与 Ubuntu 的包成员校验，以及官方 SDK 包构建步骤失败；前序 Python、Schema、TypeScript 和扩展构建步骤成功。窄排查确认两个构建清单均漏列已存在的 Pin—Pad 候选 JS 资源。修正后，项目扩展构建产物与打包脚本清单逐项一致（22 项）；固定 SDK `53b8e442452a064418e84ed0abf91f789e3160e2` 的官方打包流程也实际成功，产生可复现的 22 项 `.eext`（100,127 bytes，SHA-256 `8f433ac38775678037af87d58d3f3b5fd4f2c684321dc4656979a27b1bb83ef9`）。这些修复尚待新 GitHub Actions run 验证，不改变 G1 门槛状态。
+
 2026-12-10 在 `Component` 增加可选 `native_pose_json`，保留捕获到的 X/Y/rotation/mirror 原值及逐字段 evidence；单位、坐标框架、旋转与镜像约定保持 unknown，现有可计算 `pose` 不变。元件锁定值仅在原始字段为 Boolean 时映射，其他类型仍为 unknown。字段由现有 PCB-IR V1 Schema 生成器产出，并保持旧记录可解码。定向检查：新增 Python IR 用例 1/1、扩展合同捕获用例 1/1（包含 Python PCB-IR 校验），`git diff --check` 通过；未运行全量测试或扩展构建。此为软件模型与 fixture 验证，不代表真实 EDA 捕获或宿主运行，G1 状态仍为 **IN PROGRESS**。
 
 G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unknown、`.elibu` opaque、Source/disk 不等价、DRC/铜连通/制造/功能未知等历史限制继续保留，见[G0 报告](g0-acceptance-report.md)和[G0 能力矩阵](api-capability-matrix.md)。项目许可证尚未选择；选项见[许可证方案比较](license-options.md)。
