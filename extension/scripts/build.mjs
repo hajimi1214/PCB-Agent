@@ -52,6 +52,7 @@ async function main() {
     'iframe/geometry-preview.js',
     'iframe/inventory-filter.js',
     'iframe/net-name-compare.js',
+    'iframe/net-name-compare-csv.js',
     'iframe/component-inventory-csv.js',
     'iframe/board-inventory-csv.js',
     'iframe/footprint-pad-csv.js',

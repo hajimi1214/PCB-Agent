@@ -8,6 +8,7 @@ import { readPcbRatlines } from './ratlines.js';
 import { createGeometryPreview } from './geometry-preview.js';
 import { createInventoryFilter } from './inventory-filter.js';
 import { compareNetNameInventories } from './net-name-compare.js';
+import { buildNetNameComparisonCsv } from './net-name-compare-csv.js';
 import { buildComponentInventoryCsv } from './component-inventory-csv.js';
 import { buildBoardInventoryCsv } from './board-inventory-csv.js';
 import { buildFootprintPadCsv } from './footprint-pad-csv.js';
@@ -88,6 +89,7 @@ const exportCopperPrimitivesCsvButton = byId('export-copper-primitives-csv');
 const constraintRegionFilter = byId('constraint-region-filter');
 const exportConstraintRegionsCsvButton = byId('export-constraint-regions-csv');
 const compareNetNamesButton = byId('compare-net-names');
+const exportNetNameComparisonCsvButton = byId('export-net-name-comparison-csv');
 const submitGeometryButton = byId('submit-geometry');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
 const pcbPreview = createPcbPreview({
@@ -114,6 +116,9 @@ let currentNetDocument = null;
 let currentNetCopperPrimitives = null;
 let selectedNetName = null;
 let netNameComparisonRunning = false;
+let currentNetNameComparison = null;
+let currentNetNameComparisonSnapshot = null;
+let currentNetNameComparisonAt = null;
 let currentDrcResult = null;
 let currentDrcSnapshot = null;
 let currentRatlineExport = null;
@@ -2157,15 +2162,27 @@ function updateRatlineButton() {
 function updateNetNameComparisonButton() {
   compareNetNamesButton.disabled = netNameComparisonRunning ||
     refreshButton.getAttribute('aria-busy') === 'true' || !isCapturedPcbTarget(lastSnapshot);
+  exportNetNameComparisonCsvButton.disabled = netNameComparisonRunning || !currentNetNameComparison ||
+    !['observed', 'partial'].includes(currentNetNameComparison.status) ||
+    currentNetNameComparisonSnapshot !== lastSnapshot;
 }
 
 function resetNetNameComparison(message) {
+  currentNetNameComparison = null;
+  currentNetNameComparisonSnapshot = null;
+  currentNetNameComparisonAt = null;
   byId('net-name-comparison-status').textContent = message;
+  byId('net-name-comparison-export-message').textContent =
+    '仅导出最近一次完整或部分名称比较结果；新读取或重比较后旧结果失效。Net 名称相同不证明电气连通或 Pin—Pad 映射。';
   byId('net-name-comparison').replaceChildren();
   updateNetNameComparisonButton();
 }
 
 function renderNetNameComparison(result) {
+  currentNetNameComparison = result;
+  currentNetNameComparisonSnapshot = lastSnapshot;
+  currentNetNameComparisonAt = new Date().toISOString();
+  updateNetNameComparisonButton();
   const status = byId('net-name-comparison-status');
   const output = byId('net-name-comparison');
   output.replaceChildren();
@@ -2209,7 +2226,7 @@ async function compareCurrentPcbNetNames() {
 
   netNameComparisonRunning = true;
   updateNetNameComparisonButton();
-  byId('net-name-comparison-status').textContent = '正在读取关联原理图 Net 名称…';
+  resetNetNameComparison('正在读取关联原理图 Net 名称…');
   try {
     const before = await readDrcTarget(api);
     if (!drcTargetMatchesSnapshot(before, snapshot)) {
@@ -2225,7 +2242,7 @@ async function compareCurrentPcbNetNames() {
       schematicProjectNets = null;
     }
     const after = await readDrcTarget(api);
-    if (!sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, snapshot)) {
+    if (lastSnapshot !== snapshot || !sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, snapshot)) {
       resetNetNameComparison('工程或焦点 PCB 在比较期间发生变化；结果已丢弃，请重新读取。');
       return;
     }
@@ -2242,6 +2259,28 @@ async function compareCurrentPcbNetNames() {
     netNameComparisonRunning = false;
     updateNetNameComparisonButton();
   }
+}
+
+function exportCurrentNetNameComparisonCsv() {
+  const result = currentNetNameComparison;
+  const snapshot = currentNetNameComparisonSnapshot;
+  if (exportNetNameComparisonCsvButton.disabled || !result || snapshot !== lastSnapshot) return;
+  const projectUuid = snapshot?.project?.status === 'observed' ? snapshot.project.value?.uuid : null;
+  const pcbDocumentUuid = snapshot?.currentDocument?.status === 'observed'
+    ? snapshot.currentDocument.value?.uuid : null;
+  const csv = buildNetNameComparisonCsv(result, {
+    projectUuid, pcbDocumentUuid, comparedAt: currentNetNameComparisonAt,
+  });
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-net-name-comparison.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('net-name-comparison-export-message').textContent =
+    `已导出最近一次 ${result.status === 'observed' ? '完整' : '部分'} Net 名称对照；名称相同不证明电气连通或 Pin—Pad 映射。`;
 }
 
 function resetRatlineResult(message, count = '未知') {
@@ -5141,6 +5180,7 @@ runPcbDrcButton.addEventListener('click', runCurrentPcbDrc);
 exportDrcButton.addEventListener('click', exportCapturedDrc);
 exportDrcCsvButton.addEventListener('click', exportCapturedDrcCsv);
 compareNetNamesButton.addEventListener('click', compareCurrentPcbNetNames);
+exportNetNameComparisonCsvButton.addEventListener('click', exportCurrentNetNameComparisonCsv);
 readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
 exportRatlinesButton.addEventListener('click', exportCapturedRatlines);
 exportRatlinesCsvButton.addEventListener('click', exportCapturedRatlinesCsv);

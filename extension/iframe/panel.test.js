@@ -623,6 +623,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedDrcCsv;
   let exportedRatlineJson;
   let exportedRatlineCsv;
+  let exportedNetNameComparisonCsv;
   let exportedPadNetCsv;
   let exportedNetInventoryCsv;
   let exportedCopperPrimitivesCsv;
@@ -643,6 +644,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'drc-csv') exportedDrcCsv = blob.arrayBuffer();
     else if (exportKind === 'ratlines') exportedRatlineJson = blob.text();
     else if (exportKind === 'ratlines-csv') exportedRatlineCsv = blob.arrayBuffer();
+    else if (exportKind === 'net-name-comparison-csv') exportedNetNameComparisonCsv = blob.arrayBuffer();
     else if (exportKind === 'pad-net') exportedPadNetCsv = blob.arrayBuffer();
     else if (exportKind === 'net-inventory-csv') exportedNetInventoryCsv = blob.arrayBuffer();
     else if (exportKind === 'copper-primitives-csv') exportedCopperPrimitivesCsv = blob.arrayBuffer();
@@ -1386,6 +1388,22 @@ test('panel exposes read-only capture and disables native writes without host at
     await nodes.get('compare-net-names').click();
     assert.match(nodes.get('net-name-comparison-status').textContent, /Net 名称集合一致/);
     assert.match(deepText(nodes.get('net-name-comparison')), /不证明 Pin→Pad 映射.*真实宿主验证/);
+    const netNameComparisonExport = nodes.get('export-net-name-comparison-csv');
+    assert.equal(netNameComparisonExport.disabled, false, 'A completed observed comparison can be exported.');
+    exportKind = 'net-name-comparison-csv';
+    await netNameComparisonExport.click();
+    const netNameComparisonBytes = new Uint8Array(await exportedNetNameComparisonCsv);
+    assert.deepEqual([...netNameComparisonBytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
+    const netNameComparisonCsv = new TextDecoder().decode(netNameComparisonBytes);
+    assert.match(netNameComparisonCsv, /pcb-agent-net-name-comparison\/1,summary,observed/);
+    assert.ok(netNameComparisonCsv.includes(',common_name,'), 'The CSV includes shared names.');
+    assert.match(netNameComparisonCsv, /panel-project,panel-pcb,/);
+    assert.match(nodes.get('net-name-comparison-export-message').textContent, /名称相同不证明电气连通或 Pin—Pad 映射/);
+    const netNameComparisonDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-net-name-comparison.csv');
+    assert.ok(netNameComparisonDownload);
+    assert.equal(netNameComparisonDownload.clickCount, 1);
+    exportKind = 'drc';
     assert.equal(schematicNetReads, 1);
     await nodes.get('run-pcb-drc').click();
     assert.equal(nodes.get('drc-result-state').textContent, '存在违规');
@@ -1794,6 +1812,8 @@ test('panel exposes read-only capture and disables native writes without host at
     api.pcb_Document.getRatlines = successfulRatlineReader;
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
+    assert.equal(netNameComparisonExport.disabled, true,
+      'Reading a new document invalidates the previous comparison export.');
     const stageSchematic = nodes.get('stage-schematic-pin-pad');
     const comparePinPads = nodes.get('build-pin-pad-candidates');
     assert.equal(stageSchematic.disabled, false, 'The current schematic page can be staged for candidate comparison.');

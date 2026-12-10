@@ -104,7 +104,7 @@ jobs:
                       "iframe/panel.js", "iframe/capture.js", "iframe/ipc.js",
                       "iframe/preview.js", "iframe/pcb-ir.js", "iframe/tasks.js",
                       "iframe/drc.js", "iframe/ratlines.js", "iframe/geometry-preview.js",
-                      "iframe/inventory-filter.js", "iframe/net-name-compare.js",
+                      "iframe/inventory-filter.js", "iframe/net-name-compare.js", "iframe/net-name-compare-csv.js",
                       "iframe/component-inventory-csv.js", "iframe/schematic-pin-net-csv.js",
                       "iframe/footprint-pad-csv.js", "iframe/footprint-pad-match.js",
                       "iframe/footprint-pad-match-csv.js",

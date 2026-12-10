@@ -210,6 +210,10 @@
               <button id="compare-net-names" type="button" class="secondary" disabled>比较 Net 名称</button>
             </div>
             <p id="net-name-comparison-status" class="message" role="status" aria-live="polite">读取当前 PCB 后可尝试比较关联原理图的 Net 名称。</p>
+            <div class="task-controls">
+              <button id="export-net-name-comparison-csv" type="button" class="secondary" disabled>导出当前名称对照 CSV</button>
+            </div>
+            <p id="net-name-comparison-export-message" class="message" role="status" aria-live="polite">仅导出最近一次完整或部分名称比较结果；新读取或重比较后旧结果失效。Net 名称相同不证明电气连通或 Pin—Pad 映射。</p>
             <div id="net-name-comparison" class="inventory" aria-live="polite"></div>
           </div>
         </div>
