@@ -481,6 +481,59 @@ function appendNetSelectionControl(container, netName) {
     }
   });
   container.append(button, note, status);
+  if (capturedPrimitiveIds.length === 0 || typeof api.unselectNet !== 'function') return;
+  const unselectButton = document.createElement('button');
+  unselectButton.type = 'button';
+  unselectButton.className = 'secondary net-unselection-action';
+  unselectButton.textContent = '取消选择该 Net（Beta）';
+  const unselectNote = document.createElement('small');
+  unselectNote.className = 'message net-unselection-note';
+  unselectNote.textContent = '仅取消选择该 Net；读回只核对本次捕获图元，捕获可能不完整，真实宿主行为尚未验证。';
+  const unselectStatus = document.createElement('small');
+  unselectStatus.className = 'message net-unselection-status';
+  unselectButton.addEventListener('click', async () => {
+    unselectButton.disabled = true;
+    try {
+      const eda = globalThis.eda;
+      const project = await eda?.dmt_Project?.getCurrentProjectInfo?.();
+      const current = await eda?.dmt_SelectControl?.getCurrentDocumentInfo?.();
+      if (lastSnapshot !== snapshot || currentNetDocument !== capturedDocument ||
+        !isCapturedPcbTarget(snapshot) || project?.uuid !== snapshot.project.value.uuid ||
+        current?.uuid !== capturedDocument.value.uuid || current?.documentType !== 3 ||
+        !hasUniqueCurrentPcbNet(netName) ||
+        !capturedPrimitiveIds.every(id => currentNetPrimitiveIds(netName, snapshot).includes(id))) {
+        unselectStatus.textContent = '当前工程、PCB 文档或 Net 捕获已变化；请重新捕获后操作。';
+        return;
+      }
+      const unselected = await eda.pcb_Net.unselectNet(netName);
+      if (unselected !== true) {
+        unselectStatus.textContent = `官方 Beta API 未能取消选择 Net “${netName}”。`;
+        return;
+      }
+      const readSelectedIds = eda.pcb_SelectControl?.getAllSelectedPrimitives_PrimitiveId;
+      if (typeof readSelectedIds !== 'function') {
+        unselectStatus.textContent = `API 已接受取消选择 Net “${netName}”的请求；无法读取选中 ID 确认。`;
+        return;
+      }
+      let selectedIds;
+      try {
+        selectedIds = await readSelectedIds.call(eda.pcb_SelectControl);
+      } catch {
+        unselectStatus.textContent = `API 已接受取消选择 Net “${netName}”的请求，但选中 ID 读回失败；结果未确认。`;
+        return;
+      }
+      unselectStatus.textContent = Array.isArray(selectedIds) &&
+        capturedPrimitiveIds.every(id => !selectedIds.includes(id))
+        ? `已读回确认所有本次捕获的 Net “${netName}”图元均不在选中集中；捕获可能不完整，不能证明整个 Net 均已取消选择。`
+        : `API 已接受取消选择 Net “${netName}”的请求，但读回仍包含已捕获图元或结果无效；未确认。`;
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      unselectStatus.textContent = `官方 Beta API 取消选择 Net 失败${code}。`;
+    } finally {
+      unselectButton.disabled = false;
+    }
+  });
+  container.append(unselectButton, unselectNote, unselectStatus);
 }
 
 function currentNetPrimitiveIds(netName, snapshot) {
@@ -4519,6 +4572,7 @@ function renderEdaCliStatus(status) {
   const versionMatch = byId('eda-cli-version-match');
   versionMatch.textContent = status.version_match ? '匹配' : '不匹配';
   versionMatch.className = `pill ${status.version_match ? 'good' : 'bad'}`;
+  byId('eda-cli-client-version').textContent = status.client_version || '未知';
   byId('eda-cli-bridge-version').textContent = status.bridge_version || '未知';
   byId('eda-cli-mode').textContent = ({ online: '在线', half_offline: '半离线', offline: '离线', unknown: '未知' })[status.mode];
   byId('eda-cli-status-message').textContent = '状态由固定只读 CLI 查询取得；它不证明当前 IFrame 与工程身份绑定，也不授权 EDA 写入。';
@@ -4529,6 +4583,7 @@ function clearEdaCliStatus() {
     byId(id).textContent = '未知';
     byId(id).className = 'pill neutral';
   }
+  byId('eda-cli-client-version').textContent = '未知';
   byId('eda-cli-bridge-version').textContent = '未知';
   byId('eda-cli-mode').textContent = '未知';
 }
@@ -4547,8 +4602,9 @@ async function queryEdaCliStatus() {
     const response = await kernel.getEdaStatus();
     const status = response.result;
     if (response.status !== 'succeeded' || !status || typeof status !== 'object' || Array.isArray(status) ||
-      Object.keys(status).sort().join(',') !== 'bridge_version,connected,mode,version_match' ||
+      Object.keys(status).sort().join(',') !== 'bridge_version,client_version,connected,mode,version_match' ||
       typeof status.connected !== 'boolean' || typeof status.version_match !== 'boolean' ||
+      !(status.client_version === null || typeof status.client_version === 'string') ||
       !(status.bridge_version === null || typeof status.bridge_version === 'string') ||
       !['online', 'half_offline', 'offline', 'unknown'].includes(status.mode)) {
       throw new Error('eda_status_response_invalid');

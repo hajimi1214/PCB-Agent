@@ -85,7 +85,8 @@ test('authentication failure state callback immediately disables the real task c
   let socketSendCount = 0;
   const submittedTasks = [];
   const cliStatusRequests = [];
-  let cliStatusResult = { connected: true, version_match: true, bridge_version: '4.1.126.e878aa07', mode: 'online' };
+  let cliStatusResult = { connected: true, version_match: true, client_version: '4.1.126.e878aa07',
+    bridge_version: '4.1.126.e878aa07', mode: 'online' };
   let cliStatusError = null;
   const storageValues = new Map();
   const emitResponse = async (request, status, result) => {
@@ -229,6 +230,7 @@ test('authentication failure state callback immediately disables the real task c
     await nodes.get('query-eda-cli-status').click();
     assert.equal(nodes.get('eda-cli-connected').textContent, '已连接');
     assert.equal(nodes.get('eda-cli-version-match').textContent, '匹配');
+    assert.equal(nodes.get('eda-cli-client-version').textContent, '4.1.126.e878aa07');
     assert.equal(nodes.get('eda-cli-bridge-version').textContent, '4.1.126.e878aa07');
     assert.equal(nodes.get('eda-cli-mode').textContent, '在线');
     assert.match(nodes.get('eda-cli-status-message').textContent, /不证明当前 IFrame 与工程身份绑定/);
@@ -236,10 +238,11 @@ test('authentication failure state callback immediately disables the real task c
     assert.deepEqual(cliStatusRequests[0].payload, {});
     assert.equal(cliStatusRequests[0].target, null);
     assert.equal(cliStatusRequests[0].task_id, null);
-    cliStatusResult = { connected: false, version_match: false, bridge_version: null, mode: 'unknown' };
+    cliStatusResult = { connected: false, version_match: false, client_version: null, bridge_version: null, mode: 'unknown' };
     await nodes.get('query-eda-cli-status').click();
     assert.equal(nodes.get('eda-cli-connected').textContent, '未连接');
     assert.equal(nodes.get('eda-cli-version-match').textContent, '不匹配');
+    assert.equal(nodes.get('eda-cli-client-version').textContent, '未知');
     assert.equal(nodes.get('eda-cli-mode').textContent, '未知');
     cliStatusError = 'eda_cli_unavailable';
     await nodes.get('query-eda-cli-status').click();
@@ -632,6 +635,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let schematicNetReads = 0;
   const netHighlightCalls = [];
   const netSelectionCalls = [];
+  const netUnselectionCalls = [];
   const padSelectionCalls = [];
   let activeProjectUuid = 'panel-project';
   let activeDocumentUuid = null;
@@ -783,7 +787,8 @@ test('panel exposes read-only capture and disables native writes without host at
       ];
     }, async highlightNet(net) { netHighlightCalls.push(['highlightNet', net]); return true; },
     async unhighlightNet(net) { netHighlightCalls.push(['unhighlightNet', net]); return true; },
-    async selectNet(net) { netSelectionCalls.push(net); return true; } },
+    async selectNet(net) { netSelectionCalls.push(net); return true; },
+    async unselectNet(net) { netUnselectionCalls.push(net); return true; } },
     pcb_SelectControl: {
       async doSelectPrimitives(ids) { padSelectionCalls.push(ids); return true; },
       async getAllSelectedPrimitives_PrimitiveId() {
@@ -936,6 +941,25 @@ test('panel exposes read-only capture and disables native writes without host at
     activeDocumentUuid = 'other-pcb';
     await gndSelectNet.click();
     assert.deepEqual(netSelectionCalls, ['GND', 'GND', 'GND'], 'Net selection is blocked when the active PCB target changes.');
+    activeDocumentUuid = null;
+    selectedPrimitiveIds = ['pad-u1-gnd'];
+    const gndUnselectNet = gndRow.children.find(child => child.textContent === '取消选择该 Net（Beta）');
+    assert.ok(gndUnselectNet, 'A uniquely observed PCB Net row offers native deselection.');
+    assert.match(gndRow.children.find(child => child.className.includes('net-unselection-note')).textContent,
+      /只核对本次捕获图元，捕获可能不完整/);
+    selectedPrimitiveIds = [];
+    await gndUnselectNet.click();
+    assert.deepEqual(netUnselectionCalls, ['GND']);
+    assert.match(gndRow.children.find(child => child.className.includes('net-unselection-status')).textContent,
+      /已读回确认所有本次捕获的 Net “GND”图元均不在选中集中.*不能证明整个 Net 均已取消选择/);
+    selectedPrimitiveIds = ['pad-u1-gnd'];
+    await gndUnselectNet.click();
+    assert.deepEqual(netUnselectionCalls, ['GND', 'GND']);
+    assert.match(gndRow.children.find(child => child.className.includes('net-unselection-status')).textContent,
+      /读回仍包含已捕获图元.*未确认/);
+    activeDocumentUuid = 'other-pcb';
+    await gndUnselectNet.click();
+    assert.deepEqual(netUnselectionCalls, ['GND', 'GND'], 'Net deselection is blocked when the active PCB target changes.');
     activeDocumentUuid = null;
     selectedPrimitiveIds = ['pad-u1-gnd'];
     const gndPads = gndRow.children.find(child => child.className === 'object-list'

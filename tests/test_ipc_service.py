@@ -201,6 +201,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             return {
                 "connected": True,
                 "version_match": True,
+                "client_version": "4.1.126.e878aa07",
                 "bridge_version": "4.1.126.e878aa07",
                 "mode": "online",
             }
@@ -211,6 +212,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["result"], {
             "connected": True,
             "version_match": True,
+            "client_version": "4.1.126.e878aa07",
             "bridge_version": "4.1.126.e878aa07",
             "mode": "online",
         })

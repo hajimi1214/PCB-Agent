@@ -45,10 +45,13 @@ class CliContractTests(unittest.TestCase):
         with patch.object(client, "doctor", return_value={"ok": True, "value": {
                 "endpoint": "private-endpoint", "connected": True, "versionMatch": True,
                 "bridgeVersion": "4.1.126.e878aa07", "resultChannel": True,
-        }}), patch.object(client, "run_mode", return_value="online"):
+        }}), patch.object(client, "help", return_value={"ok": True, "value": {
+                "format": "text", "first_line": "JLCEDA Pro 4.1.126.e878aa07", "text": "help"}}), \
+                patch.object(client, "run_mode", return_value="online"):
             status = client.read_only_status()
         self.assertEqual(status, {
             "connected": True, "version_match": True,
+            "client_version": "4.1.126.e878aa07",
             "bridge_version": "4.1.126.e878aa07", "mode": "online",
         })
         self.assertNotIn("endpoint", status)

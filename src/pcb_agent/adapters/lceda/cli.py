@@ -177,9 +177,13 @@ class OfficialCli:
         if bridge_version is not None and (not isinstance(bridge_version, str)
                                            or not re.fullmatch(r"[A-Za-z0-9._+-]{1,128}", bridge_version)):
             raise CliError("invalid_doctor_status")
+        help_value = self.help().get("value")
+        first_line = help_value.get("first_line") if isinstance(help_value, dict) else None
+        version_match = re.fullmatch(r"(?:JLCEDA|EasyEDA) Pro ([A-Za-z0-9._+-]{1,128})", first_line or "")
         return {
             "connected": value["connected"],
             "version_match": value["versionMatch"],
+            "client_version": version_match.group(1) if version_match else None,
             "bridge_version": bridge_version,
             "mode": self.run_mode(),
         }

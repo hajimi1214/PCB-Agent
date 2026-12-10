@@ -83,3 +83,7 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 同版 Pro **4.1.126.e878aa07** 内置 `doc api` 与扩展类型包 **0.4.29** 声明 `PCB_SelectControl.doSelectPrimitives(primitiveIds)` 为 Beta，参数类型为 `string | string[]`、返回 `Promise<boolean>`；官方示例按 Pad 图元 ID 选择焊盘。`getAllSelectedPrimitives_PrimitiveId()` 也是 Beta，返回当前已选图元 ID 数组 `Promise<string[]>`，面板可用它确认 Pad ID 是否仍处于选中集。`clearSelected()` 同为 Beta 且会清空全部选中项；未发现单独取消一个图元选择的接口。真实宿主调用及已有选择交互仍未验证；类型和文档查询不构成运行证据。
 
 2026-12-11：同版 Pro 内置 CLI `doc api` 声明 `PCB_Net.selectNet(net)` 为 Beta 异步接口，参数为网络名称字符串、返回 boolean；`PCB_SelectControl.getAllSelectedPrimitives_PrimitiveId()` 为 Beta，返回 `Promise<Array<string>>`。PCB Net 清单行的软件实现会在调用后读取选中图元 ID，并仅在命中至少一个已捕获的该 Net 图元时显示读回确认。该切片尚未在真实插件宿主调用，且没有对用户工程执行选择操作；安装端文档与软件测试不构成宿主实测，也不能证明捕获到该 Net 的全部图元或其铜几何连通。
+
+2026-12-11：同版 Pro 内置 CLI `doc api` 还声明 `PCB_Net.unselectNet(net)` 为 Beta 异步接口，参数为网络名称字符串、返回 boolean。Net 清单行可请求取消选择该唯一匹配的已观测 Net，并读取当前选中 Primitive ID；仅当本次捕获的该 Net 图元 ID 全部不在选中集中时，才确认已捕获范围内取消选择。捕获可能不完整，故不能确认整个 Net 的选择状态；真实插件宿主及用户工程操作均未验证。
+
+同日，CLI 健康查询除 `doctor` 的连接/Bridge 数据和 `mode query` 外，现从固定 `--help` 纯文本首行提取客户端版本；无法识别时保留 unknown。返回面板前只保留版本、连接、版本匹配与运行模式，不暴露 CLI endpoint、会话 ID 或工程路径。此为本机 CLI 只读调用和软件 IPC 的验证，不证明扩展 IFrame 所属工程身份。
