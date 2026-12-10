@@ -13,6 +13,12 @@
 
 本批官方研究索引包含159条来源记录，其中141份本机可用来源快照 SHA-256 核验一致。安装端研究批次进行了28类/类名查询（24成功、4个 Source/PCB Source 查询失败）、16项精确方法查询（全部顶层 `ok=true`）、8项文件系统方法查询（7成功、1个错误类别失败）和4项 CLI 帮助命令。早期基础批次另有32项查询；它们与新批次分别登记，不能把两批合并后冒充单一完整覆盖。详细记录见[CLI 研究](research/lceda-cli-research.md)、[API 研究](research/lceda-api-research.md)和[来源索引](research/source-index.json)。
 
+## G1 样例导入与 DRC 类型字段（2026-12-11）
+
+本机安装端只读查询确认嘉立创 EDA Pro **4.1.126.e878aa07** 的 `lceda-pro open` 接受原生 `.eprj`、`.eprj2`、`.eprj3`、`.elib` 路径，不直接打开 EAGLE `.brd`。安装端文档另列 Beta `SYS_FileManager.importProjectByProjectFile(..., fileType="EAGLE", ...)`，其目标选项包括 OFFLINE 模式下的本地隔离工程导入。本次没有调用该 API、导入样例或验证导入数据保真与模式限制；因此这只是准备合法样例的文档路径，不是已完成的样例读取验收。CLI 读取也不能替代 G1 原生插件安装、插件界面读取及真实 IPC 门槛。
+
+安装端 `IPCB_DrcViolation.obj1Type` 与 `obj2Type` 被声明为普通字符串，官方文档未定义允许值枚举；因此 DRC 类型与 PCB 图元类型的对应关系不能仅凭通用图元枚举推断。未知或未确认的类型应保守排除。
+
 ## 当前能力状态
 
 | 能力 | 官方/安装端文档证据 | Pro 4.1.126 真实观察 | G0 状态 |
