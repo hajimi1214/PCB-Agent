@@ -338,6 +338,16 @@
           "items": {
             "$ref": "#/$defs/EvidenceRef"
           }
+        },
+        "native_pose_json": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

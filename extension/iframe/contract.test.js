@@ -313,6 +313,22 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.equal(board.components[0].locked.value, true);
       assert.equal(board.components[0].fixed.status, 'unknown');
       assert.equal(board.components[0].pose.status, 'unknown');
+      const nativeComponentPose = JSON.parse(board.components[0].native_pose_json.value);
+      assert.deepEqual(nativeComponentPose, {
+        schema_id: 'pcb-agent-native-component-pose/1',
+        coordinate_frame: 'unknown', coordinate_unit: 'unknown', rotation_convention: 'unknown',
+        mirror_convention: 'unknown',
+        fields: {
+          x: { status: 'observed', valueType: 'number', value: 100 },
+          y: { status: 'observed', valueType: 'number', value: 200 },
+          rotation: { status: 'observed', valueType: 'number', value: 90 },
+          mirror: { status: 'unknown', reason: 'mirror_not_read' },
+        },
+      });
+      assert.deepEqual(board.components[0].native_pose_json.evidence_refs.map(item => item.field_path), [
+        '/details/components/0/x', '/details/components/0/y',
+        '/details/components/0/rotation', '/details/components/0/mirror',
+      ]);
       assert.equal(board.components[0].pads[0].shape.kind.status, 'unknown');
       assert.deepEqual(board.components[0].pads[0].shape.opaque_payload, {
         status: 'observed', value: { native_json: '["RECT",10,8,2]' },
@@ -364,6 +380,11 @@ test('capture projection retains unknown engineering facts and passes the Python
       const partialPoseIr = await buildCapturePcbIrV1(partialPoseSnapshot, await targetForSnapshot(partialPoseSnapshot));
       const partialPose = JSON.parse(partialPoseIr.project.boards[0].components[0].pads[0].native_pose_json.value);
       assert.deepEqual(partialPose.fields.x, { status: 'unknown', reason: 'api_getter_x_unavailable' });
+
+      const untypedLockSnapshot = captureSnapshot('pcb');
+      untypedLockSnapshot.details.components[0].primitiveLock = observed('locked');
+      const untypedLockIr = await buildCapturePcbIrV1(untypedLockSnapshot, await targetForSnapshot(untypedLockSnapshot));
+      assert.equal(untypedLockIr.project.boards[0].components[0].locked.status, 'unknown');
     } else {
       const schematicPin = ir.project.schematics[0].pages[0].components[0].pins[0];
       assert.deepEqual(schematicPin.net_id, {

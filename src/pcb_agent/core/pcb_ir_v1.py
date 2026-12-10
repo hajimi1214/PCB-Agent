@@ -264,6 +264,8 @@ class Component:
     pads: tuple[PhysicalPad, ...]
     coverage: Mapping[str, Coverage]
     evidence_refs: tuple[EvidenceRef, ...]
+    # Optional raw source pose retained by newer PCB-IR V1 producers.
+    native_pose_json: Fact[str] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1420,6 +1422,8 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 _collection_coverage(out, component.coverage, key, len(collection), f"component[{component.component_id}]")
             for field_name in ("reference", "schematic_component_id", "symbol_identity", "device_identity", "footprint_identity", "pose", "locked", "fixed"):
                 _fact(out, getattr(component, field_name), "component", component.component_id, field_name)
+            if component.native_pose_json is not None:
+                _fact(out, component.native_pose_json, "component", component.component_id, "native_pose_json")
             if component.symbol_identity.value is not None and _identity_key(component.symbol_identity.value) not in known_symbol_ids:
                 _add(out, DiagnosticLevel.ERROR, "board_symbol_reference_missing", "Board component references an unknown symbol definition.", "component", component.component_id)
             if component.device_identity.value is not None and _identity_key(component.device_identity.value) not in known_device_ids:

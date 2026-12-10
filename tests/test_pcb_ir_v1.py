@@ -294,6 +294,38 @@ class PcbIrV1Tests(unittest.TestCase):
             components=(replace(component, pads=(missing_evidence, *component.pads[1:])),)),))
         self.assertIn("fact_evidence_missing", [item.code for item in self._diagnostics_for(invalid_project)])
 
+    def test_native_component_pose_json_is_optional_and_keeps_raw_provenance(self):
+        board = self.project.boards[0]
+        component = board.components[0]
+        raw_json = ('{"schema_id":"pcb-agent-native-component-pose/1","coordinate_frame":"unknown",'
+                    '"coordinate_unit":"unknown","rotation_convention":"unknown",'
+                    '"mirror_convention":"unknown","fields":{"x":{"status":"observed",'
+                    '"valueType":"number","value":10},"mirror":{"status":"unknown",'
+                    '"reason":"api_getter_mirror_unavailable"}}}')
+        with_pose = replace(component, native_pose_json=observed(raw_json))
+        project = replace(self.project, boards=(replace(board, components=(with_pose,)),))
+        ir = build_ir(project, self.ir.adapter)
+        errors = [item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR]
+        self.assertEqual(errors, [])
+        restored = decode_ir(json.dumps(to_dict(ir))).project.boards[0].components[0]
+        self.assertEqual(restored.native_pose_json, observed(raw_json))
+        self.assertEqual(restored.pose, component.pose)
+
+        legacy = to_dict(self.ir)
+        native_component = legacy["project"]["boards"][0]["components"][0]
+        self.assertNotIn("native_pose_json", native_component)
+        self.assertIsNone(decode_ir(json.dumps(legacy)).project.boards[0].components[0].native_pose_json)
+
+        schema = load_schema()["$defs"]["Component"]
+        self.assertNotIn("native_pose_json", schema["required"])
+        self.assertEqual(schema["properties"]["native_pose_json"], {
+            "anyOf": [{"$ref": "#/$defs/Fact_str"}, {"type": "null"}],
+        })
+
+        missing_evidence = replace(with_pose, native_pose_json=Fact(EvidenceStatus.OBSERVED, raw_json, (), ()))
+        invalid_project = replace(self.project, boards=(replace(board, components=(missing_evidence,)),))
+        self.assertIn("fact_evidence_missing", [item.code for item in self._diagnostics_for(invalid_project)])
+
     def test_legacy_payload_without_physical_stackup_keeps_its_digest(self):
         legacy_digest = "af6ddead7e1f03ee3facfc0997e4713f796167c958294d5e2cd48c5375369800"
         legacy_document = to_dict(self.ir)

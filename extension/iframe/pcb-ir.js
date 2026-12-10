@@ -191,11 +191,11 @@ function rawTypeFact(fact, evidence, missingReason) {
     : factUnknown(fact?.reason || missingReason, evidence);
 }
 
-function nativePadPoseJson(pad, evidenceForField) {
+function nativePoseJson(nativeObject, fieldNames, schemaId, evidenceForField, mirrorConvention = false) {
   const fields = {};
-  const evidenceRefs = ['x', 'y', 'rotation'].map(evidenceForField);
-  for (const field of ['x', 'y', 'rotation']) {
-    const fact = pad[field];
+  const evidenceRefs = fieldNames.map(evidenceForField);
+  for (const field of fieldNames) {
+    const fact = nativeObject[field];
     if (fact?.status !== 'observed') {
       fields[field] = { status: 'unknown', reason: fact?.reason || 'native_pose_field_not_observed' };
     } else if (fact.value === null || typeof fact.value === 'string' || typeof fact.value === 'boolean' ||
@@ -209,18 +209,30 @@ function nativePadPoseJson(pad, evidenceForField) {
       fields[field] = { status: 'unknown', reason: 'native_pose_value_not_a_finite_json_scalar' };
     }
   }
-  const serialized = JSON.stringify({
-    schema_id: 'pcb-agent-native-pad-pose/1',
+  const payload = {
+    schema_id: schemaId,
     coordinate_frame: 'unknown',
     coordinate_unit: 'unknown',
     rotation_convention: 'unknown',
     fields,
-  });
+  };
+  if (mirrorConvention) payload.mirror_convention = 'unknown';
+  const serialized = JSON.stringify(payload);
   if (new TextEncoder().encode(serialized).byteLength > 65_536) {
+    const poseKind = schemaId.split('/')[0].replaceAll('-', '_');
     return { status: 'unknown', evidence_refs: evidenceRefs,
-      limitation_codes: ['native_pad_pose_payload_exceeds_65536_bytes'] };
+      limitation_codes: [`${poseKind}_payload_exceeds_65536_bytes`] };
   }
   return { status: 'observed', value: serialized, evidence_refs: evidenceRefs, limitation_codes: [] };
+}
+
+function nativePadPoseJson(pad, evidenceForField) {
+  return nativePoseJson(pad, ['x', 'y', 'rotation'], 'pcb-agent-native-pad-pose/1', evidenceForField);
+}
+
+function nativeComponentPoseJson(component, evidenceForField) {
+  return nativePoseJson(component, ['x', 'y', 'rotation', 'mirror'],
+    'pcb-agent-native-component-pose/1', evidenceForField, true);
 }
 
 function physicalLengthFact(rawValue, unit, evidence) {
@@ -620,6 +632,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
           : { status: 'unknown', evidence_refs: footprintIdentity?.evidenceRefs || [],
             limitation_codes: [footprintIdentity?.reason || 'footprint_library_identity_not_read'] },
         pose: factUnknown('component_coordinate_units_frame_and_mirror_convention_not_verified'),
+        native_pose_json: nativeComponentPoseJson(nativeComponent, field =>
+          evidence(documentType, documentInfo.uuid, apiFieldPath('components', componentIndex, field))),
         locked: observedBoolean(nativeComponent.primitiveLock, evidence(documentType, documentInfo.uuid,
           apiFieldPath('components', componentIndex, 'primitiveLock'))),
         fixed: factUnknown('component_fixed_state_not_read'),
