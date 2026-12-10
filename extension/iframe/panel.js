@@ -2494,6 +2494,16 @@ function pinPadCandidateRowMatches(row, query, selectedStatus) {
   return searchable.includes(query);
 }
 
+function pinPadReferenceRowMatches(row, query, selectedStatus) {
+  const status = row?.status === 'unreferenced' ? 'unreferenced' : 'unknown';
+  if (selectedStatus !== 'all' && selectedStatus !== status) return false;
+  const searchableText = value => value && typeof value === 'object' && Object.hasOwn(value, 'status')
+    ? factValueText(value) : value ?? '';
+  return !query || [row?.componentDesignator, row?.pad?.primitiveId, row?.pad?.componentPrimitiveId,
+    row?.pad?.parentComponentPrimitiveId, row?.pad?.number, row?.pad?.net, row?.reason, status]
+    .map(searchableText).join(' ').toLowerCase().includes(query);
+}
+
 function renderPinPadCandidateReport(report) {
   currentPinPadCandidateReport = report && typeof report === 'object' ? report : null;
   exportPinPadCandidatesCsvButton.disabled = !currentPinPadCandidateReport;
@@ -2531,7 +2541,10 @@ function renderPinPadCandidateReport(report) {
   coverageNote.textContent = `捕获范围：原理图 Pin ${pinCoverage?.status || 'unknown'}${pinCoverage?.reason ? `（${pinCoverage.reason}）` : ''}；PCB Pad ${padCoverage?.status || 'unknown'}${padCoverage?.reason ? `（${padCoverage.reason}）` : ''}。覆盖不完整时，缺行不表示不存在。`;
   container.append(coverageNote);
 
+  const query = pinPadCandidateFilterInput.value.trim().toLowerCase();
+  const selectedStatus = pinPadCandidateStatusFilter.value || 'all';
   const unreferencedPads = Array.isArray(report.unreferencedPads) ? report.unreferencedPads : [];
+  const matchingPadReferences = unreferencedPads.filter(row => pinPadReferenceRowMatches(row, query, selectedStatus));
   const padReferenceSection = document.createElement('section');
   padReferenceSection.className = 'object-list pin-pad-reverse-coverage';
   const padReferenceHeading = document.createElement('h4');
@@ -2541,7 +2554,7 @@ function renderPinPadCandidateReport(report) {
   padReferenceNote.className = 'message';
   padReferenceNote.textContent = '“未找到精确原理图编号引用”只表示当前两份捕获中没有相同位号与编号的 Pin；不表示 Pad 电气未连接或设计错误。unknown 表示捕获覆盖或字段不足，不能据此判断是否存在对应 Pin。';
   padReferenceSection.append(padReferenceNote);
-  for (const row of unreferencedPads.slice(0, 300)) {
+  for (const row of matchingPadReferences.slice(0, 300)) {
     const item = document.createElement('article');
     item.className = 'component-row';
     const heading = document.createElement('h5');
@@ -2574,11 +2587,17 @@ function renderPinPadCandidateReport(report) {
     item.append(raw);
     padReferenceSection.append(item);
   }
-  if (unreferencedPads.length > 300) {
+  if (matchingPadReferences.length > 300) {
     const cap = document.createElement('p');
     cap.className = 'message';
-    cap.textContent = `反向引用状态共 ${unreferencedPads.length} 项，仅显示前 300 项；完整报告仍可导出。`;
+    cap.textContent = `当前筛选匹配 ${matchingPadReferences.length} 项，仅显示前 300 项；完整报告仍可导出。`;
     padReferenceSection.append(cap);
+  }
+  if (unreferencedPads.length && !matchingPadReferences.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '当前状态与搜索条件没有匹配的 PCB Pad 反向引用记录。';
+    padReferenceSection.append(empty);
   }
   container.append(padReferenceSection);
 
@@ -2587,17 +2606,15 @@ function renderPinPadCandidateReport(report) {
     empty.className = 'empty';
     empty.textContent = '当前两份捕获没有可列出的 Pin—Pad 对照行；这不是绑定成功或零连接的结论。';
     container.append(empty);
-    pinPadCandidateFilterStatus.textContent = '报告没有可列出的 Pin—Pad 对照行；这不是绑定成功或零连接的结论。';
+    pinPadCandidateFilterStatus.textContent = `报告没有可列出的 Pin—Pad 对照行；反向 Pad 显示 ${Math.min(matchingPadReferences.length, 300)} / ${matchingPadReferences.length} 项；这不是绑定成功或零连接的结论。`;
     return;
   }
-  const query = pinPadCandidateFilterInput.value.trim().toLowerCase();
-  const selectedStatus = pinPadCandidateStatusFilter.value || 'all';
   const filteredRows = rows.filter(row => pinPadCandidateRowMatches(row, query, selectedStatus));
   const shownRows = filteredRows.slice(0, 300);
-  const filterName = ({ all: '全部', candidate: '候选', ambiguous: '歧义', unmatched: '未匹配', conflict: '冲突', unknown: '未知' })[selectedStatus]
+  const filterName = ({ all: '全部', candidate: '候选', ambiguous: '歧义', unmatched: '未匹配', conflict: '冲突', unknown: '未知', unreferenced: '未找到精确引用' })[selectedStatus]
     || '全部';
   const searchText = query ? `、搜索“${pinPadCandidateFilterInput.value.trim()}”` : '';
-  pinPadCandidateFilterStatus.textContent = `当前筛选“${filterName}”${searchText}：显示 ${shownRows.length} / ${filteredRows.length} 条；原报告共 ${rows.length} 条。冲突筛选仅列出已观测冲突，未知不代表无冲突。`;
+  pinPadCandidateFilterStatus.textContent = `当前筛选“${filterName}”${searchText}：显示 ${shownRows.length} / ${filteredRows.length} 条；原报告共 ${rows.length} 条；反向 Pad 显示 ${Math.min(matchingPadReferences.length, 300)} / ${matchingPadReferences.length} 项。冲突筛选仅列出已观测冲突，未知不代表无冲突。`;
   if (!filteredRows.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';

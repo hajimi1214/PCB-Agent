@@ -1521,6 +1521,14 @@ test('panel exposes read-only capture and disables native writes without host at
     candidateFilter.value = 'not-a-captured-id';
     candidateFilter.listeners.get('input')();
     assert.match(deepText(candidateReport), /当前状态与搜索条件没有匹配行/);
+    candidateStatusFilter.value = 'unknown';
+    candidateFilter.value = 'pad-unknown-net';
+    candidateStatusFilter.listeners.get('change')();
+    const filteredReverseRows = candidateReport.children.find(row => row.className === 'object-list pin-pad-reverse-coverage')
+      .children.filter(row => row.className === 'component-row');
+    assert.equal(filteredReverseRows.length, 1);
+    assert.match(deepText(filteredReverseRows[0]), /pad-unknown-net/);
+    assert.match(nodes.get('pin-pad-candidate-filter-status').textContent, /反向 Pad 显示 1 \/ 1 项/);
     const candidateCsvButton = nodes.get('export-pin-pad-candidates-csv');
     assert.equal(candidateCsvButton.disabled, false);
     exportKind = 'pin-pad-candidates-csv';
