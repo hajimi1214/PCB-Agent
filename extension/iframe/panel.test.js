@@ -1468,6 +1468,22 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(padMatchCsv, /pad-u1-gnd.*library-pad-1/);
     assert.doesNotMatch(padMatchCsv, /,GND,|pin_to_pad|binding_confirmed/);
     assert.match(nodes.get('footprint-pad-match-export-message').textContent, /编号相同不证明 Pin→Pad 电气绑定/);
+    const instancePadMatchCard = nodes.get('inventory').children.find(row => row.className === 'component-row' &&
+      deepText(row).includes('U1'));
+    const instancePadMatches = instancePadMatchCard.children.find(row => row.className.includes('footprint-pad-match-details'));
+    const uniqueInstancePadMatch = instancePadMatches.children.find(row => row.className === 'footprint-pad-match-rows')
+      .children.find(row => deepText(row).includes('PCB Pad：pad-u1-gnd'));
+    const inspectMatchedInstancePad = uniqueInstancePadMatch.children.find(child =>
+      child.className.includes('footprint-pad-instance-focus'));
+    assert.ok(inspectMatchedInstancePad,
+      'A unique instance-to-library Pad match should offer a route to that captured PCB Pad details.');
+    await inspectMatchedInstancePad.click();
+    assert.equal(nodes.get('inventory-filter').value, 'pad-u1-gnd');
+    const findMatchedInstancePadDetails = element => element?.className === 'pad-raw-geometry' &&
+      element.children?.[1]?.textContent === 'Primitive ID：pad-u1-gnd'
+      ? element : (element?.children || []).map(findMatchedInstancePadDetails).find(Boolean) || null;
+    assert.equal(findMatchedInstancePadDetails(nodes.get('inventory'))?.open, true,
+      'The shortcut expands the raw geometry for the exact matched PCB Pad ID.');
     const padMatchCsvDownload = globalThis.document.createdElements.find(element =>
       element.download === 'pcb-agent-footprint-pad-number-matches.csv');
     assert.ok(padMatchCsvDownload);

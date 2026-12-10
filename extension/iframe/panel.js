@@ -903,6 +903,18 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
       });
       row.append(locate);
     }
+    if (match.status === 'unique' && match.instancePadIds.length === 1 &&
+      uniqueCapturedPad(match.instancePadIds[0])) {
+      const inspect = document.createElement('button');
+      inspect.type = 'button';
+      inspect.className = 'secondary footprint-pad-instance-focus';
+      inspect.textContent = '查看 PCB Pad 原始明细';
+      inspect.addEventListener('click', () => {
+        inspect.textContent = showCapturedPadDetails(match.instancePadIds[0])
+          ? '已展开 PCB Pad 原始明细' : 'PCB Pad 明细当前不可用';
+      });
+      row.append(inspect);
+    }
     const comparisons = [comparison?.status, hole?.typeStatus, hole?.dimensionsStatus, shape?.typeStatus, shape?.dimensionsStatus];
     filterRowsData.push({
       row,
@@ -2430,7 +2442,7 @@ function uniqueCapturedPad(primitiveId) {
 }
 
 function showCapturedPadDetails(primitiveId) {
-  if (!uniqueCapturedPad(primitiveId)) return;
+  if (!uniqueCapturedPad(primitiveId)) return false;
   inventoryFilterInput.value = primitiveId;
   inventoryFilter.refresh();
   const findDetails = (element, componentRow = null, objectList = null) => {
@@ -2446,9 +2458,10 @@ function showCapturedPadDetails(primitiveId) {
     return null;
   };
   const match = findDetails(inventory);
-  if (!match) return;
+  if (!match) return false;
   match.details.open = true;
   match.scrollTarget?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  return true;
 }
 
 function updatePinPadCandidateControls(snapshot) {
