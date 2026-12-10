@@ -61,3 +61,9 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 ## 如何升格为实测通过
 
 每项业务能力须有版本、目标工程与对象身份、固定请求参数、外层响应、业务值、终态/错误表现、原生文件哈希和适用限制。写操作还须保存写前清单、唯一 attempt、写后读回，以及必要时的新独立会话证据。只有本机实测通过才可标为“实际通过”；文档查询、模拟测试、旧版 G0 回放和在线 UI 打开项目树都不能替代当前完整 G0 验收。
+
+## G1 CLI Agent 只读实测补充（2026-12-10）
+
+本机官方 `lceda-pro` **4.1.126.e878aa07** 的 `doctor` 返回连接成功且 Bridge 版本匹配；`mode query` 当前为 `ONLINE`。对唯一用户会话执行固定只读 `invoke`，实际返回运行时版本 `4.1.126`、桌面客户端 `true`、半离线 `false`。调用未读取工程对象或执行设计操作；CLI 会话信息仍不能证明插件 IFrame 与具体工程身份的可信绑定。
+
+安装端 `doc api` 确认 `PCB_PrimitiveComponent.getAll()` 返回当前 PCB 的器件；其 `getState_Footprint()` 给出精确的 `libraryUuid` 与封装 `uuid`（内存绑定）。Beta `LIB_Footprint.getGeometry(footprintUuid, libraryUuid)` 返回结构化焊盘几何；`undefined` 表示库项/工程/库不可用，参数错误抛 `INVALID_PARAM`。焊盘坐标是封装局部坐标、单位 mil，焊盘自身旋转不含器件姿态。以上为本机文档查询证据；插件真实宿主中的封装查询及返回数据仍待验证，身份缺失/查询失败继续保留 `unknown`。
