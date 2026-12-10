@@ -123,6 +123,74 @@ function schematicApi(netsApi = null, netlistApi = null, pinNumbers = ['1']) {
   return api;
 }
 
+test('capture preserves all Board relations, marks the unique focus, and leaves missing children unknown', async () => {
+  const api = schematicApi();
+  let inventoryReads = 0;
+  api.dmt_Board.getAllBoardsInfo = async () => {
+    inventoryReads += 1;
+    return [
+      { name: 'Current', parentProjectUuid: 'project',
+        schematic: { uuid: 'sch-current', page: [{ uuid: 'page-1' }, { uuid: 'page-2' }] },
+        pcb: { uuid: 'pcb-current' } },
+      { name: 'Second', parentProjectUuid: 'project',
+        schematic: { uuid: 'sch-second', page: [{ uuid: 'page-3' }] }, pcb: { uuid: 'pcb-second' } },
+      { name: 'Incomplete', parentProjectUuid: 'project',
+        schematic: { uuid: 'sch-incomplete', page: [{ uuid: 'page-4' }] } },
+      { name: 'Other project', parentProjectUuid: 'other-project',
+        schematic: { uuid: 'sch-other', page: [] } },
+    ];
+  };
+
+  const snapshot = await captureCurrentScope(api);
+  const inventory = snapshot.details.boardInventory;
+  assert.equal(inventoryReads, 1, 'The existing capture call supplies the list once.');
+  assert.equal(inventory.status, 'observed');
+  assert.deepEqual(inventory.value.map(row => row.name.value), ['Current', 'Second', 'Incomplete', 'Other project']);
+  assert.deepEqual(inventory.value.slice(0, 2).map(row => row.current), [observedFact(true), observedFact(false)]);
+  assert.deepEqual(inventory.value[2].pcbUuid, { status: 'unknown', value: null, reason: 'board_pcb_identity_not_observed' });
+  assert.deepEqual(inventory.value[2].current, observedFact(false));
+  assert.equal(inventory.value[3].parentProjectUuid.value, 'other-project');
+  assert.deepEqual(inventory.value[3].current, observedFact(false));
+});
+
+test('duplicate Board document identities and malformed Board rows keep current association unknown', async () => {
+  const api = schematicApi();
+  api.dmt_Board.getAllBoardsInfo = async () => [
+    { name: 'Duplicate A', parentProjectUuid: 'project',
+      schematic: { uuid: 'sch-a', page: [{ uuid: 'page-1' }] }, pcb: { uuid: 'pcb-a' } },
+    { name: 'Duplicate B', parentProjectUuid: 'project',
+      schematic: { uuid: 'sch-b', page: [{ uuid: 'page-1' }] }, pcb: { uuid: 'pcb-b' } },
+    null,
+    { name: 'Missing association fields' },
+  ];
+
+  const snapshot = await captureCurrentScope(api);
+  const inventory = snapshot.details.boardInventory;
+  assert.equal(inventory.status, 'observed');
+  assert.deepEqual(inventory.value.slice(0, 2).map(row => row.current), [
+    { status: 'unknown', value: null, reason: 'board_document_association_not_unique' },
+    { status: 'unknown', value: null, reason: 'board_document_association_not_unique' },
+  ]);
+  assert.deepEqual(inventory.value[2].name, { status: 'unknown', value: null, reason: 'board_item_invalid' });
+  assert.equal(inventory.value[2].current.status, 'unknown');
+  assert.equal(inventory.value[3].parentProjectUuid.status, 'unknown');
+  assert.equal(inventory.value[3].current.status, 'unknown');
+});
+
+test('a matching schematic Board with a malformed sibling page keeps current association unknown', async () => {
+  const api = schematicApi();
+  api.dmt_Board.getAllBoardsInfo = async () => [{
+    name: 'Incomplete pages', parentProjectUuid: 'project',
+    schematic: { uuid: 'sch', page: [{ uuid: 'page-1' }, null] }, pcb: { uuid: 'pcb' },
+  }];
+
+  const snapshot = await captureCurrentScope(api);
+  assert.deepEqual(snapshot.details.boardInventory.value[0].current, {
+    status: 'unknown', value: null, reason: 'board_document_association_incomplete',
+  });
+  assert.equal(snapshot.board.status, 'unknown');
+});
+
 function nativeNetlistApi(netlist, { size, byteLength } = {}) {
   const bytes = new TextEncoder().encode(typeof netlist === 'string' ? netlist : JSON.stringify(netlist));
   const actualBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);

@@ -87,3 +87,5 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 2026-12-11：同版 Pro 内置 CLI `doc api` 还声明 `PCB_Net.unselectNet(net)` 为 Beta 异步接口，参数为网络名称字符串、返回 boolean。Net 清单行可请求取消选择该唯一匹配的已观测 Net，并读取当前选中 Primitive ID；仅当本次捕获的该 Net 图元 ID 全部不在选中集中时，才确认已捕获范围内取消选择。捕获可能不完整，故不能确认整个 Net 的选择状态；真实插件宿主及用户工程操作均未验证。
 
 同日，CLI 健康查询除 `doctor` 的连接/Bridge 数据和 `mode query` 外，现从固定 `--help` 纯文本首行提取客户端版本；无法识别时保留 unknown。返回面板前只保留版本、连接、版本匹配与运行模式，不暴露 CLI endpoint、会话 ID 或工程路径。此为本机 CLI 只读调用和软件 IPC 的验证，不证明扩展 IFrame 所属工程身份。
+
+同日，Pro **4.1.126.e878aa07** 内置 CLI `doc api` 声明 `DMT_Board.getAllBoardsInfo()` 无参异步返回 `Array<IDMT_BoardItem>`，内容为当前工程内所有 Board 的详细属性数组。官方说明工程树异步更新后若读到旧数据，应先等待 `DMT_Project.waitForReady` 再读取。该文档查询只证明安装端 API 契约可查，不证明插件宿主调用已通过，也不表示其中所有 Board 的器件、Pin、Pad、Net 或铜对象都已捕获；若面板展示 Board 关系清单，应将未聚焦 Board 的对象数据范围标为未读取/unknown。

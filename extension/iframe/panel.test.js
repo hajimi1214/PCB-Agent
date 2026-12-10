@@ -787,7 +787,12 @@ test('panel exposes read-only capture and disables native writes without host at
     } },
     dmt_Board: { async getAllBoardsInfo() {
       return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
-        schematic: { uuid: 'panel-schematic', page: [{ uuid: 'panel-page' }] }, pcb: { uuid: 'panel-pcb' } }];
+        schematic: { uuid: 'panel-schematic', page: [{ uuid: 'panel-page' }] }, pcb: { uuid: 'panel-pcb' } },
+      { name: 'Second Board', parentProjectUuid: 'panel-project',
+        schematic: { uuid: 'panel-schematic-2', page: [{ uuid: 'page-2a' }, { uuid: 'page-2b' }] },
+        pcb: { uuid: 'panel-pcb-2' } },
+      { name: 'Other Project Board', parentProjectUuid: 'other-project',
+        schematic: { uuid: 'other-schematic', page: [] } }];
     } },
     sch_Net: { async getCurrentProjectAllNets() {
       schematicNetReads += 1;
@@ -928,6 +933,13 @@ test('panel exposes read-only capture and disables native writes without host at
   try {
     const panelModule = await import('./panel.js?readonly-panel');
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    const boardRows = nodes.get('board-inventory-list').children.map(row => row.textContent);
+    assert.equal(boardRows.length, 3, 'The panel shows all API-returned Board relationship rows.');
+    assert.match(boardRows[0], /Panel Board.*页面数 1.*PCB panel-pcb.*当前焦点关联/);
+    assert.match(boardRows[1], /Second Board.*页面数 2.*PCB panel-pcb-2.*非当前焦点关联/);
+    assert.match(boardRows[2], /Other Project Board.*原理图 other-schematic.*PCB 未知.*其他工程记录/);
+    assert.match(nodes.get('board-inventory-note').textContent,
+      /其他 Board 的对象数据未读取/);
     assert.match(deepText(nodes.get('inventory')),
       /器件库名称.*MCU device.*封装库名称.*LQFP-48.*制造商.*Example Semi.*制造商编号.*EX-123.*供应商.*JLC.*其它器件属性（API 原值）.*STM32/);
     const capturedRollup = nodes.get('component-rollup');

@@ -153,6 +153,7 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
     project,
     currentDocument: document,
     board: field,
+    boardInventory: field,
     statistics: {
       components: { ...field, scope: 'current_document' },
       logicalPins: { ...field, scope: 'current_document' },
@@ -167,24 +168,109 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       constraintRegions: { ...field, scope: 'current_document' },
       physicalStackup: { ...field },
     },
-    details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown(reason), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+    details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown(reason),
+      copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], boardInventory: field },
     diagnostics: [reason],
   };
 }
 
+function isRecord(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function nativeStringFact(value, reason) {
+  return typeof value === 'string' && value.length > 0
+    ? observed(value) : unknown(reason);
+}
+
+function boardDocumentMatch(projectUuid, currentDocument, board) {
+  if (!isRecord(board)) return null;
+  if (typeof board.parentProjectUuid === 'string' && board.parentProjectUuid !== projectUuid) return false;
+  if (board.parentProjectUuid !== projectUuid) return null;
+  if (currentDocument.documentType === 3) {
+    if (!isRecord(board.pcb) || typeof board.pcb.uuid !== 'string' || !board.pcb.uuid) return null;
+    return board.pcb.uuid === currentDocument.uuid;
+  }
+  if (currentDocument.documentType === 1) {
+    if (!isRecord(board.schematic) || typeof board.schematic.uuid !== 'string' || !board.schematic.uuid ||
+      !Array.isArray(board.schematic.page)) return null;
+    let unknownPage = false;
+    let matchesCurrentPage = false;
+    for (const page of board.schematic.page) {
+      if (!isRecord(page) || typeof page.uuid !== 'string' || !page.uuid) unknownPage = true;
+      else if (page.uuid === currentDocument.uuid) matchesCurrentPage = true;
+    }
+    if (unknownPage) return null;
+    return matchesCurrentPage;
+  }
+  return null;
+}
+
+function capturedBoardRows(projectUuid, currentDocument, boards) {
+  if (!Array.isArray(boards)) return unknown('board_inventory_invalid');
+  const rows = boards.map((source, index) => {
+    if (!isRecord(source)) return {
+      ordinal: index + 1,
+      name: unknown('board_item_invalid'),
+      parentProjectUuid: unknown('board_item_invalid'),
+      schematicUuid: unknown('board_item_invalid'),
+      schematicPageCount: unknown('board_item_invalid'),
+      pcbUuid: unknown('board_item_invalid'),
+      current: unknown('board_item_invalid'),
+    };
+    const schematic = isRecord(source.schematic) ? source.schematic : null;
+    const pages = schematic && Array.isArray(schematic.page) ? schematic.page : null;
+    return {
+      ordinal: index + 1,
+      name: nativeStringFact(source.name, 'board_name_not_observed'),
+      parentProjectUuid: nativeStringFact(source.parentProjectUuid, 'board_project_identity_not_observed'),
+      schematicUuid: nativeStringFact(schematic?.uuid, 'board_schematic_identity_not_observed'),
+      schematicPageCount: pages ? observed(pages.length) : unknown('schematic_page_inventory_not_observed'),
+      pcbUuid: nativeStringFact(isRecord(source.pcb) ? source.pcb.uuid : undefined,
+        'board_pcb_identity_not_observed'),
+      current: unknown('current_board_association_pending'),
+    };
+  });
+  const matches = [];
+  const uncertain = [];
+  boards.forEach((source, index) => {
+    const match = boardDocumentMatch(projectUuid, currentDocument, source);
+    if (match === true) matches.push(index);
+    else if (match === null) uncertain.push(index);
+  });
+  if (matches.length === 1 && uncertain.length === 0) {
+    rows.forEach((row, index) => { row.current = observed(index === matches[0]); });
+  } else if (matches.length > 1 || (matches.length === 1 && uncertain.length > 0)) {
+    const ambiguous = new Set([...matches, ...uncertain]);
+    rows.forEach((row, index) => {
+      row.current = ambiguous.has(index) ? unknown('board_document_association_not_unique') : observed(false);
+    });
+  } else if (uncertain.length > 0) {
+    rows.forEach((row, index) => {
+      row.current = uncertain.includes(index) ? unknown('board_document_association_incomplete') : observed(false);
+    });
+  } else {
+    rows.forEach(row => { row.current = observed(false); });
+  }
+  return observed(rows);
+}
+
 function boardForDocument(projectUuid, currentDocument, boards) {
   if (!Array.isArray(boards)) return { board: null, reason: 'board_inventory_invalid' };
-  const matches = boards.filter(board => {
-    if (board?.parentProjectUuid !== projectUuid) return false;
-    if (currentDocument.documentType === 3) return board.pcb?.uuid === currentDocument.uuid;
-    if (currentDocument.documentType === 1) {
-      return board.schematic?.page?.some(page => page.uuid === currentDocument.uuid) === true;
-    }
-    return false;
-  });
-  if (matches.length !== 1) return { board: null, reason: 'board_association_not_unique' };
+  const matches = [];
+  let uncertain = false;
+  for (const board of boards) {
+    const match = boardDocumentMatch(projectUuid, currentDocument, board);
+    if (match === true) matches.push(board);
+    else if (match === null) uncertain = true;
+  }
+  if (matches.length !== 1 || uncertain) return { board: null, reason: 'board_association_not_unique' };
   const board = matches[0];
-  if (!board.schematic?.uuid || !board.pcb?.uuid) return { board: null, reason: 'board_document_identity_missing' };
+  if (!isRecord(board.schematic) || !isRecord(board.pcb) ||
+    typeof board.schematic.uuid !== 'string' || !board.schematic.uuid ||
+    typeof board.pcb.uuid !== 'string' || !board.pcb.uuid) {
+    return { board: null, reason: 'board_document_identity_missing' };
+  }
   return {
     board: {
       name: observed(board.name),
@@ -941,6 +1027,7 @@ export async function captureCurrentScope(api) {
     }
 
     const boards = await api.dmt_Board.getAllBoardsInfo();
+    const boardInventory = capturedBoardRows(projectInfo.uuid, current, boards);
     const association = boardForDocument(projectInfo.uuid, current, boards);
     const board = association.board ? observed(association.board) : unknown(association.reason);
     const project = observed({
@@ -974,9 +1061,11 @@ export async function captureCurrentScope(api) {
         constraintRegions: none,
         physicalStackup: none,
         explicitNoConnects: none,
-        details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: none, copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+        details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: none,
+          copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], boardInventory },
       };
     }
+    facts.details.boardInventory = boardInventory;
 
     const projectAfter = await api.dmt_Project.getCurrentProjectInfo();
     const currentAfter = await api.dmt_SelectControl.getCurrentDocumentInfo();

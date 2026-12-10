@@ -3239,6 +3239,7 @@ function renderSnapshot(snapshot) {
     byId('board-name').textContent = '未知';
     byId('board-id').textContent = snapshot.board?.reason || '未知';
   }
+  renderBoardInventory(snapshot.details?.boardInventory, snapshot.project?.value?.uuid);
   setCount('components', 'components-scope', snapshot.statistics.components);
   setCount('pins', 'pins-scope', snapshot.statistics.logicalPins);
   setCount('pads', 'pads-scope', snapshot.statistics.physicalPads);
@@ -3263,6 +3264,36 @@ function renderSnapshot(snapshot) {
   renderInventory(snapshot);
   pcbPreview.render(snapshot);
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
+}
+
+function renderBoardInventory(fact, currentProjectUuid) {
+  const note = byId('board-inventory-note');
+  const list = byId('board-inventory-list');
+  list.replaceChildren();
+  if (fact?.status !== 'observed' || !Array.isArray(fact.value)) {
+    note.textContent = fact?.reason || 'Board 文档关系清单未知。';
+    return;
+  }
+  const displayFact = (field, label) => field?.status === 'observed'
+    ? String(field.value) : `未知（${field?.reason || `${label}_not_observed`}）`;
+  note.textContent = `API 返回 ${fact.value.length} 条 Board 关系元数据；器件、Pin、Pad、Net、图层及铜对象仅按当前焦点读取，其他 Board 的对象数据未读取。`;
+  for (const board of fact.value) {
+    const row = document.createElement('li');
+    const parentProjectUuid = board?.parentProjectUuid;
+    const belongsToOtherProject = parentProjectUuid?.status === 'observed' &&
+      typeof currentProjectUuid === 'string' && parentProjectUuid.value !== currentProjectUuid;
+    const current = belongsToOtherProject ? '其他工程记录'
+      : board?.current?.status === 'observed'
+        ? board.current.value ? '当前焦点关联' : '非当前焦点关联'
+        : `当前关联未知（${board?.current?.reason || 'not_observed'}）`;
+    row.textContent = `Board ${board?.ordinal || '未知'} · ${displayFact(board?.name, 'board_name')} · 项目 ${displayFact(board?.parentProjectUuid, 'board_project_identity')} · 原理图 ${displayFact(board?.schematicUuid, 'board_schematic_identity')} · 页面数 ${displayFact(board?.schematicPageCount, 'schematic_page_count')} · PCB ${displayFact(board?.pcbUuid, 'board_pcb_identity')} · ${current}`;
+    list.append(row);
+  }
+  if (fact.value.length === 0) {
+    const empty = document.createElement('li');
+    empty.textContent = 'API 未返回 Board 关系行。';
+    list.append(empty);
+  }
 }
 
 function clearIrPreview(message) {
@@ -3433,6 +3464,7 @@ function clearCapturedSnapshot(message) {
   for (const id of ['project-friendly-name', 'project-name', 'project-id', 'document-id', 'board-name', 'board-id']) {
     byId(id).textContent = '未知';
   }
+  renderBoardInventory(missing, null);
   for (const [id, scopeId] of [
     ['components', 'components-scope'], ['pins', 'pins-scope'], ['pads', 'pads-scope'], ['nets', 'nets-scope'],
     ['copper-layers', 'copper-layers-scope'], ['track-primitives', 'track-primitives-scope'], ['vias', 'vias-scope'],
