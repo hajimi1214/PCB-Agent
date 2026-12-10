@@ -305,7 +305,10 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
       getState_ComponentType: () => 'IC',
       async getAllPins() { return [nativePad('preview-pad'), nativePad('other-pad')]; },
     }]; } },
-    pcb_PrimitivePad: { async getAll() { return []; } },
+    pcb_PrimitivePad: { async getAll() { return [{
+      ...nativePad('preview-unassigned-pad'),
+      getState_ParentComponentPrimitiveId: () => 'missing-owner',
+    }]; } },
     pcb_Net: { async getAllNets() { return []; } },
     pcb_Layer: {
       async getAllLayers() { return []; },
@@ -335,6 +338,11 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.equal(model.project.identity.native_id, 'preview-project');
     assert.equal(model.project.boards[0].identity.native_id, 'preview-project/preview-schematic/preview-pcb');
     assert.equal(model.project.boards[0].coverage.primitives.status, 'partial');
+    assert.equal(model.project.boards[0].coverage.pads.status, 'partial');
+    assert.equal(model.project.boards[0].unassigned_pads[0].pad.pad_id, 'preview-unassigned-pad');
+    assert.equal(model.project.boards[0].unassigned_pads[0].owner_resolution.status, 'unknown');
+    assert.deepEqual(model.project.boards[0].unassigned_pads[0].owner_resolution.limitation_codes,
+      ['parent_component_not_present_in_component_inventory']);
     assert.equal(model.project.boards[0].physical_stackup.value.layers[0].raw_permittivity_type.value, 'number');
     assert.match(deepText(panelNodes.get('ir-coverage-report')), /Beta API 物理叠层：complete/);
     const coverageReport = deepText(panelNodes.get('ir-coverage-report'));
@@ -342,6 +350,8 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.match(coverageReport, /physical_stackup_not_read/);
     assert.match(coverageReport, /logical_pin_to_physical_pad_binding_not_provided_by_current_capture/);
     assert.match(coverageReport, /component_coordinate_units_frame_and_mirror_convention_not_verified/);
+    assert.match(coverageReport, /未确认器件归属的物理 Pad（1）/);
+    assert.match(coverageReport, /Pad preview-unassigned-pad · 器件归属 unknown · 原因：parent_component_not_present_in_component_inventory/);
     assert.match(panelNodes.get('ir-coverage-status').textContent, /捕获覆盖.*不代表/);
     assert.equal(details.open, true);
     assert.match(status.textContent, /没有连接内核或修改 EDA/);

@@ -2313,6 +2313,29 @@ function addCoverageScope(container, title, coverage) {
   container.append(section);
 }
 
+function addUnassignedPadScope(container, board, boardIndex) {
+  if (!Array.isArray(board.unassigned_pads)) return;
+  const section = document.createElement('section');
+  section.className = 'coverage-scope';
+  const heading = document.createElement('h3');
+  heading.textContent = `Board ${boardIndex + 1} · 未确认器件归属的物理 Pad（${board.unassigned_pads.length}）`;
+  const list = document.createElement('ul');
+  for (const row of board.unassigned_pads) {
+    const item = document.createElement('li');
+    const padId = typeof row?.pad?.pad_id === 'string' && row.pad.pad_id
+      ? row.pad.pad_id : 'Pad ID 未提供';
+    const resolution = row?.owner_resolution;
+    const status = typeof resolution?.status === 'string' ? resolution.status : 'unknown';
+    const reasons = Array.isArray(resolution?.limitation_codes)
+      ? resolution.limitation_codes.filter(reason => typeof reason === 'string' && reason)
+      : [];
+    item.textContent = `Pad ${padId} · 器件归属 ${status}${reasons.length ? ` · 原因：${reasons.join(', ')}` : ' · 原因未知'}`;
+    list.append(item);
+  }
+  section.append(heading, list);
+  container.append(section);
+}
+
 function summarizeFacts(facts) {
   const counts = new Map();
   const reasons = new Set();
@@ -2365,6 +2388,7 @@ function renderPcbIrCoverage(model) {
     }
     details.append(heading, list);
     report.append(details);
+    addUnassignedPadScope(report, board, index);
   }
   for (const [index, schematic] of project.schematics.entries()) {
     addCoverageScope(report, `原理图 ${index + 1}`, schematic.coverage);
