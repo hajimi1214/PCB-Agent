@@ -67,3 +67,5 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 本机官方 `lceda-pro` **4.1.126.e878aa07** 的 `doctor` 返回连接成功且 Bridge 版本匹配；`mode query` 当前为 `ONLINE`。对唯一用户会话执行固定只读 `invoke`，实际返回运行时版本 `4.1.126`、桌面客户端 `true`、半离线 `false`。调用未读取工程对象或执行设计操作；CLI 会话信息仍不能证明插件 IFrame 与具体工程身份的可信绑定。
 
 安装端 `doc api` 确认 `PCB_PrimitiveComponent.getAll()` 返回当前 PCB 的器件；其 `getState_Footprint()` 给出精确的 `libraryUuid` 与封装 `uuid`（内存绑定）。Beta `LIB_Footprint.getGeometry(footprintUuid, libraryUuid)` 返回结构化焊盘几何；`undefined` 表示库项/工程/库不可用，参数错误抛 `INVALID_PARAM`。焊盘坐标是封装局部坐标、单位 mil，焊盘自身旋转不含器件姿态。以上为本机文档查询证据；插件真实宿主中的封装查询及返回数据仍待验证，身份缺失/查询失败继续保留 `unknown`。
+
+同一安装端的 Beta `PCB_PrimitiveComponent.getAllPinsByPrimitiveId(primitiveId)` 文档声明返回该器件的 Pad 图元数组（不包含封装中的非 Pad 图元）。插件捕获仅在实例 `getAllPins()` 缺失、抛错或返回非数组时调用此静态 API；软件回退定向测试通过。没有对当前用户工程调用该 API，真实插件宿主返回、Pad 身份与完整性仍待验证。
