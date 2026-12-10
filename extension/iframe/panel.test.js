@@ -1019,7 +1019,7 @@ test('panel exposes read-only capture and disables native writes without host at
     const locatePadPosition = gndPadRow.children.find(child => child.textContent === '查看 Pad 原始 X/Y');
     assert.ok(locatePadPosition, 'A uniquely identified Pad with finite coordinates should expose raw field navigation.');
     await locatePadPosition.click();
-    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /物理 Pad 1,"A" · ID pad-u1-gnd/);
+    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /物理 Pad 1,"A · ID pad-u1-gnd/);
     assert.match(nodes.get('pcb-preview-status').textContent, /坐标框架和锚点未验证，未叠加到器件位置图/);
     assert.equal(nodes.get('pcb-preview').children.filter(child => child.getAttribute('data-preview-pad-index') !== null).length, 0,
       'Pad raw coordinates are not overlaid on the component position plot.');
@@ -1036,7 +1036,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
     assert.match(nodes.get('pcb-preview-status').textContent, /器件中心位置示意/);
     assert.equal(previewScrolls, 1);
-    assert.match(html, /Net→Pad 定位也只选中器件中心/);
+    assert.match(html, /可从 Net\/Pad 或 DRC 项查看.*不叠加到器件位置图/);
     const componentFacts = nodes.get('inventory').children[0].children.find(child => child.className === 'inventory-grid');
     assert.equal(factValue(componentFacts, '镜像（API 原值）').textContent, 'false');
     assert.equal(factValue(componentFacts, '锁定状态').textContent, '已锁定');
@@ -1238,7 +1238,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('copper-primitive-count').textContent, /对象 =trace-1 铜图元匹配 1 \/ 1 条/);
     const drcViolation = nodes.get('drc-violations').children.find(row => row.className === 'component-row');
     assert.ok(drcViolation, 'The native DRC violation row should be rendered.');
-    const locateButtons = drcViolation.children.filter(child => child.className === 'secondary');
+    const locateButtons = drcViolation.children.filter(child => child.className.includes('secondary'));
     const padNetButton = locateButtons.find(button => button.textContent === '查看该 Pad 所属 Net');
     const componentLocateButton = locateButtons.find(button => /定位.*器件中心/.test(button.textContent));
     const padPositionButton = locateButtons.find(button => button.textContent === '查看 obj1 Pad 原始 X/Y');
@@ -1257,7 +1257,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview').children[0].getAttribute('class'), /selected/);
     assert.match(nodes.get('pcb-preview-status').textContent, /不表示 Pad 几何.*不是 DRC 自动修复/);
     await padPositionButton.click();
-    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /物理 Pad 1,"A" · ID pad-u1-gnd/);
+    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /物理 Pad 1,"A · ID pad-u1-gnd/);
     assert.match(nodes.get('pcb-preview-status').textContent, /坐标框架和锚点未验证.*未叠加到器件位置图.*不是 DRC 自动修复/);
     const gndPcbNet = nodes.get('net-inventory').children.find(row => row.children[0]?.textContent === 'GND');
     const gndNetActions = gndPcbNet.children.find(child => child.className === 'task-controls');
@@ -2018,10 +2018,11 @@ test('unique Pad match locates its footprint preview and reports a skipped Pad',
       primitiveLock: unknown('not_captured'),
     };
     const numbers = ['A1', 'B1', 'C1'];
-    const instancePads = numbers.map(number => ({
+    const instancePads = numbers.map((number, index) => ({
       primitiveId: observed(`instance-${number}`), componentPrimitiveId: observed('component-focus'),
       number: observed(number), net: observed('GND'), metallization: observed(true),
-      shape: observed(['RECT', 10, 10, 0]),
+      shape: observed(['RECT', 10, 10, 0]), x: observed(index * 15),
+      y: number === 'A1' ? unknown('pad_y_missing') : observed(0),
     }));
     const libraryPads = numbers.map((number, index) => ({
       padId: observed(`library-${number}`), padNumber: observed(number),
@@ -2052,6 +2053,12 @@ test('unique Pad match locates its footprint preview and reports a skipped Pad',
       assert.ok(button, deepText(row));
       return button;
     };
+    const locatePadRawPosition = number => {
+      const row = matchRows.children.find(item => deepText(item).includes(`PCB Pad：instance-${number}`));
+      return row?.children.find(child => child.className.includes('footprint-pad-instance-position'));
+    };
+    assert.ok(locatePadRawPosition('C1'));
+    assert.equal(locatePadRawPosition('A1'), undefined);
     const librarySearch = card.children.find(child => child.className.includes('footprint-library-pad-details'))
       .children.find(child => child.className.includes('footprint-pad-filter-control'))
       .children.find(child => child.className === 'footprint-pad-filter');
@@ -2068,6 +2075,13 @@ test('unique Pad match locates its footprint preview and reports a skipped Pad',
     const preview = card.children.find(child => child.className.includes('footprint-library-pad-details'))
       .children.find(child => child.className === 'footprint-preview');
     assert.match(deepText(preview.children[2]), /Pad C1 · ID library-C1/);
+
+    await locatePadRawPosition('C1').click();
+    const positionDetails = matchRows.children
+      .find(item => deepText(item).includes('PCB Pad：instance-C1'))
+      .children.find(child => child.className === 'footprint-pad-instance-position-facts');
+    assert.equal(positionDetails.hidden, false);
+    assert.match(positionDetails.textContent, /API 原始 X 30 \/ Y 0 mil.*不叠加到空间图或用于几何判定/);
 
     await locate('A1').click();
     assert.equal(locate('A1').textContent, '无法在封装预览中定位',

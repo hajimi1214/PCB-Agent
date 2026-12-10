@@ -219,3 +219,19 @@ test('duplicate component identities cannot own a Pad position marker', () => {
     [physicalPad('pad-1', '1', 'component-1', 5, 5)]));
   assert.equal(model.pads.length, 0);
 });
+
+test('a uniquely owned Pad raw position remains readable without a component spatial preview', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const details = new Element('details');
+  const preview = createPcbPreview({ svg, status, details, documentRef });
+  preview.render(snapshot(3, 'pcb-1', [
+    { ...component('U1', 1, 2, 0, 'component-1'), x: unknown('component_x_missing') },
+  ], [physicalPad('pad-1', '1', 'component-1', 12.5, -4)]));
+  assert.equal(svg.children.length, 0);
+  assert.equal(preview.selectPadByPrimitiveId('pad-1'), true);
+  assert.match(details.textContent, /U1 · 物理 Pad 1 · ID pad-1/);
+  assert.match(details.textContent, /API 原始 X 12\.5 \/ Y -4 mil/);
+  assert.match(details.textContent, /坐标框架及几何锚点未验证.*不叠加到器件位置图/);
+  assert.match(status.textContent, /没有可观测的有限器件中心和旋转角度/);
+});

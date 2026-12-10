@@ -913,16 +913,36 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
       row.append(locate);
     }
     if (match.status === 'unique' && match.instancePadIds.length === 1 &&
-      uniqueCapturedPad(match.instancePadIds[0])) {
+      instancePads.filter(pad => pad?.primitiveId?.status === 'observed' &&
+        pad.primitiveId.value === match.instancePadIds[0]).length === 1) {
+      const instancePadId = match.instancePadIds[0];
+      const capturedPad = instancePads.find(pad => pad?.primitiveId?.status === 'observed' &&
+        pad.primitiveId.value === instancePadId);
       const inspect = document.createElement('button');
       inspect.type = 'button';
       inspect.className = 'secondary footprint-pad-instance-focus';
       inspect.textContent = '查看 PCB Pad 原始明细';
       inspect.addEventListener('click', () => {
-        inspect.textContent = showCapturedPadDetails(match.instancePadIds[0])
+        inspect.textContent = showCapturedPadDetails(instancePadId)
           ? '已展开 PCB Pad 原始明细' : 'PCB Pad 明细当前不可用';
       });
       row.append(inspect);
+      if (capturedPad?.x?.status === 'observed' && Number.isFinite(capturedPad.x.value) &&
+        capturedPad.y?.status === 'observed' && Number.isFinite(capturedPad.y.value)) {
+        const position = document.createElement('button');
+        position.type = 'button';
+        position.className = 'secondary footprint-pad-instance-position';
+        position.textContent = '查看 PCB Pad 原始 X/Y';
+        const positionDetails = document.createElement('small');
+        positionDetails.className = 'footprint-pad-instance-position-facts';
+        positionDetails.hidden = true;
+        positionDetails.textContent = `API 原始 X ${capturedPad.x.value} / Y ${capturedPad.y.value} mil；坐标框架及几何锚点未验证，只显示字段，不叠加到空间图或用于几何判定。`;
+        position.addEventListener('click', () => {
+          positionDetails.hidden = false;
+        });
+        row.append(position);
+        row.append(positionDetails);
+      }
     }
     const comparisons = [comparison?.status, hole?.typeStatus, hole?.dimensionsStatus, shape?.typeStatus, shape?.dimensionsStatus];
     filterRowsData.push({
@@ -2209,7 +2229,7 @@ function appendDrcPadNavigation(article, violation) {
       }
     });
     article.append(button);
-    const captured = uniqueCapturedPad(primitiveId);
+    const captured = matches[0];
     if (captured?.x?.status === 'observed' && Number.isFinite(captured.x.value) &&
       captured?.y?.status === 'observed' && Number.isFinite(captured.y.value)) {
       const positionButton = document.createElement('button');
@@ -4265,7 +4285,7 @@ async function queryEdaCliStatus() {
   button.setAttribute('aria-busy', 'true');
   message.textContent = '正在查询嘉立创 EDA CLI 状态…';
   try {
-    const response = await kernel.sendRequest('eda.status.get', {});
+    const response = await kernel.getEdaStatus();
     const status = response.result;
     if (response.status !== 'succeeded' || !status || typeof status !== 'object' || Array.isArray(status) ||
       Object.keys(status).sort().join(',') !== 'bridge_version,connected,mode,version_match' ||

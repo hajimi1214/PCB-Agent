@@ -3,6 +3,7 @@ const SERVICE_URI = 'ws://127.0.0.1:49621/';
 const SOCKET_ID = 'pcb-agent.kernel';
 const CONNECT_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+const EDA_STATUS_TIMEOUT_MS = 20_000;
 
 function uuid() {
   if (typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID();
@@ -486,6 +487,11 @@ export class KernelConnection {
       throw new Error('内核返回的任务状态不匹配。');
     }
     return validateTaskStatus(response.result, taskId, afterSequence);
+  }
+
+  async getEdaStatus() {
+    if (!this.connected || !this.sessionKey) throw new Error('请先连接并认证本地计算内核。');
+    return this.sendRequest('eda.status.get', {}, EDA_STATUS_TIMEOUT_MS);
   }
 
   async cancelTask(taskId, target) {

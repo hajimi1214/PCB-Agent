@@ -34,7 +34,7 @@ export function collectPcbPositions(snapshot) {
     const primitiveId = observedText(component?.primitiveId);
     if (primitiveId) {
       const matches = componentIndicesById.get(primitiveId) || [];
-      matches.push({ sourceIndex, preview: null });
+      matches.push({ sourceIndex, row: component, designator: observedText(component.designator), preview: null });
       componentIndicesById.set(primitiveId, matches);
     }
     if (!observedNumber(component?.x) || !observedNumber(component?.y) || !observedNumber(component?.rotation)) continue;
@@ -51,8 +51,6 @@ export function collectPcbPositions(snapshot) {
     if (componentMatches?.length === 1) componentMatches[0].preview = item;
   }
 
-  if (components.length === 0) return { kind: 'empty', total: rows.length, components, pads: [], padCount: 0 };
-
   const padRows = Array.isArray(snapshot.details?.pads) ? snapshot.details.pads : [];
   const padIdCounts = new Map();
   for (const pad of padRows) {
@@ -64,18 +62,20 @@ export function collectPcbPositions(snapshot) {
     const componentId = observedText(row?.componentPrimitiveId);
     const ownerMatches = componentId ? componentIndicesById.get(componentId) : null;
     const padId = observedText(row?.primitiveId);
-    if (!ownerMatches || ownerMatches.length !== 1 || !ownerMatches[0].preview || !padId || padIdCounts.get(padId) !== 1 ||
+    if (!ownerMatches || ownerMatches.length !== 1 || !padId || padIdCounts.get(padId) !== 1 ||
       !observedNumber(row?.x) || !observedNumber(row?.y)) continue;
     if (row.parentComponentPrimitiveId?.status === 'observed' &&
       row.parentComponentPrimitiveId.value !== null && row.parentComponentPrimitiveId.value !== '' &&
       row.parentComponentPrimitiveId.value !== componentId) continue;
     pads.push({
       row,
-      component: ownerMatches[0].preview,
+      component: ownerMatches[0],
       x: row.x.value,
       y: row.y.value,
     });
   }
+
+  if (components.length === 0) return { kind: 'empty', total: rows.length, components, pads, padCount: padRows.length };
 
   const xs = components.map(component => component.x);
   const ys = components.map(component => component.y);
@@ -137,6 +137,17 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
     details.replaceChildren();
     const selected = model.components[selectedIndex];
     if (model.kind !== 'positions' || !selected) {
+      const selectedPad = model.pads?.[selectedPadIndex];
+      if (selectedPad) {
+        const heading = documentRef.createElement('strong');
+        heading.textContent = `${selectedPad.component.designator || '器件位置未知'} · 物理 Pad ${factText(selectedPad.row.number)} · ID ${factText(selectedPad.row.primitiveId)}`;
+        details.append(heading);
+        const padFacts = documentRef.createElement('p');
+        padFacts.className = 'preview-facts';
+        padFacts.textContent = `API 原始 X ${factText(selectedPad.row.x)} / Y ${factText(selectedPad.row.y)} mil。器件位置不可绘制或坐标缺失；Pad 坐标框架及几何锚点未验证，因此只显示字段，不叠加到器件位置图，也不表示 Pad 几何或 Pin→Pad 电气映射。`;
+        details.append(padFacts);
+        return;
+      }
       const empty = documentRef.createElement('p');
       empty.className = 'empty';
       empty.textContent = model.kind === 'positions' && filterValue
@@ -174,7 +185,6 @@ export function createPcbPreview({ svg, status, details, search, documentRef = g
     const pad = model.pads?.[index];
     if (!pad) return;
     selectedIndex = model.components.findIndex(component => component.sourceIndex === pad.component.sourceIndex);
-    if (selectedIndex < 0) return;
     selectedPadIndex = index;
     updateMarkerState();
     renderDetails();
