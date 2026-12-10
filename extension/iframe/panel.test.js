@@ -1386,13 +1386,19 @@ test('panel exposes read-only capture and disables native writes without host at
     const startNetButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 所属 Net');
     const endNetButton = endpointButtons.find(button => button.textContent === '查看终点 Pad 所属 Net');
     const startPadDetailsButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 明细');
+    const selectStartPadButton = endpointButtons.find(button => button.textContent === '在 EDA 中选择起点 Pad（Beta）');
     const startPadPositionButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 原始 X/Y');
     const startComponentButton = endpointButtons.find(button => button.textContent === '定位起点器件中心');
     assert.ok(startNetButton, 'A uniquely matched start Pad with a unique Net offers Net details.');
     assert.ok(endNetButton, 'Net navigation works for a uniquely matched Pad without a component owner.');
     assert.ok(startPadDetailsButton, 'A uniquely matched start Pad offers read-only captured geometry details.');
+    assert.ok(selectStartPadButton, 'A uniquely matched ratline endpoint Pad offers native selection.');
     assert.ok(startPadPositionButton, 'A uniquely matched start Pad with finite X/Y offers raw position fields.');
     assert.ok(startComponentButton, 'Component-center navigation remains available for a uniquely mapped owner.');
+    await selectStartPadButton.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd']);
+    assert.match(ratlineRow.children.find(child => child.className.includes('pad-selection-status')).textContent,
+      /已读回确认此 Pad 处于选中状态/);
     await startPadDetailsButton.click();
     assert.equal(nodes.get('inventory-filter').value, 'pad-u1-gnd');
     const findRatlinePadDetails = element => element?.className === 'pad-raw-geometry' &&

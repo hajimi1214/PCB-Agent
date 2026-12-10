@@ -2615,6 +2615,7 @@ function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel)
   const pads = Array.isArray(lastSnapshot?.details?.pads) ? lastSnapshot.details.pads : [];
   const components = Array.isArray(lastSnapshot?.details?.components) ? lastSnapshot.details.components : [];
   appendPadNetNavigation(article, pad, `查看${endpointLabel} Pad 所属 Net`);
+  appendPadSelectionControl(article, pad, `在 EDA 中选择${endpointLabel} Pad（Beta）`);
   const owner = netPadOwner(pad, components);
   if (!owner.componentPrimitiveId) return;
 
