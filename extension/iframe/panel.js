@@ -359,7 +359,8 @@ function appendCapturedPrimitiveSelectionControl(container, primitiveId, label, 
   container.append(button, note, status);
 }
 
-function appendPadNetHighlightControls(container, pad) {
+function appendPadNetHighlightControls(container, pad, highlightLabel = '高亮该 Net（Beta）',
+  unhighlightLabel = '取消该 Net 高亮') {
   const netName = pad?.net?.status === 'observed' && typeof pad.net.value === 'string' && pad.net.value.length > 0
     ? pad.net.value : null;
   const padId = pad?.primitiveId?.status === 'observed' && typeof pad.primitiveId.value === 'string'
@@ -407,8 +408,8 @@ function appendPadNetHighlightControls(container, pad) {
     });
     container.append(button);
   };
-  appendAction('高亮该 Net（Beta）', 'highlightNet', '已高亮 Net');
-  appendAction('取消该 Net 高亮', 'unhighlightNet', '已取消高亮 Net');
+  appendAction(highlightLabel, 'highlightNet', '已高亮 Net');
+  appendAction(unhighlightLabel, 'unhighlightNet', '已取消高亮 Net');
   container.append(status);
 }
 
@@ -2338,6 +2339,8 @@ function appendDrcPadNavigation(article, violation) {
       pad.primitiveId.value === primitiveId);
     if (matches.length !== 1) continue;
     appendPadNetNavigation(article, matches[0]);
+    appendPadNetHighlightControls(article, matches[0], `高亮 ${objectKey} Pad 所属 Net（Beta）`,
+      `取消 ${objectKey} Pad 所属 Net 高亮`);
     appendPadSelectionControl(article, matches[0], `在 EDA 中选择 ${objectKey} Pad（Beta）`);
     const owner = netPadOwner(matches[0], components);
     if (!owner.componentPrimitiveId) continue;
