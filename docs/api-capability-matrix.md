@@ -81,3 +81,5 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 同版 Pro **4.1.126.e878aa07** 内置 `doc api` 与扩展类型包 **0.4.29** 声明 `PCB_Net.highlightNet(net)` / `unhighlightNet(net)` 为 Beta 方法：按网络名称高亮或取消高亮该网络，返回 `Promise<boolean>`；官方备注指出重复高亮或取消未高亮网络仍可能返回 `true`。该文档查询及类型声明仅证明接口契约。面板可基于唯一已捕获 Net 提供用户主动触发的画布辅助；真实插件宿主调用尚未验证，画布高亮不证明铜几何连通或 DRC 通过。
 
 同版 Pro **4.1.126.e878aa07** 内置 `doc api` 与扩展类型包 **0.4.29** 声明 `PCB_SelectControl.doSelectPrimitives(primitiveIds)` 为 Beta，参数类型为 `string | string[]`、返回 `Promise<boolean>`；官方示例按 Pad 图元 ID 选择焊盘。`getAllSelectedPrimitives_PrimitiveId()` 也是 Beta，返回当前已选图元 ID 数组 `Promise<string[]>`，面板可用它确认 Pad ID 是否仍处于选中集。`clearSelected()` 同为 Beta 且会清空全部选中项；未发现单独取消一个图元选择的接口。真实宿主调用及已有选择交互仍未验证；类型和文档查询不构成运行证据。
+
+2026-12-11：同版 Pro 内置 CLI `doc api` 声明 `PCB_Net.selectNet(net)` 为 Beta 异步接口，参数为网络名称字符串、返回 boolean；`PCB_SelectControl.getAllSelectedPrimitives_PrimitiveId()` 为 Beta，返回 `Promise<Array<string>>`。PCB Net 清单行的软件实现会在调用后读取选中图元 ID，并仅在命中至少一个已捕获的该 Net 图元时显示读回确认。该切片尚未在真实插件宿主调用，且没有对用户工程执行选择操作；安装端文档与软件测试不构成宿主实测，也不能证明捕获到该 Net 的全部图元或其铜几何连通。
