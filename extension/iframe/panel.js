@@ -1399,8 +1399,8 @@ function renderRatlineCapture() {
   byId('ratline-summary-scope').textContent = isComplete ? '完整捕获' : '部分捕获';
   byId('ratline-summary-scope').className = `pill ${isComplete ? 'good' : 'neutral'}`;
   byId('ratline-summary-note').textContent = isComplete
-    ? '按 Net 统计本次完整捕获的飞线数；点击网络可筛选下方明细。'
-    : '读取不完整；以下是已捕获飞线数，不代表各 Net 的完整未连接数量。';
+    ? '按 Net 统计本次完整捕获的飞线数；坐标与长度均为 API 原始值，单位未验证；点击网络可筛选下方明细。'
+    : '读取不完整；以下是已捕获飞线数，不代表各 Net 的完整未连接数量；坐标与长度均为 API 原始值，单位未验证。';
 
   for (const [net, count] of [...groups].sort(([left], [right]) => left.localeCompare(right))) {
     const button = document.createElement('button');
@@ -1448,7 +1448,7 @@ function renderRatlineCapture() {
     article.append(heading);
     const detail = document.createElement('p');
     detail.className = 'object-list';
-    detail.textContent = `起点 ${row.startId} (${row.start.x}, ${row.start.y}) · 终点 ${row.endId} (${row.end.x}, ${row.end.y}) · 长度 ${row.length} · 锁定 ${row.locked ? '是' : '否'}`;
+    detail.textContent = `API 原始值（坐标与长度单位未验证）：起点 ${row.startId} (${row.start.x}, ${row.start.y}) · 终点 ${row.endId} (${row.end.x}, ${row.end.y}) · 长度 ${row.length} · 锁定 ${row.locked ? '是' : '否'}`;
     article.append(detail);
     appendRatlineEndpointNavigation(article, row.startId, '起点');
     appendRatlineEndpointNavigation(article, row.endId, '终点');

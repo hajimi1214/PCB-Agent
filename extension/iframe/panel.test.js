@@ -1100,7 +1100,9 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('export-ratlines').disabled, false);
     assert.match(nodes.get('ratline-status').textContent, /完整读取当前 PCB，共 3 条飞线/);
     assert.match(nodes.get('ratline-rows').children[0].children[0].textContent, /网络 GND · 飞线 ratline-1/);
-    assert.match(nodes.get('ratline-rows').children[0].children[1].textContent, /起点 pad-u1-gnd \(10, 20\).*终点 pad-2 \(30, 40\)/);
+    assert.match(nodes.get('ratline-rows').children[0].children[1].textContent,
+      /API 原始值（坐标与长度单位未验证）：起点 pad-u1-gnd \(10, 20\).*终点 pad-2 \(30, 40\).*长度 28\.28/);
+    assert.match(nodes.get('ratline-summary-note').textContent, /坐标与长度均为 API 原始值，单位未验证/);
     assert.equal(nodes.get('ratline-rows').children.length, 2, 'The Net shortcut immediately filters the fresh board capture.');
     assert.match(nodes.get('ratline-filter-status').textContent, /显示 2 \/ 3 条.*Net GND/);
     const netGroups = nodes.get('ratline-net-groups').children
