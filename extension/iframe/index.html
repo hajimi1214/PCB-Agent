@@ -288,6 +288,11 @@
         <div class="eyebrow">READ-ONLY PCB POSITION PREVIEW</div>
         <h2 id="preview-heading">PCB 位置与朝向示意</h2>
         <p id="pcb-preview-status" class="message" role="status">尚未读取 PCB。</p>
+        <div class="component-change-summary" aria-live="polite">
+          <strong>连续捕获器件变化</strong>
+          <p id="component-change-status" class="message">再次读取同一 PCB 后，可比较两次捕获中可唯一匹配器件的已观测姿态字段。</p>
+          <ul id="component-change-list" class="object-list"></ul>
+        </div>
         <div class="preview-search">
           <label for="pcb-preview-search">按位号定位</label>
           <input id="pcb-preview-search" type="search" autocomplete="off" spellcheck="false" placeholder="输入位号，例如 U3">

@@ -55,6 +55,7 @@ async function main() {
     'iframe/net-name-compare.js',
     'iframe/net-name-compare-csv.js',
     'iframe/component-inventory-csv.js',
+    'iframe/component-snapshot-diff.js',
     'iframe/board-inventory-csv.js',
     'iframe/footprint-pad-csv.js',
     'iframe/footprint-pad-match.js',

@@ -22,6 +22,7 @@ import { buildComponentRollup } from './component-rollup.js';
 import { buildComponentRollupCsv } from './component-rollup-csv.js';
 import { buildPinPadCandidateReport } from './pin-pad-candidates.js';
 import { buildPinPadCandidateCsv } from './pin-pad-candidate-csv.js';
+import { comparePcbComponentSnapshots } from './component-snapshot-diff.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -99,6 +100,7 @@ const pcbPreview = createPcbPreview({
   details: byId('pcb-preview-details'),
 });
 let lastSnapshot = null;
+let lastSuccessfulPcbSnapshot = null;
 let lastSnapshotCapturedAt = null;
 let lastSnapshotTarget = null;
 const footprintRenderObjectUrls = new Set();
@@ -3620,6 +3622,9 @@ function exportPinPadCandidateReportCsv() {
 }
 
 function renderSnapshot(snapshot) {
+  const currentPcbSnapshot = isCapturedPcbTarget(snapshot) ? snapshot : null;
+  renderComponentSnapshotDiff(lastSuccessfulPcbSnapshot, currentPcbSnapshot);
+  lastSuccessfulPcbSnapshot = currentPcbSnapshot;
   clearIrPreview('工程数据已刷新；可重新生成本地预览。');
   const invalidatedSchematic = snapshot?.currentDocument?.status === 'observed' &&
     snapshot.currentDocument.value?.documentType === 1 && candidateSchematicSnapshot !== null;
@@ -3722,6 +3727,46 @@ function renderSnapshot(snapshot) {
   renderInventory(snapshot);
   pcbPreview.render(snapshot);
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
+}
+
+function renderComponentSnapshotDiff(before, after) {
+  const status = byId('component-change-status');
+  const list = byId('component-change-list');
+  list.replaceChildren();
+  if (!after) {
+    status.textContent = '当前焦点不是可确认的 PCB；已清除比较基线。';
+    return;
+  }
+  if (!before) {
+    status.textContent = '已记录此 PCB 的首次成功捕获；再次读取后显示器件姿态变化。';
+    return;
+  }
+
+  const result = comparePcbComponentSnapshots(before, after);
+  if (result.status !== 'compared') {
+    status.textContent = result.reason === 'target_mismatch'
+      ? 'PCB 工程或文档已改变；当前捕获已成为新基线。'
+      : '上一份 PCB 捕获不可用于比较；当前捕获已成为新基线。';
+    return;
+  }
+
+  const changes = result.rows.length;
+  status.textContent = `唯一匹配 ${result.matchedCount} 个器件，完整可比且未变化 ${result.unchangedCount} 个；` +
+    `捕获差异 ${changes} 项，跳过未知字段 ${result.unknownFieldCount} 个，无法配对 ${result.ambiguousCount} 行。` +
+    ' X/Y/旋转为 API 原值；出现/消失仅代表两次捕获集合差异，不证明工程实际增删。';
+  const labels = {
+    designator: '位号', x: 'X', y: 'Y', rotation: '旋转', layer: '层', mirror: '镜像', primitiveLock: '锁定状态',
+  };
+  for (const row of result.rows) {
+    const item = document.createElement('li');
+    const name = row.designator || `器件 ID ${row.primitiveId}`;
+    if (row.kind === 'added') item.textContent = `本次捕获新增：${name}（${row.primitiveId}）`;
+    else if (row.kind === 'removed') item.textContent = `本次捕获未再出现：${name}（${row.primitiveId}）`;
+    else item.textContent = `${name}（${row.primitiveId}）：` + row.changes.map(change =>
+      `${labels[change.field] || change.field} ${String(change.before)} → ${String(change.after)}`).join('；') +
+      (row.skippedFields.length ? `；未知未比较：${row.skippedFields.map(field => labels[field] || field).join('、')}` : '');
+    list.append(item);
+  }
 }
 
 function renderBoardInventory(fact, currentProjectUuid) {
@@ -3985,6 +4030,8 @@ function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   releaseFootprintRenderImages();
   lastSnapshot = null;
+  byId('component-change-status').textContent = '本次捕获失败；上一次成功的 PCB 捕获仍作为后续比较基线。';
+  byId('component-change-list').replaceChildren();
   lastSnapshotCapturedAt = null;
   lastSnapshotTarget = null;
   snapshotTargetGeneration += 1;

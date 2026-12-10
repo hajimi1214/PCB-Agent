@@ -65,6 +65,7 @@ footer { margin: 14px 2px 0; color: #7a8790; font-size: 11px; line-height: 1.5; 
 .preview-centre { fill: #fff; stroke: #146b8c; stroke-width: 2; }
 .preview-label { fill: #273844; font-size: 11px; paint-order: stroke; stroke: #f8fafb; stroke-width: 3px; stroke-linejoin: round; }
 .preview-details { min-height: 38px; margin-top: 9px; color: #2f3d47; font-size: 12px; }
+.component-change-summary { margin: 10px 0; padding: 10px; border: 1px solid #d8e1e5; border-radius: 8px; background: #f7fafb; }
 .preview-facts { margin: 4px 0 0; color: #586771; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
 .preview-note { margin: 8px 0 0; color: #7a8790; font-size: 11px; line-height: 1.5; }
 .component-row { border-top: 1px solid #edf1f4; padding: 12px 0; }
