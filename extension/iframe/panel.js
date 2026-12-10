@@ -3353,7 +3353,7 @@ async function openBoardPcb(board, button) {
     const tabId = await editor.openDocument(pcbUuid);
     if (typeof tabId !== 'string' || !tabId) throw new Error('EDA 未返回 PCB 标签页。');
     if (!await editor.waitForDocumentReady(tabId)) throw new Error('PCB 文档未在等待期限内就绪。');
-    if ((await api.dmt_Project.getCurrentProjectInfo())?.uuid !== projectUuid) {
+    if (lastSnapshot !== snapshot || (await api.dmt_Project.getCurrentProjectInfo())?.uuid !== projectUuid) {
       throw new Error('打开期间当前工程已变化，已停止激活 PCB 文档。');
     }
     if (!await editor.activateDocument(tabId)) throw new Error('EDA 未能激活 PCB 标签页。');

@@ -1955,6 +1955,7 @@ test('panel exposes read-only capture and disables native writes without host at
       ['activateDocument', 'panel-pcb-tab'],
     ]);
     assert.match(nodes.get('runtime-state').textContent, /已读取/);
+    assert.equal(writeCount, 0, 'Opening and refreshing another document does not invoke EDA design writes.');
   } finally {
     URL.createObjectURL = previousCreateObjectURL;
     URL.revokeObjectURL = previousRevokeObjectURL;
