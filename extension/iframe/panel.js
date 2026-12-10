@@ -833,7 +833,8 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
   statusFilter.id = `${filterId}-status`;
   statusFilter.className = 'footprint-pad-match-status-filter';
   for (const [value, label] of [
-    ['all', '全部'], ['mismatch', '不一致'], ['unknown', '未知'], ['ambiguous', '歧义'], ['missing', '缺少一侧'],
+    ['all', '全部'], ['unique', '唯一编号匹配'], ['mismatch', '不一致'], ['unknown', '未知'],
+    ['ambiguous', '歧义'], ['missing', '缺少一侧'],
   ]) {
     const option = document.createElement('option');
     option.value = value;
@@ -942,6 +943,7 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
     let visible = 0;
     for (const item of filterRowsData) {
       const statusMatches = selected === 'all' || selected === 'mismatch' && item.mismatch ||
+        selected === 'unique' && item.status === 'unique' ||
         selected === 'unknown' && item.unknown || selected === 'ambiguous' && item.status === 'ambiguous' ||
         selected === 'missing' && item.status === 'missing';
       item.row.hidden = !statusMatches || Boolean(query) && !item.search.includes(query);

@@ -1927,6 +1927,10 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
     const matchRows = padMatches.children.find(child => child.className === 'footprint-pad-match-rows');
     const matchFilterStatus = padMatches.children.find(child => child.className === 'message footprint-pad-match-filter-status');
     assert.ok(matchSearch && matchStatus && matchRows && matchFilterStatus);
+    matchStatus.value = 'unique';
+    matchStatus.listeners.get('change')();
+    assert.deepEqual(matchRows.children.slice(0, 2).map(row => row.hidden), [false, false]);
+    assert.match(matchFilterStatus.textContent, /显示 2 \/ 2 条 Pad 对照/);
     matchStatus.value = 'mismatch';
     matchStatus.listeners.get('change')();
     assert.deepEqual(matchRows.children.slice(0, 2).map(row => row.hidden), [true, false]);
