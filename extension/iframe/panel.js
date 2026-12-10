@@ -109,6 +109,7 @@ const footprintRenderObjectUrls = new Set();
 let snapshotTargetGeneration = 0;
 let currentCopperPrimitives;
 let currentCopperPrimitiveDocument = null;
+let currentCopperPrimitiveSelectionRows = null;
 let currentNets;
 let currentNetStatistic;
 let currentNetPads = [];
@@ -132,6 +133,7 @@ let currentTaskReceipt = null;
 let selectedRatlineNet = null;
 let drcRunning = false;
 let drcBulkSelectionRunning = false;
+let copperBulkSelectionRunning = false;
 let ratlinesRunning = false;
 let selectedDrcRule = null;
 let kernel = null;
@@ -1845,8 +1847,10 @@ function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = n
   layerIdFilter = null) {
   const list = byId('copper-primitives');
   const count = byId('copper-primitive-count');
+  for (const child of Array.from(count.children || [])) child.remove();
   currentCopperPrimitives = rows;
   currentCopperPrimitiveDocument = currentDocument;
+  currentCopperPrimitiveSelectionRows = null;
   list.replaceChildren();
 
   if (currentDocument?.status !== 'observed') {
@@ -1876,13 +1880,18 @@ function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = n
     (primitiveIdFilter === null || observedSearchValue(row?.primitiveId) === primitiveIdFilter) &&
     (layerIdFilter === null || observedLayerId(row?.layer) === layerIdFilter));
   const matching = scoped.filter(row => primitiveMatches(row, query));
+  currentCopperPrimitiveSelectionRows = matching;
   const visible = matching.slice(0, 200);
+  const bulkSelection = getCopperBulkSelection(matching);
   const filterLabel = primitiveIdFilter !== null ? `对象 ${primitiveIdFilter} 铜图元`
     : layerIdFilter !== null ? `API Layer ID ${layerIdFilter}（精确匹配已捕获图元）`
       : netNameFilter === null ? '本次捕获明细' : `Net ${netNameFilter} 铜图元`;
   count.textContent = `${filterLabel}${layerIdFilter !== null ? ' ·' : ''}` +
     `匹配 ${matching.length} / ${scoped.length} 条${matching.length > visible.length ? `；显示前 ${visible.length} 条` : ''}` +
-    (layerIdFilter !== null ? '；未知 Layer ID 已排除，结果不代表该层完整覆盖。' : '');
+    `；唯一可选 ID ${bulkSelection.ids.length} 个，排除缺失/歧义 ID ${bulkSelection.excludedObjectReferences} 个。` +
+    (layerIdFilter !== null ? '未知 Layer ID 已排除，结果不代表该层完整覆盖。' : '');
+  appendCopperBulkSelectionControl(count, bulkSelection, rows, lastSnapshot, currentDocument,
+    netNameFilter, primitiveIdFilter, layerIdFilter);
   if (matching.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'empty';
@@ -1912,6 +1921,124 @@ function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = n
     }
     list.append(article);
   }
+}
+
+function getCopperBulkSelection(matching) {
+  const ids = new Set();
+  let excludedObjectReferences = 0;
+  for (const primitive of matching) {
+    const id = primitive?.primitiveId?.status === 'observed' &&
+      typeof primitive.primitiveId.value === 'string' && primitive.primitiveId.value.length > 0
+      ? primitive.primitiveId.value : null;
+    if (!id || !uniqueCapturedCopperPrimitive(id)) {
+      excludedObjectReferences += 1;
+      continue;
+    }
+    ids.add(id);
+  }
+  return { rows: matching, ids: [...ids], excludedObjectReferences, overLimit: ids.size > MAX_DRC_BULK_SELECTION_IDS };
+}
+
+function sameCopperBulkSelection(left, right) {
+  return left.rows.length === right.rows.length && left.rows.every((row, index) => row === right.rows[index]) &&
+    left.ids.length === right.ids.length && left.ids.every((id, index) => id === right.ids[index]) &&
+    left.excludedObjectReferences === right.excludedObjectReferences && left.overLimit === right.overLimit;
+}
+
+function appendCopperBulkSelectionControl(container, selection, capturedRows, snapshot, capturedDocument,
+  netNameFilter, primitiveIdFilter, layerIdFilter) {
+  const api = globalThis.eda?.pcb_SelectControl;
+  const capturedTextFilter = String(copperPrimitiveFilter.value || '');
+  const targetIsCurrent = isCapturedPcbTarget(snapshot) && currentNetDocument === capturedDocument &&
+    capturedDocument === snapshot.currentDocument && currentCopperPrimitives === capturedRows &&
+    currentCopperPrimitiveDocument === capturedDocument;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary copper-bulk-selection-action';
+  button.textContent = '在 EDA 中选择当前筛选铜图元（Beta）';
+  button.disabled = copperBulkSelectionRunning || !targetIsCurrent || !selection.ids.length || selection.overLimit ||
+    typeof api?.doSelectPrimitives !== 'function' ||
+    typeof api?.getAllSelectedPrimitives_PrimitiveId !== 'function';
+  const note = document.createElement('small');
+  note.className = 'message copper-bulk-selection-note';
+  note.textContent = `仅选择本次筛选中唯一捕获的 ID，最多 ${MAX_DRC_BULK_SELECTION_IDS} 个；选择可能替换或影响当前选集。真实宿主行为尚未验证。`;
+  const status = document.createElement('small');
+  status.className = 'message copper-bulk-selection-status';
+  status.textContent = selection.overLimit
+    ? `唯一可选对象超过上限 ${MAX_DRC_BULK_SELECTION_IDS} 个，请缩小筛选范围。`
+    : `当前筛选可选 ${selection.ids.length} 个唯一图元；排除缺失或歧义 ID ${selection.excludedObjectReferences} 条。`;
+  button.addEventListener('click', async () => {
+    if (copperBulkSelectionRunning || !selection.ids.length || selection.overLimit) return;
+    copperBulkSelectionRunning = true;
+    button.disabled = true;
+    let targetStillCurrent = targetIsCurrent;
+    const currentSelection = () => {
+      const query = String(copperPrimitiveFilter.value || '').trim().toLowerCase();
+      const scoped = capturedRows.filter(row => (netNameFilter === null ||
+          (row?.net?.status === 'observed' && row.net.value === netNameFilter)) &&
+        (primitiveIdFilter === null || observedSearchValue(row?.primitiveId) === primitiveIdFilter) &&
+        (layerIdFilter === null || observedLayerId(row?.layer) === layerIdFilter));
+      return getCopperBulkSelection(scoped.filter(row => primitiveMatches(row, query)));
+    };
+    const captureStillMatches = target => lastSnapshot === snapshot && currentNetDocument === capturedDocument &&
+      currentCopperPrimitives === capturedRows && currentCopperPrimitiveDocument === capturedDocument &&
+      currentCopperPrimitiveSelectionRows === selection.rows &&
+      isCapturedPcbTarget(snapshot) && drcTargetMatchesSnapshot(target, snapshot) &&
+      String(copperPrimitiveFilter.value || '') === capturedTextFilter &&
+      sameCopperBulkSelection(selection, currentSelection());
+    try {
+      const eda = globalThis.eda;
+      let before;
+      try {
+        before = await readDrcTarget(eda);
+      } catch {
+        targetStillCurrent = false;
+        status.textContent = '当前工程、PCB 焦点或铜图元捕获已变化；请重新捕获后操作。';
+        return;
+      }
+      if (!captureStillMatches(before)) {
+        targetStillCurrent = false;
+        status.textContent = '当前工程、PCB 焦点、筛选条件或铜图元捕获已变化；请重新捕获后操作。';
+        return;
+      }
+      if (await eda.pcb_SelectControl.doSelectPrimitives(selection.ids) !== true) {
+        status.textContent = 'EDA Beta API 未接受筛选铜图元的选择请求。';
+        return;
+      }
+      let selectedIds;
+      let readbackFailed = false;
+      try {
+        selectedIds = await eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId();
+      } catch {
+        readbackFailed = true;
+      }
+      let after;
+      try {
+        after = await readDrcTarget(eda);
+      } catch { /* Report an accepted but unconfirmed request below. */ }
+      if (!captureStillMatches(after || {})) {
+        targetStillCurrent = false;
+        status.textContent = 'API 已接受选择请求，但工程、PCB 焦点、筛选条件或铜图元捕获在读回期间变化；请求未确认。';
+        return;
+      }
+      if (readbackFailed) {
+        status.textContent = `API 已接受 ${selection.ids.length} 个对象的选择请求，但选中 ID 读回失败；未确认。`;
+        return;
+      }
+      status.textContent = Array.isArray(selectedIds) && selection.ids.every(id => selectedIds.includes(id))
+        ? `已读回确认 ${selection.ids.length} 个筛选铜图元均处于选中状态；排除缺失或歧义 ID ${selection.excludedObjectReferences} 条。`
+        : 'API 已接受选择请求，但读回未包含全部请求 ID；结果未确认。';
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      status.textContent = `选择筛选铜图元失败${code}。`;
+    } finally {
+      copperBulkSelectionRunning = false;
+      button.disabled = !targetStillCurrent || !selection.ids.length || selection.overLimit ||
+        typeof globalThis.eda?.pcb_SelectControl?.doSelectPrimitives !== 'function' ||
+        typeof globalThis.eda?.pcb_SelectControl?.getAllSelectedPrimitives_PrimitiveId !== 'function';
+    }
+  });
+  container.append(button, note, status);
 }
 
 function appendCopperNetNavigation(article, primitive) {

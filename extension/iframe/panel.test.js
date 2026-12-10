@@ -1324,6 +1324,34 @@ test('panel exposes read-only capture and disables native writes without host at
     const copperExport = nodes.get('export-copper-primitives-csv');
     assert.equal(copperExport.disabled, false);
     const copperFilter = nodes.get('copper-primitive-filter');
+    copperFilter.value = 'GND';
+    copperFilter.listeners.get('input')();
+    const selectFilteredCopper = nodes.get('copper-primitive-count').children.find(child =>
+      child.className.includes('copper-bulk-selection-action'));
+    assert.ok(selectFilteredCopper && !selectFilteredCopper.disabled,
+      'The current copper filter offers a bounded action for uniquely captured primitives.');
+    assert.match(nodes.get('copper-primitive-count').children.find(child =>
+      child.className.includes('copper-bulk-selection-note')).textContent, /可能替换或影响当前选集.*真实宿主行为尚未验证/);
+    selectedPrimitiveIds = ['arc-1', 'via-1', 'pour-1'];
+    await selectFilteredCopper.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['arc-1', 'via-1', 'pour-1'],
+      'Bulk copper selection follows the active text filter and captured order.');
+    assert.match(nodes.get('copper-primitive-count').children.find(child =>
+      child.className.includes('copper-bulk-selection-status')).textContent,
+    /已读回确认 3 个筛选铜图元均处于选中状态/);
+
+    copperFilter.value = '';
+    copperFilter.listeners.get('input')();
+    const selectAllCopper = nodes.get('copper-primitive-count').children.find(child =>
+      child.className.includes('copper-bulk-selection-action'));
+    selectedPrimitiveIds = ['=trace-1', 'arc-1', 'via-1', 'outline-1', 'pour-1'];
+    await selectAllCopper.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['=trace-1', 'arc-1', 'via-1', 'outline-1', 'pour-1'],
+      'Missing primitive IDs are excluded while every unique captured copper ID remains selectable.');
+    assert.match(nodes.get('copper-primitive-count').children.find(child =>
+      child.className.includes('copper-bulk-selection-status')).textContent,
+    /排除缺失或歧义 ID 3 条/);
+
     copperFilter.value = 'USB_D+';
     copperFilter.listeners.get('input')();
     assert.equal(nodes.get('copper-primitives').children.length, 1,
@@ -2174,10 +2202,18 @@ test('panel exposes read-only capture and disables native writes without host at
     overflowSelectionFixture = true;
     await nodes.get('refresh').click();
     await nodes.get('run-pcb-drc').click();
+    copperFilter.value = '';
+    copperFilter.listeners.get('input')();
     assert.match(nodes.get('drc-bulk-selection-status').textContent,
       /可选的唯一匹配图元 51 个.*超过批量选择上限 50 个，请缩小筛选范围/);
     assert.equal(selectFilteredDrcObjects.disabled, true,
       'An oversized candidate set is disabled instead of silently truncated.');
+    const copperBulkSelection = nodes.get('copper-primitive-count').children.find(child =>
+      child.className.includes('copper-bulk-selection-action'));
+    assert.equal(copperBulkSelection.disabled, true,
+      'Oversized copper selection is disabled instead of silently truncated.');
+    assert.match(nodes.get('copper-primitive-count').children.find(child =>
+      child.className.includes('copper-bulk-selection-status')).textContent, /超过上限 50 个/);
     const callsBeforeOverLimitClick = padSelectionCalls.length;
     await selectFilteredDrcObjects.click();
     assert.equal(padSelectionCalls.length, callsBeforeOverLimitClick,
@@ -2995,7 +3031,7 @@ test('PCB primitive inventory filters facts and caps visible rows without hiding
     filter.listeners.get('input')();
     assert.equal(list.children.length, 1);
     assert.match(contents(list.children[0]), /trace-1/);
-    assert.equal(count.textContent, '本次捕获明细匹配 1 / 5 条');
+    assert.ok(count.textContent.startsWith('本次捕获明细匹配 1 / 5 条'));
 
     filter.value = '圆弧走线';
     filter.listeners.get('input')();
@@ -3021,7 +3057,7 @@ test('PCB primitive inventory filters facts and caps visible rows without hiding
       details: { components: [], pins: [], pads: [], nets: [], copperPrimitives: manyRows },
     });
     assert.equal(list.children.length, 200);
-    assert.equal(count.textContent, '本次捕获明细匹配 205 / 205 条；显示前 200 条');
+    assert.ok(count.textContent.startsWith('本次捕获明细匹配 205 / 205 条；显示前 200 条'));
 
     importedPanel.renderInventory({
       currentDocument: { status: 'observed', value: { documentType: 1 } },
