@@ -1902,6 +1902,14 @@ function renderCopperPrimitiveInventory(rows, currentDocument, netNameFilter = n
     addCopperPrimitiveFields(fields, primitive || {});
     article.append(fields);
     appendCopperNetNavigation(article, primitive);
+    const primitiveId = primitive?.primitiveId?.status === 'observed' &&
+      typeof primitive.primitiveId.value === 'string' && primitive.primitiveId.value.length > 0
+      ? primitive.primitiveId.value : null;
+    const label = copperPrimitiveLabels[primitive?.kind];
+    if (primitiveId && label) {
+      appendCapturedPrimitiveSelectionControl(article, primitiveId, `在 EDA 中选择此${label}（Beta）`,
+        uniqueCapturedCopperPrimitive, label, 'copper');
+    }
     list.append(article);
   }
 }

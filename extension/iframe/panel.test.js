@@ -1328,6 +1328,22 @@ test('panel exposes read-only capture and disables native writes without host at
     copperFilter.listeners.get('input')();
     assert.equal(nodes.get('copper-primitives').children.length, 1,
       'The active filter shows only the matching trace before export.');
+    const traceRow = nodes.get('copper-primitives').children[0];
+    const selectTrace = traceRow.children.find(child => child.textContent === '在 EDA 中选择此直线走线（Beta）');
+    assert.ok(selectTrace, 'A uniquely captured copper primitive exposes native selection.');
+    selectedPrimitiveIds = ['=trace-1'];
+    await selectTrace.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['=trace-1']);
+    assert.match(traceRow.children.find(child => child.className.includes('copper-selection-status')).textContent,
+      /已读回确认此直线走线处于选中状态/);
+    const copperSelectionCalls = padSelectionCalls.length;
+    activeDocumentUuid = 'other-pcb';
+    await selectTrace.click();
+    assert.equal(padSelectionCalls.length, copperSelectionCalls,
+      'Copper selection is blocked after the active PCB target changes.');
+    assert.match(traceRow.children.find(child => child.className.includes('copper-selection-status')).textContent,
+      /PCB 文档或 直线走线 捕获已变化/);
+    activeDocumentUuid = null;
     const capturedPrimitiveReadCount = copperPrimitiveReads;
     exportKind = 'copper-primitives-csv';
     await copperExport.click();
