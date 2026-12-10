@@ -170,6 +170,12 @@
           <div class="preview-search">
             <label for="net-filter">筛选 Net 与物理 Pad</label>
             <input id="net-filter" type="search" autocomplete="off" spellcheck="false" placeholder="Net、位号、Pad ID / 编号或坐标">
+            <label for="net-pad-filter">Pad 捕获</label>
+            <select id="net-pad-filter" disabled>
+              <option value="all">全部 Net</option>
+              <option value="has-captured-pad">有同名已捕获 Pad</option>
+              <option value="no-captured-pad">无同名已捕获 Pad（需完整捕获）</option>
+            </select>
           </div>
           <p id="net-browser-count" class="message">尚未读取网络。</p>
           <p id="schematic-pin-net-coverage" class="message" role="status" aria-live="polite">读取原理图页后显示本次捕获的 Pin—Net 状态；捕获计数不代表完整工程覆盖。</p>

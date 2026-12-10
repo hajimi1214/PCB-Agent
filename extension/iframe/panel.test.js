@@ -2160,6 +2160,37 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
       && child.children.some(grandchild => grandchild.className === 'pad-net-rows'))
       .children.find(child => child.className === 'pad-net-rows').children;
     assert.equal(clearedPadRows.length, 2, 'Clearing the search should restore both captured Pads.');
+
+    const completeNets = [
+      { name: observed('N1'), length: observed(1) },
+      { name: observed('N2'), length: observed(1) },
+      { name: observed('N3'), length: observed(0) },
+    ];
+    const completePads = [
+      { primitiveId: observed('n1-pad'), number: observed('1'), net: observed('N1') },
+      { primitiveId: observed('n2-pad'), number: observed('2'), net: observed('N2') },
+      { primitiveId: observed('nc-pad'), number: observed('3'), net: observed(null) },
+    ];
+    importedPanel.renderNetInventory(observed({ count: 3 }), completeNets,
+      observed({ documentType: 3 }), completePads, [], [], null, null, null, observed({ count: 3 }));
+    const padCaptureFilter = panelNodes.get('net-pad-filter');
+    assert.equal(padCaptureFilter.disabled, false);
+    padCaptureFilter.value = 'no-captured-pad';
+    padCaptureFilter.listeners.get('change')();
+    assert.deepEqual(panelNodes.get('net-inventory').children.map(row => row.children[0].textContent), ['N3']);
+    assert.match(panelNodes.get('net-browser-note').textContent, /不表示.*连通/);
+
+    const incompletePads = [completePads[0], completePads[1], {
+      primitiveId: observed('unknown-net-pad'), number: observed('4'),
+      net: { status: 'unknown', value: null, reason: 'pad_net_unresolved' },
+    }];
+    importedPanel.renderNetInventory(observed({ count: 3 }), completeNets,
+      observed({ documentType: 3 }), incompletePads, [], [], null, null, null, observed({ count: 3 }));
+    padCaptureFilter.value = 'no-captured-pad';
+    padCaptureFilter.listeners.get('change')();
+    assert.equal(panelNodes.get('net-inventory').children.length, 1);
+    assert.match(deepText(panelNodes.get('net-inventory').children[0]), /捕获不足以判断/);
+    assert.match(panelNodes.get('net-browser-count').textContent, /无同名 Pad 筛选不可判定/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

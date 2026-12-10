@@ -27,6 +27,7 @@ const inventoryFilterInput = byId('inventory-filter');
 const inventoryFilter = createInventoryFilter({
   input: inventoryFilterInput, container: inventory, status: byId('inventory-filter-status'),
 });
+const netPadFilter = byId('net-pad-filter');
 const exportIrButton = byId('export-ir');
 const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
@@ -101,6 +102,7 @@ let currentNetStatistic;
 let currentNetPads = [];
 let currentNetComponents = [];
 let currentNetPins = [];
+let currentPhysicalPadCoverage = null;
 let currentLogicalPinCoverage = null;
 let currentExplicitNoConnectCoverage = null;
 let currentNetDocument = null;
@@ -400,7 +402,8 @@ export function renderInventory(snapshot) {
   const copperPrimitiveRows = Array.isArray(copperPrimitives) ? copperPrimitives : [];
   renderNetInventory(snapshot.statistics?.nets, snapshot.details?.nets, snapshot.currentDocument,
     snapshot.details?.pads, components, snapshot.details?.pins,
-    snapshot.statistics?.logicalPins, snapshot.statistics?.explicitNoConnects, copperPrimitives);
+    snapshot.statistics?.logicalPins, snapshot.statistics?.explicitNoConnects, copperPrimitives,
+    snapshot.statistics?.physicalPads);
   renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
   renderPouredCopperInventory(snapshot.statistics?.pouredCopperRegions,
     snapshot.details?.pouredCopperRegions, snapshot.currentDocument);
@@ -1031,7 +1034,8 @@ function renderComponentRollup(snapshot) {
 }
 
 export function renderNetInventory(statistic, rows, currentDocument, pads = [], components = [], pins = [],
-  logicalPinCoverage = null, explicitNoConnectCoverage = null, copperPrimitives = null) {
+  logicalPinCoverage = null, explicitNoConnectCoverage = null, copperPrimitives = null,
+  physicalPadCoverage = null) {
   currentNets = rows;
   currentNetStatistic = statistic;
   currentNetPads = Array.isArray(pads) ? pads : [];
@@ -1041,12 +1045,15 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   currentExplicitNoConnectCoverage = explicitNoConnectCoverage;
   currentNetDocument = currentDocument;
   currentNetCopperPrimitives = Array.isArray(copperPrimitives) ? copperPrimitives : null;
+  currentPhysicalPadCoverage = physicalPadCoverage;
   const list = byId('net-inventory');
   const note = byId('net-browser-note');
   const count = byId('net-browser-count');
   list.replaceChildren();
 
   const documentType = currentDocument?.status === 'observed' ? currentDocument.value?.documentType : null;
+  netPadFilter.disabled = documentType !== 3;
+  if (documentType !== 3) netPadFilter.value = 'all';
   const pinCoverage = byId('schematic-pin-net-coverage');
   if (documentType === 1) {
     const capturedRows = Array.isArray(pins) ? pins : null;
@@ -1107,6 +1114,16 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   }
   const padsForNet = name => currentNetPads.filter(pad => pad?.net?.status === 'observed' &&
     typeof pad.net.value === 'string' && pad.net.value === name);
+  const netInventoryComplete = statistic?.status === 'observed' &&
+    Number.isSafeInteger(statistic.value?.count) && statistic.value.count === rows.length;
+  const netNamesComplete = netInventoryComplete && rows.every(row => row?.name?.status === 'observed' &&
+    typeof row.name.value === 'string' && netNameCounts.get(row.name.value) === 1);
+  const padInventoryComplete = physicalPadCoverage?.status === 'observed' &&
+    Number.isSafeInteger(physicalPadCoverage.value?.count) &&
+    physicalPadCoverage.value.count === currentNetPads.length &&
+    currentNetPads.every(pad => pad?.net?.status === 'observed' &&
+      (typeof pad.net.value === 'string' || pad.net.value === null));
+  const noCapturedPadFilterAvailable = netNamesComplete && padInventoryComplete;
   const pinsForNet = name => currentNetPins.filter(pin => pin?.net?.status === 'observed' &&
     typeof pin.net.value === 'string' && pin.net.value === name);
   const pinSearchText = pin => [pin?.primitiveId, pin?.componentPrimitiveId, pin?.designator,
@@ -1115,6 +1132,13 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
     const name = row?.name?.status === 'observed' && typeof row.name.value === 'string'
       ? row.name.value : '';
     if (selectedNetName !== null) return name === selectedNetName;
+    const padFilterMode = netPadFilter.value || 'all';
+    if (documentType === 3 && padFilterMode !== 'all') {
+      if (!name || netNameCounts.get(name) !== 1) return false;
+      const hasCapturedPad = padsForNet(name).length > 0;
+      if (padFilterMode === 'has-captured-pad' && !hasCapturedPad) return false;
+      if (padFilterMode === 'no-captured-pad' && (!noCapturedPadFilterAvailable || hasCapturedPad)) return false;
+    }
     if (!query || name.toLowerCase().includes(query)) return true;
     if (!name || netNameCounts.get(name) !== 1) return false;
     return documentType === 3
@@ -1124,11 +1148,16 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   count.textContent = statistic?.status === 'observed'
     ? `显示 ${visible.length} / ${rows.length} 个网络 · 捕获统计 ${statistic.value.count}`
     : `显示 ${visible.length} / ${rows.length} 个网络 · 捕获统计未知`;
+  if (documentType === 3 && netPadFilter.value === 'no-captured-pad' && !noCapturedPadFilterAvailable) {
+    count.textContent += ' · 无同名 Pad 筛选不可判定：Net 名称或 Net/Pad 覆盖不完整';
+  }
 
   if (visible.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = rows.length ? '没有匹配的 Net 或物理 Pad。' : 'API 返回的网络明细为空。';
+    empty.textContent = documentType === 3 && netPadFilter.value === 'no-captured-pad' && !noCapturedPadFilterAvailable
+      ? '当前捕获不足以判断哪些 Net 没有同名 Pad。'
+      : rows.length ? '没有匹配的 Net 或物理 Pad。' : 'API 返回的网络明细为空。';
     list.append(empty);
     if (documentType === 1) appendExplicitNcPinDetails(list, pins, explicitNoConnectCoverage, query);
     return;
@@ -1566,10 +1595,11 @@ function hasUniqueCurrentPcbNet(netName) {
 function showNetDetails(netName) {
   if (!hasUniqueCurrentPcbNet(netName)) return;
   selectedNetName = netName;
+  netPadFilter.value = 'all';
   netFilter.value = netName;
   renderNetInventory(currentNetStatistic, currentNets, currentNetDocument, currentNetPads,
     currentNetComponents, currentNetPins, currentLogicalPinCoverage,
-    currentExplicitNoConnectCoverage, currentNetCopperPrimitives);
+    currentExplicitNoConnectCoverage, currentNetCopperPrimitives, currentPhysicalPadCoverage);
   byId('net-inventory').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 }
 
@@ -4226,7 +4256,14 @@ netFilter.addEventListener('input', () => {
   selectedNetName = null;
   renderNetInventory(
     currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents, currentNetPins,
-    currentLogicalPinCoverage, currentExplicitNoConnectCoverage, currentNetCopperPrimitives);
+    currentLogicalPinCoverage, currentExplicitNoConnectCoverage, currentNetCopperPrimitives,
+    currentPhysicalPadCoverage);
+});
+netPadFilter.addEventListener('change', () => {
+  selectedNetName = null;
+  renderNetInventory(currentNetStatistic, currentNets, currentNetDocument, currentNetPads, currentNetComponents,
+    currentNetPins, currentLogicalPinCoverage, currentExplicitNoConnectCoverage, currentNetCopperPrimitives,
+    currentPhysicalPadCoverage);
 });
 renderTaskState({ busy: false, active: null, error: null });
 readCurrentDocument();
