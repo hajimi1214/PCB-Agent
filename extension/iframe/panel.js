@@ -2474,6 +2474,26 @@ function appendRatlineEndpointNavigation(article, padPrimitiveId, endpointLabel)
   });
   article.append(inspectPad);
 
+  if (pad.x?.status === 'observed' && Number.isFinite(pad.x.value) &&
+    pad.y?.status === 'observed' && Number.isFinite(pad.y.value)) {
+    const position = document.createElement('button');
+    position.type = 'button';
+    position.className = 'secondary ratline-pad-position';
+    position.textContent = `查看${endpointLabel} Pad 原始 X/Y`;
+    const positionDetails = document.createElement('small');
+    positionDetails.className = 'ratline-pad-position-facts';
+    positionDetails.hidden = true;
+    positionDetails.textContent = `API 原始 X ${pad.x.value} / Y ${pad.y.value} mil；坐标框架及几何锚点未验证，只显示字段，不叠加到空间图或用于几何判定。`;
+    position.addEventListener('click', () => {
+      if (ratlineCaptureMatchesCurrentPcb() && uniqueCapturedPad(padPrimitiveId)) {
+        positionDetails.hidden = false;
+      } else {
+        positionDetails.hidden = true;
+      }
+    });
+    article.append(position, positionDetails);
+  }
+
   const pads = Array.isArray(lastSnapshot?.details?.pads) ? lastSnapshot.details.pads : [];
   const components = Array.isArray(lastSnapshot?.details?.components) ? lastSnapshot.details.components : [];
   appendPadNetNavigation(article, pad, `查看${endpointLabel} Pad 所属 Net`);

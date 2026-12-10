@@ -1316,14 +1316,16 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('ratline-rows').children.length, 3);
     assert.equal(ratlineReads, 1, 'Net grouping and text filtering reuse the captured result without rereading EDA.');
     const ratlineRow = nodes.get('ratline-rows').children[0];
-    const endpointButtons = ratlineRow.children.filter(child => child.className === 'secondary');
+    const endpointButtons = ratlineRow.children.filter(child => child.className.includes('secondary'));
     const startNetButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 所属 Net');
     const endNetButton = endpointButtons.find(button => button.textContent === '查看终点 Pad 所属 Net');
     const startPadDetailsButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 明细');
+    const startPadPositionButton = endpointButtons.find(button => button.textContent === '查看起点 Pad 原始 X/Y');
     const startComponentButton = endpointButtons.find(button => button.textContent === '定位起点器件中心');
     assert.ok(startNetButton, 'A uniquely matched start Pad with a unique Net offers Net details.');
     assert.ok(endNetButton, 'Net navigation works for a uniquely matched Pad without a component owner.');
     assert.ok(startPadDetailsButton, 'A uniquely matched start Pad offers read-only captured geometry details.');
+    assert.ok(startPadPositionButton, 'A uniquely matched start Pad with finite X/Y offers raw position fields.');
     assert.ok(startComponentButton, 'Component-center navigation remains available for a uniquely mapped owner.');
     await startPadDetailsButton.click();
     assert.equal(nodes.get('inventory-filter').value, 'pad-u1-gnd');
@@ -1332,6 +1334,10 @@ test('panel exposes read-only capture and disables native writes without host at
       ? element : (element?.children || []).map(findRatlinePadDetails).find(Boolean) || null;
     assert.equal(findRatlinePadDetails(nodes.get('inventory'))?.open, true,
       'Ratline navigation expands the exact captured start Pad geometry payload.');
+    await startPadPositionButton.click();
+    const startPadPositionFacts = ratlineRow.children.find(child => child.className === 'ratline-pad-position-facts');
+    assert.equal(startPadPositionFacts.hidden, false);
+    assert.match(startPadPositionFacts.textContent, /API 原始 X 6\.25 \/ Y -4\.5 mil.*不叠加到空间图或用于几何判定/);
     nodes.get('inventory-filter').value = '';
     nodes.get('inventory-filter').listeners.get('input')();
     endNetButton.click();
