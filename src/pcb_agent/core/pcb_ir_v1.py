@@ -480,6 +480,19 @@ class Constraint:
 
 
 @dataclass(frozen=True)
+class BoardRelation:
+    """Captured Board metadata, separate from a Board's unread engineering objects."""
+
+    name: Fact[str]
+    parent_project: Fact[NativeIdentity]
+    schematic_document: Fact[NativeIdentity]
+    schematic_page_count: Fact[int]
+    pcb_document: Fact[NativeIdentity]
+    current_focus: Fact[bool]
+    evidence_refs: tuple[EvidenceRef, ...]
+
+
+@dataclass(frozen=True)
 class Board:
     board_id: str
     identity: NativeIdentity
@@ -515,6 +528,9 @@ class Project:
     footprints: tuple[FootprintDefinition, ...]
     coverage: Mapping[str, Coverage]
     evidence_refs: tuple[EvidenceRef, ...]
+    # Optional so prior PCB-IR V1 payloads remain decodable. Old strict consumers
+    # may still reject newly emitted payloads containing this field.
+    board_relations: tuple[BoardRelation, ...] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1135,6 +1151,59 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
     for key, collection in (("boards", project.boards), ("schematics", project.schematics), ("symbols", project.symbols),
                             ("devices", project.devices), ("footprints", project.footprints)):
         _collection_coverage(out, project.coverage, key, len(collection), f"project[{project.project_id}]")
+
+    if project.board_relations is not None:
+        relation_coverage = project.coverage.get("board_relations")
+        if relation_coverage is None:
+            _add(out, DiagnosticLevel.ERROR, "coverage_entry_missing",
+                 f"project[{project.project_id}].board_relations must state whether the relationship inventory is complete or incomplete.",
+                 "coverage", f"project[{project.project_id}].board_relations")
+        elif relation_coverage.observed != len(project.board_relations):
+            _add(out, DiagnosticLevel.ERROR, "coverage_observed_count_mismatch",
+                 f"project[{project.project_id}].board_relations observed count must match retained relationship rows.",
+                 "coverage", f"project[{project.project_id}].board_relations")
+        focused_relations = 0
+        for relation in project.board_relations:
+            relation_id = next((fact.value.native_id for fact in
+                                (relation.pcb_document, relation.schematic_document, relation.parent_project)
+                                if fact.value is not None), project.project_id)
+            if not relation.evidence_refs:
+                _add(out, DiagnosticLevel.ERROR, "board_relation_evidence_missing",
+                     "Every Board relationship row requires source evidence.", "board_relation", relation_id)
+            for field_name in ("name", "parent_project", "schematic_document", "schematic_page_count",
+                               "pcb_document", "current_focus"):
+                _fact(out, getattr(relation, field_name), "board_relation", relation_id, field_name)
+            for field_name, expected_type in (("parent_project", project.identity.document_type),
+                                              ("schematic_document", "schematic"),
+                                              ("pcb_document", "pcb")):
+                identity_fact = getattr(relation, field_name)
+                identity = identity_fact.value
+                if identity is None:
+                    continue
+                if not identity.adapter_id or not identity.native_id or identity.adapter_id != project.identity.adapter_id:
+                    _add(out, DiagnosticLevel.ERROR, "board_relation_identity_invalid",
+                         f"{field_name} must use the current adapter and a nonempty native ID.",
+                         "board_relation", relation_id)
+                if identity.document_type != expected_type:
+                    _add(out, DiagnosticLevel.ERROR, "board_relation_identity_type_mismatch",
+                         f"{field_name} must use the {expected_type} document namespace.",
+                         "board_relation", relation_id)
+            parent_project = relation.parent_project.value
+            if relation.parent_project.status != EvidenceStatus.OBSERVED or parent_project is None or \
+                    parent_project.adapter_id != project.identity.adapter_id or \
+                    parent_project.native_id != project.identity.native_id:
+                _add(out, DiagnosticLevel.ERROR, "board_relation_project_mismatch",
+                     "Only Board relations with observed ownership by the current project may be retained.",
+                     "board_relation", relation_id)
+            if relation.schematic_page_count.value is not None and relation.schematic_page_count.value < 0:
+                _add(out, DiagnosticLevel.ERROR, "board_relation_page_count_negative",
+                     "Schematic page count cannot be negative.", "board_relation", relation_id)
+            if relation.current_focus.value is True:
+                focused_relations += 1
+        if focused_relations > 1:
+            _add(out, DiagnosticLevel.ERROR, "multiple_current_board_relations",
+                 "At most one Board relation may match the current document focus.",
+                 "project", project.project_id)
 
     schematic_ids = {row.document_id for row in project.schematics}
     if len(schematic_ids) != len(project.schematics):

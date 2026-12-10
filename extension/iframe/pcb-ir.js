@@ -734,6 +734,40 @@ export async function buildCapturePcbIrV1(snapshot, target) {
   const isSchematic = documentInfo.documentType === 1;
   const isPcb = documentInfo.documentType === 3;
 
+  const boardInventoryFact = snapshot.details?.boardInventory;
+  const boardInventoryRows = boardInventoryFact?.status === 'observed' && Array.isArray(boardInventoryFact.value)
+    ? boardInventoryFact.value : null;
+  const boardRelationRows = boardInventoryRows?.flatMap((row, index) => {
+    const parentProject = row?.parentProjectUuid;
+    if (parentProject?.status !== 'observed' || parentProject.value !== projectId) return [];
+    const relationEvidence = evidence(documentType, documentInfo.uuid, `/details/boardInventory/${index}`);
+    const fieldEvidence = field => evidence(documentType, documentInfo.uuid,
+      `/details/boardInventory/${index}/${field}`);
+    const identityFact = (fact, type, field, reason) =>
+      fact?.status === 'observed' && typeof fact.value === 'string' && fact.value.length > 0
+        ? factObserved(nativeIdentity(type, fact.value), fieldEvidence(field))
+        : factUnknown(fact?.reason || reason, fieldEvidence(field));
+    const pageCount = row.schematicPageCount?.status === 'observed' &&
+      Number.isSafeInteger(row.schematicPageCount.value) && row.schematicPageCount.value >= 0
+      ? factObserved(row.schematicPageCount.value, fieldEvidence('schematicPageCount'))
+      : factUnknown(row.schematicPageCount?.reason || 'schematic_page_count_not_observed',
+        fieldEvidence('schematicPageCount'));
+    return [{
+      name: capturedFact(row.name, fieldEvidence('name')),
+      parent_project: factObserved(nativeIdentity('project', projectId), fieldEvidence('parentProjectUuid')),
+      schematic_document: identityFact(row.schematicUuid, 'schematic', 'schematicUuid',
+        'board_schematic_identity_not_observed'),
+      schematic_page_count: pageCount,
+      pcb_document: identityFact(row.pcbUuid, 'pcb', 'pcbUuid', 'board_pcb_identity_not_observed'),
+      current_focus: capturedFact(row.current, fieldEvidence('current')),
+      evidence_refs: [relationEvidence],
+    }];
+  }) || null;
+  const boardRelationCoverage = boardRelationRows === null
+    ? unknownCoverage(boardInventoryFact?.reason || 'board_relation_inventory_not_observed')
+    : partialCoverage(null, boardRelationRows.length,
+      'only_board_relations_with_confirmed_project_ownership_are_retained');
+
   const schematicPageComponents = [];
   const schematicNoConnects = [];
   const schematicPinNetNames = new Map();
@@ -1344,8 +1378,10 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       };
     }),
     footprints: mappedFootprintDefinitions.map(({ frame: _frame, ...footprint }) => footprint),
+    ...(boardRelationRows !== null ? { board_relations: boardRelationRows } : {}),
     coverage: {
       boards: partialCoverage(null, 1, 'only_board_associated_with_current_focus_is_retained'),
+      board_relations: boardRelationCoverage,
       schematics: partialCoverage(null, 1, isSchematic
         ? 'only_current_schematic_page_is_read' : 'schematic_pages_not_read_without_switching_focus'),
       symbols: unknownCoverage('symbol_library_not_read'),

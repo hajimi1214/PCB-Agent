@@ -190,6 +190,35 @@ test('the extension task allowlist exposes only target-bound model and geometry 
   }
 });
 
+test('PCB-IR keeps confirmed Board relations separate from unread Board engineering data', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.details.boardInventory = observed([
+    { ordinal: 1, name: observed('Board A'), parentProjectUuid: observed('project-1'),
+      schematicUuid: observed('schematic-1'), schematicPageCount: observed(2), pcbUuid: observed('pcb-1'),
+      current: observed(true) },
+    { ordinal: 2, name: observed('Board B'), parentProjectUuid: observed('project-1'),
+      schematicUuid: observed('schematic-2'), schematicPageCount: observed(1), pcbUuid: unknown('board_pcb_identity_not_observed'),
+      current: unknown('board_document_association_incomplete') },
+    { ordinal: 3, name: observed('Foreign Board'), parentProjectUuid: observed('another-project'),
+      schematicUuid: observed('foreign-schematic'), schematicPageCount: observed(1), pcbUuid: observed('foreign-pcb'),
+      current: observed(false) },
+    { ordinal: 4, name: observed('Unknown owner'), parentProjectUuid: unknown('board_project_identity_not_observed'),
+      schematicUuid: unknown('board_schematic_identity_not_observed'), schematicPageCount: observed(0),
+      pcbUuid: unknown('board_pcb_identity_not_observed'), current: unknown('board_document_association_incomplete') },
+  ]);
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  assert.equal(ir.project.boards.length, 1, 'Only the Board with captured engineering facts is a Board record.');
+  assert.deepEqual(ir.project.board_relations.map(relation => relation.name.value), ['Board A', 'Board B']);
+  assert.equal(ir.project.board_relations[0].current_focus.value, true);
+  assert.equal(ir.project.board_relations[1].pcb_document.status, 'unknown');
+  assert.equal(ir.project.coverage.board_relations.observed, 2);
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout).filter(item => item.level === 'error'), []);
+});
+
 test('canonical JSON sorts non-BMP keys by ECMAScript UTF-16 code units', async () => {
   const supplementary = String.fromCodePoint(0x10000);
   const privateUse = String.fromCodePoint(0xe000);

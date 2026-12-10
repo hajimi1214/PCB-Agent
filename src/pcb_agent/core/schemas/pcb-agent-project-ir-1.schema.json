@@ -265,6 +265,45 @@
         "evidence_refs"
       ]
     },
+    "BoardRelation": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "parent_project": {
+          "$ref": "#/$defs/Fact_NativeIdentity"
+        },
+        "schematic_document": {
+          "$ref": "#/$defs/Fact_NativeIdentity"
+        },
+        "schematic_page_count": {
+          "$ref": "#/$defs/Fact_int"
+        },
+        "pcb_document": {
+          "$ref": "#/$defs/Fact_NativeIdentity"
+        },
+        "current_focus": {
+          "$ref": "#/$defs/Fact_bool"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "parent_project",
+        "schematic_document",
+        "schematic_page_count",
+        "pcb_document",
+        "current_focus",
+        "evidence_refs"
+      ]
+    },
     "CanonicalJsonValue": {
       "anyOf": [
         {
@@ -4715,6 +4754,19 @@
           "items": {
             "$ref": "#/$defs/EvidenceRef"
           }
+        },
+        "board_relations": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BoardRelation"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

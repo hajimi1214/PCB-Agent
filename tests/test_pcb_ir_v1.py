@@ -18,6 +18,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion,
     AffineTransform2D,
     Board,
+    BoardRelation,
     BoardPrimitive,
     Component,
     Constraint,
@@ -229,6 +230,75 @@ class PcbIrV1Tests(unittest.TestCase):
                          decoded.project.boards[0].components[0].pads[1].pad_number.value)
         self.assertNotEqual(decoded.project.boards[0].components[0].pads[0].pad_id,
                             decoded.project.boards[0].components[0].pads[1].pad_id)
+
+    def test_board_relation_metadata_round_trips_without_a_synthetic_board_id(self):
+        relation = BoardRelation(
+            observed("Main board"), observed(self.project.identity),
+            observed(ident("schematic", "SCH-NATIVE-1")), observed(2),
+            observed(ident("pcb", "PCB-NATIVE-1")), observed(True), (E,),
+        )
+        project = replace(self.project, board_relations=(relation,), coverage={
+            **self.project.coverage,
+            "board_relations": Coverage(CoverageStatus.PARTIAL, None, 1, "other_or_unknown_project_ownership_excluded"),
+        })
+        ir = build_ir(project, self.ir.adapter)
+
+        restored = decode_ir(canonical_json_bytes(ir))
+        self.assertEqual(restored.project.board_relations, (relation,))
+        self.assertNotIn("board_id", to_dict(ir)["project"]["board_relations"][0])
+        self.assertIn("BoardRelation", load_schema()["$defs"])
+
+    def test_old_ir_omitting_optional_board_relations_stays_decodable(self):
+        encoded = to_dict(self.ir)
+        self.assertNotIn("board_relations", encoded["project"])
+        self.assertEqual(decode_ir(canonical_json_bytes(encoded)), self.ir)
+
+    def test_board_relation_rejects_negative_page_count(self):
+        relation = BoardRelation(
+            observed("Main board"), observed(self.project.identity),
+            observed(ident("schematic", "SCH-NATIVE-1")), observed(-1),
+            observed(ident("pcb", "PCB-NATIVE-1")), observed(True), (E,),
+        )
+        project = replace(self.project, board_relations=(relation,), coverage={
+            **self.project.coverage,
+            "board_relations": Coverage(CoverageStatus.PARTIAL, None, 1, "other_or_unknown_project_ownership_excluded"),
+        })
+        ir = build_ir(project, self.ir.adapter)
+
+        with self.assertRaisesRegex(ValueError, "board_relation_page_count_negative"):
+            decode_ir(canonical_json_bytes(ir))
+
+    def test_board_relation_requires_matching_collection_coverage(self):
+        relation = BoardRelation(
+            observed("Main board"), observed(self.project.identity),
+            observed(ident("schematic", "SCH-NATIVE-1")), observed(2),
+            observed(ident("pcb", "PCB-NATIVE-1")), observed(True), (E,),
+        )
+        project = replace(self.project, board_relations=(relation,))
+        ir = build_ir(project, self.ir.adapter)
+        with self.assertRaisesRegex(ValueError, "coverage_entry_missing"):
+            decode_ir(canonical_json_bytes(ir))
+
+        project = replace(project, coverage={**project.coverage, "board_relations":
+                           Coverage(CoverageStatus.PARTIAL, None, 0, "omitted")})
+        ir = build_ir(project, self.ir.adapter)
+        with self.assertRaisesRegex(ValueError, "coverage_observed_count_mismatch"):
+            decode_ir(canonical_json_bytes(ir))
+
+    def test_board_relation_rejects_foreign_project_ownership(self):
+        relation = BoardRelation(
+            observed("Foreign board"), observed(ident(self.project.identity.document_type, "OTHER-PROJECT")),
+            observed(ident("schematic", "SCH-FOREIGN")), observed(1),
+            observed(ident("pcb", "PCB-FOREIGN")), observed(False), (E,),
+        )
+        project = replace(self.project, board_relations=(relation,), coverage={
+            **self.project.coverage,
+            "board_relations": Coverage(CoverageStatus.PARTIAL, None, 1, "other_or_unknown_project_ownership_excluded"),
+        })
+        ir = build_ir(project, self.ir.adapter)
+
+        with self.assertRaisesRegex(ValueError, "board_relation_project_mismatch"):
+            decode_ir(canonical_json_bytes(ir))
 
     def test_pad_ellipse_and_oval_kinds_round_trip_distinctly(self):
         footprint = self.project.footprints[0]

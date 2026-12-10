@@ -632,6 +632,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedSchematicPinNetCsv;
   let exportedSchematicNcCsv;
   let exportedLayerInventoryCsv;
+  let exportedBoardInventoryCsv;
   let exportedPhysicalStackupCsv;
   let exportedConstraintRegionsCsv;
   let exportedPinPadCandidateCsv;
@@ -648,6 +649,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'schematic-pin-net-csv') exportedSchematicPinNetCsv = blob.arrayBuffer();
     else if (exportKind === 'schematic-nc-csv') exportedSchematicNcCsv = blob.arrayBuffer();
     else if (exportKind === 'layer-inventory-csv') exportedLayerInventoryCsv = blob.arrayBuffer();
+    else if (exportKind === 'board-inventory-csv') exportedBoardInventoryCsv = blob.arrayBuffer();
     else if (exportKind === 'physical-stackup-csv') exportedPhysicalStackupCsv = blob.arrayBuffer();
     else if (exportKind === 'constraint-regions-csv') exportedConstraintRegionsCsv = blob.arrayBuffer();
     else if (exportKind === 'component-rollup-csv') exportedComponentRollupCsv = blob.arrayBuffer();
@@ -940,6 +942,17 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(boardRows[2], /Other Project Board.*原理图 other-schematic.*PCB 未知.*其他工程记录/);
     assert.match(nodes.get('board-inventory-note').textContent,
       /其他 Board 的对象数据未读取/);
+    const boardExport = nodes.get('export-board-inventory-csv');
+    assert.equal(boardExport.disabled, false, 'A captured Board relationship inventory can be exported.');
+    exportKind = 'board-inventory-csv';
+    await boardExport.click();
+    const boardCsv = new TextDecoder().decode(await exportedBoardInventoryCsv).replace(/^\uFEFF/, '');
+    assert.match(boardCsv, /pcb-agent-board-inventory\/1,board,panel-project,panel-pcb,3,/);
+    assert.match(boardCsv, /Panel Board/);
+    assert.match(boardCsv, /Second Board/);
+    assert.match(boardCsv, /Other Project Board/);
+    assert.match(boardCsv, /board_relationship_metadata_only;other_board_objects_not_captured/);
+    assert.match(nodes.get('board-inventory-export-message').textContent, /其他 Board 的器件、Pin、Pad、Net、图层和铜对象未读取/);
     assert.match(deepText(nodes.get('inventory')),
       /器件库名称.*MCU device.*封装库名称.*LQFP-48.*制造商.*Example Semi.*制造商编号.*EX-123.*供应商.*JLC.*其它器件属性（API 原值）.*STM32/);
     const capturedRollup = nodes.get('component-rollup');

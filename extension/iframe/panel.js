@@ -9,6 +9,7 @@ import { createGeometryPreview } from './geometry-preview.js';
 import { createInventoryFilter } from './inventory-filter.js';
 import { compareNetNameInventories } from './net-name-compare.js';
 import { buildComponentInventoryCsv } from './component-inventory-csv.js';
+import { buildBoardInventoryCsv } from './board-inventory-csv.js';
 import { buildFootprintPadCsv } from './footprint-pad-csv.js';
 import { buildFootprintPadMatches } from './footprint-pad-match.js';
 import { buildFootprintPadMatchCsv } from './footprint-pad-match-csv.js';
@@ -78,6 +79,7 @@ const exportComponentRollupCsvButton = byId('export-component-rollup-csv');
 const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
+const exportBoardInventoryCsvButton = byId('export-board-inventory-csv');
 const exportPhysicalStackupCsvButton = byId('export-physical-stackup-csv');
 const exportCopperPrimitivesCsvButton = byId('export-copper-primitives-csv');
 const constraintRegionFilter = byId('constraint-region-filter');
@@ -3203,6 +3205,7 @@ function renderSnapshot(snapshot) {
     snapshot.currentDocument.value?.documentType !== 1 || !Array.isArray(snapshot.details?.pins);
   exportSchematicNcCsvButton.disabled = exportSchematicPinNetCsvButton.disabled;
   exportLayerInventoryCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.layers);
+  exportBoardInventoryCsvButton.disabled = snapshot?.status !== 'observed' || !snapshot.details?.boardInventory;
   exportPhysicalStackupCsvButton.disabled = !isCapturedPcbTarget(snapshot);
   exportCopperPrimitivesCsvButton.disabled = !isCapturedPcbTarget(snapshot) ||
     !Array.isArray(snapshot.details?.copperPrimitives);
@@ -3455,6 +3458,7 @@ function clearCapturedSnapshot(message) {
   exportSchematicPinNetCsvButton.disabled = true;
   exportSchematicNcCsvButton.disabled = true;
   exportLayerInventoryCsvButton.disabled = true;
+  exportBoardInventoryCsvButton.disabled = true;
   exportPhysicalStackupCsvButton.disabled = true;
   exportCopperPrimitivesCsvButton.disabled = true;
   exportConstraintRegionsCsvButton.disabled = true;
@@ -4424,6 +4428,23 @@ function exportCapturedLayerInventoryCsv() {
     `已导出本次捕获的 ${layers.length} 条图层记录；保留原始 ID、名称、类型、状态及 unknown 字段，不触发新的 EDA 读取。`;
 }
 
+function exportCapturedBoardInventoryCsv() {
+  if (exportBoardInventoryCsvButton.disabled || !lastSnapshot) return;
+  const inventory = lastSnapshot.details?.boardInventory;
+  const boardCount = inventory?.status === 'observed' && Array.isArray(inventory.value) ? inventory.value.length : 0;
+  const csv = buildBoardInventoryCsv(lastSnapshot, lastSnapshotCapturedAt);
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-board-inventory.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('board-inventory-export-message').textContent =
+    `已导出本次 ${boardCount} 条 Board 关系元数据；其他 Board 的器件、Pin、Pad、Net、图层和铜对象未读取。`;
+}
+
 function exportCapturedPhysicalStackupCsv() {
   const snapshot = lastSnapshot;
   if (exportPhysicalStackupCsvButton.disabled || !isCapturedPcbTarget(snapshot)) return;
@@ -4806,6 +4827,7 @@ exportComponentRollupCsvButton.addEventListener('click', exportCapturedComponent
 exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematicPinNetCsv);
 exportSchematicNcCsvButton.addEventListener('click', exportCapturedSchematicNcCsv);
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
+exportBoardInventoryCsvButton.addEventListener('click', exportCapturedBoardInventoryCsv);
 exportPhysicalStackupCsvButton.addEventListener('click', exportCapturedPhysicalStackupCsv);
 exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPrimitivesCsv);
 exportConstraintRegionsCsvButton.addEventListener('click', exportCapturedConstraintRegionsCsv);
