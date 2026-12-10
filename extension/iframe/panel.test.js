@@ -1699,6 +1699,7 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
   try {
     const observed = value => ({ status: 'observed', value });
     const unknown = { status: 'unknown', value: null, reason: 'not_observed' };
+    const unknownFact = reason => ({ status: 'unknown', value: null, reason });
     const components = ['A', 'B'].map(designator => ({
       primitiveId: unknown, designator: observed(designator), name: unknown,
       x: unknown, y: unknown, rotation: unknown, mirror: observed(false), layer: unknown,
@@ -1727,11 +1728,13 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
       number: observed(primitiveId),
       net: unknown,
       layer: unknown,
+      x: unknownFact('pad_x_missing'),
+      y: unknownFact('pad_y_missing'),
       shape: unknown,
       hole: unknown,
     });
     const pads = [
-      pad('pad-empty-parent', unknown, observed('')),
+      { ...pad('pad-empty-parent', unknown, observed('')), x: observed(12.5) },
       pad('pad-orphan', unknown, observed('missing-component')),
       pad('pad-duplicate-parent', unknown, observed('duplicate-id')),
       pad('pad-conflicting-parent', observed('component-1'), observed('duplicate-id')),
@@ -1768,6 +1771,8 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
     assert.ok(unassociatedPads);
     const unknownOwnerRawGeometry = unassociatedPads.children.filter(child => child.className === 'pad-raw-geometry');
     assert.equal(unknownOwnerRawGeometry.length, 8);
+    assert.match(deepText(unknownOwnerRawGeometry.find(row => row.children[1]?.textContent === 'Primitive ID：pad-empty-parent')),
+      /API 原始 X 12\.5 \/ Y UNKNOWN:pad_y_missing.*坐标框架与锚点未验证/);
     assert.ok(unknownOwnerRawGeometry.slice(0, 5).every(details => /UNKNOWN:not_observed/.test(deepText(details))));
     assert.match(deepText(unknownOwnerRawGeometry.find(details => /pad-large-shape/.test(deepText(details)))), /TRUNCATED/);
     assert.match(deepText(unknownOwnerRawGeometry.find(details => /pad-cyclic-shape/.test(deepText(details)))), /UNKNOWN:serialization_failed/);

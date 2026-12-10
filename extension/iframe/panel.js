@@ -283,7 +283,10 @@ function appendPadRawGeometry(row, pad) {
   const shapeType = document.createElement('p');
   shapeType.className = 'message pad-native-shape-type';
   shapeType.textContent = nativePadShapeType(pad?.shape);
-  details.append(summary, identity, shape, hole, shapeType);
+  const position = document.createElement('p');
+  position.className = 'message pad-native-position';
+  position.textContent = `API 原始 X ${padRawJson(pad?.x)} / Y ${padRawJson(pad?.y)}（资料单位 mil；坐标框架与锚点未验证，不表示空间位置或 Pad 中心）`;
+  details.append(summary, identity, shape, hole, shapeType, position);
   row.append(details);
 }
 
