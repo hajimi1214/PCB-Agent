@@ -56,28 +56,44 @@ export function buildFootprintPadMatches(component, instancePads, footprintRecor
   const instanceByNumber = new Map();
   const libraryByNumber = new Map();
   const rows = [];
+  let instanceNumberUnknown = false;
+  let libraryNumberUnknown = false;
   for (const pad of ownedPads) {
     const number = factText(pad?.number);
-    if (number === null) rows.push(unknownRow(null, pad?.number?.reason || 'instance_pad_number_unknown', [pad]));
-    else addToGroups(instanceByNumber, number, pad);
+    if (number === null) {
+      instanceNumberUnknown = true;
+      rows.push(unknownRow(null, pad?.number?.reason || 'instance_pad_number_unknown', [pad]));
+    } else addToGroups(instanceByNumber, number, pad);
   }
   for (const pad of libraryPads) {
     const number = factText(pad?.padNumber);
-    if (number === null) rows.push(unknownRow(null, pad?.padNumber?.reason || 'library_pad_number_unknown', [], [pad]));
-    else addToGroups(libraryByNumber, number, pad);
+    if (number === null) {
+      libraryNumberUnknown = true;
+      rows.push(unknownRow(null, pad?.padNumber?.reason || 'library_pad_number_unknown', [], [pad]));
+    } else addToGroups(libraryByNumber, number, pad);
   }
 
+  const unknownNumberReason = instanceNumberUnknown ? 'instance_pad_number_unknown'
+    : libraryNumberUnknown ? 'library_pad_number_unknown' : null;
   const numbers = new Set([...instanceByNumber.keys(), ...libraryByNumber.keys()]);
   for (const padNumber of numbers) {
     const instance = instanceByNumber.get(padNumber) || [];
     const library = libraryByNumber.get(padNumber) || [];
-    const status = instance.length > 1 || library.length > 1
-      ? 'ambiguous' : instance.length === 1 && library.length === 1 ? 'unique' : 'missing';
+    let status;
+    let reason = null;
+    if (instance.length > 1 || library.length > 1) status = 'ambiguous';
+    else if (unknownNumberReason) {
+      status = 'unknown';
+      reason = unknownNumberReason;
+    } else if (instance.length === 1 && library.length === 1) status = 'unique';
+    else if (physicalPadCoverage?.status !== 'observed') {
+      status = 'unknown';
+      reason = physicalPadCoverage?.reason || 'physical_pad_inventory_incomplete';
+    } else status = 'missing';
     rows.push({
       padNumber,
-      status: status === 'missing' && physicalPadCoverage?.status !== 'observed' ? 'unknown' : status,
-      reason: status === 'missing' && physicalPadCoverage?.status !== 'observed'
-        ? physicalPadCoverage?.reason || 'physical_pad_inventory_incomplete' : null,
+      status,
+      reason,
       instancePadIds: instance.map(pad => factText(pad?.primitiveId)).filter(Boolean),
       libraryPadIds: library.map(pad => factText(pad?.padId)).filter(Boolean),
     });

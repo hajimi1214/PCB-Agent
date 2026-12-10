@@ -71,6 +71,37 @@ test('keeps unknown Pad numbers separate and does not assign Pads with unknown o
   assert.deepEqual(result.rows[1].libraryPadIds, ['library-unknown']);
 });
 
+test('unknown instance Pad numbers prevent unique and missing conclusions but preserve observed ambiguity', () => {
+  const result = buildFootprintPadMatches(component(), [
+    instancePad('instance-1', '1'),
+    instancePad('instance-4a', '4'), instancePad('instance-4b', '4'),
+    instancePad('instance-number-unknown', unknown('instance_pad_number_unavailable')),
+  ], footprint([
+    libraryPad('library-pad-1', '1'), libraryPad('library-pad-2', '2'), libraryPad('library-pad-4', '4'),
+  ]), true, observed({ count: 4 }));
+
+  assert.deepEqual(result.summary, { unique: 0, missing: 0, ambiguous: 1, unknown: 3 });
+  assert.equal(result.rows.find(row => row.padNumber === '1').reason, 'instance_pad_number_unknown');
+  assert.equal(result.rows.find(row => row.padNumber === '2').status, 'unknown');
+  assert.equal(result.rows.find(row => row.padNumber === '4').status, 'ambiguous');
+  assert.equal(result.rows.find(row => row.instancePadIds.includes('instance-number-unknown')).reason,
+    'instance_pad_number_unavailable');
+});
+
+test('unknown footprint-library Pad numbers prevent unique and missing conclusions', () => {
+  const result = buildFootprintPadMatches(component(), [
+    instancePad('instance-1', '1'), instancePad('instance-2', '2'),
+  ], footprint([
+    libraryPad('library-pad-1', '1'), libraryPad('library-number-unknown', unknown('library_pad_number_unavailable')),
+  ]), true, observed({ count: 2 }));
+
+  assert.deepEqual(result.summary, { unique: 0, missing: 0, ambiguous: 0, unknown: 3 });
+  assert.equal(result.rows.find(row => row.padNumber === '1').reason, 'library_pad_number_unknown');
+  assert.equal(result.rows.find(row => row.padNumber === '2').status, 'unknown');
+  assert.equal(result.rows.find(row => row.libraryPadIds.includes('library-number-unknown')).reason,
+    'library_pad_number_unavailable');
+});
+
 test('preserves unknown when the footprint identity or geometry is unavailable', () => {
   const result = buildFootprintPadMatches(component(), [instancePad('instance-1', '1')], {
     ...footprint([libraryPad('library-pad-1', '1')]),
