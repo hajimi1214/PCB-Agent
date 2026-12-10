@@ -62,10 +62,24 @@ function padGeometry(row) {
 export function createFootprintPreview({ svg, status, details, documentRef = globalThis.document }) {
   let pads = [];
   let markers = [];
+  let fullViewBox = null;
+  let zoomed = false;
+
+  function focusPadView(pad) {
+    const { minX, minY, maxX, maxY } = pad.bounds;
+    const width = maxX - minX;
+    const height = maxY - minY;
+    const viewBox = [minX - width * 0.1, minY - height * 0.1, width * 1.2, height * 1.2];
+    if (viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0) {
+      svg.setAttribute('viewBox', viewBox.join(' '));
+    }
+  }
 
   function select(index) {
     const pad = pads[index];
     if (!pad) return;
+    if (zoomed) focusPadView(pad);
+    else if (fullViewBox) svg.setAttribute('viewBox', fullViewBox);
     markers.forEach((marker, markerIndex) => {
       marker.group.setAttribute('aria-pressed', String(markerIndex === index));
       marker.shape.setAttribute('stroke', markerIndex === index ? '#0c5876' : '#7b8790');
@@ -83,7 +97,18 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
     const nativeFacts = documentRef.createElement('p');
     nativeFacts.className = 'preview-facts';
     nativeFacts.textContent = `原始孔字段：${originalHoleText(pad.row)} · 层 ID：${originalLayerIdsText(pad.row.layerIds)}。仅显示 API 字段，不代表孔位验证。`;
-    details.append(heading, facts, nativeFacts);
+    const zoomButton = documentRef.createElement('button');
+    zoomButton.type = 'button';
+    zoomButton.className = 'secondary footprint-pad-zoom-toggle';
+    zoomButton.textContent = zoomed ? '显示整个封装' : '放大此 Pad';
+    zoomButton.addEventListener('click', () => {
+      zoomed = !zoomed;
+      select(index);
+    });
+    const zoomNote = documentRef.createElement('p');
+    zoomNote.className = 'message footprint-pad-zoom-note';
+    zoomNote.textContent = '放大视图以当前 Pad 的旋转后尺寸包围框为范围；虚线仅表示尺寸包围框，不是真实轮廓，也不代表制造验证。';
+    details.append(heading, facts, nativeFacts, zoomButton, zoomNote);
   }
 
   function indexFrom(target) {
@@ -121,6 +146,8 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
   function render(footprintRecord) {
     pads = [];
     markers = [];
+    fullViewBox = null;
+    zoomed = false;
     svg.replaceChildren();
     details.replaceChildren();
     svg.setAttribute('viewBox', '0 0 1 1');
@@ -167,6 +194,7 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
       return;
     }
     svg.setAttribute('viewBox', viewBox.join(' '));
+    fullViewBox = viewBox.join(' ');
     const fontSize = Math.max(viewBox[2], viewBox[3]) / 45;
     for (const [index, pad] of pads.entries()) {
       const label = `Pad ${factText(pad.row.padNumber)} · ID ${factText(pad.row.padId)}`;

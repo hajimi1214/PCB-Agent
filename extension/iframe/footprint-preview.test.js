@@ -131,6 +131,48 @@ test('Pad marker keyboard navigation wraps over drawable Pads and keeps focus an
   assert.match(details.textContent, /ID pad-4/, 'Space remains a supported marker selection key.');
 });
 
+test('selected Pad can be focused and the full-footprint view restored', () => {
+  const { svg, details, preview } = fixture();
+  preview.render(footprint([
+    pad(),
+    pad({ padId: observed('pad-2'), padNumber: observed('2'), x: observed(300), y: observed(240) }),
+  ]));
+  const fullViewBox = svg.getAttribute('viewBox');
+  let zoomButton = details.children.find(child => child.className === 'secondary footprint-pad-zoom-toggle');
+  assert.ok(zoomButton);
+  assert.equal(zoomButton.textContent, '放大此 Pad');
+  assert.match(details.children.find(child => child.className === 'message footprint-pad-zoom-note').textContent,
+    /虚线仅表示尺寸包围框，不是真实轮廓.*不代表制造验证/);
+
+  zoomButton.listeners.get('click')();
+  const focusedViewBox = svg.getAttribute('viewBox').split(' ').map(Number);
+  assert.deepEqual(focusedViewBox, [88, 176, 24, 48], 'The rotated Pad bounds receive 10% margin on each side.');
+  assert.equal(details.children.find(child => child.className === 'secondary footprint-pad-zoom-toggle').textContent,
+    '显示整个封装');
+
+  svg.listeners.get('click')({ target: svg.children[1] });
+  const nextPadViewBox = svg.getAttribute('viewBox').split(' ').map(Number);
+  assert.equal((nextPadViewBox[0] + nextPadViewBox[2] / 2), 300,
+    'Selecting another Pad while focused moves the view to that Pad.');
+  assert.equal((nextPadViewBox[1] + nextPadViewBox[3] / 2), 240);
+  assert.match(details.textContent, /ID pad-2/);
+  zoomButton = details.children.find(child => child.className === 'secondary footprint-pad-zoom-toggle');
+  assert.equal(zoomButton.textContent, '显示整个封装');
+  zoomButton.listeners.get('click')();
+  assert.equal(svg.getAttribute('viewBox'), fullViewBox, 'Fit restores the exact full-footprint viewBox.');
+  assert.equal(details.children.find(child => child.className === 'secondary footprint-pad-zoom-toggle').textContent,
+    '放大此 Pad');
+});
+
+test('unknown and non-renderable footprints do not expose a Pad zoom button', () => {
+  const { svg, details, preview } = fixture();
+  preview.render({ geometry: unknown('library_unavailable') });
+  assert.equal(details.children.some(child => child.className === 'secondary footprint-pad-zoom-toggle'), false);
+  preview.render(footprint([pad({ width: observed(0) })]));
+  assert.equal(svg.children.length, 0);
+  assert.equal(details.children.some(child => child.className === 'secondary footprint-pad-zoom-toggle'), false);
+});
+
 test('selects a captured preview Pad by its unique native ID', () => {
   const { svg, preview } = fixture();
   preview.render(footprint([pad(), pad({ padId: observed('pad-2'), padNumber: observed('1') })]));
