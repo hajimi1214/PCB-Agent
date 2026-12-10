@@ -2551,6 +2551,19 @@ function renderPinPadCandidateReport(report) {
     reason.className = 'message';
     reason.textContent = `原因：${row?.reason || 'pad_reference_reason_unknown'}；Net 原值：${factValueText(row?.pad?.net)}；器件 ID：${factValueText(row?.pad?.componentPrimitiveId)}；父器件 ID：${factValueText(row?.pad?.parentComponentPrimitiveId)}`;
     item.append(reason);
+    const padId = row?.pad?.primitiveId?.status === 'observed' &&
+      typeof row.pad.primitiveId.value === 'string' && row.pad.primitiveId.value.length > 0
+      ? row.pad.primitiveId.value : null;
+    if (padId && candidateReportMatchesCurrentPcb(report) && uniqueCapturedPad(padId)) {
+      const inspect = document.createElement('button');
+      inspect.type = 'button';
+      inspect.className = 'secondary pin-pad-reverse-pad-focus';
+      inspect.textContent = '查看捕获的 Pad 明细';
+      inspect.addEventListener('click', () => {
+        if (candidateReportMatchesCurrentPcb(report) && uniqueCapturedPad(padId)) showCapturedPadDetails(padId);
+      });
+      item.append(inspect);
+    }
     const raw = document.createElement('details');
     const summary = document.createElement('summary');
     summary.textContent = '查看完整 PCB Pad 捕获字段';

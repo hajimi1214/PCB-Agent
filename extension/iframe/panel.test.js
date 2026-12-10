@@ -1482,6 +1482,16 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(deepText(candidateReport), /PCB Pad 反向引用检查/);
     assert.match(deepText(candidateReport), /不表示 Pad 电气未连接或设计错误/);
     assert.match(deepText(candidateReport), /pad-u1-gnd/);
+    const reversePadRow = candidateReport.children.find(row => row.className === 'object-list pin-pad-reverse-coverage')
+      ?.children.find(row => row.className === 'component-row' && deepText(row).includes('pad-unknown-net'));
+    const inspectReversePad = reversePadRow?.children.find(child => child.className.includes('pin-pad-reverse-pad-focus'));
+    assert.ok(inspectReversePad, 'A unique reverse-reference Pad links to its captured inventory details.');
+    await inspectReversePad.click();
+    assert.equal(nodes.get('inventory-filter').value, 'pad-unknown-net');
+    const findReversePadDetails = element => element?.className === 'pad-raw-geometry' &&
+      element.children?.[1]?.textContent === 'Primitive ID：pad-unknown-net'
+      ? element : (element?.children || []).map(findReversePadDetails).find(Boolean) || null;
+    assert.equal(findReversePadDetails(nodes.get('inventory'))?.open, true);
     assert.match(deepText(candidateReport), /U1 · Pin 3 ↔ Pad 3 · 歧义候选/);
     assert.match(deepText(candidateReport), /Pin Net SDA · Pad ID pad-u1-gnd · Pad Net SDA · Net 对照 名称一致/);
     assert.match(deepText(candidateReport), /候选均未确认绑定|候选/);
