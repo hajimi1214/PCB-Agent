@@ -32,7 +32,7 @@ function pad(overrides = {}) {
     plated: observed(true), x: observed(25), y: observed(-50), rotation: observed(90),
     width: observed(40), height: observed(20), layerIds: observed([1, 4]),
     holeType: unknown('property_missing:holeType'), holeDiameter: unknown('property_missing:holeDiameter'),
-    slotSize: unknown('property_missing:slotSize'),
+    slotSize: unknown('property_missing:slotSize'), bbox: unknown('footprint_pad_bbox_not_observed'),
     ...overrides,
   };
 }
@@ -60,12 +60,13 @@ test('footprint pad CSV exports observed library geometry with scope and native 
     geometry: observed({ uuid: observed('footprint-1'), pads: observed([pad({
       padNumber: observed('A1'), holeType: observed('SLOT'), holeDiameter: observed(12),
       slotSize: observed({ length: 18.5, width: 4 }),
+      bbox: observed({ minX: 10, minY: 20, maxX: 50, maxY: 70 }),
     })]) }),
   })]), '2026-12-10T10:00:00.000Z');
   const [header, row] = parseCsv(csv);
   assert.deepEqual([...Buffer.from(csv).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
   assert.equal(header.length, row.length);
-  assert.equal(row[0], 'pcb-agent-footprint-pad-library/1');
+  assert.equal(row[0], 'pcb-agent-footprint-pad-library/2');
   assert.equal(row[1], 'footprint_pad');
   assert.equal(row[2], '2026-12-10T10:00:00.000Z');
   assert.equal(row[3], 'project-1');
@@ -81,7 +82,7 @@ test('footprint pad CSV exports observed library geometry with scope and native 
   assert.equal(row[23], 'SLOT');
   assert.equal(row[24], '12');
   assert.equal(row[25], '{"length":18.5,"width":4}');
-  assert.equal(row[26], 'UNKNOWN:footprint_pad_bbox_not_captured');
+  assert.equal(row[26], '{"minX":10,"minY":20,"maxX":50,"maxY":70}');
   assert.match(csv, /"library,""quoted"""/);
   assert.equal(csv.endsWith('\r\n'), true);
   assert.doesNotMatch(csv, /pcb_instance_x|pin_to_pad|net_name|price|stock/);
@@ -106,7 +107,7 @@ test('unknown geometry and missing pad facts remain explicit', () => {
   assert.equal(padRow[13], 'UNKNOWN:pad_number_not_observed');
   assert.equal(padRow[23], 'UNKNOWN:property_missing:holeType');
   assert.equal(padRow[17], 'UNKNOWN:pad_x_not_observed');
-  assert.equal(padRow[26], 'UNKNOWN:footprint_pad_bbox_not_captured');
+  assert.equal(padRow[26], 'UNKNOWN:footprint_pad_bbox_not_observed');
 });
 
 test('zero-pad and unavailable pad lists emit one summary row per footprint', () => {

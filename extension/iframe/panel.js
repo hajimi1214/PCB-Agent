@@ -690,7 +690,8 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     const shape = fact(pad.shape);
     const width = fact(pad.width, value => `${value} mil`);
     const height = fact(pad.height, value => `${value} mil`);
-    row.textContent = `Pad ${number} · ID ${id} · 局部 X ${x} · Y ${y} · 形状 ${shape} · 尺寸 ${width} × ${height}`;
+    const bbox = fact(pad.bbox, value => JSON.stringify(value));
+    row.textContent = `Pad ${number} · ID ${id} · 局部 X ${x} · Y ${y} · 形状 ${shape} · 尺寸 ${width} × ${height} · API BBox 原值 ${bbox}（文档声明 mil / PCB 坐标系；不与封装局部 X/Y 合并）`;
     rows.append(row);
   }
   section.append(rows);

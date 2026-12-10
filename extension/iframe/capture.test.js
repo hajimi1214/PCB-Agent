@@ -416,19 +416,30 @@ test('PCB capture reads footprint geometry from the exact captured library ident
       padId: 'library-pad-1', padNumber: '1', shape: 'RECT', type: 'NORMAL', plated: true,
       x: 25, y: -50, rotation: 90, width: 40, height: 20, layerIds: [1], holeType: 'SLOT',
       holeDiameter: 10, slotSize: { length: 15.5, width: 2.5 },
+      bbox: { minX: 5, minY: -60, maxX: 45, maxY: -40 },
     }, { padId: 'library-pad-no-hole', padNumber: '2' },
-    { padId: 'library-pad-undefined-hole', padNumber: '3', holeType: undefined }] };
+    { padId: 'library-pad-undefined-hole', padNumber: '3', holeType: undefined,
+      bbox: { minX: 5, minY: 0, maxX: 4, maxY: 10 } }] };
   } };
 
   const snapshot = await captureCurrentScope(api);
   assert.deepEqual(calls, [['footprint-uuid', 'footprint-lib']]);
   const capturedPad = snapshot.details.footprints[0].geometry.value.pads.value[0];
   assert.deepEqual(capturedPad.x, observedFact(25));
+  assert.deepEqual(capturedPad.bbox, observedFact({ minX: 5, minY: -60, maxX: 45, maxY: -40 }));
+  assert.deepEqual(capturedPad.bbox.value, { minX: 5, minY: -60, maxX: 45, maxY: -40 },
+    'The raw bbox remains a separate field and is not merged with Pad center coordinates.');
   assert.deepEqual(capturedPad.holeType, observedFact('SLOT'));
   assert.deepEqual(capturedPad.slotSize, observedFact({ length: 15.5, width: 2.5 }));
   const capturedPads = snapshot.details.footprints[0].geometry.value.pads.value;
   assert.deepEqual(capturedPads[1].holeType, observedFact(null));
+  assert.deepEqual(capturedPads[1].bbox, {
+    status: 'unknown', value: null, reason: 'property_missing:bbox',
+  });
   assert.deepEqual(capturedPads[2].holeType, observedFact(null));
+  assert.deepEqual(capturedPads[2].bbox, {
+    status: 'unknown', value: null, reason: 'value_invalid:footprint_pad.bbox',
+  });
   assert.deepEqual(snapshot.details.pads[0].hole, observedFact(null));
 });
 

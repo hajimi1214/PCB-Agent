@@ -43,6 +43,19 @@ function readFootprintSlotSize(pad) {
   return observed({ length: value.length, width: value.width });
 }
 
+function readFootprintPadBounds(pad) {
+  // The bbox type describes PCB-frame coordinates while pad x/y are footprint-local; preserve it separately until that frame is verified.
+  const bounds = readPlain(pad, 'bbox');
+  if (bounds.status !== 'observed') return bounds;
+  const value = bounds.value;
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+    !['minX', 'minY', 'maxX', 'maxY'].every(key => Number.isFinite(value[key])) ||
+    value.minX > value.maxX || value.minY > value.maxY) {
+    return unknown('value_invalid:footprint_pad.bbox');
+  }
+  return observed({ minX: value.minX, minY: value.minY, maxX: value.maxX, maxY: value.maxY });
+}
+
 function footprintGeometryPad(pad) {
   if (!pad || typeof pad !== 'object' || Array.isArray(pad)) {
     return { padId: unknown('footprint_pad_entry_invalid') };
@@ -61,6 +74,7 @@ function footprintGeometryPad(pad) {
     rotation: readFootprintGeometryField(pad, 'rotation', 'number'),
     width: readFootprintGeometryField(pad, 'width', 'number'),
     height: readFootprintGeometryField(pad, 'height', 'number'),
+    bbox: readFootprintPadBounds(pad),
     layerIds: layerIds.status === 'observed' && Array.isArray(layerIds.value) &&
       layerIds.value.every(id => Number.isSafeInteger(id)) ? layerIds : unknown('footprint_pad_layer_ids_invalid'),
     holeType: holeType.status === 'observed' && (holeType.value === null || validHoleTypes.has(holeType.value))

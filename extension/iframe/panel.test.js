@@ -1804,11 +1804,12 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
           geometry: observed({ pads: observed([{
             padId: observed('pad-a1'), padNumber: observed('A1'), x: observed(25), y: unknown('pad_y_missing'),
             shape: observed('RECT'), width: observed(40), height: unknown('pad_height_missing'), plated: observed(true),
-            holeType: observed('ROUND'), holeDiameter: observed(8),
+            holeType: observed('ROUND'), holeDiameter: observed(8), bbox: unknown('pad_bbox_unavailable'),
           }, {
             padId: observed('pad-b1'), padNumber: observed('B1'), x: observed(40), y: observed(20),
             shape: observed('RECT'), width: observed(15), height: observed(30), rotation: observed(90), plated: observed(true),
             holeType: observed('SLOT'), slotSize: observed({ width: 4, length: 9 }),
+            bbox: observed({ minX: 32.5, minY: 5, maxX: 47.5, maxY: 35 }),
           }]) }),
         }],
       },
@@ -1821,6 +1822,8 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
     assert.match(deepText(details), /不代表 PCB 实例焊盘坐标、网络归属或 Pin→Pad 绑定/);
     assert.match(deepText(details), /库 UUID footprint-library · 封装 UUID footprint-qfn32/);
     assert.match(deepText(details), /Pad A1 · ID pad-a1 · 局部 X 25 mil · Y 未知（pad_y_missing） · 形状 RECT · 尺寸 40 mil × 未知（pad_height_missing）/);
+    assert.match(deepText(details), /API BBox 原值 未知（pad_bbox_unavailable）（文档声明 mil \/ PCB 坐标系；不与封装局部 X\/Y 合并）/);
+    assert.match(deepText(details), /API BBox 原值 {"minX":32.5,"minY":5,"maxX":47.5,"maxY":35}（文档声明 mil \/ PCB 坐标系；不与封装局部 X\/Y 合并）/);
 
     const previewToggle = details.children.find(child => child.className === 'secondary footprint-preview-toggle');
     const preview = details.children.find(child => child.className === 'footprint-preview');

@@ -60,7 +60,7 @@ function footprintMetadata(snapshot, footprint, capturedAt) {
     : padRows === null ? padFact?.reason || 'footprint_pad_list_not_observed' : '';
   return {
     values: [
-      'pcb-agent-footprint-pad-library/1',
+      'pcb-agent-footprint-pad-library/2',
       null,
       typeof capturedAt === 'string' && capturedAt.length > 0 ? capturedAt : unknown('capture_time_unavailable'),
       objectField(snapshot?.project, 'uuid', 'project_identity_unavailable'),
@@ -94,7 +94,7 @@ function padRow(metadata, pad) {
     holeTypeValue(pad?.holeType),
     factValue(pad?.holeDiameter, 'footprint_pad_hole_diameter_unavailable'),
     jsonFact(pad?.slotSize, 'footprint_pad_slot_size_unavailable'),
-    unknown('footprint_pad_bbox_not_captured'),
+    jsonFact(pad?.bbox, 'footprint_pad_bbox_not_observed'),
   ];
 }
 
