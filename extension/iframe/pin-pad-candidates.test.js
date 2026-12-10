@@ -90,6 +90,30 @@ test('an exact unique designator and number match remains an unconfirmed candida
   assert.equal('binding' in result.rows[0], false);
 });
 
+test('an explicitly unknown conflicting Pad owner cannot fall back to its reported parent', () => {
+  const conflictPad = {
+    primitiveId: observed('pad-owner-conflict'),
+    componentPrimitiveId: unknown('pad_parent_component_conflict'),
+    parentComponentPrimitiveId: observed('pcb-component-1'),
+    number: observed('1'),
+    net: observed('VCC'),
+  };
+  const conflictSnapshots = makeSnapshots({ pcbPads: [conflictPad] });
+  const conflictReport = buildPinPadCandidateReport(conflictSnapshots.schematic, conflictSnapshots.pcb);
+
+  assert.equal(conflictReport.summary.candidateCount, 0);
+  assert.equal(conflictReport.rows[0].status, 'unmatched');
+  assert.equal(conflictReport.rows[0].pad, null);
+  assert.match(conflictReport.rows[0].reason, /matching_number_pad_owner_unknown/);
+  assert.match(conflictReport.rows[0].reason, /pad_owner_source:pad_parent_component_conflict/);
+
+  const legacyPad = { ...conflictPad };
+  delete legacyPad.componentPrimitiveId;
+  const legacySnapshots = makeSnapshots({ pcbPads: [legacyPad] });
+  const legacyReport = buildPinPadCandidateReport(legacySnapshots.schematic, legacySnapshots.pcb);
+  assert.equal(legacyReport.rows[0].status, 'candidate', 'Legacy captures without the owner fact keep parent fallback.');
+});
+
 test('candidate reports retain each source capture digest, document, and capture time', () => {
   const { schematic, pcb } = makeSnapshots();
   const schematicDigest = 'a'.repeat(64);

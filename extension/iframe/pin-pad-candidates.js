@@ -110,6 +110,12 @@ function componentIndex(snapshot) {
 }
 
 function ownerDesignator(row, components) {
+  if (row && Object.hasOwn(row, 'componentPrimitiveId') && !observedString(row.componentPrimitiveId)) {
+    return {
+      fact: { status: 'unknown', value: null, reason: row.componentPrimitiveId?.reason || 'pad_owner_not_observed' },
+      componentId: null,
+    };
+  }
   const ids = [row?.componentPrimitiveId, row?.parentComponentPrimitiveId]
     .filter(observedString).map(fact => fact.value);
   const uniqueIds = [...new Set(ids)];
@@ -174,6 +180,7 @@ export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, sourc
   const pinsByKey = new Map();
   const padsByKey = new Map();
   const unknownOwnerPadNumbers = new Set();
+  const unknownOwnerReasonsByPadNumber = new Map();
   const resolvedPads = pcbPadRows.map(pad => ({ pad, owner: ownerDesignator(pad, pcbComponents) }));
 
   for (const pin of schematicPinRows) {
@@ -187,7 +194,12 @@ export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, sourc
   for (const { pad, owner } of resolvedPads) {
     const number = pad?.number;
     if (!observedString(owner.fact)) {
-      if (observedString(number)) unknownOwnerPadNumbers.add(number.value);
+      if (observedString(number)) {
+        unknownOwnerPadNumbers.add(number.value);
+        const reasons = unknownOwnerReasonsByPadNumber.get(number.value) || new Set();
+        reasons.add(owner.fact?.reason || 'pad_owner_unknown');
+        unknownOwnerReasonsByPadNumber.set(number.value, reasons);
+      }
       continue;
     }
     if (observedString(number)) addIndex(padsByKey, owner.fact.value, number.value, { pad, owner });
@@ -208,7 +220,9 @@ export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, sourc
         : !observedString(designator) ? designator?.reason || 'schematic_designator_unknown'
         : !observedString(pinNumber) ? pinNumber?.reason || 'logical_pin_number_unknown'
           : unknownOwnerPadNumbers.has(pinNumber.value)
-            ? 'no_exact_candidate;matching_number_pad_owner_unknown'
+          ? `no_exact_candidate;matching_number_pad_owner_unknown;pad_owner_source:${[
+            ...(unknownOwnerReasonsByPadNumber.get(pinNumber.value) || []),
+          ].join(',')}`
             : 'no_exact_designator_and_number_candidate_in_captured_rows';
       rows.push({
         status: 'unmatched', reason, componentDesignator: designator || { status: 'unknown', value: null, reason },
