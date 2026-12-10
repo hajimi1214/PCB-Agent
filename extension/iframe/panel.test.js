@@ -269,6 +269,17 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
   URL.revokeObjectURL = () => {};
   let projectReads = 0;
   globalThis.document = panelDocument(panelNodes);
+  const nativePad = primitiveId => ({
+    getState_PrimitiveId: () => primitiveId,
+    getState_PadNumber: () => '1',
+    getState_Net: () => 'GND',
+    getState_Layer: () => 1,
+    getState_X: () => 10,
+    getState_Y: () => 20,
+    getState_Rotation: () => 0,
+    getState_Pad: () => ['RECT', 1, 2],
+    getState_Hole: () => null,
+  });
   globalThis.eda = {
     dmt_Project: { async getCurrentProjectInfo() {
       projectReads += 1;
@@ -292,6 +303,7 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
       getState_Layer: () => 1,
       getState_PrimitiveLock: () => false,
       getState_ComponentType: () => 'IC',
+      async getAllPins() { return [nativePad('preview-pad'), nativePad('other-pad')]; },
     }]; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return []; } },
@@ -303,7 +315,11 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
           lossTangent: 0.02, isKeepIsland: false, zIndex: 0 }],
       }; },
     },
-    pcb_PrimitiveLine: { async getAll() { return []; } },
+    pcb_PrimitiveLine: { async getAll() { return [{
+      getState_PrimitiveId: () => 'preview-track', getState_Net: () => 'GND', getState_Layer: () => 1,
+      getState_StartX: () => 1, getState_StartY: () => 2, getState_EndX: () => 3,
+      getState_EndY: () => 4, getState_LineWidth: () => 0.2,
+    }]; } },
     pcb_PrimitiveArc: { async getAll() { return []; } },
     pcb_PrimitiveVia: { async getAll() { return []; } },
     pcb_PrimitivePolyline: { async getAll() { return []; } },
@@ -350,10 +366,16 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
 
     let previewScrolls = 0;
     panelNodes.get('preview-card').scrollIntoView = () => { previewScrolls += 1; };
-    const diagnosticTask = entityId => ({
+    const previewTarget = {
+      project: { native_id: 'preview-project' },
+      board: { native_id: 'preview-project/preview-schematic/preview-pcb' },
+      documents: [{ kind: 'pcb', native_id: 'preview-pcb' }],
+    };
+    const diagnosticTask = (entityId, entityType = 'component', target = previewTarget) => ({
       taskId: 'diagnostic-locator', status: 'succeeded', taskType: 'model.validate', events: [],
+      target,
       result: { valid: false, diagnostics: [{ level: 'error', code: 'reference_invalid',
-        entity_type: 'component', entity_id: entityId, message: '器件引用无效' }] },
+        entity_type: entityType, entity_id: entityId, message: '对象检查失败' }] },
     });
     importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
       active: diagnosticTask('preview-component'), error: null });
@@ -372,6 +394,42 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     await unmatched.click();
     assert.match(panelNodes.get('pcb-preview-status').textContent, /未唯一匹配.*无法定位/);
     assert.equal(previewScrolls, 1, 'An unmatched diagnostic ID must not move the preview.');
+
+    let componentScrolls = 0;
+    const previewComponentRow = panelNodes.get('inventory').children.find(row => row.className === 'component-row');
+    previewComponentRow.scrollIntoView = () => { componentScrolls += 1; };
+    panelNodes.get('inventory-filter').value = '';
+    panelNodes.get('inventory-filter').listeners.get('input')?.();
+    importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
+      active: diagnosticTask('preview-pad', 'physical_pad'), error: null });
+    const padNavigation = panelNodes.get('task-diagnostics').children[0].children.find(
+      child => child.textContent === '查看 Pad 明细');
+    assert.ok(padNavigation, 'A unique Pad in the matching PCB capture offers details navigation.');
+    await padNavigation.click();
+    const findDetails = element => element?.className === 'pad-raw-geometry' &&
+      element.children?.[1]?.textContent === 'Primitive ID：preview-pad'
+      ? element : (element?.children || []).map(findDetails).find(Boolean) || null;
+    const previewPadDetails = findDetails(panelNodes.get('inventory'));
+    assert.equal(previewPadDetails?.open, true, 'Navigation expands the exact Pad geometry details.');
+    assert.equal(componentScrolls, 1, 'Pad navigation scrolls its owning component row into view.');
+
+    importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
+      active: diagnosticTask('preview-track', 'primitive'), error: null });
+    const primitiveNavigation = panelNodes.get('task-diagnostics').children[0].children.find(
+      child => child.textContent === '筛选铜图元');
+    assert.ok(primitiveNavigation, 'A unique copper primitive in the matching PCB capture offers filtering.');
+    await primitiveNavigation.click();
+    assert.equal(panelNodes.get('copper-primitives').children.length, 1);
+    assert.match(deepText(panelNodes.get('copper-primitives').children[0]), /preview-track/);
+    assert.match(panelNodes.get('copper-primitive-count').textContent, /对象 preview-track 铜图元匹配 1 \/ 1 条/);
+
+    const wrongTarget = { ...previewTarget, documents: [{ kind: 'pcb', native_id: 'other-pcb' }] };
+    for (const [entityId, entityType] of [['preview-component', 'component'], ['preview-pad', 'physical_pad'], ['preview-track', 'primitive']]) {
+      importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
+        active: diagnosticTask(entityId, entityType, wrongTarget), error: null });
+      assert.equal(panelNodes.get('task-diagnostics').children[0].children.length, 0,
+        `A ${entityType} diagnostic from another PCB must not navigate into the current capture.`);
+    }
 
     importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
       active: { ...diagnosticTask(null), result: { valid: false, diagnostics: [

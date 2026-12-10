@@ -19,8 +19,9 @@ import { buildPinPadCandidateCsv } from './pin-pad-candidate-csv.js';
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
 const inventory = byId('inventory');
+const inventoryFilterInput = byId('inventory-filter');
 const inventoryFilter = createInventoryFilter({
-  input: byId('inventory-filter'), container: inventory, status: byId('inventory-filter-status'),
+  input: inventoryFilterInput, container: inventory, status: byId('inventory-filter-status'),
 });
 const exportIrButton = byId('export-ir');
 const copperPrimitiveFilter = byId('copper-primitive-filter');
@@ -2412,7 +2413,14 @@ const taskStatusText = Object.freeze({
   succeeded: '任务执行完成', failed: '任务执行失败', cancelled: '已取消', outcome_unknown: '结果未知',
 });
 
-function renderDiagnosticSummary(result) {
+function diagnosticTargetMatchesPcb(target, snapshot) {
+  const document = target?.documents?.length === 1 ? target.documents[0] : null;
+  return isCapturedPcbTarget(snapshot) && target?.project?.native_id === snapshot.project.value.uuid &&
+    target?.board?.native_id === snapshot.board.value.identity?.value && document?.kind === 'pcb' &&
+    document.native_id === snapshot.currentDocument.value.uuid;
+}
+
+function renderDiagnosticSummary(result, target) {
   const counts = byId('task-diagnostic-counts');
   const list = byId('task-diagnostics');
   list.replaceChildren();
@@ -2439,7 +2447,8 @@ function renderDiagnosticSummary(result) {
     item.textContent = `级别 ${text(diagnostic?.level)} · 代码 ${text(diagnostic?.code)} · 实体类型 ${text(diagnostic?.entity_type)}`
       + ` · 实体 ID ${entityId}`
       + (typeof diagnostic?.message === 'string' ? ` · ${diagnostic.message}` : '');
-    if (diagnostic?.entity_type === 'component' && entityId !== '未提供') {
+    if (diagnostic?.entity_type === 'component' && entityId !== '未提供' &&
+      diagnosticTargetMatchesPcb(target, lastSnapshot)) {
       const locate = document.createElement('button');
       locate.type = 'button';
       locate.className = 'secondary component-focus';
@@ -2452,6 +2461,65 @@ function renderDiagnosticSummary(result) {
           byId('pcb-preview-status').textContent = '诊断实体 ID 未唯一匹配当前已观测 PCB 器件，无法定位。';
         }
       });
+      item.append(locate);
+    } else if (diagnostic?.entity_type === 'physical_pad' && entityId !== '未提供' &&
+      diagnosticTargetMatchesPcb(target, lastSnapshot) && Array.isArray(lastSnapshot.details?.pads) &&
+      lastSnapshot.details.pads.filter(pad => pad?.primitiveId?.status === 'observed' &&
+        pad.primitiveId.value === entityId).length === 1) {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'secondary';
+      locate.textContent = '查看 Pad 明细';
+      locate.addEventListener('click', () => {
+        const pads = lastSnapshot?.details?.pads;
+        if (!diagnosticTargetMatchesPcb(target, lastSnapshot) || !Array.isArray(pads) ||
+          pads.filter(pad => pad?.primitiveId?.status === 'observed' && pad.primitiveId.value === entityId).length !== 1) return;
+        inventoryFilterInput.value = entityId;
+        inventoryFilter.refresh();
+        const findPadDetails = (element, componentRow = null, objectList = null) => {
+          if (element?.className === 'component-row') componentRow = element;
+          else if (element?.className === 'object-list') objectList = element;
+          if (element?.className === 'pad-raw-geometry' && element.children?.[1]?.textContent === `Primitive ID：${entityId}`) {
+            return { details: element, scrollTarget: componentRow || objectList };
+          }
+          for (const child of element?.children || []) {
+            const match = findPadDetails(child, componentRow, objectList);
+            if (match) return match;
+          }
+          return null;
+        };
+        const match = findPadDetails(inventory);
+        if (match) {
+          match.details.open = true;
+          match.scrollTarget?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        }
+      });
+      item.append(locate);
+    } else if (diagnostic?.entity_type === 'primitive' && entityId !== '未提供' &&
+      diagnosticTargetMatchesPcb(target, lastSnapshot) && Array.isArray(lastSnapshot.details?.copperPrimitives) &&
+      lastSnapshot.details.copperPrimitives.filter(primitive => primitive?.primitiveId?.status === 'observed' &&
+        primitive.primitiveId.value === entityId).length === 1) {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'secondary';
+      locate.textContent = '筛选铜图元';
+      locate.addEventListener('click', () => {
+        const primitives = lastSnapshot?.details?.copperPrimitives;
+        if (!diagnosticTargetMatchesPcb(target, lastSnapshot) || !Array.isArray(primitives) ||
+          primitives.filter(primitive => primitive?.primitiveId?.status === 'observed' &&
+            primitive.primitiveId.value === entityId).length !== 1) return;
+        copperPrimitiveFilter.value = '';
+        renderCopperPrimitiveInventory(primitives, lastSnapshot.currentDocument, null, entityId);
+        byId('copper-primitives').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      });
+      item.append(locate);
+    } else if (diagnostic?.entity_type === 'net' && entityId.startsWith('net:') &&
+      isCapturedPcbTarget(lastSnapshot) && hasUniqueCurrentPcbNet(entityId.slice(4))) {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'secondary';
+      locate.textContent = '查看 Net 明细';
+      locate.addEventListener('click', () => showNetDetails(entityId.slice(4)));
       item.append(locate);
     }
     list.append(item);
@@ -2536,7 +2604,7 @@ export function renderTaskState(state) {
   byId('task-conclusion-note').textContent = geometryTask
     ? '几何关系只描述提交形状之间的确定性关系，不表示形状来自当前工程，也不代表 DRC、铜连通、制造或功能通过。'
     : '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
-  renderDiagnosticSummary(geometryTask ? null : result);
+  renderDiagnosticSummary(geometryTask ? null : result, active?.target);
 
   const eventReceipt = Array.isArray(active?.events) ? active.events.map(event => ({
     sequence: Number.isSafeInteger(event?.sequence) ? event.sequence : null,
