@@ -750,6 +750,13 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
             const padId = textFact(pad?.primitiveId, value => String(value));
             label.textContent = `${owner.label} · Pad ${padNumber}（ID ${padId}）`;
             padRow.append(label);
+            const ownerResolution = capturedPadOwnerResolution(pad, currentNetComponents);
+            if (ownerResolution.status !== 'resolved') {
+              const resolutionDetail = document.createElement('small');
+              resolutionDetail.className = 'pad-net-facts';
+              resolutionDetail.textContent = `器件归属状态：${ownerResolution.status} · 原因：${ownerResolution.reason}`;
+              padRow.append(resolutionDetail);
+            }
             if (owner.componentPrimitiveId) {
               const locate = document.createElement('button');
               locate.type = 'button';

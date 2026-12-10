@@ -1777,6 +1777,8 @@ test('PCB Net rows list only exact-name observed physical Pads and preserve dupl
     assert.ok(padRows[0].children.some(child => child.textContent === '定位器件中心'));
     assert.ok(!padRows[1].children.some(child => child.textContent === '定位器件中心'),
       'A Pad with unknown owner must not offer navigation.');
+    assert.match(padRows[1].children.find(child => child.className === 'pad-net-facts').textContent,
+      /器件归属状态：unknown · 原因：pad_owner_not_observed/);
     assert.match(padRows[0].children.find(child => child.className === 'pad-net-facts').textContent,
       /X 未知.*Y 未知.*旋转 未知.*Layer 未知.*Pad 类型 未知.*金属化 未知.*孔偏移 X 未知 Y 未知/);
 
