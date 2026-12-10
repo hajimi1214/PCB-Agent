@@ -335,12 +335,15 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     const downloadedIr = JSON.parse(await exportedIrJson);
     assert.deepEqual(downloadedIr.project.boards[0].physical_stackup,
       model.project.boards[0].physical_stackup);
-    const download = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-project-ir-v1.json');
+    const source = model.project.evidence_refs[0];
+    const expectedFilename = `pcb-agent-project-ir-v1-${source.native_document.document_type}-${source.native_document.native_id}-${source.artifact_sha256.slice(0, 12)}.json`;
+    const download = globalThis.document.createdElements.find(element => element.download === expectedFilename);
     assert.ok(download);
     assert.match(download.href, /^blob:/);
     assert.equal(download.clickCount, 1);
     assert.equal(globalThis.document.body.children.length, 0);
-    assert.match(status.textContent, /已触发 PCB-IR JSON 本地下载/);
+    assert.match(status.textContent, /已触发 PCB-IR JSON 本地下载.*来源 pcb \/ preview-pcb · 捕获 SHA-256 [0-9a-f]{12}…/);
+    assert.match(status.textContent, /有界 API 捕获，不是原生工程文件字节/);
     assert.equal(projectReads, 2);
     assert.match(readFileSync(new URL('./index.html', import.meta.url), 'utf8'), /id="submit-ir"[^>]*>提交校验任务/);
     assert.equal(button.disabled, false);

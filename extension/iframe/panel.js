@@ -2732,15 +2732,45 @@ queueMicrotask(() => {
 
 function exportLocalPcbIr() {
   if (!currentPcbIr) return;
+  const provenance = pcbIrExportProvenance(currentPcbIr);
+  const filename = provenance
+    ? `pcb-agent-project-ir-v1-${provenance.documentType}-${provenance.documentId.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64)}-${provenance.captureSha256.slice(0, 12)}.json`
+    : 'pcb-agent-project-ir-v1.json';
   const url = URL.createObjectURL(new Blob([JSON.stringify(currentPcbIr, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'pcb-agent-project-ir-v1.json';
+  link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  byId('ir-preview-message').textContent = '已触发 PCB-IR JSON 本地下载；文件保留已观测值与 unknown，不修改 EDA。';
+  const sourceText = provenance
+    ? `来源 ${provenance.documentType} / ${provenance.documentId} · 捕获 SHA-256 ${provenance.captureSha256.slice(0, 12)}…`
+    : '来源文档或捕获摘要不唯一，使用通用文件名';
+  byId('ir-preview-message').textContent =
+    `已触发 PCB-IR JSON 本地下载（${sourceText}）。这是有界 API 捕获，不是原生工程文件字节；unknown 与 partial 覆盖按事实保留，不修改 EDA。`;
+}
+
+function pcbIrExportProvenance(model) {
+  const refs = model?.project?.evidence_refs;
+  if (!Array.isArray(refs) || !refs.length) return null;
+  const first = refs[0];
+  const nativeDocument = first?.native_document;
+  if (first?.adapter_id !== 'lceda' || !/^[0-9a-f]{64}$/.test(first.artifact_sha256 || '') ||
+    !['pcb', 'schematic_page'].includes(nativeDocument?.document_type) ||
+    typeof nativeDocument.native_id !== 'string' || !nativeDocument.native_id || nativeDocument.native_id.length > 512) {
+    return null;
+  }
+  const sameSource = refs.every(ref => ref?.adapter_id === first.adapter_id &&
+    ref.artifact_sha256 === first.artifact_sha256 &&
+    ref.native_document?.document_type === nativeDocument.document_type &&
+    ref.native_document?.native_id === nativeDocument.native_id);
+  if (!sameSource) return null;
+  return {
+    documentType: nativeDocument.document_type,
+    documentId: nativeDocument.native_id,
+    captureSha256: first.artifact_sha256,
+  };
 }
 
 function exportCapturedDrc() {
