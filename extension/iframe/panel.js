@@ -365,16 +365,28 @@ function appendPadNetHighlightControls(container, pad, highlightLabel = '高亮�
     ? pad.net.value : null;
   const padId = pad?.primitiveId?.status === 'observed' && typeof pad.primitiveId.value === 'string'
     ? pad.primitiveId.value : null;
+  if (!netName || !padId || !uniqueCapturedPad(padId)) return;
+  appendNetHighlightControls(container, netName, highlightLabel, unhighlightLabel, () => {
+    const currentPad = uniqueCapturedPad(padId);
+    return currentPad?.net?.status === 'observed' && currentPad.net.value === netName;
+  });
+}
+
+function appendNetHighlightControls(container, netName, highlightLabel = '高亮该 Net（Beta）',
+  unhighlightLabel = '取消该 Net 高亮', validateCapturedNet = () => true) {
   const api = globalThis.eda?.pcb_Net;
-  if (!netName || !padId || !hasUniqueCurrentPcbNet(netName) ||
+  const snapshot = lastSnapshot;
+  const capturedDocument = currentNetDocument;
+  if (typeof netName !== 'string' || !netName || !hasUniqueCurrentPcbNet(netName) ||
+    !isCapturedPcbTarget(snapshot) || capturedDocument !== snapshot.currentDocument ||
     typeof api?.highlightNet !== 'function' || typeof api?.unhighlightNet !== 'function') return;
 
   const status = document.createElement('small');
-  status.className = 'message pad-net-highlight-status';
+  status.className = 'message net-highlight-status';
   const appendAction = (label, method, successLabel) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'secondary pad-net-highlight-action';
+    button.className = 'secondary net-highlight-action';
     button.textContent = label;
     button.addEventListener('click', async () => {
       button.disabled = true;
@@ -382,17 +394,14 @@ function appendPadNetHighlightControls(container, pad, highlightLabel = '高亮�
         const eda = globalThis.eda;
         const project = await eda?.dmt_Project?.getCurrentProjectInfo?.();
         const current = await eda?.dmt_SelectControl?.getCurrentDocumentInfo?.();
-        const expectedProject = lastSnapshot?.project?.value?.uuid;
-        const expectedDocument = currentNetDocument?.value?.uuid;
-        const snapshotDocument = lastSnapshot?.currentDocument?.value?.uuid;
-        const currentPad = uniqueCapturedPad(padId);
-        if (!isCapturedPcbTarget(lastSnapshot) || !expectedProject || !expectedDocument ||
-          currentNetDocument !== lastSnapshot?.currentDocument || snapshotDocument !== expectedDocument ||
+        const expectedProject = snapshot?.project?.value?.uuid;
+        const expectedDocument = capturedDocument?.value?.uuid;
+        if (lastSnapshot !== snapshot || currentNetDocument !== capturedDocument ||
+          !isCapturedPcbTarget(snapshot) || !expectedProject || !expectedDocument ||
           project?.uuid !== expectedProject ||
           current?.uuid !== expectedDocument || current?.documentType !== 3 ||
-          !hasUniqueCurrentPcbNet(netName) || currentPad?.net?.status !== 'observed' ||
-          currentPad.net.value !== netName) {
-          status.textContent = '当前工程、文档或 Pad 捕获已变化；请重新捕获后操作。';
+          !hasUniqueCurrentPcbNet(netName) || !validateCapturedNet()) {
+          status.textContent = '当前工程、PCB 文档或 Net 捕获已变化；请重新捕获后操作。';
           return;
         }
         const result = await eda.pcb_Net[method](netName);
@@ -1321,6 +1330,11 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
     heading.textContent = textFact(row?.name, value => String(value));
     if (row?.name?.status !== 'observed') heading.title = row?.name?.reason || '网络名称未知';
     article.append(heading);
+    const netNameForHighlight = row?.name?.status === 'observed' && typeof row.name.value === 'string'
+      ? row.name.value : null;
+    if (documentType === 3 && netNameForHighlight && netNameCounts.get(netNameForHighlight) === 1) {
+      appendNetHighlightControls(article, netNameForHighlight);
+    }
 
     const detail = document.createElement('p');
     detail.className = 'object-list';

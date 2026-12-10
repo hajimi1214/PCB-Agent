@@ -897,6 +897,20 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     const gndRow = nodes.get('net-inventory').children.find(row => row.children[0]?.textContent === 'GND');
     assert.ok(gndRow, 'The captured GND Net row should be rendered.');
+    const gndHighlight = gndRow.children.find(child => child.textContent === '高亮该 Net（Beta）');
+    const gndUnhighlight = gndRow.children.find(child => child.textContent === '取消该 Net 高亮');
+    assert.ok(gndHighlight, 'A uniquely observed PCB Net row offers direct canvas highlighting.');
+    assert.ok(gndUnhighlight);
+    await gndHighlight.click();
+    await gndUnhighlight.click();
+    assert.deepEqual(netHighlightCalls, [['highlightNet', 'GND'], ['unhighlightNet', 'GND']]);
+    activeDocumentUuid = 'other-pcb';
+    await gndHighlight.click();
+    assert.equal(netHighlightCalls.length, 2, 'Net highlighting is blocked when the active PCB target changes.');
+    assert.match(gndRow.children.find(child => child.className.includes('net-highlight-status')).textContent,
+      /当前工程、PCB 文档或 Net 捕获已变化/);
+    activeDocumentUuid = null;
+    netHighlightCalls.length = 0;
     const gndPads = gndRow.children.find(child => child.className === 'object-list'
       && child.children.some(grandchild => grandchild.className === 'pad-net-rows'));
     assert.ok(gndPads, 'The GND row should list its observed physical Pad.');
