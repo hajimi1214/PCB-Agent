@@ -437,11 +437,18 @@ function sameObservedPad(left, right) {
     const a = left[field];
     const b = right[field];
     if (a.status !== 'observed' || b.status !== 'observed') return true;
+    if (field === 'parentComponentPrimitiveId' &&
+      (a.value === '' || a.value === null || b.value === '' || b.value === null)) return true;
     if (field === 'rotation' && Number.isFinite(a.value) && Number.isFinite(b.value)) {
       return Math.abs(a.value - b.value) <= 1e-9;
     }
     try { return JSON.stringify(canonical(a.value)) === JSON.stringify(canonical(b.value)); } catch { return false; }
   });
+}
+
+function hasNonEmptyObservedPadParent(pad) {
+  const parent = pad.parentComponentPrimitiveId;
+  return parent?.status === 'observed' && parent.value !== '' && parent.value !== null;
 }
 
 async function capturePcb(api) {
@@ -494,6 +501,10 @@ async function capturePcb(api) {
         }
         for (const nativePad of nativePads) {
           const row = padRow(nativePad, id.value);
+          if (hasNonEmptyObservedPadParent(row) && row.parentComponentPrimitiveId.value !== id.value) {
+            row.componentPrimitiveId = unknown('pad_parent_component_conflict');
+            componentPadInventoriesComplete = false;
+          }
           if (row.primitiveId.status !== 'observed' || padsById.has(row.primitiveId.value)) {
             componentPadInventoriesComplete = false;
             continue;
@@ -528,6 +539,19 @@ async function capturePcb(api) {
         globalPadIds.add(id);
         const existing = padsById.get(id);
         if (existing) {
+          const existingOwner = existing.row.componentPrimitiveId;
+          const existingOwnerId = existingOwner?.status === 'observed' &&
+            typeof existingOwner.value === 'string' && existingOwner.value.length > 0
+            ? existingOwner.value : null;
+          const parentsConflict = hasNonEmptyObservedPadParent(existing.row) &&
+            hasNonEmptyObservedPadParent(row) &&
+            existing.row.parentComponentPrimitiveId.value !== row.parentComponentPrimitiveId.value;
+          const ownerConflict = existingOwnerId !== null && hasNonEmptyObservedPadParent(row) &&
+            row.parentComponentPrimitiveId.value !== existingOwnerId;
+          if (parentsConflict || ownerConflict) {
+            existing.row.componentPrimitiveId = unknown('pad_parent_component_conflict');
+            globalPadInventoryComplete = false;
+          }
           if (!sameObservedPad(existing.row, row)) globalPadInventoryComplete = false;
           continue;
         }

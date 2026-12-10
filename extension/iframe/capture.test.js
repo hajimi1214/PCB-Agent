@@ -4,10 +4,10 @@ import { captureCurrentScope } from './capture.js';
 
 const observedFact = value => ({ status: 'observed', value, reason: null });
 
-function pad(rotation) {
+function pad(rotation, parentComponentPrimitiveId = 'component-1') {
   return {
     getState_PrimitiveId: () => 'pad-1',
-    getState_ParentComponentPrimitiveId: () => 'component-1',
+    getState_ParentComponentPrimitiveId: () => parentComponentPrimitiveId,
     getState_PadNumber: () => '1',
     getState_Net: () => 'GND',
     getState_Layer: () => 1,
@@ -249,6 +249,40 @@ test('reconcile native pad angle rounding without accepting a changed angle', as
   assert.equal(snapshot.details.pads[0].rotation.value, -90.00000000000001);
   const changed = await captureCurrentScope(pcbApi(-89.999));
   assert.equal(changed.statistics.physicalPads.status, 'unknown');
+});
+
+test('pad parent conflicts clear component ownership while empty parent facts do not conflict', async () => {
+  const containerConflictApi = pcbApi(-90);
+  const [component] = await containerConflictApi.pcb_PrimitiveComponent.getAll();
+  component.getAllPins = async () => [pad(-90.00000000000001, 'component-2')];
+  containerConflictApi.pcb_PrimitiveComponent.getAll = async () => [component];
+  containerConflictApi.pcb_PrimitivePad.getAll = async () => [pad(-90, 'component-2')];
+  const containerConflict = await captureCurrentScope(containerConflictApi);
+
+  assert.equal(containerConflict.details.pads[0].parentComponentPrimitiveId.value, 'component-2');
+  assert.deepEqual(containerConflict.details.pads[0].componentPrimitiveId, {
+    status: 'unknown', value: null, reason: 'pad_parent_component_conflict',
+  });
+  assert.equal(containerConflict.statistics.physicalPads.status, 'unknown');
+
+  const globalConflictApi = pcbApi(-90);
+  globalConflictApi.pcb_PrimitivePad.getAll = async () => [pad(-90, 'component-2')];
+  const globalConflict = await captureCurrentScope(globalConflictApi);
+  assert.equal(globalConflict.details.pads[0].parentComponentPrimitiveId.value, 'component-1');
+  assert.deepEqual(globalConflict.details.pads[0].componentPrimitiveId, {
+    status: 'unknown', value: null, reason: 'pad_parent_component_conflict',
+  });
+  assert.equal(globalConflict.statistics.physicalPads.status, 'unknown');
+
+  const emptyParentApi = pcbApi(-90);
+  const [emptyParentComponent] = await emptyParentApi.pcb_PrimitiveComponent.getAll();
+  emptyParentComponent.getAllPins = async () => [pad(-90.00000000000001, '')];
+  emptyParentApi.pcb_PrimitiveComponent.getAll = async () => [emptyParentComponent];
+  const emptyParent = await captureCurrentScope(emptyParentApi);
+  assert.deepEqual(emptyParent.details.pads[0].componentPrimitiveId, {
+    status: 'observed', value: 'component-1', reason: null,
+  });
+  assert.equal(emptyParent.statistics.physicalPads.status, 'observed');
 });
 
 test('capture native pad type, hole placement, rotation, and metallization without unit conversion', async () => {
