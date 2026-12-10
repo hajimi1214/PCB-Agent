@@ -1585,6 +1585,7 @@ function renderDrcViolations(result) {
     explanation.textContent = violation.explanation;
     article.append(explanation);
     appendDrcPadNavigation(article, violation);
+    appendDrcComponentNavigation(article, violation);
     appendDrcCopperNavigation(article, violation);
     violations.append(article);
   }
@@ -1623,6 +1624,31 @@ function appendDrcPadNavigation(article, violation) {
         byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       } else {
         byId('pcb-preview-status').textContent = '该 DRC Pad 对象没有可观测器件位置示意，无法定位。';
+      }
+    });
+    article.append(button);
+  }
+}
+
+function appendDrcComponentNavigation(article, violation) {
+  const components = Array.isArray(lastSnapshot?.details?.components) ? lastSnapshot.details.components : [];
+  for (const [objectKey, typeKey] of [['obj1', 'obj1Type'], ['obj2', 'obj2Type']]) {
+    const primitiveId = violation?.[objectKey];
+    if (violation?.[typeKey] !== 'component' || typeof primitiveId !== 'string' || primitiveId.length === 0) continue;
+    const matches = components.filter(component => component?.primitiveId?.status === 'observed' &&
+      component.primitiveId.value === primitiveId);
+    if (matches.length !== 1) continue;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = `定位 ${objectKey} 对应器件中心`;
+    button.addEventListener('click', () => {
+      if (pcbPreview.selectComponentByPrimitiveId(primitiveId)) {
+        byId('pcb-preview-status').textContent = 'DRC 器件对象已定位到器件中心示意；不表示实际 EDA 选择，也不是 DRC 自动修复。';
+        byId('preview-card').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      } else {
+        byId('pcb-preview-status').textContent = '该 DRC 器件对象没有可观测位置示意，无法定位。';
       }
     });
     article.append(button);

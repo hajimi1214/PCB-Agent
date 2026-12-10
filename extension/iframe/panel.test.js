@@ -709,7 +709,7 @@ test('panel exposes read-only capture and disables native writes without host at
         }, {
           ruleName: '间距扩展', errorType: '=1+1', explanation: 'second captured violation', globalIndex: 'v2',
           layerIds: [1], position: { x: 30, y: 40 }, obj1: '=trace-1', obj1Type: 'line',
-          obj2: '', obj2Type: '',
+          obj2: 'component-1', obj2Type: 'component',
         }],
       };
     } },
@@ -1031,6 +1031,12 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(filterDrcRows().length, 2, 'Clicking the selected group again clears its filter.');
     assert.equal(drcRuleButton('间距扩展').getAttribute('aria-pressed'), 'false');
     assert.equal(drcCalls, 1, 'Rule-group filtering does not rerun native DRC.');
+    const componentViolation = filterDrcRows().find(row => deepText(row).includes('second captured violation'));
+    const componentNavigation = componentViolation.children.find(child => child.textContent === '定位 obj2 对应器件中心');
+    assert.ok(componentNavigation, 'A unique DRC component ID offers component preview navigation.');
+    await componentNavigation.click();
+    assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
+    assert.match(nodes.get('pcb-preview-status').textContent, /DRC 器件对象已定位到器件中心示意.*不是 DRC 自动修复/);
     exportKind = 'drc';
     await nodes.get('export-drc').click();
     const exportedDrc = JSON.parse(await exportedDrcJson);
