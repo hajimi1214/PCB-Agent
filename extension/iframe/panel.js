@@ -2765,6 +2765,10 @@ function renderPinPadCandidateReport(report) {
       ? ` · 冲突标记 ${row.conflicts.join('、')}` : '';
     metadata.textContent = `Pin ID ${factValueText(row.pin?.primitiveId)} · Pin Net ${pinNet} · Pad ID ${factValueText(row.pad?.primitiveId)} · Pad Net ${padNet} · Net 对照 ${netStatus}${conflicts}`;
     article.append(metadata);
+    const padCoordinates = document.createElement('p');
+    padCoordinates.className = 'message pin-pad-candidate-coordinates';
+    padCoordinates.textContent = `候选 Pad API 原始 X ${factValueText(row.pad?.x)} / Y ${factValueText(row.pad?.y)}；坐标框架及几何锚点未验证，候选关系不表示 Pin→Pad 绑定。`;
+    article.append(padCoordinates);
     const padId = row.pad?.primitiveId?.status === 'observed' &&
       typeof row.pad.primitiveId.value === 'string' && row.pad.primitiveId.value.length > 0
       ? row.pad.primitiveId.value : null;

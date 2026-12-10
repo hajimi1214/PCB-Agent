@@ -1554,6 +1554,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(deepText(candidateReport), /PCB Pad 反向引用检查/);
     assert.match(deepText(candidateReport), /不表示 Pad 电气未连接或设计错误/);
     assert.match(deepText(candidateReport), /pad-u1-gnd/);
+    assert.match(deepText(candidateReport), /候选 Pad API 原始 X 6\.25 \/ Y -4\.5.*候选关系不表示 Pin→Pad 绑定/);
     const reversePadRow = candidateReport.children.find(row => row.className === 'object-list pin-pad-reverse-coverage')
       ?.children.find(row => row.className === 'component-row' && deepText(row).includes('pad-unknown-net'));
     const inspectReversePad = reversePadRow?.children.find(child => child.className.includes('pin-pad-reverse-pad-focus'));
