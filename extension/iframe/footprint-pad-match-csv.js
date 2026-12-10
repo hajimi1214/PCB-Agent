@@ -4,6 +4,7 @@ const COLUMNS = [
   'schema_id', 'row_type', 'captured_at', 'project_uuid', 'document_uuid',
   'component_designator', 'component_primitive_id', 'footprint_uuid', 'footprint_library_uuid',
   'pad_number', 'status', 'reason', 'instance_pad_ids', 'library_pad_ids',
+  'metallization_status', 'instance_metallization', 'library_plated', 'metallization_reason',
 ];
 
 function unknown(reason) {
@@ -50,10 +51,14 @@ function exportRow(metadata, comparison) {
     comparison.padNumber === null ? unknown(comparison.reason || 'pad_number_unknown') : comparison.padNumber,
     comparison.status || 'unknown', comparison.reason || '',
     jsonList(comparison.instancePadIds), jsonList(comparison.libraryPadIds),
+    comparison.metallizationComparison?.status || 'unknown',
+    comparison.metallizationComparison?.instanceValue ?? '',
+    comparison.metallizationComparison?.libraryValue ?? '',
+    comparison.metallizationComparison?.reason || '',
   ];
 }
 
-/** Export exact per-component Pad-number comparisons; this is not Pin-to-Pad electrical binding. */
+/** Export exact per-component Pad-number and plated-state comparisons; this is not Pin-to-Pad binding. */
 export function buildFootprintPadMatchCsv(snapshot, capturedAt) {
   const components = Array.isArray(snapshot?.details?.components) ? snapshot.details.components : [];
   const instancePads = Array.isArray(snapshot?.details?.pads) ? snapshot.details.pads : [];
@@ -65,7 +70,7 @@ export function buildFootprintPadMatchCsv(snapshot, capturedAt) {
   }
 
   const common = [
-    'pcb-agent-footprint-pad-match/1',
+    'pcb-agent-footprint-pad-match/2',
     null,
     typeof capturedAt === 'string' && capturedAt.length > 0 ? capturedAt : unknown('capture_time_unavailable'),
     objectField(snapshot?.project, 'uuid', 'project_identity_unavailable'),
@@ -95,7 +100,7 @@ export function buildFootprintPadMatchCsv(snapshot, capturedAt) {
     rows.push([
       ...common.slice(0, 1), 'summary', ...common.slice(2),
       unknown(components.length ? 'pad_match_rows_unavailable' : 'component_inventory_empty_or_unavailable'),
-      '', '', '', '', '', '', '', '',
+      '', '', '', '', '', '', '', '', '', '', '', '', '',
     ]);
   }
 

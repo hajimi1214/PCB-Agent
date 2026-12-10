@@ -1464,7 +1464,7 @@ test('panel exposes read-only capture and disables native writes without host at
     exportKind = 'footprint-pad-match-csv';
     await padMatchExportButton.click();
     const padMatchCsv = new TextDecoder().decode(new Uint8Array(await exportedFootprintPadMatchCsv));
-    assert.match(padMatchCsv, /pcb-agent-footprint-pad-match\/1,pad_number_match,.*panel-project,panel-pcb,U1,component-1,fp-456,footprint-library,3,unique/);
+    assert.match(padMatchCsv, /pcb-agent-footprint-pad-match\/2,pad_number_match,.*panel-project,panel-pcb,U1,component-1,fp-456,footprint-library,3,unique/);
     assert.match(padMatchCsv, /pad-u1-gnd.*library-pad-1/);
     assert.doesNotMatch(padMatchCsv, /,GND,|pin_to_pad|binding_confirmed/);
     assert.match(nodes.get('footprint-pad-match-export-message').textContent, /编号相同不证明 Pin→Pad 电气绑定/);
@@ -1792,19 +1792,19 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
       details: {
         components: [component], pins: [], pads: [{
           primitiveId: observed('instance-pad-a1'), componentPrimitiveId: observed('component-u1'),
-          number: observed('A1'), net: observed('GND'),
+          number: observed('A1'), net: observed('GND'), metallization: observed(true),
         }, {
           primitiveId: observed('instance-pad-b1'), componentPrimitiveId: observed('component-u1'),
-          number: observed('B1'), net: observed('VCC'),
+          number: observed('B1'), net: observed('VCC'), metallization: observed(false),
         }], nets: [], layers: [], copperPrimitives: [],
         footprints: [{
           libraryUuid: observed('footprint-library'), uuid: observed('footprint-qfn32'),
           geometry: observed({ pads: observed([{
             padId: observed('pad-a1'), padNumber: observed('A1'), x: observed(25), y: unknown('pad_y_missing'),
-            shape: observed('RECT'), width: observed(40), height: unknown('pad_height_missing'),
+            shape: observed('RECT'), width: observed(40), height: unknown('pad_height_missing'), plated: observed(true),
           }, {
             padId: observed('pad-b1'), padNumber: observed('B1'), x: observed(40), y: observed(20),
-            shape: observed('RECT'), width: observed(15), height: observed(30), rotation: observed(90),
+            shape: observed('RECT'), width: observed(15), height: observed(30), rotation: observed(90), plated: observed(true),
           }]) }),
         }],
       },
@@ -1850,7 +1850,8 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
     const padMatches = card.children.find(child => child.className.includes('footprint-pad-match-details'));
     assert.ok(padMatches);
     assert.match(deepText(padMatches), /唯一匹配 2 · 缺失一侧 0 · 多重候选 0 · 未知 0/);
-    assert.match(deepText(padMatches), /Pad A1 · 唯一编号匹配 · PCB Pad：instance-pad-a1 · 封装库 Pad：pad-a1/);
+    assert.match(deepText(padMatches), /Pad A1 · 唯一编号匹配 · PCB Pad：instance-pad-a1 · 封装库 Pad：pad-a1 · 金属化：一致（PCB true · 封装库 true）/);
+    assert.match(deepText(padMatches), /Pad B1 · 唯一编号匹配 · PCB Pad：instance-pad-b1 · 封装库 Pad：pad-b1 · 金属化：不一致（PCB false · 封装库 true）/);
     assert.match(deepText(padMatches), /不代表 Pin→Pad 电气绑定/);
   } finally {
     globalThis.document = previousDocument;

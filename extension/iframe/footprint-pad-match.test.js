@@ -14,16 +14,17 @@ function component(overrides = {}) {
   };
 }
 
-function instancePad(id, number, owner = 'component-1') {
+function instancePad(id, number, owner = 'component-1', metallization = observed(true)) {
   return {
     primitiveId: observed(id),
     componentPrimitiveId: owner === null ? unknown('owner_unknown') : observed(owner),
     number: typeof number === 'string' ? observed(number) : number,
+    metallization,
   };
 }
 
-function libraryPad(id, number) {
-  return { padId: observed(id), padNumber: typeof number === 'string' ? observed(number) : number };
+function libraryPad(id, number, plated = observed(true)) {
+  return { padId: observed(id), padNumber: typeof number === 'string' ? observed(number) : number, plated };
 }
 
 function footprint(pads, overrides = {}) {
@@ -41,7 +42,25 @@ test('reports unique exact-number matches only within the owning component', () 
   assert.deepEqual(result.rows[0], {
     padNumber: '1', status: 'unique', reason: null,
     instancePadIds: ['instance-1'], libraryPadIds: ['library-pad-1'],
+    metallizationComparison: { status: 'match', instanceValue: true, libraryValue: true, reason: null },
   });
+});
+
+test('compares plated state only for unique Pad-number matches with observed boolean facts', () => {
+  const mismatch = buildFootprintPadMatches(component(), [instancePad('instance-1', '1', 'component-1', observed(false))],
+    footprint([libraryPad('library-pad-1', '1', observed(true))]));
+  assert.deepEqual(mismatch.rows[0].metallizationComparison,
+    { status: 'mismatch', instanceValue: false, libraryValue: true, reason: null });
+
+  const instanceUnknown = buildFootprintPadMatches(component(), [instancePad('instance-1', '1', 'component-1', unknown('no_value'))],
+    footprint([libraryPad('library-pad-1', '1', observed(false))]));
+  assert.deepEqual(instanceUnknown.rows[0].metallizationComparison,
+    { status: 'unknown', instanceValue: null, libraryValue: false, reason: 'instance_metallization_unknown' });
+
+  const libraryUnknown = buildFootprintPadMatches(component(), [instancePad('instance-1', '1')],
+    footprint([libraryPad('library-pad-1', '1', observed('true'))]));
+  assert.deepEqual(libraryUnknown.rows[0].metallizationComparison,
+    { status: 'unknown', instanceValue: true, libraryValue: null, reason: 'library_plated_unknown' });
 });
 
 test('reports an absent side and duplicate candidates without collapsing their identities', () => {
@@ -84,6 +103,7 @@ test('unknown instance Pad numbers prevent unique and missing conclusions but pr
   assert.equal(result.rows.find(row => row.padNumber === '1').reason, 'instance_pad_number_unknown');
   assert.equal(result.rows.find(row => row.padNumber === '2').status, 'unknown');
   assert.equal(result.rows.find(row => row.padNumber === '4').status, 'ambiguous');
+  assert.equal(result.rows.find(row => row.padNumber === '4').metallizationComparison.reason, 'pad_number_match_not_unique');
   assert.equal(result.rows.find(row => row.instancePadIds.includes('instance-number-unknown')).reason,
     'instance_pad_number_unavailable');
 });

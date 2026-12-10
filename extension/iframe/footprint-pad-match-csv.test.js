@@ -13,16 +13,17 @@ function component(overrides = {}) {
   };
 }
 
-function instancePad(id, number, owner = 'component-1') {
+function instancePad(id, number, owner = 'component-1', metallization = observed(true)) {
   return {
     primitiveId: observed(id),
     number: typeof number === 'string' ? observed(number) : number,
     componentPrimitiveId: owner === null ? unknown('owner_unknown') : observed(owner),
+    metallization,
   };
 }
 
-function libraryPad(id, number) {
-  return { padId: observed(id), padNumber: typeof number === 'string' ? observed(number) : number };
+function libraryPad(id, number, plated = observed(true)) {
+  return { padId: observed(id), padNumber: typeof number === 'string' ? observed(number) : number, plated };
 }
 
 function snapshot(overrides = {}) {
@@ -42,7 +43,7 @@ function snapshot(overrides = {}) {
   };
 }
 
-test('exports per-component unique, missing, ambiguous, and unknown matches with provenance', () => {
+test('exports per-component ambiguous, unknown, and missing-side observations with provenance', () => {
   const input = snapshot();
   input.details.components[0].designator = observed('=U1');
   input.details.pads.push(instancePad('instance-2a', '2'), instancePad('instance-2b', '2'),
@@ -53,14 +54,20 @@ test('exports per-component unique, missing, ambiguous, and unknown matches with
   );
   const csv = buildFootprintPadMatchCsv(input, '2026-12-10T02:03:04.000Z');
   assert.deepEqual([...Buffer.from(csv).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
-  assert.match(csv, /pcb-agent-footprint-pad-match\/1,pad_number_match,2026-12-10T02:03:04\.000Z,project-1,pcb-1,'=U1,component-1,footprint-1,library-1/);
-  assert.match(csv, /,1,unique,,"\[""instance-1""\]","\[""library-pad-1""\]"/);
-  assert.match(csv, /,2,ambiguous,,"\[""instance-2a"",""instance-2b""\]","\[""library-pad-2""\]"/);
-  assert.match(csv, /,3,missing,,\[\],"\[""library-pad-3""\]"/);
-  assert.match(csv, /,4,ambiguous,,\[\],"\[""library-pad-4a"",""library-pad-4b""\]"/);
-  assert.match(csv, /,UNKNOWN:pad_number_unknown,unknown,pad_number_unknown,"\[""instance-unknown""\]",\[\]/);
+  assert.match(csv, /pcb-agent-footprint-pad-match\/2,pad_number_match,2026-12-10T02:03:04\.000Z,project-1,pcb-1,'=U1,component-1,footprint-1,library-1/);
+  assert.match(csv, /,1,unknown,instance_pad_number_unknown,"\[""instance-1""\]","\[""library-pad-1""\]",unknown,,,pad_number_match_not_unique/);
+  assert.match(csv, /,2,ambiguous,,"\[""instance-2a"",""instance-2b""\]","\[""library-pad-2""\]",unknown,,,pad_number_match_not_unique/);
+  assert.match(csv, /,3,unknown,instance_pad_number_unknown,\[\],"\[""library-pad-3""\]",unknown,,,pad_number_match_not_unique/);
+  assert.match(csv, /,4,ambiguous,,\[\],"\[""library-pad-4a"",""library-pad-4b""\]",unknown,,,pad_number_match_not_unique/);
+  assert.match(csv, /,UNKNOWN:pad_number_unknown,unknown,pad_number_unknown,"\[""instance-unknown""\]",\[\],unknown,,,pad_number_match_not_unique/);
   assert.doesNotMatch(csv, /pin_primitive_id|pin_to_pad|binding_confirmed|,net,/);
   assert.ok(csv.endsWith('\r\n'));
+});
+
+test('exports the /2 schema and observed boolean plated comparison for a unique match', () => {
+  const csv = buildFootprintPadMatchCsv(snapshot(), 'capture-time');
+  assert.match(csv, /schema_id,row_type,captured_at,project_uuid,document_uuid,component_designator,component_primitive_id,footprint_uuid,footprint_library_uuid,pad_number,status,reason,instance_pad_ids,library_pad_ids,metallization_status,instance_metallization,library_plated,metallization_reason/);
+  assert.match(csv, /pcb-agent-footprint-pad-match\/2,pad_number_match,capture-time,project-1,pcb-1,U1,component-1,footprint-1,library-1,1,unique,,"\[""instance-1""\]","\[""library-pad-1""\]",match,true,true,/);
 });
 
 test('downgrades absence to unknown when physical Pad inventory is incomplete', () => {
@@ -87,6 +94,6 @@ test('duplicate component IDs stay unknown and unknown owner Pads are not attrib
 test('empty component inventory emits a safe summary row', () => {
   const input = snapshot({ details: { components: [], pads: [], footprints: [] } });
   const csv = buildFootprintPadMatchCsv(input, 'capture-time');
-  assert.match(csv, /pcb-agent-footprint-pad-match\/1,summary,capture-time,project-1,pcb-1,UNKNOWN:component_inventory_empty_or_unavailable/);
+  assert.match(csv, /pcb-agent-footprint-pad-match\/2,summary,capture-time,project-1,pcb-1,UNKNOWN:component_inventory_empty_or_unavailable/);
   assert.ok(csv.endsWith('\r\n'));
 });

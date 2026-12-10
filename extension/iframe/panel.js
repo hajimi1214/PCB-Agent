@@ -707,7 +707,7 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
 
   const note = document.createElement('p');
   note.className = 'message';
-  note.textContent = '仅在身份唯一的器件实例内按精确 Pad 编号对照；归属未知的全局 Pad 不纳入任一器件。编号相同不代表 Pin→Pad 电气绑定，也不证明封装局部与 PCB 实例坐标等价。';
+  note.textContent = '仅在身份唯一的器件实例内按精确 Pad 编号对照；唯一编号匹配时才比较金属化布尔属性。归属未知的全局 Pad 不纳入任一器件。编号相同不代表 Pin→Pad 电气绑定，也不证明封装局部与 PCB 实例坐标等价。';
   section.append(note);
 
   const libraryUuid = component.footprintLibraryUuid;
@@ -728,12 +728,16 @@ function appendFootprintPadMatches(container, component, instancePads, footprint
   const rows = document.createElement('ul');
   rows.className = 'footprint-pad-match-rows';
   const labels = { unique: '唯一编号匹配', missing: '缺少一侧', ambiguous: '编号重复/候选歧义', unknown: '未知' };
+  const metallizationLabels = { match: '一致', mismatch: '不一致', unknown: '未知' };
   for (const match of report.rows) {
     const row = document.createElement('li');
     const padNumber = match.padNumber === null ? 'Pad 编号未知' : `Pad ${match.padNumber}`;
     const instanceIds = match.instancePadIds.length ? match.instancePadIds.join(', ') : '无实例 Pad';
     const libraryIds = match.libraryPadIds.length ? match.libraryPadIds.join(', ') : '无库定义';
-    row.textContent = `${padNumber} · ${labels[match.status] || '未知'} · PCB Pad：${instanceIds} · 封装库 Pad：${libraryIds}${match.reason ? ` · ${match.reason}` : ''}`;
+    const comparison = match.metallizationComparison;
+    const comparisonValue = value => typeof value === 'boolean' ? String(value) : '未知';
+    const metallization = ` · 金属化：${metallizationLabels[comparison?.status] || '未知'}（PCB ${comparisonValue(comparison?.instanceValue)} · 封装库 ${comparisonValue(comparison?.libraryValue)}${comparison?.reason ? `；${comparison.reason}` : ''}）`;
+    row.textContent = `${padNumber} · ${labels[match.status] || '未知'} · PCB Pad：${instanceIds} · 封装库 Pad：${libraryIds}${metallization}${match.reason ? ` · ${match.reason}` : ''}`;
     rows.append(row);
   }
   if (!report.rows.length) {

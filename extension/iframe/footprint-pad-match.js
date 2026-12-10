@@ -16,6 +16,9 @@ function unknownRow(padNumber, reason, instancePads = [], libraryPads = []) {
     reason,
     instancePadIds: instancePads.map(pad => factText(pad?.primitiveId)).filter(Boolean),
     libraryPadIds: libraryPads.map(pad => factText(pad?.padId)).filter(Boolean),
+    metallizationComparison: {
+      status: 'unknown', instanceValue: null, libraryValue: null, reason: 'pad_number_match_not_unique',
+    },
   };
 }
 
@@ -25,7 +28,31 @@ function addToGroups(groups, number, value) {
   groups.set(number, group);
 }
 
-/** Compare per-instance and library pad numbers only; this does not establish electrical binding or coordinate equivalence. */
+function compareMetallization(instancePads, libraryPads, padNumberMatchStatus) {
+  if (padNumberMatchStatus !== 'unique') {
+    return { status: 'unknown', instanceValue: null, libraryValue: null, reason: 'pad_number_match_not_unique' };
+  }
+  const instanceFact = instancePads[0]?.metallization;
+  const libraryFact = libraryPads[0]?.plated;
+  const instanceValue = instanceFact?.status === 'observed' && typeof instanceFact.value === 'boolean'
+    ? instanceFact.value : null;
+  const libraryValue = libraryFact?.status === 'observed' && typeof libraryFact.value === 'boolean'
+    ? libraryFact.value : null;
+  if (instanceValue === null) {
+    return { status: 'unknown', instanceValue, libraryValue, reason: 'instance_metallization_unknown' };
+  }
+  if (libraryValue === null) {
+    return { status: 'unknown', instanceValue, libraryValue, reason: 'library_plated_unknown' };
+  }
+  return {
+    status: instanceValue === libraryValue ? 'match' : 'mismatch',
+    instanceValue,
+    libraryValue,
+    reason: null,
+  };
+}
+
+/** Compare exact Pad numbers and plated state only; this does not establish electrical binding or geometric equivalence. */
 export function buildFootprintPadMatches(component, instancePads, footprintRecord, componentIdentityUnique = true,
   physicalPadCoverage = null) {
   const componentId = factText(component?.primitiveId);
@@ -96,6 +123,7 @@ export function buildFootprintPadMatches(component, instancePads, footprintRecor
       reason,
       instancePadIds: instance.map(pad => factText(pad?.primitiveId)).filter(Boolean),
       libraryPadIds: library.map(pad => factText(pad?.padId)).filter(Boolean),
+      metallizationComparison: compareMetallization(instance, library, status),
     });
   }
   return report(rows);
