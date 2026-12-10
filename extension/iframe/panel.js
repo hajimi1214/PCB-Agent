@@ -112,6 +112,7 @@ let currentNetCopperPrimitives = null;
 let selectedNetName = null;
 let netNameComparisonRunning = false;
 let currentDrcResult = null;
+let currentDrcSnapshot = null;
 let currentRatlineExport = null;
 let currentRatlineSnapshot = null;
 let currentTaskReceipt = null;
@@ -2337,6 +2338,7 @@ function renderRatlineCapture() {
 
 function resetDrcResult(message, label = '尚未检查') {
   currentDrcResult = null;
+  currentDrcSnapshot = null;
   selectedDrcRule = null;
   exportDrcButton.disabled = true;
   exportDrcCsvButton.disabled = true;
@@ -2370,6 +2372,7 @@ function drcStateLabel(state) {
 
 function renderDrcResult(result) {
   currentDrcResult = result;
+  currentDrcSnapshot = lastSnapshot;
   exportDrcButton.disabled = false;
   exportDrcCsvButton.disabled = !isCapturedPcbTarget(lastSnapshot);
   const label = drcStateLabel(result.state);
@@ -2466,6 +2469,7 @@ function renderDrcViolations(result) {
     appendDrcPadNavigation(article, violation);
     appendDrcComponentNavigation(article, violation);
     appendDrcCopperNavigation(article, violation);
+    appendDrcPairSelection(article, result, violation);
     violations.append(article);
   }
   if (result.violationsTruncated || result.totalCount > result.violations.length) {
@@ -2594,6 +2598,72 @@ function appendDrcCopperNavigation(article, violation) {
     });
     article.append(button);
   }
+}
+
+function appendDrcPairSelection(article, result, violation) {
+  const objectIds = [violation?.obj1, violation?.obj2];
+  if (objectIds.some(id => typeof id !== 'string' || !id) || objectIds[0] === objectIds[1] ||
+    currentDrcResult !== result || currentDrcSnapshot !== lastSnapshot ||
+    !isCapturedPcbTarget(lastSnapshot) || currentNetDocument !== lastSnapshot.currentDocument) return;
+  const api = globalThis.eda?.pcb_SelectControl;
+  if (typeof api?.doSelectPrimitives !== 'function' ||
+    typeof api?.getAllSelectedPrimitives_PrimitiveId !== 'function' ||
+    !uniqueCapturedDrcObject(objectIds[0], violation.obj1Type) ||
+    !uniqueCapturedDrcObject(objectIds[1], violation.obj2Type)) return;
+
+  const snapshot = lastSnapshot;
+  const capturedDocument = currentNetDocument;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary drc-pair-selection-action';
+  button.textContent = '在 EDA 中选择这两个对象（Beta）';
+  const note = document.createElement('small');
+  note.className = 'message drc-pair-selection-note';
+  note.textContent = '选择可能替换或影响现有选择；仅当两个图元 ID 都读回时才确认。真实宿主行为尚未验证。';
+  const status = document.createElement('small');
+  status.className = 'message drc-pair-selection-status';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const eda = globalThis.eda;
+      let before;
+      try {
+        before = await readDrcTarget(eda);
+      } catch {
+        status.textContent = '当前工程、PCB 焦点、DRC 结果或对象捕获已变化；请重新捕获并运行 DRC。';
+        return;
+      }
+      if (lastSnapshot !== snapshot || currentDrcResult !== result || currentDrcSnapshot !== snapshot ||
+        currentNetDocument !== capturedDocument || !isCapturedPcbTarget(snapshot) ||
+        !drcTargetMatchesSnapshot(before, snapshot) ||
+        !uniqueCapturedDrcObject(objectIds[0], violation.obj1Type) ||
+        !uniqueCapturedDrcObject(objectIds[1], violation.obj2Type)) {
+        status.textContent = '当前工程、PCB 焦点、DRC 结果或对象捕获已变化；请重新捕获并运行 DRC。';
+        return;
+      }
+      if (await eda.pcb_SelectControl.doSelectPrimitives(objectIds) !== true) {
+        status.textContent = 'EDA Beta API 未接受两个 DRC 对象的选择请求。';
+        return;
+      }
+      let selectedIds;
+      try {
+        selectedIds = await eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId();
+      } catch {
+        status.textContent = 'API 已接受选择请求，但选中 ID 读回失败；两个对象均未确认。';
+        return;
+      }
+      const confirmed = Array.isArray(selectedIds) && objectIds.every(id => selectedIds.includes(id));
+      status.textContent = confirmed
+        ? '已读回确认这两个 DRC 对象均处于选中状态。'
+        : 'API 已接受选择请求，但读回未同时包含两个对象 ID；结果未确认。';
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      status.textContent = `选择 DRC 对象失败${code}。`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  article.append(button, note, status);
 }
 
 async function readDrcTarget(api) {
@@ -2838,12 +2908,34 @@ function uniqueCapturedPad(primitiveId) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+function uniqueCapturedComponent(primitiveId) {
+  const components = lastSnapshot?.details?.components;
+  if (!isCapturedPcbTarget(lastSnapshot) || !Array.isArray(components)) return null;
+  const matches = components.filter(component => component?.primitiveId?.status === 'observed' &&
+    component.primitiveId.value === primitiveId);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 function uniqueCapturedCopperPrimitive(primitiveId) {
   const primitives = lastSnapshot?.details?.copperPrimitives;
   if (!isCapturedPcbTarget(lastSnapshot) || !Array.isArray(primitives)) return null;
   const matches = primitives.filter(primitive => primitive?.primitiveId?.status === 'observed' &&
     primitive.primitiveId.value === primitiveId);
   return matches.length === 1 ? matches[0] : null;
+}
+
+function uniqueCapturedDrcObject(primitiveId, type) {
+  const matchingKinds = [
+    ['pad', lastSnapshot?.details?.pads],
+    ['component', lastSnapshot?.details?.components],
+    ['copper', lastSnapshot?.details?.copperPrimitives],
+  ].filter(([, rows]) => Array.isArray(rows) && rows.some(row =>
+    row?.primitiveId?.status === 'observed' && row.primitiveId.value === primitiveId)).map(([kind]) => kind);
+  if (matchingKinds.length !== 1) return null;
+  if (type === 'pad' && matchingKinds[0] === 'pad') return uniqueCapturedPad(primitiveId);
+  if (type === 'component' && matchingKinds[0] === 'component') return uniqueCapturedComponent(primitiveId);
+  if (matchingKinds[0] === 'copper') return uniqueCapturedCopperPrimitive(primitiveId);
+  return null;
 }
 
 function showCapturedPadDetails(primitiveId) {

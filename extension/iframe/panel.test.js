@@ -1407,6 +1407,29 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(drcRuleButton('间距扩展').getAttribute('aria-pressed'), 'false');
     assert.equal(drcCalls, 1, 'Rule-group filtering does not rerun native DRC.');
     const componentViolation = filterDrcRows().find(row => deepText(row).includes('second captured violation'));
+    const pairSelection = componentViolation.children.find(child =>
+      child.textContent === '在 EDA 中选择这两个对象（Beta）');
+    assert.ok(pairSelection, 'Two uniquely captured DRC object IDs offer one native pair-selection action.');
+    selectedPrimitiveIds = ['=trace-1', 'component-1'];
+    await pairSelection.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['=trace-1', 'component-1']);
+    const pairSelectionStatus = componentViolation.children.find(child =>
+      child.className.includes('drc-pair-selection-status'));
+    assert.match(pairSelectionStatus.textContent, /已读回确认这两个 DRC 对象均处于选中状态/);
+    selectedPrimitiveIds = ['=trace-1'];
+    await pairSelection.click();
+    assert.match(pairSelectionStatus.textContent, /读回未同时包含两个对象 ID.*未确认/);
+    selectionReadbackFails = true;
+    await pairSelection.click();
+    assert.match(pairSelectionStatus.textContent, /读回失败；两个对象均未确认/);
+    selectionReadbackFails = false;
+    const pairCallsBeforeMismatch = padSelectionCalls.length;
+    activeProjectUuid = 'changed-project';
+    await pairSelection.click();
+    assert.equal(padSelectionCalls.length, pairCallsBeforeMismatch,
+      'A changed project identity blocks pair selection before the native API call.');
+    assert.match(pairSelectionStatus.textContent, /当前工程、PCB 焦点、DRC 结果或对象捕获已变化/);
+    activeProjectUuid = 'panel-project';
     const componentNavigation = componentViolation.children.find(child => child.textContent === '定位 obj2 对应器件中心');
     assert.ok(componentNavigation, 'A unique DRC component ID offers component preview navigation.');
     await componentNavigation.click();
@@ -1461,6 +1484,8 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('copper-primitive-count').textContent, /对象 =trace-1 铜图元匹配 1 \/ 1 条/);
     const drcViolation = nodes.get('drc-violations').children.find(row => row.className === 'component-row');
     assert.ok(drcViolation, 'The native DRC violation row should be rendered.');
+    assert.equal(drcViolation.children.some(child => child.className.includes('drc-pair-selection-action')), false,
+      'A DRC violation whose second object is not uniquely captured offers no pair-selection action.');
     const locateButtons = drcViolation.children.filter(child => child.className.includes('secondary'));
     const padNetButton = locateButtons.find(button => button.textContent === '查看该 Pad 所属 Net');
     const componentLocateButton = locateButtons.find(button => /定位.*器件中心/.test(button.textContent));
