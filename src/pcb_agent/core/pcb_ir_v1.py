@@ -1502,6 +1502,10 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
             _fact(out, row.reported_parent_component_primitive_id, "unassigned_pad", pad_id,
                   "reported_parent_component_primitive_id")
             _fact(out, row.owner_resolution, "unassigned_pad", pad_id, "owner_resolution")
+            if row.owner_resolution.status != EvidenceStatus.UNKNOWN:
+                _add(out, DiagnosticLevel.ERROR, "unassigned_pad_owner_resolution_invalid",
+                     "A physical pad kept outside components must retain unresolved ownership.",
+                     "unassigned_pad", pad_id)
             validate_physical_pad(row.pad)
 
         net_ids = [net.net_id for net in board.nets]

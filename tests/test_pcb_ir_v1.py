@@ -1052,6 +1052,16 @@ class PcbIrV1Tests(unittest.TestCase):
         self.assertIn("net_member_unassigned_pad", codes)
         self.assertIn("binding_unassigned_pad", codes)
 
+    def test_unassigned_pad_cannot_claim_resolved_component_ownership(self):
+        project = self._project_with_unassigned_pad()
+        board = project.boards[0]
+        unassigned = replace(board.unassigned_pads[0], owner_resolution=observed("component-1"))
+        changed_board = replace(board, unassigned_pads=(unassigned,))
+
+        codes = [row.code for row in self._diagnostics_for(replace(project, boards=(changed_board,)))]
+
+        self.assertIn("unassigned_pad_owner_resolution_invalid", codes)
+
     def test_board_pad_ids_are_unique_across_attached_and_unassigned_records(self):
         project = self._project_with_unassigned_pad("PAD-A")
         diagnostics = self._diagnostics_for(project)
