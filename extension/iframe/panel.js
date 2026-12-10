@@ -12,6 +12,7 @@ import { buildComponentInventoryCsv } from './component-inventory-csv.js';
 import { buildFootprintPadCsv } from './footprint-pad-csv.js';
 import { buildFootprintPadMatches } from './footprint-pad-match.js';
 import { buildFootprintPadMatchCsv } from './footprint-pad-match-csv.js';
+import { createFootprintPreview } from './footprint-preview.js';
 import { buildSchematicPinNetCsv } from './schematic-pin-net-csv.js';
 import { buildSchematicNcCsv } from './schematic-nc-csv.js';
 import { buildComponentRollup } from './component-rollup.js';
@@ -564,6 +565,36 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     empty.className = 'empty';
     empty.textContent = '封装 API 返回 0 个焊盘。';
     section.append(empty);
+  }
+  if (padRows.length) {
+    const previewButton = document.createElement('button');
+    previewButton.type = 'button';
+    previewButton.className = 'secondary footprint-preview-toggle';
+    previewButton.textContent = '预览封装局部 Pad';
+    previewButton.setAttribute('aria-expanded', 'false');
+    const previewContainer = document.createElement('div');
+    previewContainer.className = 'footprint-preview';
+    previewContainer.hidden = true;
+    const canvas = document.createElement('div');
+    canvas.className = 'preview-canvas';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    canvas.append(svg);
+    const status = document.createElement('p');
+    status.className = 'message';
+    status.setAttribute('role', 'status');
+    const details = document.createElement('div');
+    details.className = 'preview-details';
+    previewContainer.append(canvas, status, details);
+    let preview = null;
+    previewButton.addEventListener('click', () => {
+      previewContainer.hidden = !previewContainer.hidden;
+      previewButton.setAttribute('aria-expanded', String(!previewContainer.hidden));
+      if (!preview && !previewContainer.hidden) {
+        preview = createFootprintPreview({ svg, status, details });
+        preview.render(matches[0]);
+      }
+    });
+    section.append(previewButton, previewContainer);
   }
   const rows = document.createElement('ul');
   rows.className = 'footprint-library-pad-rows';

@@ -1766,7 +1766,7 @@ test('component location preview requires a PCB and a unique observed ID', async
   }
 });
 
-test('panel shows footprint-local library pad definitions without claiming PCB instance bindings', () => {
+test('panel shows footprint-local library pad definitions without claiming PCB instance bindings', async () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;
   globalThis.document = panelDocument(panelNodes);
@@ -1787,12 +1787,18 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
         components: [component], pins: [], pads: [{
           primitiveId: observed('instance-pad-a1'), componentPrimitiveId: observed('component-u1'),
           number: observed('A1'), net: observed('GND'),
+        }, {
+          primitiveId: observed('instance-pad-b1'), componentPrimitiveId: observed('component-u1'),
+          number: observed('B1'), net: observed('VCC'),
         }], nets: [], layers: [], copperPrimitives: [],
         footprints: [{
           libraryUuid: observed('footprint-library'), uuid: observed('footprint-qfn32'),
           geometry: observed({ pads: observed([{
             padId: observed('pad-a1'), padNumber: observed('A1'), x: observed(25), y: unknown('pad_y_missing'),
             shape: observed('RECT'), width: observed(40), height: unknown('pad_height_missing'),
+          }, {
+            padId: observed('pad-b1'), padNumber: observed('B1'), x: observed(40), y: observed(20),
+            shape: observed('RECT'), width: observed(15), height: observed(30), rotation: observed(90),
           }]) }),
         }],
       },
@@ -1806,9 +1812,22 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
     assert.match(deepText(details), /库 UUID footprint-library · 封装 UUID footprint-qfn32/);
     assert.match(deepText(details), /Pad A1 · ID pad-a1 · 局部 X 25 mil · Y 未知（pad_y_missing） · 形状 RECT · 尺寸 40 mil × 未知（pad_height_missing）/);
 
+    const previewToggle = details.children.find(child => child.className === 'secondary footprint-preview-toggle');
+    const preview = details.children.find(child => child.className === 'footprint-preview');
+    assert.equal(preview.hidden, true);
+    assert.equal(preview.children[0].children[0].children.length, 0, 'The local Pad preview is rendered only when requested.');
+    await previewToggle.click();
+    assert.equal(preview.hidden, false);
+    assert.equal(previewToggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(preview.children[0].children[0].children.length, 1);
+    assert.match(deepText(preview), /显示 1 \/ 2 个 Pad；跳过 1/);
+    assert.match(deepText(preview), /Pad B1 · ID pad-b1/);
+    await previewToggle.click();
+    assert.equal(preview.hidden, true);
+
     const padMatches = card.children.find(child => child.className.includes('footprint-pad-match-details'));
     assert.ok(padMatches);
-    assert.match(deepText(padMatches), /唯一匹配 1 · 缺失一侧 0 · 多重候选 0 · 未知 0/);
+    assert.match(deepText(padMatches), /唯一匹配 2 · 缺失一侧 0 · 多重候选 0 · 未知 0/);
     assert.match(deepText(padMatches), /Pad A1 · 唯一编号匹配 · PCB Pad：instance-pad-a1 · 封装库 Pad：pad-a1/);
     assert.match(deepText(padMatches), /不代表 Pin→Pad 电气绑定/);
   } finally {

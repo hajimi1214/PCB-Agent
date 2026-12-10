@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createFootprintPreview } from './footprint-preview.js';
+
+class Element {
+  constructor(name = 'element') {
+    this.name = name;
+    this.attributes = new Map();
+    this.children = [];
+    this.listeners = new Map();
+    this.parentNode = null;
+    this._textContent = '';
+  }
+  get textContent() { return this._textContent + this.children.map(child => child.textContent).join(''); }
+  set textContent(value) { this._textContent = String(value); this.replaceChildren(); }
+  addEventListener(type, listener) { this.listeners.set(type, listener); }
+  setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  getAttribute(name) { return this.attributes.get(name) ?? null; }
+  append(...children) { for (const child of children) { child.parentNode = this; this.children.push(child); } }
+  replaceChildren() { for (const child of this.children) child.parentNode = null; this.children = []; }
+}
+
+const documentRef = {
+  createElement: name => new Element(name),
+  createElementNS: (_namespace, name) => new Element(name),
+};
+const observed = value => ({ status: 'observed', value });
+const unknown = reason => ({ status: 'unknown', value: null, reason });
+const footprint = pads => ({ geometry: observed({ pads: observed(pads) }) });
+function pad(overrides = {}) {
+  return {
+    padNumber: observed('1'), padId: observed('pad-1'), shape: observed('RECT'),
+    x: observed(100), y: observed(200), width: observed(40), height: observed(20), rotation: observed(90),
+    ...overrides,
+  };
+}
+function fixture() {
+  const svg = new Element('svg');
+  const status = new Element();
+  const details = new Element();
+  return { svg, status, details, preview: createFootprintPreview({ svg, status, details, documentRef }) };
+}
+
+test('draws raw local geometry with rotation-aware bounds and dashed envelopes for other shapes', () => {
+  const { svg, status, preview } = fixture();
+  preview.render(footprint([pad(), pad({ padId: observed('pad-2'), shape: observed('OVAL'), x: observed(160) })]));
+  assert.equal(svg.children.length, 2);
+  const shape = svg.children[0].children.find(child => child.name === 'rect');
+  assert.equal(shape.getAttribute('transform'), 'translate(100 200) rotate(90)');
+  assert.equal(shape.getAttribute('width'), '40');
+  assert.equal(shape.getAttribute('height'), '20');
+  assert.equal(shape.getAttribute('stroke-dasharray'), null);
+  assert.equal(svg.children[1].children.find(child => child.name === 'rect').getAttribute('stroke-dasharray'), '4 3');
+  const [x, y, width, height] = svg.getAttribute('viewBox').split(' ').map(Number);
+  assert.ok(x < 90 && x + width > 170 && y < 180 && y + height > 220);
+  assert.match(status.textContent, /显示 2 \/ 2/);
+  assert.match(status.textContent, /1 个虚线尺寸包围框不是真实轮廓/);
+  assert.match(status.textContent, /X 向右、Y 向下.*CAD 角度约定未验证/);
+});
+
+test('click and keyboard selection keep duplicate Pad numbers distinct by ID and show original values', () => {
+  const { svg, details, preview } = fixture();
+  preview.render(footprint([pad(), pad({ padId: observed('pad-2'), x: observed(-50), rotation: observed(-45) })]));
+  assert.match(details.textContent, /ID pad-1/);
+  svg.listeners.get('click')({ target: svg.children[1].children[2] });
+  assert.match(details.textContent, /Pad 1 · ID pad-2/);
+  assert.match(details.textContent, /局部 X -50 mil.*旋转原值 -45°/);
+  assert.equal(svg.children[1].getAttribute('aria-pressed'), 'true');
+  let prevented = false;
+  svg.listeners.get('keydown')({ target: svg.children[0], key: 'Enter', preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.match(details.textContent, /ID pad-1/);
+  assert.equal(svg.children[1].getAttribute('aria-pressed'), 'false');
+});
+
+test('reports skipped invalid geometry and clears stale drawing for unknown or empty Pad inventories', () => {
+  const { svg, details, status, preview } = fixture();
+  preview.render(footprint([
+    pad(), pad({ x: unknown('x_missing') }), pad({ width: observed(0) }), pad({ y: observed(1e20) }),
+  ]));
+  assert.equal(svg.children.length, 1);
+  assert.match(status.textContent, /显示 1 \/ 4.*跳过 3.*pad_geometry_unknown_or_invalid: 2.*pad_geometry_out_of_range: 1/);
+  preview.render({ geometry: unknown('library_unavailable') });
+  assert.equal(svg.children.length, 0);
+  assert.equal(details.textContent, '');
+  assert.equal(svg.getAttribute('viewBox'), '0 0 1 1');
+  assert.match(status.textContent, /封装 Pad 几何未知（library_unavailable）/);
+  preview.render(footprint([]));
+  assert.match(status.textContent, /返回 0 个 Pad/);
+  assert.equal(svg.children.length, 0);
+  assert.equal(details.textContent, '');
+});

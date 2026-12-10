@@ -108,6 +108,7 @@ jobs:
                       "iframe/component-inventory-csv.js", "iframe/schematic-pin-net-csv.js",
                       "iframe/footprint-pad-csv.js", "iframe/footprint-pad-match.js",
                       "iframe/footprint-pad-match-csv.js",
+                      "iframe/footprint-preview.js",
                       "iframe/schematic-nc-csv.js",
                       "iframe/component-rollup.js",
                       "iframe/component-rollup-csv.js",

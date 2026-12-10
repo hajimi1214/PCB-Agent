@@ -1,0 +1,150 @@
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const MAX_ABS_VALUE = 1e12;
+const NOTE = '封装局部 mil；X 向右、Y 向下，SVG 直接使用原始旋转值，CAD 角度约定未验证；不代表 PCB 实例或 Pin→Pad 电气绑定。';
+
+function svgElement(documentRef, name, attributes = {}) {
+  const element = documentRef.createElementNS(SVG_NS, name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
+  return element;
+}
+
+function factText(fact) {
+  return fact?.status === 'observed' && (typeof fact.value === 'string' || typeof fact.value === 'number' || typeof fact.value === 'boolean')
+    ? String(fact.value) : `未知（${fact?.reason || 'not_observed'}）`;
+}
+
+function padGeometry(row) {
+  const keys = ['x', 'y', 'width', 'height', 'rotation'];
+  if (keys.some(key => row?.[key]?.status !== 'observed' || !Number.isFinite(row[key].value)) ||
+      row.width.value <= 0 || row.height.value <= 0) {
+    return { reason: 'pad_geometry_unknown_or_invalid' };
+  }
+  const [x, y, width, height, rotation] = keys.map(key => row[key].value);
+  if ([x, y, width, height, rotation].some(value => Math.abs(value) > MAX_ABS_VALUE)) {
+    return { reason: 'pad_geometry_out_of_range' };
+  }
+  const angle = (rotation % 360) * Math.PI / 180;
+  const halfX = (Math.abs(Math.cos(angle)) * width + Math.abs(Math.sin(angle)) * height) / 2;
+  const halfY = (Math.abs(Math.sin(angle)) * width + Math.abs(Math.cos(angle)) * height) / 2;
+  const bounds = { minX: x - halfX, maxX: x + halfX, minY: y - halfY, maxY: y + halfY };
+  if (!(bounds.maxX > bounds.minX && bounds.maxY > bounds.minY)) return { reason: 'pad_bounds_not_renderable' };
+  return { row, x, y, width, height, rotation, bounds,
+    rectangle: row.shape?.status === 'observed' && row.shape.value === 'RECT' };
+}
+
+export function createFootprintPreview({ svg, status, details, documentRef = globalThis.document }) {
+  let pads = [];
+  let markers = [];
+
+  function select(index) {
+    const pad = pads[index];
+    if (!pad) return;
+    markers.forEach((marker, markerIndex) => {
+      marker.group.setAttribute('aria-pressed', String(markerIndex === index));
+      marker.shape.setAttribute('stroke', markerIndex === index ? '#0c5876' : '#7b8790');
+      marker.shape.setAttribute('stroke-width', markerIndex === index ? '2.5' : '1.25');
+    });
+    details.replaceChildren();
+    const heading = documentRef.createElement('strong');
+    heading.textContent = `Pad ${factText(pad.row.padNumber)} · ID ${factText(pad.row.padId)}`;
+    const facts = documentRef.createElement('p');
+    facts.className = 'preview-facts';
+    facts.textContent = `局部 X ${factText(pad.row.x)} mil · Y ${factText(pad.row.y)} mil · 宽 ${factText(pad.row.width)} mil · 高 ${factText(pad.row.height)} mil · 旋转原值 ${factText(pad.row.rotation)}° · 形状 ${factText(pad.row.shape)}。${pad.rectangle ? 'RECT 矩形尺寸示意。' : '虚线仅表示尺寸包围框，不是真实轮廓。'}孔及板层形状未绘制。`;
+    details.append(heading, facts);
+  }
+
+  function indexFrom(target) {
+    while (target && target !== svg) {
+      const index = target.getAttribute?.('data-footprint-pad-index');
+      if (index !== null && index !== undefined) return Number(index);
+      target = target.parentNode;
+    }
+    return -1;
+  }
+
+  svg.addEventListener('click', event => select(indexFrom(event.target)));
+  svg.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const index = indexFrom(event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    select(index);
+  });
+
+  function render(footprintRecord) {
+    pads = [];
+    markers = [];
+    svg.replaceChildren();
+    details.replaceChildren();
+    svg.setAttribute('viewBox', '0 0 1 1');
+    svg.setAttribute('role', 'group');
+    svg.setAttribute('aria-label', '封装局部 Pad 尺寸示意，可选择焊盘查看原始数据');
+    const geometry = footprintRecord?.geometry;
+    const padFacts = geometry?.status === 'observed' ? geometry.value?.pads : null;
+    if (padFacts?.status !== 'observed' || !Array.isArray(padFacts.value)) {
+      status.textContent = `封装 Pad 几何未知（${geometry?.reason || padFacts?.reason || 'footprint_pad_geometry_unavailable'}）。${NOTE}`;
+      return;
+    }
+    const rows = padFacts.value;
+    if (!rows.length) {
+      status.textContent = `封装 API 返回 0 个 Pad。${NOTE}`;
+      return;
+    }
+    const skipped = new Map();
+    for (const row of rows) {
+      const pad = padGeometry(row);
+      if (pad.reason) skipped.set(pad.reason, (skipped.get(pad.reason) || 0) + 1);
+      else pads.push(pad);
+    }
+    const skippedCount = rows.length - pads.length;
+    const skipNote = skippedCount ? `跳过 ${skippedCount}（${[...skipped].map(([reason, count]) => `${reason}: ${count}`).join('；')}）。` : '';
+    if (!pads.length) {
+      status.textContent = `显示 0 / ${rows.length} 个 Pad；${skipNote}${NOTE}`;
+      return;
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const pad of pads) {
+      minX = Math.min(minX, pad.bounds.minX);
+      minY = Math.min(minY, pad.bounds.minY);
+      maxX = Math.max(maxX, pad.bounds.maxX);
+      maxY = Math.max(maxY, pad.bounds.maxY);
+    }
+    const margin = Math.max(maxX - minX, maxY - minY) * 0.1;
+    const viewBox = [minX - margin, minY - margin, maxX - minX + 2 * margin, maxY - minY + 2 * margin];
+    if (viewBox.some(value => !Number.isFinite(value)) || viewBox[2] <= 0 || viewBox[3] <= 0) {
+      pads = [];
+      status.textContent = `显示 0 / ${rows.length} 个 Pad；跳过 ${rows.length}（footprint_bounds_not_renderable）。${NOTE}`;
+      return;
+    }
+    svg.setAttribute('viewBox', viewBox.join(' '));
+    const fontSize = Math.max(viewBox[2], viewBox[3]) / 45;
+    for (const [index, pad] of pads.entries()) {
+      const label = `Pad ${factText(pad.row.padNumber)} · ID ${factText(pad.row.padId)}`;
+      const group = svgElement(documentRef, 'g', { role: 'button', tabindex: '0',
+        'aria-label': label, 'aria-pressed': 'false', 'data-footprint-pad-index': index, style: 'cursor:pointer' });
+      const title = svgElement(documentRef, 'title');
+      title.textContent = `${label}，形状 ${factText(pad.row.shape)}${pad.rectangle ? '' : '，虚线尺寸包围框，不是真实轮廓'}`;
+      // shortcut: only RECT has a drawn contour; add other contours when their exact API geometry is verified.
+      const shape = svgElement(documentRef, 'rect', {
+        x: -pad.width / 2, y: -pad.height / 2, width: pad.width, height: pad.height,
+        transform: `translate(${pad.x} ${pad.y}) rotate(${pad.rotation})`,
+        fill: pad.rectangle ? '#d8ecf2' : 'none', 'vector-effect': 'non-scaling-stroke',
+        ...(pad.rectangle ? {} : { 'stroke-dasharray': '4 3' }),
+      });
+      const text = svgElement(documentRef, 'text', { x: pad.x, y: pad.y,
+        'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': fontSize, fill: '#273844' });
+      text.textContent = factText(pad.row.padNumber);
+      group.append(title, shape, text);
+      svg.append(group);
+      markers.push({ group, shape });
+    }
+    const envelopes = pads.filter(pad => !pad.rectangle).length;
+    status.textContent = `显示 ${pads.length} / ${rows.length} 个 Pad；${skipNote}${envelopes ? `${envelopes} 个虚线尺寸包围框不是真实轮廓。` : ''}${NOTE}`;
+    select(0);
+  }
+
+  return { render };
+}
