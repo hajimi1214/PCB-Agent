@@ -48,6 +48,10 @@
 
 随后三个 G1 面板功能切片已推送至 `codex/g1-native-plugin`：`c856a84` 增加原理图 Pin—PCB Pad 未确认候选对照，并将 Board、coverage、重复候选、Net/NC 冲突及 unknown 分开显示；候选引擎定向测试 5/5、面板测试 16/16，`.eext` 构建包含 20 项资源。`90ac462` 增加候选报告 CSV，全量导出 coverage、unknown、理由与冲突并防护公式文本；CSV 和面板定向测试 19/19，`.eext` 为 22 项资源。`1b5eb41` 增加候选搜索及状态筛选；搜索先作用于完整报告再限制可见 300 行，冲突筛选只列明已观测冲突且导出不受筛选影响；面板测试 16/16、扩展构建成功，`.eext` 为 22 项资源。以上均为自动化软件与打包验证；未在真实 EDA 宿主验证，候选不是 Pin—Pad binding，G1 强制门槛状态没有变化。
 
+`102290d` 扩展 PCB-IR V1 的 `BoardPrimitive`，新增可选的 `native_geometry_json` 原始 API 载荷，逐字段保留走线、圆弧、过孔、板框和覆铜源值及 evidence refs；字段/载荷超过边界或不可安全序列化时明确为 unknown。载荷声明单位与坐标框架未知，原 `geometry` 仍为 unknown，不因此推断几何、连通或 DRC。旧 PCB-IR V1 记录仍可解码。验证为 PCB-IR 定向测试 48/48、扩展合同测试 18/18 及 `.eext` 构建成功（22 项，99,774 bytes，SHA-256 `057e8559b6ce802f99a9beebfc786f889ea37a3ad4c728b45095900461502045`）；构建包中确认包含最新转换器。以上只证明软件合同、模型校验与打包，不代表真实 EDA 工程读取或宿主运行；G1 门槛状态不变。
+
+`6a928c6` 在同一 PCB-IR V1 数据底座为 `PhysicalPad` 新增可选 `native_pose_json`，保留已捕获的原始 X/Y/旋转值、逐字段 observed/unknown 状态及 evidence refs。载荷将坐标单位、坐标框架、旋转约定均标为 unknown；可计算的 `local_position`、`local_angle_degrees` 和 `mirrored_x` 仍保持 unknown，不据此生成器件/Pad 变换。旧 V1 记录仍可解码，缺失 evidence 的事实会被校验器拒绝。PCB-IR 定向测试 49/49、扩展合同测试 18/18，`.eext` 构建含 22 项资源（SHA-256 `cfd2ca2b3de3750305225a487deb9f87d11e468ff8e5c1caf2720a3f52ef692d`）且已确认包含最新转换器。以上是软件/schema/打包验证；真实 EDA 捕获、坐标语义和宿主运行仍未验证，G1 门槛状态不变。
+
 G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unknown、`.elibu` opaque、Source/disk 不等价、DRC/铜连通/制造/功能未知等历史限制继续保留，见[G0 报告](g0-acceptance-report.md)和[G0 能力矩阵](api-capability-matrix.md)。项目许可证尚未选择；选项见[许可证方案比较](license-options.md)。
 
 ## 赛事补充对齐（不改变以上 12 项门槛）
