@@ -295,37 +295,45 @@ function appendPadRawGeometry(row, pad) {
 function appendPadSelectionControl(container, pad, label = '在 EDA 中选择此 Pad（Beta）') {
   const padId = pad?.primitiveId?.status === 'observed' && typeof pad.primitiveId.value === 'string'
     ? pad.primitiveId.value : null;
+  appendCapturedPrimitiveSelectionControl(container, padId, label, uniqueCapturedPad, ' Pad', 'pad');
+}
+
+function appendCapturedPrimitiveSelectionControl(container, primitiveId, label, resolveCurrentPrimitive,
+  primitiveLabel, classPrefix) {
+  const captured = typeof primitiveId === 'string' && primitiveId ? resolveCurrentPrimitive(primitiveId) : null;
+  const labelGap = primitiveLabel.startsWith(' ') ? ' ' : '';
   const snapshot = lastSnapshot;
   const api = globalThis.eda?.pcb_SelectControl;
-  if (!padId || !isCapturedPcbTarget(snapshot) || currentNetDocument !== snapshot.currentDocument ||
-    !uniqueCapturedPad(padId) || typeof api?.doSelectPrimitives !== 'function') return;
+  if (!captured || !isCapturedPcbTarget(snapshot) || currentNetDocument !== snapshot.currentDocument ||
+    typeof api?.doSelectPrimitives !== 'function') return;
 
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'secondary pad-selection-action';
+  button.className = `secondary ${classPrefix}-selection-action`;
   button.textContent = label;
   const note = document.createElement('small');
-  note.className = 'message pad-selection-note';
+  note.className = `message ${classPrefix}-selection-note`;
   note.textContent = '选择可能替换或影响当前选择；真实插件宿主行为尚未验证。';
   const status = document.createElement('small');
-  status.className = 'message pad-selection-status';
+  status.className = `message ${classPrefix}-selection-status`;
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
       const eda = globalThis.eda;
       const project = await eda?.dmt_Project?.getCurrentProjectInfo?.();
       const current = await eda?.dmt_SelectControl?.getCurrentDocumentInfo?.();
-      const currentPad = uniqueCapturedPad(padId);
+      const currentPrimitive = resolveCurrentPrimitive(primitiveId);
       if (lastSnapshot !== snapshot || !isCapturedPcbTarget(snapshot) ||
         currentNetDocument !== snapshot.currentDocument || project?.uuid !== snapshot.project.value.uuid ||
         current?.uuid !== snapshot.currentDocument.value.uuid || current?.documentType !== 3 ||
-        !currentPad || currentPad.primitiveId?.status !== 'observed' || currentPad.primitiveId.value !== padId) {
-        status.textContent = '当前工程、PCB 文档或 Pad 捕获已变化；请重新捕获后操作。';
+        !currentPrimitive || currentPrimitive.primitiveId?.status !== 'observed' ||
+        currentPrimitive.primitiveId.value !== primitiveId) {
+        status.textContent = `当前工程、PCB 文档或 ${primitiveLabel.trim()} 捕获已变化；请重新捕获后操作。`;
         return;
       }
-      const selected = await eda.pcb_SelectControl.doSelectPrimitives([padId]);
+      const selected = await eda.pcb_SelectControl.doSelectPrimitives([primitiveId]);
       if (selected !== true) {
-        status.textContent = 'EDA Beta API 未能选择此 Pad。';
+        status.textContent = `EDA Beta API 未能选择此${primitiveLabel}。`;
         return;
       }
       const readSelectedIds = eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId;
@@ -335,9 +343,9 @@ function appendPadSelectionControl(container, pad, label = '在 EDA 中选择此
       }
       try {
         const selectedIds = await readSelectedIds.call(eda.pcb_SelectControl);
-        status.textContent = Array.isArray(selectedIds) && selectedIds.includes(padId)
-          ? 'EDA Beta API 已接受请求，并已读回确认此 Pad 处于选中状态。'
-          : 'EDA Beta API 已接受请求，但选中 ID 读回未包含此 Pad，未确认其处于选中状态。';
+        status.textContent = Array.isArray(selectedIds) && selectedIds.includes(primitiveId)
+          ? `EDA Beta API 已接受请求，并已读回确认此${primitiveLabel}${labelGap}处于选中状态。`
+          : `EDA Beta API 已接受请求，但选中 ID 读回未包含此${primitiveLabel}${labelGap}，未确认其处于选中状态。`;
       } catch {
         status.textContent = 'EDA Beta API 已接受请求，但选中 ID 读回失败，未确认其处于选中状态。';
       }
@@ -2418,6 +2426,9 @@ function appendDrcCopperNavigation(article, violation) {
       row.primitiveId.value === primitiveId);
     if (matches.length !== 1) continue;
 
+    appendCapturedPrimitiveSelectionControl(article, primitiveId,
+      `在 EDA 中选择 ${objectKey} 铜图元（Beta）`, uniqueCapturedCopperPrimitive, '铜图元', 'copper');
+
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'secondary';
@@ -2668,6 +2679,14 @@ function uniqueCapturedPad(primitiveId) {
   if (!isCapturedPcbTarget(lastSnapshot) || !Array.isArray(pads)) return null;
   const matches = pads.filter(pad => pad?.primitiveId?.status === 'observed' &&
     pad.primitiveId.value === primitiveId);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function uniqueCapturedCopperPrimitive(primitiveId) {
+  const primitives = lastSnapshot?.details?.copperPrimitives;
+  if (!isCapturedPcbTarget(lastSnapshot) || !Array.isArray(primitives)) return null;
+  const matches = primitives.filter(primitive => primitive?.primitiveId?.status === 'observed' &&
+    primitive.primitiveId.value === primitiveId);
   return matches.length === 1 ? matches[0] : null;
 }
 

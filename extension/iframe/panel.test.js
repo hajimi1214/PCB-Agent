@@ -1287,6 +1287,17 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(filterDrcRows().length, 2, 'Clearing the filter restores all captured violations.');
     assert.equal(drcCalls, 1, 'Typing and clearing the filter must not rerun native DRC.');
     const traceViolation = filterDrcRows().find(row => deepText(row).includes('second captured violation'));
+    const selectTracePrimitive = traceViolation.children.find(child =>
+      child.textContent === '在 EDA 中选择 obj1 铜图元（Beta）');
+    assert.ok(selectTracePrimitive, 'A uniquely matched DRC copper primitive offers native selection.');
+    assert.equal(traceViolation.children.some(child =>
+      child.textContent === '在 EDA 中选择 obj2 铜图元（Beta）'), false,
+    'An obj2 that is not uniquely matched to captured copper has no selection action.');
+    selectedPrimitiveIds = ['=trace-1'];
+    await selectTracePrimitive.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['=trace-1']);
+    assert.match(traceViolation.children.find(child => child.className.includes('copper-selection-status')).textContent,
+      /已读回确认此铜图元处于选中状态/);
     const traceNavigation = traceViolation.children.find(child => child.textContent === '筛选 obj1 捕获铜图元');
     assert.ok(traceNavigation, 'A DRC object with a unique captured copper primitive ID offers navigation.');
     await traceNavigation.click();
