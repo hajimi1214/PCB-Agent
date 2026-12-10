@@ -4353,6 +4353,16 @@
               "type": "null"
             }
           ]
+        },
+        "native_pose_json": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

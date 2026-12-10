@@ -343,6 +343,27 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.equal(board.components[0].pads[0].raw_hole_offset_y.value, '-0.5');
       assert.equal(board.components[0].pads[0].raw_hole_rotation.value, '90');
       assert.equal(board.components[0].pads[0].local_position.status, 'unknown');
+      assert.equal(board.components[0].pads[0].local_angle_degrees.status, 'unknown');
+      assert.equal(board.components[0].pads[0].mirrored_x.status, 'unknown');
+      const nativePadPose = JSON.parse(board.components[0].pads[0].native_pose_json.value);
+      assert.deepEqual(nativePadPose, {
+        schema_id: 'pcb-agent-native-pad-pose/1',
+        coordinate_frame: 'unknown', coordinate_unit: 'unknown', rotation_convention: 'unknown',
+        fields: {
+          x: { status: 'observed', valueType: 'number', value: 10 },
+          y: { status: 'observed', valueType: 'number', value: 20 },
+          rotation: { status: 'observed', valueType: 'number', value: 0 },
+        },
+      });
+      assert.deepEqual(board.components[0].pads[0].native_pose_json.evidence_refs.map(item => item.field_path), [
+        '/details/pads/0/x', '/details/pads/0/y', '/details/pads/0/rotation',
+      ]);
+
+      const partialPoseSnapshot = captureSnapshot('pcb');
+      partialPoseSnapshot.details.pads[0].x = unknown('api_getter_x_unavailable');
+      const partialPoseIr = await buildCapturePcbIrV1(partialPoseSnapshot, await targetForSnapshot(partialPoseSnapshot));
+      const partialPose = JSON.parse(partialPoseIr.project.boards[0].components[0].pads[0].native_pose_json.value);
+      assert.deepEqual(partialPose.fields.x, { status: 'unknown', reason: 'api_getter_x_unavailable' });
     } else {
       const schematicPin = ir.project.schematics[0].pages[0].components[0].pins[0];
       assert.deepEqual(schematicPin.net_id, {

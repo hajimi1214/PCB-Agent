@@ -245,6 +245,7 @@ class PhysicalPad:
     raw_hole_offset_x: Fact[Decimal] | None = field(default=None, metadata={"omit_none": True})
     raw_hole_offset_y: Fact[Decimal] | None = field(default=None, metadata={"omit_none": True})
     raw_hole_rotation: Fact[Decimal] | None = field(default=None, metadata={"omit_none": True})
+    native_pose_json: Fact[str] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1164,7 +1165,7 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 for pad in row.pads:
                     for field_name in ("pad_number", "local_position", "local_angle_degrees", "mirrored_x", "net_id", "layer_ids", "plated"):
                         _fact(out, getattr(pad, field_name), "footprint_pad", pad.pad_id, field_name)
-                    for field_name in ("native_pad_type", "raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
+                    for field_name in ("native_pad_type", "raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation", "native_pose_json"):
                         if getattr(pad, field_name) is not None:
                             _fact(out, getattr(pad, field_name), "footprint_pad", pad.pad_id, field_name)
                     for field_name in ("raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
@@ -1444,7 +1445,7 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 for field_name in ("pad_number", "local_position", "local_angle_degrees", "mirrored_x", "net_id", "layer_ids",
                                    "plated"):
                     _fact(out, getattr(pad, field_name), "physical_pad", pad.pad_id, field_name)
-                for field_name in ("native_pad_type", "raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):
+                for field_name in ("native_pad_type", "raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation", "native_pose_json"):
                     if getattr(pad, field_name) is not None:
                         _fact(out, getattr(pad, field_name), "physical_pad", pad.pad_id, field_name)
                 for field_name in ("raw_hole_offset_x", "raw_hole_offset_y", "raw_hole_rotation"):

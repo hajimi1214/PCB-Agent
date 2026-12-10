@@ -253,9 +253,45 @@ class PcbIrV1Tests(unittest.TestCase):
         self.assertEqual(schema["properties"]["native_geometry_json"], {
             "anyOf": [{"$ref": "#/$defs/Fact_str"}, {"type": "null"}],
         })
-
         missing_evidence = replace(with_payload, native_geometry_json=Fact(EvidenceStatus.OBSERVED, raw_json, (), ()))
         invalid_project = replace(self.project, boards=(replace(board, primitives=(missing_evidence,)),))
+        self.assertIn("fact_evidence_missing", [item.code for item in self._diagnostics_for(invalid_project)])
+
+    def test_native_pad_pose_json_is_optional_and_keeps_raw_provenance(self):
+        board = self.project.boards[0]
+        component = board.components[0]
+        pad = component.pads[0]
+        raw_json = ('{"schema_id":"pcb-agent-native-pad-pose/1","coordinate_frame":"unknown",'
+                    '"coordinate_unit":"unknown","rotation_convention":"unknown",'
+                    '"fields":{"x":{"status":"observed","valueType":"number","value":10},'
+                    '"y":{"status":"unknown","reason":"api_getter_y_unavailable"},'
+                    '"rotation":{"status":"observed","valueType":"number","value":90}}}')
+        with_pose = replace(pad, native_pose_json=observed(raw_json))
+        project = replace(self.project, boards=(replace(board,
+            components=(replace(component, pads=(with_pose, *component.pads[1:])),)),))
+        ir = build_ir(project, self.ir.adapter)
+        errors = [item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR]
+        self.assertEqual(errors, [])
+        restored = decode_ir(json.dumps(to_dict(ir))).project.boards[0].components[0].pads[0]
+        self.assertEqual(restored.native_pose_json, observed(raw_json))
+        self.assertEqual(restored.local_position, pad.local_position)
+        self.assertEqual(restored.local_angle_degrees, pad.local_angle_degrees)
+        self.assertEqual(restored.mirrored_x, pad.mirrored_x)
+
+        legacy = to_dict(self.ir)
+        native_pad = legacy["project"]["boards"][0]["components"][0]["pads"][0]
+        self.assertNotIn("native_pose_json", native_pad)
+        self.assertIsNone(decode_ir(json.dumps(legacy)).project.boards[0].components[0].pads[0].native_pose_json)
+
+        schema = load_schema()["$defs"]["PhysicalPad"]
+        self.assertNotIn("native_pose_json", schema["required"])
+        self.assertEqual(schema["properties"]["native_pose_json"], {
+            "anyOf": [{"$ref": "#/$defs/Fact_str"}, {"type": "null"}],
+        })
+
+        missing_evidence = replace(with_pose, native_pose_json=Fact(EvidenceStatus.OBSERVED, raw_json, (), ()))
+        invalid_project = replace(self.project, boards=(replace(board,
+            components=(replace(component, pads=(missing_evidence, *component.pads[1:])),)),))
         self.assertIn("fact_evidence_missing", [item.code for item in self._diagnostics_for(invalid_project)])
 
     def test_legacy_payload_without_physical_stackup_keeps_its_digest(self):

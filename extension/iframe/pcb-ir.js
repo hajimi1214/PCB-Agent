@@ -191,6 +191,38 @@ function rawTypeFact(fact, evidence, missingReason) {
     : factUnknown(fact?.reason || missingReason, evidence);
 }
 
+function nativePadPoseJson(pad, evidenceForField) {
+  const fields = {};
+  const evidenceRefs = ['x', 'y', 'rotation'].map(evidenceForField);
+  for (const field of ['x', 'y', 'rotation']) {
+    const fact = pad[field];
+    if (fact?.status !== 'observed') {
+      fields[field] = { status: 'unknown', reason: fact?.reason || 'native_pose_field_not_observed' };
+    } else if (fact.value === null || typeof fact.value === 'string' || typeof fact.value === 'boolean' ||
+      typeof fact.value === 'number' && Number.isFinite(fact.value)) {
+      fields[field] = {
+        status: 'observed',
+        valueType: fact.value === null ? 'null' : typeof fact.value,
+        value: fact.value,
+      };
+    } else {
+      fields[field] = { status: 'unknown', reason: 'native_pose_value_not_a_finite_json_scalar' };
+    }
+  }
+  const serialized = JSON.stringify({
+    schema_id: 'pcb-agent-native-pad-pose/1',
+    coordinate_frame: 'unknown',
+    coordinate_unit: 'unknown',
+    rotation_convention: 'unknown',
+    fields,
+  });
+  if (new TextEncoder().encode(serialized).byteLength > 65_536) {
+    return { status: 'unknown', evidence_refs: evidenceRefs,
+      limitation_codes: ['native_pad_pose_payload_exceeds_65536_bytes'] };
+  }
+  return { status: 'observed', value: serialized, evidence_refs: evidenceRefs, limitation_codes: [] };
+}
+
 function physicalLengthFact(rawValue, unit, evidence) {
   if (unit?.status !== 'observed' || !LENGTH_UNITS.has(unit.value)) {
     return factUnknown('stackup_length_unit_unknown_or_unsupported', evidence);
@@ -529,6 +561,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
           evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'holeOffsetY')));
         const holeRotation = rawDecimalFact(pad.holeRotation,
           evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, 'holeRotation')));
+        const nativePose = nativePadPoseJson(pad, field =>
+          evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, field)));
         const netName = pad.net?.status === 'observed' && typeof pad.net.value === 'string'
           ? pad.net.value : null;
         const resolvedNet = netName && knownNetGroups.has(netName) && !duplicateNetNames.has(netName)
@@ -560,6 +594,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
           raw_hole_offset_x: holeOffsetX,
           raw_hole_offset_y: holeOffsetY,
           raw_hole_rotation: holeRotation,
+          native_pose_json: nativePose,
           evidence_refs: [padEvidence],
         });
         if (resolvedNet) knownNetGroups.get(netName).push({
