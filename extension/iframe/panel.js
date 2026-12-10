@@ -9,6 +9,7 @@ import { createGeometryPreview } from './geometry-preview.js';
 import { createInventoryFilter } from './inventory-filter.js';
 import { compareNetNameInventories } from './net-name-compare.js';
 import { buildComponentInventoryCsv } from './component-inventory-csv.js';
+import { buildFootprintPadCsv } from './footprint-pad-csv.js';
 import { buildSchematicPinNetCsv } from './schematic-pin-net-csv.js';
 import { buildSchematicNcCsv } from './schematic-nc-csv.js';
 import { buildComponentRollup } from './component-rollup.js';
@@ -67,6 +68,7 @@ const exportDrcCsvButton = byId('export-drc-csv');
 const exportPadNetCsvButton = byId('export-pad-net-csv');
 const exportNetInventoryCsvButton = byId('export-net-inventory-csv');
 const exportComponentInventoryCsvButton = byId('export-component-inventory-csv');
+const exportFootprintPadCsvButton = byId('export-footprint-pad-csv');
 const exportComponentRollupCsvButton = byId('export-component-rollup-csv');
 const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
@@ -2335,6 +2337,7 @@ function renderSnapshot(snapshot) {
   exportComponentInventoryCsvButton.disabled = snapshot?.status !== 'observed' ||
     snapshot.project?.status !== 'observed' || snapshot.currentDocument?.status !== 'observed' ||
     !Array.isArray(snapshot.details?.components);
+  exportFootprintPadCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.footprints);
   exportComponentRollupCsvButton.disabled = exportComponentInventoryCsvButton.disabled;
   exportSchematicPinNetCsvButton.disabled = snapshot?.status !== 'observed' ||
     snapshot.project?.status !== 'observed' || snapshot.currentDocument?.status !== 'observed' ||
@@ -2555,6 +2558,7 @@ function clearCapturedSnapshot(message) {
   exportPadNetCsvButton.disabled = true;
   exportNetInventoryCsvButton.disabled = true;
   exportComponentInventoryCsvButton.disabled = true;
+  exportFootprintPadCsvButton.disabled = true;
   exportComponentRollupCsvButton.disabled = true;
   exportSchematicPinNetCsvButton.disabled = true;
   exportSchematicNcCsvButton.disabled = true;
@@ -3292,6 +3296,26 @@ function exportCapturedComponentInventoryCsv() {
     `已导出本次捕获的 ${components.length} 条器件记录；导出不受搜索筛选影响，不包含推测的料号或价格。`;
 }
 
+function exportCapturedFootprintPadCsv() {
+  if (exportFootprintPadCsvButton.disabled || !lastSnapshot) return;
+  const footprints = Array.isArray(lastSnapshot.details?.footprints) ? lastSnapshot.details.footprints : [];
+  const padCount = footprints.reduce((count, footprint) => {
+    const pads = footprint?.geometry?.status === 'observed' ? footprint.geometry.value?.pads : null;
+    return count + (pads?.status === 'observed' && Array.isArray(pads.value) ? pads.value.length : 0);
+  }, 0);
+  const csv = buildFootprintPadCsv(lastSnapshot, lastSnapshotCapturedAt);
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-footprint-pad-geometry.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('footprint-pad-export-message').textContent =
+    `已导出 ${padCount} 条已观察的封装库 Pad 几何；坐标为封装局部 mil，unknown 原因保留，不表示 PCB 实例坐标或电气绑定。`;
+}
+
 function exportCapturedComponentRollupCsv() {
   if (exportComponentRollupCsvButton.disabled || !lastSnapshot) return;
   const csv = buildComponentRollupCsv(lastSnapshot, lastSnapshotCapturedAt);
@@ -3707,6 +3731,7 @@ clearRatlineFilterButton.addEventListener('click', () => {
 exportPadNetCsvButton.addEventListener('click', exportCapturedPadNetCsv);
 exportNetInventoryCsvButton.addEventListener('click', exportCapturedNetInventoryCsv);
 exportComponentInventoryCsvButton.addEventListener('click', exportCapturedComponentInventoryCsv);
+exportFootprintPadCsvButton.addEventListener('click', exportCapturedFootprintPadCsv);
 exportComponentRollupCsvButton.addEventListener('click', exportCapturedComponentRollupCsv);
 exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematicPinNetCsv);
 exportSchematicNcCsvButton.addEventListener('click', exportCapturedSchematicNcCsv);

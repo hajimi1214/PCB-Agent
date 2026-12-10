@@ -148,11 +148,13 @@
         <div class="task-controls">
           <button id="export-component-inventory-csv" type="button" class="secondary" disabled>导出当前器件清单 CSV</button>
           <button id="export-component-rollup-csv" type="button" class="secondary" disabled>导出器件数量汇总 CSV</button>
+          <button id="export-footprint-pad-csv" type="button" class="secondary" disabled>导出封装库 Pad 几何 CSV</button>
           <button id="export-schematic-pin-net-csv" type="button" class="secondary" disabled>导出逻辑 Pin—Net CSV</button>
           <button id="export-schematic-nc-csv" type="button" class="secondary" disabled>导出显式 NC Pin CSV</button>
         </div>
         <p id="component-inventory-export-message" class="message" role="status" aria-live="polite">器件清单导出本次捕获的库器件、封装和供应属性；不是完整 BOM，不含推测的兼容性、价格或库存。</p>
         <p id="component-rollup-export-message" class="message" role="status" aria-live="polite">汇总 CSV 按观测到的器件库与封装身份分组；未分类项目保留原因，价格与库存数据尚未接入。</p>
+        <p id="footprint-pad-export-message" class="message" role="status" aria-live="polite">封装 Pad CSV 只导出本次读取的封装局部几何（mil），不代表 PCB 实例坐标、Net 或 Pin→Pad 关系。</p>
         <p id="schematic-pin-net-export-message" class="message" role="status" aria-live="polite">逻辑 Pin—Net 导出仅适用于当前原理图页，不表示 Pin—Pad 映射。</p>
         <p id="schematic-nc-export-message" class="message" role="status" aria-live="polite">显式 NC 导出只包含 API 明确标记为 true 的原理图 Pin；unknown 不推断为 NC。</p>
         <p id="inventory-filter-status" class="message" role="status" aria-live="polite">尚未读取当前文档对象。</p>

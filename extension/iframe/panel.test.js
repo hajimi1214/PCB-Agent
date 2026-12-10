@@ -553,6 +553,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedCopperPrimitivesCsv;
   let exportedComponentInventoryCsv;
   let exportedComponentRollupCsv;
+  let exportedFootprintPadCsv;
   let exportedSchematicPinNetCsv;
   let exportedSchematicNcCsv;
   let exportedLayerInventoryCsv;
@@ -574,6 +575,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'physical-stackup-csv') exportedPhysicalStackupCsv = blob.arrayBuffer();
     else if (exportKind === 'constraint-regions-csv') exportedConstraintRegionsCsv = blob.arrayBuffer();
     else if (exportKind === 'component-rollup-csv') exportedComponentRollupCsv = blob.arrayBuffer();
+    else if (exportKind === 'footprint-pad-csv') exportedFootprintPadCsv = blob.arrayBuffer();
     else if (exportKind === 'pin-pad-candidates-csv') exportedPinPadCandidateCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
@@ -583,6 +585,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let drcCalls = 0;
   let ratlineReads = 0;
   let netReads = 0;
+  let footprintGeometryReads = 0;
   let layerReads = 0;
   let copperPrimitiveReads = 0;
   let constraintRegionReads = 0;
@@ -713,6 +716,14 @@ test('panel exposes read-only capture and disables native writes without host at
       async getAll() { return [component]; },
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
     },
+    lib_Footprint: { async getGeometry(uuid, libraryUuid) {
+      footprintGeometryReads += 1;
+      assert.deepEqual([uuid, libraryUuid], ['fp-456', 'footprint-library']);
+      return { uuid, pads: [{
+        padId: 'library-pad-1', padNumber: '=1+1', shape: 'RECT', type: 'NORMAL', plated: true,
+        x: 25, y: -50, rotation: 0, width: 40, height: 20, layerIds: [1],
+      }] };
+    } },
     pcb_PrimitivePad: { async getAll() { return [nativePad, unknownPad, formulaPad, ratlinePadWithoutOwner]; } },
     pcb_Net: { async getAllNets() {
       netReads += 1;
@@ -915,6 +926,27 @@ test('panel exposes read-only capture and disables native writes without host at
       element.download === 'pcb-agent-component-inventory.csv');
     assert.ok(componentCsvDownload);
     assert.equal(componentCsvDownload.clickCount, 1);
+    const footprintPadExportButton = nodes.get('export-footprint-pad-csv');
+    assert.equal(footprintPadExportButton.disabled, false);
+    const capturedFootprintGeometryReads = footprintGeometryReads;
+    exportKind = 'footprint-pad-csv';
+    await footprintPadExportButton.click();
+    const footprintPadCsvBytes = new Uint8Array(await exportedFootprintPadCsv);
+    assert.deepEqual([...footprintPadCsvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
+    const footprintPadCsv = new TextDecoder().decode(footprintPadCsvBytes);
+    assert.match(footprintPadCsv, /pcb-agent-footprint-pad-library\/1/);
+    assert.match(footprintPadCsv, /footprint-library,fp-456/);
+    assert.match(footprintPadCsv, /library-pad-1/);
+    assert.match(footprintPadCsv, /,'=1\+1,/,
+      'Formula-like library pad numbers are exported as text.');
+    assert.match(footprintPadCsv, /25,-50,0,40,20/);
+    assert.match(nodes.get('footprint-pad-export-message').textContent, /封装局部 mil.*不表示 PCB 实例坐标或电气绑定/);
+    assert.equal(footprintGeometryReads, capturedFootprintGeometryReads,
+      'CSV export reuses captured footprint geometry without rereading EDA.');
+    const footprintPadCsvDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-footprint-pad-geometry.csv');
+    assert.ok(footprintPadCsvDownload);
+    assert.equal(footprintPadCsvDownload.clickCount, 1);
     const componentRollupExportButton = nodes.get('export-component-rollup-csv');
     assert.equal(componentRollupExportButton.disabled, false);
     exportKind = 'component-rollup-csv';
