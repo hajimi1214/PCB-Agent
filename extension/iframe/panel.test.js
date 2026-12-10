@@ -560,6 +560,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedPhysicalStackupCsv;
   let exportedConstraintRegionsCsv;
   let exportedPinPadCandidateCsv;
+  let exportedFootprintPadMatchCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
@@ -576,6 +577,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'constraint-regions-csv') exportedConstraintRegionsCsv = blob.arrayBuffer();
     else if (exportKind === 'component-rollup-csv') exportedComponentRollupCsv = blob.arrayBuffer();
     else if (exportKind === 'footprint-pad-csv') exportedFootprintPadCsv = blob.arrayBuffer();
+    else if (exportKind === 'footprint-pad-match-csv') exportedFootprintPadMatchCsv = blob.arrayBuffer();
     else if (exportKind === 'pin-pad-candidates-csv') exportedPinPadCandidateCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
@@ -720,7 +722,7 @@ test('panel exposes read-only capture and disables native writes without host at
       footprintGeometryReads += 1;
       assert.deepEqual([uuid, libraryUuid], ['fp-456', 'footprint-library']);
       return { uuid, pads: [{
-        padId: 'library-pad-1', padNumber: '=1+1', shape: 'RECT', type: 'NORMAL', plated: true,
+        padId: 'library-pad-1', padNumber: candidateMappingMode ? '3' : '=1+1', shape: 'RECT', type: 'NORMAL', plated: true,
         x: 25, y: -50, rotation: 0, width: 40, height: 20, layerIds: [1],
       }] };
     } },
@@ -1457,6 +1459,19 @@ test('panel exposes read-only capture and disables native writes without host at
     candidateMappingMode = true;
     focusedDocumentType = 3;
     await nodes.get('refresh').click();
+    const padMatchExportButton = nodes.get('export-footprint-pad-matches-csv');
+    assert.equal(padMatchExportButton.disabled, false);
+    exportKind = 'footprint-pad-match-csv';
+    await padMatchExportButton.click();
+    const padMatchCsv = new TextDecoder().decode(new Uint8Array(await exportedFootprintPadMatchCsv));
+    assert.match(padMatchCsv, /pcb-agent-footprint-pad-match\/1,pad_number_match,.*panel-project,panel-pcb,U1,component-1,fp-456,footprint-library,3,unique/);
+    assert.match(padMatchCsv, /pad-u1-gnd.*library-pad-1/);
+    assert.doesNotMatch(padMatchCsv, /,GND,|pin_to_pad|binding_confirmed/);
+    assert.match(nodes.get('footprint-pad-match-export-message').textContent, /编号相同不证明 Pin→Pad 电气绑定/);
+    const padMatchCsvDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-footprint-pad-number-matches.csv');
+    assert.ok(padMatchCsvDownload);
+    assert.equal(padMatchCsvDownload.clickCount, 1);
     assert.equal(stageSchematic.disabled, true);
     assert.equal(comparePinPads.disabled, false, 'The staged schematic can be compared with the current PCB capture.');
     await comparePinPads.click();

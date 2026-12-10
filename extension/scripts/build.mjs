@@ -55,6 +55,7 @@ async function main() {
     'iframe/component-inventory-csv.js',
     'iframe/footprint-pad-csv.js',
     'iframe/footprint-pad-match.js',
+    'iframe/footprint-pad-match-csv.js',
     'iframe/schematic-pin-net-csv.js',
     'iframe/schematic-nc-csv.js',
     'iframe/component-rollup.js',
