@@ -669,6 +669,8 @@ test('panel exposes read-only capture and disables native writes without host at
   let copperPrimitiveReads = 0;
   let constraintRegionReads = 0;
   let schematicNetReads = 0;
+  const boardNavigationCalls = [];
+  let boardInventoryReads = 0;
   const netHighlightCalls = [];
   const netSelectionCalls = [];
   const netUnselectionCalls = [];
@@ -788,6 +790,7 @@ test('panel exposes read-only capture and disables native writes without host at
       return { uuid: activeDocumentUuid ?? (focusedDocumentType === 3 ? 'panel-pcb' : 'panel-page'), documentType: focusedDocumentType, parentProjectUuid: 'panel-project' };
     } },
     dmt_Board: { async getAllBoardsInfo() {
+      boardInventoryReads += 1;
       return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
         schematic: { uuid: 'panel-schematic', page: [{ uuid: 'panel-page' }] }, pcb: { uuid: 'panel-pcb' } },
       { name: 'Second Board', parentProjectUuid: 'panel-project',
@@ -796,6 +799,22 @@ test('panel exposes read-only capture and disables native writes without host at
       { name: 'Other Project Board', parentProjectUuid: 'other-project',
         schematic: { uuid: 'other-schematic', page: [] } }];
     } },
+    dmt_EditorControl: {
+      async openDocument(uuid) {
+        boardNavigationCalls.push(['openDocument', uuid]);
+        activeDocumentUuid = uuid;
+        focusedDocumentType = 3;
+        return 'panel-pcb-tab';
+      },
+      async waitForDocumentReady(tabId) {
+        boardNavigationCalls.push(['waitForDocumentReady', tabId]);
+        return tabId === 'panel-pcb-tab';
+      },
+      async activateDocument(tabId) {
+        boardNavigationCalls.push(['activateDocument', tabId]);
+        return tabId === 'panel-pcb-tab';
+      },
+    },
     sch_Net: { async getCurrentProjectAllNets() {
       schematicNetReads += 1;
       return [{ schematicName: 'Panel schematic', schematicUuid: 'panel-schematic', boardName: 'Panel Board',
@@ -940,6 +959,9 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(boardRows[0], /Panel Board.*页面数 1.*PCB panel-pcb.*当前焦点关联/);
     assert.match(boardRows[1], /Second Board.*页面数 2.*PCB panel-pcb-2.*非当前焦点关联/);
     assert.match(boardRows[2], /Other Project Board.*原理图 other-schematic.*PCB 未知.*其他工程记录/);
+    assert.equal(nodes.get('board-inventory-list').children[2].children.some(
+      child => child.textContent === '打开此 Board 的 PCB'), false,
+    'A relation from another project never gets an open action.');
     assert.match(nodes.get('board-inventory-note').textContent,
       /其他 Board 的对象数据未读取/);
     assert.match(nodes.get('board-inventory-counts').textContent,
@@ -1921,6 +1943,18 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(deepText(rollup), /1 个已捕获器件因身份不完整而未归并/);
     assert.match(deepText(rollup), /U3：device_library_uuid_device_library_missing/);
     assert.match(deepText(rollup), /真实价格、库存和兼容性尚未接入/);
+    const boardRow = nodes.get('board-inventory-list').children[0];
+    const openBoard = boardRow.children.find(child => child.textContent === '打开此 Board 的 PCB');
+    assert.ok(openBoard && !openBoard.disabled, 'A confirmed current-project PCB relationship offers document navigation.');
+    const readsBeforeNavigation = boardInventoryReads;
+    await openBoard.click();
+    await waitFor(() => boardNavigationCalls.some(([method]) => method === 'activateDocument') &&
+      boardInventoryReads > readsBeforeNavigation);
+    assert.deepEqual(boardNavigationCalls, [
+      ['openDocument', 'panel-pcb'], ['waitForDocumentReady', 'panel-pcb-tab'],
+      ['activateDocument', 'panel-pcb-tab'],
+    ]);
+    assert.match(nodes.get('runtime-state').textContent, /已读取/);
   } finally {
     URL.createObjectURL = previousCreateObjectURL;
     URL.revokeObjectURL = previousRevokeObjectURL;
