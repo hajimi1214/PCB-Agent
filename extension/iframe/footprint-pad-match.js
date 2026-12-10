@@ -1,0 +1,84 @@
+function factText(fact) {
+  return fact?.status === 'observed' && typeof fact.value === 'string' && fact.value.length > 0
+    ? fact.value : null;
+}
+
+function report(rows) {
+  const summary = { unique: 0, missing: 0, ambiguous: 0, unknown: 0 };
+  for (const row of rows) summary[row.status] += 1;
+  return { summary, rows };
+}
+
+function unknownRow(padNumber, reason, instancePads = [], libraryPads = []) {
+  return {
+    padNumber,
+    status: 'unknown',
+    reason,
+    instancePadIds: instancePads.map(pad => factText(pad?.primitiveId)).filter(Boolean),
+    libraryPadIds: libraryPads.map(pad => factText(pad?.padId)).filter(Boolean),
+  };
+}
+
+function addToGroups(groups, number, value) {
+  const group = groups.get(number) || [];
+  group.push(value);
+  groups.set(number, group);
+}
+
+/** Compare per-instance and library pad numbers only; this does not establish electrical binding or coordinate equivalence. */
+export function buildFootprintPadMatches(component, instancePads, footprintRecord, componentIdentityUnique = true) {
+  const componentId = factText(component?.primitiveId);
+  const footprintUuid = factText(component?.footprintUuid);
+  const libraryUuid = factText(component?.footprintLibraryUuid);
+  const ownedPads = componentId && Array.isArray(instancePads)
+    ? instancePads.filter(pad => factText(pad?.componentPrimitiveId) === componentId) : [];
+  const libraryGeometry = footprintRecord?.geometry;
+  const libraryPads = libraryGeometry?.status === 'observed' &&
+    libraryGeometry.value?.pads?.status === 'observed' && Array.isArray(libraryGeometry.value.pads.value)
+    ? libraryGeometry.value.pads.value : null;
+
+  let unavailableReason = null;
+  if (!componentIdentityUnique) unavailableReason = 'component_identity_not_unique';
+  else if (!componentId) unavailableReason = 'component_primitive_id_unknown';
+  else if (!footprintUuid || !libraryUuid) unavailableReason = 'footprint_identity_unknown';
+  else if (factText(footprintRecord?.uuid) !== footprintUuid || factText(footprintRecord?.libraryUuid) !== libraryUuid) {
+    unavailableReason = 'footprint_identity_mismatch_or_unavailable';
+  } else if (!libraryPads) unavailableReason = libraryGeometry?.reason || 'footprint_pad_geometry_unknown';
+
+  if (unavailableReason) {
+    const rows = ownedPads.length
+      ? ownedPads.map(pad => unknownRow(factText(pad?.number), unavailableReason, [pad]))
+      : [unknownRow(null, unavailableReason)];
+    return report(rows);
+  }
+
+  const instanceByNumber = new Map();
+  const libraryByNumber = new Map();
+  const rows = [];
+  for (const pad of ownedPads) {
+    const number = factText(pad?.number);
+    if (number === null) rows.push(unknownRow(null, pad?.number?.reason || 'instance_pad_number_unknown', [pad]));
+    else addToGroups(instanceByNumber, number, pad);
+  }
+  for (const pad of libraryPads) {
+    const number = factText(pad?.padNumber);
+    if (number === null) rows.push(unknownRow(null, pad?.padNumber?.reason || 'library_pad_number_unknown', [], [pad]));
+    else addToGroups(libraryByNumber, number, pad);
+  }
+
+  const numbers = new Set([...instanceByNumber.keys(), ...libraryByNumber.keys()]);
+  for (const padNumber of numbers) {
+    const instance = instanceByNumber.get(padNumber) || [];
+    const library = libraryByNumber.get(padNumber) || [];
+    const status = instance.length > 1 || library.length > 1
+      ? 'ambiguous' : instance.length === 1 && library.length === 1 ? 'unique' : 'missing';
+    rows.push({
+      padNumber,
+      status,
+      reason: null,
+      instancePadIds: instance.map(pad => factText(pad?.primitiveId)).filter(Boolean),
+      libraryPadIds: library.map(pad => factText(pad?.padId)).filter(Boolean),
+    });
+  }
+  return report(rows);
+}

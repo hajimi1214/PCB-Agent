@@ -1769,7 +1769,10 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
       currentDocument: observed({ documentType: 3 }),
       statistics: { components: observed({ count: 1, scope: 'current_pcb_document' }), nets: observed({ count: 0 }) },
       details: {
-        components: [component], pins: [], pads: [], nets: [], layers: [], copperPrimitives: [],
+        components: [component], pins: [], pads: [{
+          primitiveId: observed('instance-pad-a1'), componentPrimitiveId: observed('component-u1'),
+          number: observed('A1'), net: observed('GND'),
+        }], nets: [], layers: [], copperPrimitives: [],
         footprints: [{
           libraryUuid: observed('footprint-library'), uuid: observed('footprint-qfn32'),
           geometry: observed({ pads: observed([{
@@ -1787,6 +1790,12 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
     assert.match(deepText(details), /不代表 PCB 实例焊盘坐标、网络归属或 Pin→Pad 绑定/);
     assert.match(deepText(details), /库 UUID footprint-library · 封装 UUID footprint-qfn32/);
     assert.match(deepText(details), /Pad A1 · ID pad-a1 · 局部 X 25 mil · Y 未知（pad_y_missing） · 形状 RECT · 尺寸 40 mil × 未知（pad_height_missing）/);
+
+    const padMatches = card.children.find(child => child.className.includes('footprint-pad-match-details'));
+    assert.ok(padMatches);
+    assert.match(deepText(padMatches), /唯一匹配 1 · 缺失一侧 0 · 多重候选 0 · 未知 0/);
+    assert.match(deepText(padMatches), /Pad A1 · 唯一编号匹配 · PCB Pad：instance-pad-a1 · 封装库 Pad：pad-a1/);
+    assert.match(deepText(padMatches), /不代表 Pin→Pad 电气绑定/);
   } finally {
     globalThis.document = previousDocument;
   }

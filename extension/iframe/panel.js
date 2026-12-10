@@ -10,6 +10,7 @@ import { createInventoryFilter } from './inventory-filter.js';
 import { compareNetNameInventories } from './net-name-compare.js';
 import { buildComponentInventoryCsv } from './component-inventory-csv.js';
 import { buildFootprintPadCsv } from './footprint-pad-csv.js';
+import { buildFootprintPadMatches } from './footprint-pad-match.js';
 import { buildSchematicPinNetCsv } from './schematic-pin-net-csv.js';
 import { buildSchematicNcCsv } from './schematic-nc-csv.js';
 import { buildComponentRollup } from './component-rollup.js';
@@ -481,6 +482,7 @@ export function renderInventory(snapshot) {
     }
     if (snapshot.currentDocument?.status === 'observed' && snapshot.currentDocument.value?.documentType === 3) {
       appendFootprintLibraryPadDetails(article, component, snapshot.details?.footprints);
+      appendFootprintPadMatches(article, component, snapshot.details?.pads, snapshot.details?.footprints, key !== null);
     }
     inventory.append(article);
   }
@@ -575,6 +577,52 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     const height = fact(pad.height, value => `${value} mil`);
     row.textContent = `Pad ${number} · ID ${id} · 局部 X ${x} · Y ${y} · 形状 ${shape} · 尺寸 ${width} × ${height}`;
     rows.append(row);
+  }
+  section.append(rows);
+  container.append(section);
+}
+
+function appendFootprintPadMatches(container, component, instancePads, footprints, componentIdentityUnique) {
+  const section = document.createElement('section');
+  section.className = 'object-list footprint-pad-match-details';
+  const heading = document.createElement('h4');
+  heading.textContent = 'PCB 实例 Pad 与封装库 Pad 编号对照';
+  section.append(heading);
+
+  const note = document.createElement('p');
+  note.className = 'message';
+  note.textContent = '仅在身份唯一的器件实例内按精确 Pad 编号对照；归属未知的全局 Pad 不纳入任一器件。编号相同不代表 Pin→Pad 电气绑定，也不证明封装局部与 PCB 实例坐标等价。';
+  section.append(note);
+
+  const libraryUuid = component.footprintLibraryUuid;
+  const footprintUuid = component.footprintUuid;
+  const componentIdentityObserved = libraryUuid?.status === 'observed' && typeof libraryUuid.value === 'string' && libraryUuid.value &&
+    footprintUuid?.status === 'observed' && typeof footprintUuid.value === 'string' && footprintUuid.value;
+  const matches = componentIdentityObserved ? (Array.isArray(footprints) ? footprints : []).filter(row =>
+    row?.libraryUuid?.status === 'observed' && row.libraryUuid.value === libraryUuid.value &&
+    row?.uuid?.status === 'observed' && row.uuid.value === footprintUuid.value) : [];
+  const report = buildFootprintPadMatches(component, instancePads, matches.length === 1 ? matches[0] : null, componentIdentityUnique);
+
+  const summary = document.createElement('p');
+  summary.className = 'message';
+  summary.textContent = `编号组：唯一匹配 ${report.summary.unique} · 缺失一侧 ${report.summary.missing} · 多重候选 ${report.summary.ambiguous} · 未知 ${report.summary.unknown}`;
+  section.append(summary);
+
+  const rows = document.createElement('ul');
+  rows.className = 'footprint-pad-match-rows';
+  const labels = { unique: '唯一编号匹配', missing: '缺少一侧', ambiguous: '编号重复/候选歧义', unknown: '未知' };
+  for (const match of report.rows) {
+    const row = document.createElement('li');
+    const padNumber = match.padNumber === null ? 'Pad 编号未知' : `Pad ${match.padNumber}`;
+    const instanceIds = match.instancePadIds.length ? match.instancePadIds.join(', ') : '无实例 Pad';
+    const libraryIds = match.libraryPadIds.length ? match.libraryPadIds.join(', ') : '无库定义';
+    row.textContent = `${padNumber} · ${labels[match.status] || '未知'} · PCB Pad：${instanceIds} · 封装库 Pad：${libraryIds}${match.reason ? ` · ${match.reason}` : ''}`;
+    rows.append(row);
+  }
+  if (!report.rows.length) {
+    const empty = document.createElement('li');
+    empty.textContent = '没有可对照的 Pad 编号。';
+    rows.append(empty);
   }
   section.append(rows);
   container.append(section);

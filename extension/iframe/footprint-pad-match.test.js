@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildFootprintPadMatches } from './footprint-pad-match.js';
+
+const observed = value => ({ status: 'observed', value });
+const unknown = reason => ({ status: 'unknown', value: null, reason });
+
+function component(overrides = {}) {
+  return {
+    primitiveId: observed('component-1'),
+    footprintUuid: observed('footprint-1'),
+    footprintLibraryUuid: observed('library-1'),
+    ...overrides,
+  };
+}
+
+function instancePad(id, number, owner = 'component-1') {
+  return {
+    primitiveId: observed(id),
+    componentPrimitiveId: owner === null ? unknown('owner_unknown') : observed(owner),
+    number: typeof number === 'string' ? observed(number) : number,
+  };
+}
+
+function libraryPad(id, number) {
+  return { padId: observed(id), padNumber: typeof number === 'string' ? observed(number) : number };
+}
+
+function footprint(pads, overrides = {}) {
+  return {
+    uuid: observed('footprint-1'), libraryUuid: observed('library-1'),
+    geometry: observed({ pads: observed(pads) }), ...overrides,
+  };
+}
+
+test('reports unique exact-number matches only within the owning component', () => {
+  const result = buildFootprintPadMatches(component(), [
+    instancePad('instance-1', '1'), instancePad('other-component', '1', 'component-2'),
+  ], footprint([libraryPad('library-pad-1', '1')]));
+  assert.deepEqual(result.summary, { unique: 1, missing: 0, ambiguous: 0, unknown: 0 });
+  assert.deepEqual(result.rows[0], {
+    padNumber: '1', status: 'unique', reason: null,
+    instancePadIds: ['instance-1'], libraryPadIds: ['library-pad-1'],
+  });
+});
+
+test('reports an absent side and duplicate candidates without collapsing their identities', () => {
+  const result = buildFootprintPadMatches(component(), [
+    instancePad('instance-2a', '2'), instancePad('instance-2b', '2'), instancePad('instance-3', '3'),
+  ], footprint([libraryPad('library-pad-2', '2'), libraryPad('library-pad-4', '4')]));
+  assert.deepEqual(result.summary, { unique: 0, missing: 2, ambiguous: 1, unknown: 0 });
+  assert.deepEqual(result.rows.find(row => row.padNumber === '2').instancePadIds, ['instance-2a', 'instance-2b']);
+  assert.equal(result.rows.find(row => row.padNumber === '2').status, 'ambiguous');
+  assert.equal(result.rows.find(row => row.padNumber === '3').status, 'missing');
+  assert.equal(result.rows.find(row => row.padNumber === '4').status, 'missing');
+});
+
+test('keeps unknown Pad numbers separate and does not assign Pads with unknown owner', () => {
+  const result = buildFootprintPadMatches(component(), [
+    instancePad('instance-unknown', unknown('pad_number_unavailable')),
+    instancePad('owner-unknown', '5', null),
+  ], footprint([libraryPad('library-unknown', unknown('library_number_unavailable'))]));
+  assert.deepEqual(result.summary, { unique: 0, missing: 0, ambiguous: 0, unknown: 2 });
+  assert.deepEqual(result.rows.map(row => row.status), ['unknown', 'unknown']);
+  assert.deepEqual(result.rows[0].instancePadIds, ['instance-unknown']);
+  assert.deepEqual(result.rows[1].libraryPadIds, ['library-unknown']);
+});
+
+test('preserves unknown when the footprint identity or geometry is unavailable', () => {
+  const result = buildFootprintPadMatches(component(), [instancePad('instance-1', '1')], {
+    ...footprint([libraryPad('library-pad-1', '1')]),
+    uuid: observed('other-footprint'),
+  });
+  assert.deepEqual(result.summary, { unique: 0, missing: 0, ambiguous: 0, unknown: 1 });
+  assert.equal(result.rows[0].reason, 'footprint_identity_mismatch_or_unavailable');
+  assert.deepEqual(result.rows[0].instancePadIds, ['instance-1']);
+});
+
+test('refuses per-instance matching when the component identity is not unique', () => {
+  const result = buildFootprintPadMatches(component(), [instancePad('instance-1', '1')],
+    footprint([libraryPad('library-pad-1', '1')]), false);
+  assert.deepEqual(result.summary, { unique: 0, missing: 0, ambiguous: 0, unknown: 1 });
+  assert.equal(result.rows[0].reason, 'component_identity_not_unique');
+});
