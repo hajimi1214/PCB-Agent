@@ -85,6 +85,8 @@ const pcbPreview = createPcbPreview({
 });
 let lastSnapshot = null;
 let lastSnapshotCapturedAt = null;
+let lastSnapshotTarget = null;
+let snapshotTargetGeneration = 0;
 let currentCopperPrimitives;
 let currentCopperPrimitiveDocument = null;
 let currentNets;
@@ -2087,6 +2089,19 @@ function renderSnapshot(snapshot) {
   if (invalidatedSchematic) clearStagedSchematicCandidates();
   lastSnapshot = snapshot;
   lastSnapshotCapturedAt = new Date().toISOString();
+  lastSnapshotTarget = null;
+  const generation = ++snapshotTargetGeneration;
+  void targetForSnapshot(snapshot).then(target => {
+    if (generation !== snapshotTargetGeneration || lastSnapshot !== snapshot) return;
+    lastSnapshotTarget = target;
+    renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
+      error: modelTasks?.error ?? null });
+  }).catch(() => {
+    if (generation !== snapshotTargetGeneration || lastSnapshot !== snapshot) return;
+    lastSnapshotTarget = null;
+    renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
+      error: modelTasks?.error ?? null });
+  });
   updatePinPadCandidateControls(snapshot);
   resetPinPadCandidateReport(invalidatedSchematic
     ? '原理图页已重新读取；旧暂存和候选报告已作废，请再次暂存后继续。'
@@ -2279,6 +2294,8 @@ function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   lastSnapshot = null;
   lastSnapshotCapturedAt = null;
+  lastSnapshotTarget = null;
+  snapshotTargetGeneration += 1;
   clearStagedSchematicCandidates();
   updatePinPadCandidateControls(null);
   resetPinPadCandidateReport('当前工程捕获不可用，候选报告已清除。');
@@ -2417,7 +2434,8 @@ function diagnosticTargetMatchesPcb(target, snapshot) {
   const document = target?.documents?.length === 1 ? target.documents[0] : null;
   return isCapturedPcbTarget(snapshot) && target?.project?.native_id === snapshot.project.value.uuid &&
     target?.board?.native_id === snapshot.board.value.identity?.value && document?.kind === 'pcb' &&
-    document.native_id === snapshot.currentDocument.value.uuid;
+    document.native_id === snapshot.currentDocument.value.uuid &&
+    typeof target.target_sha256 === 'string' && target.target_sha256 === lastSnapshotTarget?.target_sha256;
 }
 
 function renderDiagnosticSummary(result, target) {
@@ -2576,8 +2594,15 @@ export function renderTaskState(state) {
   const storageMessage = state.storageError
     ? `任务存储不可用：${state.storageError}。仍可只读读取工程；任务提交已禁用。`
     : null;
+  const targetFreshness = active?.target
+    ? !lastSnapshot ? '当前捕获不可用，无法确认任务目标。'
+      : !lastSnapshotTarget ? '正在核对任务与当前捕获摘要。'
+        : active.target.target_sha256 === lastSnapshotTarget.target_sha256
+          ? '结果目标与当前工程捕获一致。'
+          : '任务结果对应先前或不同的工程捕获；当前诊断导航已禁用。'
+    : null;
   byId('task-message').textContent = state.error || storageMessage || (active
-    ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256 ? `${active.inputSha256.slice(0, 16)}…` : '重启后未保存'} · 事件 ${active.lastSequence}`
+    ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256 ? `${active.inputSha256.slice(0, 16)}…` : '重启后未保存'} · 事件 ${active.lastSequence}${targetFreshness ? ` · ${targetFreshness}` : ''}`
     : state.ready === false ? '正在恢复本地任务记录…' : '需要先读取工程身份并连接本地计算内核。');
   renderTaskEventTimeline(active);
   const result = !state.busy && !state.error && active?.status === 'succeeded' && active.result

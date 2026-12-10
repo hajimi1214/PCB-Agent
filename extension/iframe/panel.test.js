@@ -366,11 +366,10 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
 
     let previewScrolls = 0;
     panelNodes.get('preview-card').scrollIntoView = () => { previewScrolls += 1; };
-    const previewTarget = {
-      project: { native_id: 'preview-project' },
-      board: { native_id: 'preview-project/preview-schematic/preview-pcb' },
-      documents: [{ kind: 'pcb', native_id: 'preview-pcb' }],
-    };
+    const { captureCurrentScope } = await import('./capture.js');
+    const { targetForSnapshot } = await import('./ipc.js');
+    const previewSnapshot = await captureCurrentScope(globalThis.eda);
+    const previewTarget = await targetForSnapshot(previewSnapshot);
     const diagnosticTask = (entityId, entityType = 'component', target = previewTarget) => ({
       taskId: 'diagnostic-locator', status: 'succeeded', taskType: 'model.validate', events: [],
       target,
@@ -379,6 +378,7 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     });
     importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
       active: diagnosticTask('preview-component'), error: null });
+    await waitFor(() => panelNodes.get('task-message').textContent.includes('结果目标与当前工程捕获一致'));
     const diagnostic = panelNodes.get('task-diagnostics').children[0];
     const locate = diagnostic.children.find(child => child.textContent === '定位位置示意');
     assert.ok(locate);
@@ -431,6 +431,16 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
       assert.equal(panelNodes.get('task-diagnostics').children[0].children.length, 0,
         `A ${entityType} diagnostic from another PCB must not navigate into the current capture.`);
     }
+    const staleCaptureTarget = {
+      ...previewTarget,
+      documents: [{ ...previewTarget.documents[0], capture_sha256: 'e'.repeat(64) }],
+      target_sha256: 'f'.repeat(64),
+    };
+    importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
+      active: diagnosticTask('preview-component', 'component', staleCaptureTarget), error: null });
+    assert.match(panelNodes.get('task-message').textContent, /先前或不同的工程捕获/);
+    assert.equal(panelNodes.get('task-diagnostics').children[0].children.length, 0,
+      'Matching document IDs do not make diagnostics current when the captured data digest differs.');
 
     importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
       active: { ...diagnosticTask(null), result: { valid: false, diagnostics: [
