@@ -19,6 +19,25 @@ class FakeServer:
         pass
 
 
+class FakeValue:
+    def __init__(self, value=""):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+    def set(self, value):
+        self.value = value
+
+
+class FakeControl:
+    def __init__(self):
+        self.configurations = []
+
+    def configure(self, **values):
+        self.configurations.append(values)
+
+
 class KernelLauncherTests(unittest.TestCase):
     def test_runner_starts_only_the_model_validation_service(self):
         servers = []
@@ -84,6 +103,38 @@ class KernelLauncherTests(unittest.TestCase):
 
         runner_factory.assert_called_once_with("https://eda.example")
         self.assertIs(instance.runner, runner)
+
+    def test_clipboard_failure_shows_manual_token_and_stop_clears_it(self):
+        token = "p" * 43
+        clipboard = Mock()
+        clipboard.clipboard_clear.side_effect = OSError("clipboard unavailable")
+        runner = Mock()
+        manual_token = FakeValue()
+        manual_token_frame = Mock()
+        instance = launcher.KernelLauncher.__new__(launcher.KernelLauncher)
+        instance.token = token
+        instance.closing = False
+        instance.root = clipboard
+        instance.status = FakeValue()
+        instance.manual_token = manual_token
+        instance.manual_token_frame = manual_token_frame
+        instance.runner = runner
+        instance.copy_button = FakeControl()
+        instance.stop_button = FakeControl()
+
+        launcher.KernelLauncher.copy_token(instance)
+
+        self.assertEqual(manual_token.get(), token)
+        manual_token_frame.grid.assert_called_once()
+        self.assertIn("手动复制", instance.status.get())
+        clipboard.clipboard_append.assert_not_called()
+
+        launcher.KernelLauncher.stop(instance)
+
+        self.assertIsNone(instance.token)
+        self.assertEqual(manual_token.get(), "")
+        manual_token_frame.grid_remove.assert_called_once()
+        runner.stop.assert_called_once()
 
 if __name__ == "__main__":
     unittest.main()

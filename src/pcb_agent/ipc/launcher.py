@@ -79,6 +79,12 @@ class KernelLauncher:
 
         self.status = tk.StringVar(value="尚未启动。仅监听本机 127.0.0.1:49621。")
         ttk.Label(frame, textvariable=self.status, wraplength=520).grid(sticky="w")
+        self.manual_token = tk.StringVar(value="")
+        self.manual_token_frame = ttk.Frame(frame)
+        ttk.Label(self.manual_token_frame, text="剪贴板不可用，请选中下方配对码手动复制：").grid(sticky="w")
+        ttk.Entry(self.manual_token_frame, textvariable=self.manual_token, width=64,
+                  state="readonly").grid(sticky="ew", pady=(4, 0))
+        self.manual_token_frame.grid_remove()
         ttk.Label(frame, text="没有可信的当前 IFrame 工程绑定；CLI 会话或手填身份不授权写入。"
                         "停止内核不会关闭任何 EDA 窗口。配对码只保存在本次进程内存。",
                   wraplength=520).grid(sticky="w", pady=(12, 0))
@@ -106,14 +112,26 @@ class KernelLauncher:
     def copy_token(self):
         if self.token is None or self.closing:
             return
-        self.root.clipboard_clear()
-        self.root.clipboard_append(self.token)
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.token)
+        except Exception:
+            self.manual_token.set(self.token)
+            self.manual_token_frame.grid(sticky="ew", pady=(8, 0))
+            self.status.set("系统剪贴板不可用；请从下方选中配对码手动复制。配对码仅用于本次进程。")
+            return
+        self._clear_manual_token()
         self.status.set("内核配对码已复制；仅用于本次内核进程。")
+
+    def _clear_manual_token(self):
+        self.manual_token.set("")
+        self.manual_token_frame.grid_remove()
 
     def stop(self):
         if self.runner is not None:
             self.runner.stop()
             self.token = None
+            self._clear_manual_token()
             self.copy_button.configure(state="disabled")
             self.stop_button.configure(state="disabled")
             self.status.set("正在停止内核…EDA 窗口不受影响。")
@@ -143,6 +161,7 @@ class KernelLauncher:
                     elif event == "stopped":
                         self.runner = None
                         self.token = None
+                        self._clear_manual_token()
                         self.copy_button.configure(state="disabled")
                         self.stop_button.configure(state="disabled")
                         self.start_button.configure(state="normal")
