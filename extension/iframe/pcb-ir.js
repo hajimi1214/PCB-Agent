@@ -93,6 +93,10 @@ function padRows(snapshot) {
   return Array.isArray(snapshot.details?.pads) ? snapshot.details.pads : [];
 }
 
+function footprintRows(snapshot) {
+  return Array.isArray(snapshot.details?.footprints) ? snapshot.details.footprints : [];
+}
+
 function netRows(snapshot) {
   return Array.isArray(snapshot.details?.nets) ? snapshot.details.nets : [];
 }
@@ -359,6 +363,152 @@ function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, k
   };
 }
 
+function rawNativeGeometryFact(fact) {
+  if (fact?.status !== 'observed') {
+    return { status: 'unknown', reason: fact?.reason || 'native_geometry_field_not_observed' };
+  }
+  const convert = value => {
+    if (typeof value === 'number') return Number.isSafeInteger(value) ? value : String(value);
+    if (Array.isArray(value)) return value.map(convert);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, convert(item)]));
+    return value;
+  };
+  return { status: 'observed', value: convert(fact.value) };
+}
+
+function footprintPadDefinition(pad, padIndex, footprintIndex, documentType, documentInfo, frameId, evidence) {
+  const fieldEvidence = field => evidence(documentType, documentInfo.uuid,
+    apiFieldPath(`footprints/${footprintIndex}/geometry/value/pads`, padIndex, field));
+  const padId = usableNativeId(pad?.padId);
+  if (!padId) return null;
+  const xEvidence = fieldEvidence('x');
+  const yEvidence = fieldEvidence('y');
+  const x = rawDecimalFact(pad.x, xEvidence);
+  const y = rawDecimalFact(pad.y, yEvidence);
+  const localPosition = x.status === 'observed' && y.status === 'observed'
+    ? { status: 'observed', value: {
+      x: { value: x.value, unit: 'mil' }, y: { value: y.value, unit: 'mil' }, frame_id: frameId,
+    }, evidence_refs: [xEvidence, yEvidence], limitation_codes: [] }
+    : { status: 'unknown', evidence_refs: [xEvidence, yEvidence],
+      limitation_codes: [x.status === 'observed' ? y.limitation_codes[0] : x.limitation_codes[0]] };
+  const nativeShape = rawStringFact(pad.shape, fieldEvidence('shape'), 'footprint_pad_shape_not_observed');
+  const shapeKinds = { RECT: 'rectangle', OVAL: 'oval', ELLIPSE: 'oval', POLYGON: 'polygon' };
+  const shapeKind = nativeShape.status === 'observed' ? shapeKinds[nativeShape.value] || 'unknown' : 'unknown';
+  const dimension = (field, reason) => {
+    const raw = rawDecimalFact(pad[field], fieldEvidence(field), { positive: true });
+    return raw.status === 'observed'
+      ? factObserved({ value: raw.value, unit: 'mil' }, fieldEvidence(field))
+      : factUnknown(raw.limitation_codes[0] || reason, fieldEvidence(field));
+  };
+  const rotation = rawDecimalFact(pad.rotation, fieldEvidence('rotation'));
+  const nativePose = nativePoseJson({ rotation: pad.rotation, type: pad.type }, ['rotation', 'type'],
+    'pcb-agent-native-footprint-pad/1', fieldEvidence);
+  const nativeGeometryFields = {
+    shape: rawNativeGeometryFact(pad.shape),
+    holeType: rawNativeGeometryFact(pad.holeType),
+    slotSize: rawNativeGeometryFact(pad.slotSize),
+    layerIds: rawNativeGeometryFact(pad.layerIds),
+  };
+  const nativeGeometryEvidence = Object.keys(nativeGeometryFields).map(fieldEvidence);
+  const nativeGeometryObserved = Object.values(nativeGeometryFields).some(field => field.status === 'observed');
+  const opaquePayload = nativeGeometryObserved
+    ? { status: 'observed', value: { native_geometry_fields: nativeGeometryFields },
+      evidence_refs: nativeGeometryEvidence, limitation_codes: [] }
+    : factUnknown('footprint_pad_native_geometry_not_observed', nativeGeometryEvidence[0]);
+  return {
+    pad_id: padId,
+    pad_number: observedString(pad.padNumber, fieldEvidence('padNumber')),
+    local_position: localPosition,
+    local_angle_degrees: factUnknown(rotation.status === 'observed'
+      ? 'footprint_pad_rotation_convention_not_verified' : rotation.limitation_codes[0]),
+    mirrored_x: factUnknown('footprint_pad_mirror_state_not_read'),
+    shape: {
+      kind: shapeKind === 'unknown'
+        ? factUnknown(nativeShape.status === 'observed' ? 'footprint_pad_shape_not_mapped' : nativeShape.reason,
+          fieldEvidence('shape'))
+        : factObserved(shapeKind, fieldEvidence('shape')),
+      width: ['rectangle', 'oval', 'polygon'].includes(shapeKind) ? dimension('width', 'footprint_pad_width_not_observed')
+        : factUnknown('footprint_pad_width_not_mapped_for_native_shape', fieldEvidence('width')),
+      height: ['rectangle', 'oval', 'polygon'].includes(shapeKind) ? dimension('height', 'footprint_pad_height_not_observed')
+        : factUnknown('footprint_pad_height_not_mapped_for_native_shape', fieldEvidence('height')),
+      corner_radius: factUnknown('footprint_pad_corner_radius_not_provided_by_geometry_api'),
+      hole_diameter: dimension('holeDiameter', 'footprint_pad_hole_diameter_not_observed'),
+      opaque_payload: opaquePayload,
+    },
+    net_id: factUnknown('library_footprint_pad_has_no_board_net'),
+    layer_ids: factUnknown('footprint_library_layer_ids_not_mapped_to_board_layers', fieldEvidence('layerIds')),
+    plated: observedBoolean(pad.plated, fieldEvidence('plated')),
+    native_pose_json: nativePose.status === 'observed'
+      ? { status: 'observed', value: nativePose.value, evidence_refs: nativePose.evidence_refs, limitation_codes: [] }
+      : nativePose,
+    evidence_refs: [fieldEvidence('padId')],
+  };
+}
+
+function footprintDefinition(captured, footprintIndex, documentType, documentInfo, evidence) {
+  const row = captured.geometryRow;
+  const geometry = row?.geometry;
+  const identityEvidence = captured.evidenceRefs;
+  if (geometry?.status !== 'observed') {
+    return {
+      footprint_id: `footprint:${captured.identity.native_id}`,
+      identity: captured.identity,
+      local_frame_id: factUnknown(geometry?.reason || 'footprint_geometry_not_read', identityEvidence[1]),
+      pads: [],
+      attributes: factUnknown('footprint_library_attributes_not_read'),
+      coverage: { pads: unknownCoverage(geometry?.reason || 'footprint_library_pad_definition_not_read') },
+      evidence_refs: identityEvidence,
+    };
+  }
+  if (geometry.value.uuid?.status !== 'observed' || geometry.value.uuid.value !== row.uuid.value) {
+    return {
+      footprint_id: `footprint:${captured.identity.native_id}`,
+      identity: captured.identity,
+      local_frame_id: factUnknown('footprint_geometry_identity_mismatch', identityEvidence[1]),
+      pads: [],
+      attributes: factUnknown('footprint_library_attributes_not_read'),
+      coverage: { pads: unknownCoverage('footprint_geometry_identity_mismatch') },
+      evidence_refs: identityEvidence,
+    };
+  }
+  const frameId = `footprint:${captured.identity.native_id}`;
+  const geometryEvidence = evidence(documentType, documentInfo.uuid,
+    `/details/footprints/${footprintIndex}/geometry`);
+  const rows = geometry.value.pads?.status === 'observed' && Array.isArray(geometry.value.pads.value)
+    ? geometry.value.pads.value : null;
+  const pads = [];
+  const seenIds = new Set();
+  let identityComplete = rows !== null;
+  for (const [index, pad] of (rows || []).entries()) {
+    const mapped = footprintPadDefinition(pad, index, footprintIndex, documentType, documentInfo, frameId, evidence);
+    if (!mapped || seenIds.has(mapped.pad_id)) {
+      identityComplete = false;
+      continue;
+    }
+    seenIds.add(mapped.pad_id);
+    pads.push(mapped);
+  }
+  return {
+    footprint_id: `footprint:${captured.identity.native_id}`,
+    identity: captured.identity,
+    local_frame_id: factObserved(frameId, geometryEvidence),
+    pads,
+    attributes: factUnknown('footprint_library_attributes_not_read'),
+    coverage: { pads: identityComplete ? exactCoverage(pads.length)
+      : partialCoverage(rows?.length ?? null, pads.length, 'footprint_pad_identity_incomplete') },
+    evidence_refs: [...identityEvidence, geometryEvidence],
+    frame: {
+      frame_id: frameId,
+      kind: 'footprint_local',
+      unit: 'mil',
+      handedness: factUnknown('footprint_frame_handedness_not_verified', geometryEvidence),
+      parent_id: null,
+      to_parent: null,
+      evidence_refs: [geometryEvidence],
+    },
+  };
+}
+
 /**
  * Convert the explicitly observed capture subset to PCB-IR V1.
  *
@@ -570,6 +720,15 @@ export async function buildCapturePcbIrV1(snapshot, target) {
   const deviceDefinitions = new Map();
   const footprintDefinitions = new Map();
   const observedFootprintsByDevice = new Map();
+  const footprintGeometryByIdentity = new Map();
+  for (const [index, row] of footprintRows(snapshot).entries()) {
+    const libraryUuid = usableNativeId(row?.libraryUuid);
+    const uuid = usableNativeId(row?.uuid);
+    if (libraryUuid && uuid) {
+      const identity = nativeIdentity('footprint', JSON.stringify([libraryUuid, uuid]));
+      footprintGeometryByIdentity.set(JSON.stringify(identity), { row, index });
+    }
+  }
   if (isPcb) {
     for (const [componentIndex, row] of componentRows(snapshot).entries()) {
       const device = capturedLibraryIdentity(row, componentIndex, 'libraryComponent', 'device', documentInfo, evidence);
@@ -581,7 +740,11 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       }
       if (footprint.identity) {
         const key = JSON.stringify(footprint.identity);
-        if (!footprintDefinitions.has(key)) footprintDefinitions.set(key, footprint);
+        if (!footprintDefinitions.has(key)) {
+          const geometry = footprintGeometryByIdentity.get(key);
+          footprintDefinitions.set(key, { ...footprint, geometryRow: geometry?.row || null,
+            footprintIndex: geometry?.index ?? -1 });
+        }
       }
       if (device.identity && footprint.identity) {
         const deviceKey = JSON.stringify(device.identity);
@@ -947,12 +1110,15 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     evidence_refs: [evidence(documentType, documentInfo.uuid, '/details/stackup/value/layers')],
   }, evidence(documentType, documentInfo.uuid, '/details/stackup')) : null;
 
+  const mappedFootprintDefinitions = [...footprintDefinitions.values()].map(captured =>
+    footprintDefinition(captured, Math.max(0, captured.footprintIndex), documentType, documentInfo, evidence));
+
   const board = {
     board_id: boardId,
     identity: nativeIdentity('board_relationship', boardNativeId),
     pcb_document: factObserved(nativeIdentity('pcb', pcbNativeId), boardEvidence),
     schematic_document_ids: [schematicDocumentId],
-    frames: [],
+    frames: mappedFootprintDefinitions.flatMap(footprint => footprint.frame ? [footprint.frame] : []),
     components: mappedBoardComponents,
     nets,
     layers: mappedLayers,
@@ -963,7 +1129,10 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     no_connects: schematicNoConnects,
     constraints: uniqueRegionRows,
     coverage: {
-      frames: unknownCoverage('coordinate_frames_not_read'),
+      frames: mappedFootprintDefinitions.some(footprint => footprint.frame)
+        ? partialCoverage(null, mappedFootprintDefinitions.filter(footprint => footprint.frame).length,
+          'only_referenced_footprint_local_frames_are_retained')
+        : unknownCoverage('coordinate_frames_not_read'),
       components: boardComponentsCoverage,
       nets: boardNetCoverage,
       layers: layerCoverage,
@@ -1008,15 +1177,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         evidence_refs: captured.evidenceRefs,
       };
     }),
-    footprints: [...footprintDefinitions.values()].map(captured => ({
-      footprint_id: `footprint:${captured.identity.native_id}`,
-      identity: captured.identity,
-      local_frame_id: factUnknown('footprint_coordinate_frame_not_read'),
-      pads: [],
-      attributes: factUnknown('footprint_library_attributes_not_read'),
-      coverage: { pads: unknownCoverage('footprint_library_pad_definition_not_read') },
-      evidence_refs: captured.evidenceRefs,
-    })),
+    footprints: mappedFootprintDefinitions.map(({ frame: _frame, ...footprint }) => footprint),
     coverage: {
       boards: partialCoverage(null, 1, 'only_board_associated_with_current_focus_is_retained'),
       schematics: partialCoverage(null, 1, isSchematic

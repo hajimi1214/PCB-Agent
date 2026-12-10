@@ -357,6 +357,65 @@ test('PCB component capture preserves library identities and BOM attributes as i
   assert.deepEqual(row.otherProperty.value, { Value: '10k', Tolerance: '1%', Power: '0.1W' });
 });
 
+test('PCB capture reads footprint geometry from the exact captured library identity', async () => {
+  const api = pcbApi(-90);
+  const [component] = await api.pcb_PrimitiveComponent.getAll();
+  component.getState_Footprint = () => ({ uuid: 'footprint-uuid', libraryUuid: 'footprint-lib' });
+  api.pcb_PrimitiveComponent.getAll = async () => [component];
+  const calls = [];
+  api.lib_Footprint = { getGeometry: async (...args) => {
+    calls.push(args);
+    return { uuid: 'footprint-uuid', pads: [{
+      padId: 'library-pad-1', padNumber: '1', shape: 'RECT', type: 'NORMAL', plated: true,
+      x: 25, y: -50, rotation: 90, width: 40, height: 20, layerIds: [1], holeType: 'SLOT',
+      holeDiameter: 10, slotSize: { length: 15.5, width: 2.5 },
+    }] };
+  } };
+
+  const snapshot = await captureCurrentScope(api);
+  assert.deepEqual(calls, [['footprint-uuid', 'footprint-lib']]);
+  const capturedPad = snapshot.details.footprints[0].geometry.value.pads.value[0];
+  assert.deepEqual(capturedPad.x, observedFact(25));
+  assert.deepEqual(capturedPad.holeType, observedFact('SLOT'));
+  assert.deepEqual(capturedPad.slotSize, observedFact({ length: 15.5, width: 2.5 }));
+});
+
+test('PCB footprint geometry stays unknown when its identity or library data is unavailable', async () => {
+  const api = pcbApi(-90);
+  const [component] = await api.pcb_PrimitiveComponent.getAll();
+  component.getState_Footprint = () => ({ uuid: 'footprint-uuid' });
+  api.pcb_PrimitiveComponent.getAll = async () => [component];
+  let called = false;
+  api.lib_Footprint = { getGeometry: async () => { called = true; return undefined; } };
+  const snapshot = await captureCurrentScope(api);
+  assert.equal(called, false);
+  assert.deepEqual(snapshot.details.footprints, []);
+
+  component.getState_Footprint = () => ({ uuid: 'footprint-uuid', libraryUuid: 'footprint-lib' });
+  const unavailable = await captureCurrentScope(api);
+  assert.equal(unavailable.details.footprints[0].geometry.reason, 'footprint_geometry_unavailable');
+});
+
+test('PCB footprint geometry API failures and malformed rows remain unknown', async () => {
+  const api = pcbApi(-90);
+  const [component] = await api.pcb_PrimitiveComponent.getAll();
+  component.getState_Footprint = () => ({ uuid: 'footprint-uuid', libraryUuid: 'footprint-lib' });
+  api.pcb_PrimitiveComponent.getAll = async () => [component];
+  api.lib_Footprint = { getGeometry: async () => { throw new Error('unavailable'); } };
+  const failed = await captureCurrentScope(api);
+  assert.equal(failed.details.footprints[0].geometry.reason, 'footprint_geometry_read_failed');
+
+  api.lib_Footprint.getGeometry = async () => ({ uuid: 'other-footprint', pads: [] });
+  const mismatched = await captureCurrentScope(api);
+  assert.equal(mismatched.details.footprints[0].geometry.reason, 'footprint_geometry_identity_mismatch_or_invalid');
+
+  api.lib_Footprint.getGeometry = async () => ({ uuid: 'footprint-uuid', pads: [{}] });
+  const partial = await captureCurrentScope(api);
+  const pad = partial.details.footprints[0].geometry.value.pads.value[0];
+  assert.equal(pad.padId.reason, 'property_missing:padId');
+  assert.equal(pad.x.status, 'unknown');
+});
+
 test('capture PCB layers, used copper count, route primitives, and vias from read APIs', async () => {
   const snapshot = await captureCurrentScope(pcbApi(-90));
   assert.deepEqual(snapshot.statistics.physicalStackup, {

@@ -530,6 +530,66 @@ test('PCB-IR preserves observed library identities without claiming library comp
   assert.deepEqual(JSON.parse(incompleteValidation.stdout), []);
 });
 
+test('PCB-IR maps observed library footprint pads to their mil local frame without inferring instance bindings', async () => {
+  const snapshot = captureSnapshot('pcb');
+  Object.assign(snapshot.details.components[0], {
+    footprintLibraryUuid: observed('footprint-lib'), footprintUuid: observed('footprint-456'),
+  });
+  snapshot.details.footprints = [{
+    libraryUuid: observed('footprint-lib'), uuid: observed('footprint-456'),
+    geometry: observed({ uuid: observed('footprint-456'), pads: observed([{
+      padId: observed('library-pad-a'), padNumber: observed('A1'), shape: observed('RECT'),
+      type: observed('NORMAL'), plated: observed(true), x: observed(25), y: observed(-50),
+      rotation: observed(90), width: observed(40), height: observed(20),
+      layerIds: observed([1, 4]), holeType: observed('SLOT'),
+      slotSize: observed({ length: 15.5, width: 2.5 }), holeDiameter: unknown('property_missing:holeDiameter'),
+    }]) }),
+  }];
+
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const footprint = ir.project.footprints[0];
+  assert.equal(footprint.coverage.pads.status, 'complete');
+  assert.equal(footprint.pads[0].pad_number.value, 'A1');
+  assert.deepEqual(footprint.pads[0].local_position.value, {
+    x: { value: '25', unit: 'mil' }, y: { value: '-50', unit: 'mil' },
+    frame_id: footprint.local_frame_id.value,
+  });
+  assert.equal(ir.project.boards[0].frames[0].kind, 'footprint_local');
+  assert.equal(ir.project.boards[0].frames[0].unit, 'mil');
+  assert.equal(footprint.pads[0].local_angle_degrees.status, 'unknown');
+  assert.equal(footprint.pads[0].layer_ids.status, 'unknown');
+  assert.deepEqual(footprint.pads[0].shape.opaque_payload.value.native_geometry_fields, {
+    shape: { status: 'observed', value: 'RECT' },
+    holeType: { status: 'observed', value: 'SLOT' },
+    slotSize: { status: 'observed', value: { length: '15.5', width: '2.5' } },
+    layerIds: { status: 'observed', value: [1, 4] },
+  });
+  assert.equal(footprint.pads[0].net_id.status, 'unknown');
+  assert.equal(ir.project.boards[0].bindings.length, 0);
+
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout), []);
+
+  const unavailable = captureSnapshot('pcb');
+  Object.assign(unavailable.details.components[0], {
+    footprintLibraryUuid: observed('footprint-lib'), footprintUuid: observed('footprint-456'),
+  });
+  unavailable.details.footprints = [{
+    libraryUuid: observed('footprint-lib'), uuid: observed('footprint-456'),
+    geometry: unknown('footprint_geometry_unavailable'),
+  }];
+  const unavailableIr = await buildCapturePcbIrV1(unavailable, await targetForSnapshot(unavailable));
+  assert.deepEqual(unavailableIr.project.footprints[0].pads, []);
+  assert.equal(unavailableIr.project.footprints[0].local_frame_id.status, 'unknown');
+  assert.equal(unavailableIr.project.footprints[0].coverage.pads.status, 'unknown');
+  const unavailableValidation = runPythonIrValidator(unavailableIr);
+  assert.ifError(unavailableValidation.error);
+  assert.equal(unavailableValidation.status, 0, unavailableValidation.stderr);
+  assert.deepEqual(JSON.parse(unavailableValidation.stdout), []);
+});
+
 test('physical stackup projection preserves API rows, field evidence and unknown units', async () => {
   const makeLayer = (layerId, layerName, zIndex, permittivity = observed(4.2), lossTangent = observed(0.02)) => ({
     layerId, layerName: observed(layerName), layerType: observed('SIGNAL'), kind: observed('copper'),

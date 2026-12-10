@@ -18,6 +18,96 @@ function readPlain(object, property) {
   return observed(value);
 }
 
+function readFootprintGeometryField(pad, property, type) {
+  const field = readPlain(pad, property);
+  if (field.status !== 'observed') return field;
+  const value = field.value;
+  if (type === 'number' && Number.isFinite(value) || type === 'boolean' && typeof value === 'boolean' ||
+    type === 'string' && typeof value === 'string' && value.length > 0) return field;
+  return unknown(`value_invalid:footprint_pad.${property}`);
+}
+
+function readFootprintSlotSize(pad) {
+  const slotSize = readPlain(pad, 'slotSize');
+  if (slotSize.status !== 'observed') return slotSize;
+  const value = slotSize.value;
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+    !Number.isFinite(value.length) || !Number.isFinite(value.width)) {
+    return unknown('value_invalid:footprint_pad.slotSize');
+  }
+  return observed({ length: value.length, width: value.width });
+}
+
+function footprintGeometryPad(pad) {
+  if (!pad || typeof pad !== 'object' || Array.isArray(pad)) {
+    return { padId: unknown('footprint_pad_entry_invalid') };
+  }
+  const layerIds = readPlain(pad, 'layerIds');
+  const holeType = readFootprintGeometryField(pad, 'holeType', 'string');
+  const validHoleTypes = new Set(['ROUND', 'RECT', 'SLOT', 'ROUND_RECT', 'HEXAGON', 'OCTAGON']);
+  return {
+    padId: readFootprintGeometryField(pad, 'padId', 'string'),
+    padNumber: readFootprintGeometryField(pad, 'padNumber', 'string'),
+    shape: readFootprintGeometryField(pad, 'shape', 'string'),
+    type: readFootprintGeometryField(pad, 'type', 'string'),
+    plated: readFootprintGeometryField(pad, 'plated', 'boolean'),
+    x: readFootprintGeometryField(pad, 'x', 'number'),
+    y: readFootprintGeometryField(pad, 'y', 'number'),
+    rotation: readFootprintGeometryField(pad, 'rotation', 'number'),
+    width: readFootprintGeometryField(pad, 'width', 'number'),
+    height: readFootprintGeometryField(pad, 'height', 'number'),
+    layerIds: layerIds.status === 'observed' && Array.isArray(layerIds.value) &&
+      layerIds.value.every(id => Number.isSafeInteger(id)) ? layerIds : unknown('footprint_pad_layer_ids_invalid'),
+    holeType: holeType.status === 'observed' && validHoleTypes.has(holeType.value)
+      ? holeType : unknown(holeType.status === 'observed' ? 'footprint_pad_hole_type_invalid' : holeType.reason),
+    holeDiameter: readFootprintGeometryField(pad, 'holeDiameter', 'number'),
+    slotSize: readFootprintSlotSize(pad),
+  };
+}
+
+async function captureFootprintGeometries(api, components) {
+  const footprints = new Map();
+  for (const capturedComponent of components) {
+    const uuid = capturedComponent?.footprintUuid;
+    const libraryUuid = capturedComponent?.footprintLibraryUuid;
+    if (uuid.status !== 'observed' || !uuid.value || libraryUuid.status !== 'observed' || !libraryUuid.value) continue;
+    const key = JSON.stringify([libraryUuid.value, uuid.value]);
+    if (!footprints.has(key)) footprints.set(key, {
+      uuid,
+      libraryUuid,
+      geometry: unknown(!hasApi(api, 'lib_Footprint', 'getGeometry')
+        ? 'api_missing:lib_Footprint.getGeometry' : 'footprint_geometry_not_read'),
+    });
+  }
+  for (const footprint of footprints.values()) {
+    if (!hasApi(api, 'lib_Footprint', 'getGeometry')) continue;
+    try {
+      const geometry = await api.lib_Footprint.getGeometry(footprint.uuid.value, footprint.libraryUuid.value);
+      if (geometry === undefined) {
+        footprint.geometry = unknown('footprint_geometry_unavailable');
+        continue;
+      }
+      const returnedUuid = readFootprintGeometryField(geometry, 'uuid', 'string');
+      if (returnedUuid.status !== 'observed' || returnedUuid.value !== footprint.uuid.value) {
+        footprint.geometry = unknown('footprint_geometry_identity_mismatch_or_invalid');
+        continue;
+      }
+      const padRows = readPlain(geometry, 'pads');
+      if (padRows.status !== 'observed' || !Array.isArray(padRows.value)) {
+        footprint.geometry = unknown('footprint_pad_geometry_invalid');
+        continue;
+      }
+      footprint.geometry = observed({
+        uuid: returnedUuid,
+        pads: observed(padRows.value.map(footprintGeometryPad)),
+      });
+    } catch {
+      footprint.geometry = unknown('footprint_geometry_read_failed');
+    }
+  }
+  return [...footprints.values()];
+}
+
 function readLibraryIdentity(component, getter, prefix) {
   const identity = read(component, getter);
   const fields = [['Uuid', 'uuid'], ['LibraryUuid', 'libraryUuid'], ['Name', 'name']];
@@ -58,7 +148,7 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       constraintRegions: { ...field, scope: 'current_document' },
       physicalStackup: { ...field },
     },
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], stackup: unknown(reason), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+    details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown(reason), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
     diagnostics: [reason],
   };
 }
@@ -468,7 +558,7 @@ async function capturePcb(api) {
     copperPours: unknown('api_missing:pcb_PrimitivePour.getAll'),
     pouredCopperRegions: unknown('api_missing:pcb_PrimitivePoured.getAll'),
     constraintRegions: unknown('api_missing:pcb_PrimitiveRegion.getAll'),
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+    details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
   };
   let nativeComponents = null;
   const componentIds = new Set();
@@ -480,6 +570,7 @@ async function capturePcb(api) {
       nativeComponents = await api.pcb_PrimitiveComponent.getAll();
       if (!Array.isArray(nativeComponents)) throw new Error('invalid_component_inventory');
       result.details.components = nativeComponents.map(componentRow);
+      result.details.footprints = await captureFootprintGeometries(api, result.details.components);
       result.components = observed({ count: nativeComponents.length, scope: 'current_pcb_document' });
 
       for (const component of nativeComponents) {
@@ -853,7 +944,7 @@ export async function captureCurrentScope(api) {
         constraintRegions: none,
         physicalStackup: none,
         explicitNoConnects: none,
-        details: { components: [], pins: [], pads: [], nets: [], layers: [], stackup: none, copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+        details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: none, copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
       };
     }
 
