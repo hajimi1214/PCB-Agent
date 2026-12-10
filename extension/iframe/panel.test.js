@@ -1407,6 +1407,14 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(drcRuleButton('间距扩展').getAttribute('aria-pressed'), 'false');
     assert.equal(drcCalls, 1, 'Rule-group filtering does not rerun native DRC.');
     const componentViolation = filterDrcRows().find(row => deepText(row).includes('second captured violation'));
+    const componentSelect = componentViolation.children.find(child =>
+      child.textContent === '在 EDA 中选择 obj2 器件（Beta）');
+    assert.ok(componentSelect, 'A uniquely captured DRC component offers native selection.');
+    selectedPrimitiveIds = ['component-1'];
+    await componentSelect.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['component-1']);
+    assert.match(componentViolation.children.find(child => child.className.includes('component-selection-status')).textContent,
+      /已读回确认此器件处于选中状态/);
     const pairSelection = componentViolation.children.find(child =>
       child.textContent === '在 EDA 中选择这两个对象（Beta）');
     assert.ok(pairSelection, 'Two uniquely captured DRC object IDs offer one native pair-selection action.');

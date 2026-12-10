@@ -2542,6 +2542,9 @@ function appendDrcComponentNavigation(article, violation) {
       component.primitiveId.value === primitiveId);
     if (matches.length !== 1) continue;
 
+    appendCapturedPrimitiveSelectionControl(article, primitiveId,
+      `在 EDA 中选择 ${objectKey} 器件（Beta）`, uniqueCapturedComponent, '器件', 'component');
+
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'secondary';
