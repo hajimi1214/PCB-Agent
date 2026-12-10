@@ -13,7 +13,6 @@ import { buildFootprintPadCsv } from './footprint-pad-csv.js';
 import { buildFootprintPadMatches } from './footprint-pad-match.js';
 import { buildFootprintPadMatchCsv } from './footprint-pad-match-csv.js';
 import { createFootprintPreview } from './footprint-preview.js';
-import { getFootprintRender } from './footprint-render.js';
 import { buildSchematicPinNetCsv } from './schematic-pin-net-csv.js';
 import { buildSchematicNcCsv } from './schematic-nc-csv.js';
 import { buildComponentRollup } from './component-rollup.js';
@@ -556,12 +555,12 @@ function appendOfficialFootprintRender(container, component) {
     button.disabled = true;
     status.textContent = '正在请求官方封装渲染图…';
     try {
-      const result = await getFootprintRender(api, footprintUuid.value, libraryUuid.value);
-      if (result.status !== 'observed' || typeof URL?.createObjectURL !== 'function') {
+      const blob = await api.getRenderImage({ footprintUuid: footprintUuid.value, libraryUuid: libraryUuid.value });
+      if (!blob || typeof blob !== 'object' || !Number.isFinite(blob.size) || blob.size < 0 ||
+          typeof blob.type !== 'string' || typeof URL?.createObjectURL !== 'function') {
         status.textContent = '官方封装渲染图未知（render_blob_unavailable）。';
         return;
       }
-      const blob = result.value;
       objectUrl = URL.createObjectURL(blob);
       footprintRenderObjectUrls.add(objectUrl);
       image.src = objectUrl;
