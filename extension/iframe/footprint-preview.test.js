@@ -73,6 +73,25 @@ test('click and keyboard selection keep duplicate Pad numbers distinct by ID and
   assert.equal(svg.children[1].getAttribute('aria-pressed'), 'false');
 });
 
+test('selected Pad details show raw hole fields and layer IDs without implying hole-position validation', () => {
+  const { svg, details, preview } = fixture();
+  preview.render(footprint([
+    pad({ holeType: observed(null), layerIds: observed([1, 4]) }),
+    pad({ padId: observed('round-pad'), holeType: observed('ROUND'), holeDiameter: observed(12), layerIds: observed([1]) }),
+    pad({ padId: observed('slot-pad'), holeType: observed('SLOT'), slotSize: observed({ width: 2.5, length: 15.5 }), layerIds: observed([1, 4]) }),
+    pad({ padId: observed('unknown-pad'), holeType: unknown('hole_type_not_captured'), layerIds: unknown('layer_ids_not_captured') }),
+  ]));
+
+  assert.match(details.textContent, /原始孔字段：无孔（API null） · 层 ID：\[1,4\]/);
+  svg.listeners.get('click')({ target: svg.children[1] });
+  assert.match(details.textContent, /ROUND，孔径 12 mil · 层 ID：\[1\]/);
+  svg.listeners.get('click')({ target: svg.children[2] });
+  assert.match(details.textContent, /SLOT，宽 2\.5 mil × 长 15\.5 mil · 层 ID：\[1,4\]/);
+  svg.listeners.get('click')({ target: svg.children[3] });
+  assert.match(details.textContent, /未知（hole_type_not_captured） · 层 ID：未知（layer_ids_not_captured）/);
+  assert.match(details.textContent, /仅显示 API 字段，不代表孔位验证/);
+});
+
 test('reports skipped invalid geometry and clears stale drawing for unknown or empty Pad inventories', () => {
   const { svg, details, status, preview } = fixture();
   preview.render(footprint([

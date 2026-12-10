@@ -13,6 +13,32 @@ function factText(fact) {
     ? String(fact.value) : `未知（${fact?.reason || 'not_observed'}）`;
 }
 
+function originalHoleText(row) {
+  const holeType = row?.holeType;
+  if (holeType?.status !== 'observed') return factText(holeType);
+  if (holeType.value === null) return '无孔（API null）';
+  if (typeof holeType.value !== 'string') return `未知（${holeType.reason || 'hole_type_invalid'}）`;
+  if (holeType.value === 'ROUND') return `ROUND，孔径 ${factText(row.holeDiameter)} mil`;
+  if (holeType.value === 'SLOT') {
+    const slotSize = row.slotSize;
+    if (slotSize?.status !== 'observed' || !slotSize.value || typeof slotSize.value !== 'object') {
+      return `SLOT，尺寸 ${factText(slotSize)}`;
+    }
+    const dimension = (value, key) => Number.isFinite(value) ? `${value} mil` : `未知（slot_${key}_invalid）`;
+    return `SLOT，宽 ${dimension(slotSize.value.width, 'width')} × 长 ${dimension(slotSize.value.length, 'length')}`;
+  }
+  if (holeType.value === 'RECT' || holeType.value === 'ROUND_RECT') {
+    return `${holeType.value}，尺寸映射未知`;
+  }
+  return `${holeType.value}，尺寸未知`;
+}
+
+function originalLayerIdsText(fact) {
+  if (fact?.status !== 'observed') return factText(fact);
+  if (!Array.isArray(fact.value)) return '未知（layer_ids_invalid）';
+  try { return JSON.stringify(fact.value); } catch { return `未知（${fact?.reason || 'layer_ids_unavailable'}）`; }
+}
+
 function padGeometry(row) {
   const keys = ['x', 'y', 'width', 'height', 'rotation'];
   if (keys.some(key => row?.[key]?.status !== 'observed' || !Number.isFinite(row[key].value)) ||
@@ -50,7 +76,10 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
     const facts = documentRef.createElement('p');
     facts.className = 'preview-facts';
     facts.textContent = `局部 X ${factText(pad.row.x)} mil · Y ${factText(pad.row.y)} mil · 宽 ${factText(pad.row.width)} mil · 高 ${factText(pad.row.height)} mil · 旋转原值 ${factText(pad.row.rotation)}° · 形状 ${factText(pad.row.shape)}。${pad.rectangle ? 'RECT 矩形尺寸示意。' : '虚线仅表示尺寸包围框，不是真实轮廓。'}孔及板层形状未绘制。`;
-    details.append(heading, facts);
+    const nativeFacts = documentRef.createElement('p');
+    nativeFacts.className = 'preview-facts';
+    nativeFacts.textContent = `原始孔字段：${originalHoleText(pad.row)} · 层 ID：${originalLayerIdsText(pad.row.layerIds)}。仅显示 API 字段，不代表孔位验证。`;
+    details.append(heading, facts, nativeFacts);
   }
 
   function indexFrom(target) {
