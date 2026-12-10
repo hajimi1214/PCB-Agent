@@ -51,6 +51,13 @@ function makeSnapshots({ schematicPins, pcbPads, projectUuid = 'project-1', sche
   return { schematic, pcb };
 }
 
+function source(snapshot, documentKind, digest, capturedAt) {
+  return {
+    target: { documents: [{ kind: documentKind, native_id: snapshot.currentDocument.value.uuid, capture_sha256: digest }] },
+    capturedAt,
+  };
+}
+
 test('requires exact project, focus type, and board relationship before comparing', () => {
   const { schematic, pcb } = makeSnapshots();
   const otherProject = makeSnapshots({ projectUuid: 'project-2' }).pcb;
@@ -81,6 +88,27 @@ test('an exact unique designator and number match remains an unconfirmed candida
   assert.equal(result.rows[0].pad.primitiveId.value, 'pcb-pad-1');
   assert.equal(result.rows[0].netStatus, 'match');
   assert.equal('binding' in result.rows[0], false);
+});
+
+test('candidate reports retain each source capture digest, document, and capture time', () => {
+  const { schematic, pcb } = makeSnapshots();
+  const schematicDigest = 'a'.repeat(64);
+  const pcbDigest = 'b'.repeat(64);
+  const result = buildPinPadCandidateReport(schematic, pcb, {
+    schematic: source(schematic, 'schematic', schematicDigest, '2026-12-10T01:02:03.000Z'),
+    pcb: source(pcb, 'pcb', pcbDigest, '2026-12-10T01:03:04.000Z'),
+  });
+  assert.deepEqual(result.provenance.schematic, {
+    projectUuid: observed('project-1'), documentUuid: observed('page-1'),
+    captureSha256: observed(schematicDigest), capturedAt: observed('2026-12-10T01:02:03.000Z'),
+  });
+  assert.deepEqual(result.provenance.pcb, {
+    projectUuid: observed('project-1'), documentUuid: observed('pcb-1'),
+    captureSha256: observed(pcbDigest), capturedAt: observed('2026-12-10T01:03:04.000Z'),
+  });
+  const missingSource = buildPinPadCandidateReport(schematic, pcb);
+  assert.equal(missingSource.provenance.schematic.captureSha256.reason, 'capture_digest_unavailable');
+  assert.equal(missingSource.provenance.pcb.capturedAt.reason, 'capture_time_unavailable');
 });
 
 test('duplicate matching Pads are retained as ambiguous candidates', () => {

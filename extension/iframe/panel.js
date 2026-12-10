@@ -108,6 +108,7 @@ let kernel = null;
 let modelTasks = null;
 let currentPcbIr = null;
 let candidateSchematicSnapshot = null;
+let candidateSchematicTarget = null;
 let candidateSchematicCapturedAt = null;
 let currentPinPadCandidateReport = null;
 
@@ -1851,9 +1852,11 @@ function updatePinPadCandidateControls(snapshot) {
     ? snapshot.currentDocument.value?.documentType : null;
   stageSchematicPinPadButton.disabled = snapshot?.status !== 'observed' || documentType !== 1 ||
     !Array.isArray(snapshot.details?.components) || !Array.isArray(snapshot.details?.pins);
-  buildPinPadCandidatesButton.disabled = !candidateSchematicSnapshot || !isCapturedPcbTarget(snapshot);
+  buildPinPadCandidatesButton.disabled = !candidateSchematicSnapshot || !candidateSchematicTarget || !isCapturedPcbTarget(snapshot);
+  const stagedDocument = candidateSchematicSnapshot?.currentDocument?.value?.uuid || '未知';
+  const stagedDigest = candidateSchematicTarget?.documents?.find(row => row.native_id === stagedDocument)?.capture_sha256;
   byId('pin-pad-candidate-source').textContent = candidateSchematicSnapshot
-    ? `暂存原理图页 ${candidateSchematicSnapshot.currentDocument.value.uuid}（${candidateSchematicSnapshot.details.pins.length} 条捕获 Pin；${candidateSchematicCapturedAt || '时间未知'}）。捕获仅在面板内存中，原理图有更改时请重新暂存。`
+    ? `暂存原理图页 ${stagedDocument}（${candidateSchematicSnapshot.details.pins.length} 条捕获 Pin；SHA-256 ${typeof stagedDigest === 'string' ? `${stagedDigest.slice(0, 12)}…` : '未知'}；${candidateSchematicCapturedAt || '时间未知'}）。这是只读捕获摘要；原理图重新读取后需重新暂存。`
     : '尚未暂存原理图页；捕获仅保留在此面板内存中。';
 }
 
@@ -1906,6 +1909,17 @@ function renderPinPadCandidateReport(report) {
   const unknownCount = rows.filter(row => row?.status === 'unknown' || row?.netStatus === 'unknown').length;
   status.textContent = `候选 ${summary.candidateCount ?? '未知'} · 歧义 ${summary.ambiguousCount ?? '未知'} · 已观测冲突 ${summary.conflictCount ?? '未知'} · 未匹配 ${summary.unmatchedCount ?? '未知'} · Net 状态未知 ${unknownCount}。所有候选均未确认绑定；未知不代表无冲突。`;
   const coverage = report.coverage || {};
+  const provenance = report.provenance || {};
+  const sourceLabel = (label, source) => {
+    const digest = source?.captureSha256;
+    const digestText = digest?.status === 'observed' && typeof digest.value === 'string'
+      ? `${digest.value.slice(0, 12)}…` : factValueText(digest);
+    return `${label} ${factValueText(source?.documentUuid)} · SHA-256 ${digestText} · ${factValueText(source?.capturedAt)}`;
+  };
+  const sourceNote = document.createElement('p');
+  sourceNote.className = 'message';
+  sourceNote.textContent = `只读捕获来源：${sourceLabel('原理图', provenance.schematic)}；${sourceLabel('PCB', provenance.pcb)}。摘要标识各自捕获内容，不认证当前 EDA 会话或工程路径。`;
+  container.append(sourceNote);
   const coverageNote = document.createElement('p');
   coverageNote.className = 'message';
   const pinCoverage = coverage.schematicPins;
@@ -1969,19 +1983,54 @@ function renderPinPadCandidateReport(report) {
   }
 }
 
-function stageCurrentSchematicForPinPadCandidates() {
-  const snapshot = lastSnapshot;
-  if (stageSchematicPinPadButton.disabled || snapshot?.currentDocument?.value?.documentType !== 1) return;
-  candidateSchematicSnapshot = snapshot;
-  candidateSchematicCapturedAt = lastSnapshotCapturedAt;
-  resetPinPadCandidateReport('已暂存当前原理图页。切换到关联 PCB 后生成候选；候选不会成为工程绑定。');
-  updatePinPadCandidateControls(snapshot);
+function clearStagedSchematicCandidates() {
+  candidateSchematicSnapshot = null;
+  candidateSchematicTarget = null;
+  candidateSchematicCapturedAt = null;
 }
 
-function buildCurrentPinPadCandidateReport() {
-  if (buildPinPadCandidatesButton.disabled) return;
+async function stageCurrentSchematicForPinPadCandidates() {
+  const snapshot = lastSnapshot;
+  if (stageSchematicPinPadButton.disabled || snapshot?.currentDocument?.value?.documentType !== 1) return;
+  const capturedAt = lastSnapshotCapturedAt;
+  clearStagedSchematicCandidates();
+  resetPinPadCandidateReport('正在为当前原理图捕获生成只读摘要…');
+  stageSchematicPinPadButton.disabled = true;
   try {
-    renderPinPadCandidateReport(buildPinPadCandidateReport(candidateSchematicSnapshot, lastSnapshot));
+    const target = await targetForSnapshot(snapshot);
+    if (lastSnapshot !== snapshot) {
+      byId('pin-pad-candidate-status').textContent = '原理图在暂存摘要生成期间已重新读取；请重新暂存当前页。';
+      return;
+    }
+    candidateSchematicSnapshot = snapshot;
+    candidateSchematicTarget = target;
+    candidateSchematicCapturedAt = capturedAt;
+    resetPinPadCandidateReport('已暂存当前原理图页及捕获摘要。切换到关联 PCB 后生成候选；候选不会成为工程绑定。');
+  } catch {
+    clearStagedSchematicCandidates();
+    resetPinPadCandidateReport('无法为原理图捕获生成摘要；请重新读取并重试暂存。');
+  } finally {
+    updatePinPadCandidateControls(lastSnapshot);
+  }
+}
+
+async function buildCurrentPinPadCandidateReport() {
+  if (buildPinPadCandidatesButton.disabled) return;
+  const schematicSnapshot = candidateSchematicSnapshot;
+  const schematicTarget = candidateSchematicTarget;
+  const schematicCapturedAt = candidateSchematicCapturedAt;
+  const pcbSnapshot = lastSnapshot;
+  const pcbCapturedAt = lastSnapshotCapturedAt;
+  try {
+    const pcbTarget = await targetForSnapshot(pcbSnapshot);
+    if (candidateSchematicSnapshot !== schematicSnapshot || candidateSchematicTarget !== schematicTarget || lastSnapshot !== pcbSnapshot) {
+      resetPinPadCandidateReport('候选生成期间工程捕获已变化；请基于当前两份捕获重新生成。');
+      return;
+    }
+    renderPinPadCandidateReport(buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, {
+      schematic: { target: schematicTarget, capturedAt: schematicCapturedAt },
+      pcb: { target: pcbTarget, capturedAt: pcbCapturedAt },
+    }));
   } catch {
     resetPinPadCandidateReport('无法生成候选报告：输入捕获格式无效或不完整。');
   }
@@ -2006,10 +2055,15 @@ function exportPinPadCandidateReportCsv() {
 
 function renderSnapshot(snapshot) {
   clearIrPreview('工程数据已刷新；可重新生成本地预览。');
+  const invalidatedSchematic = snapshot?.currentDocument?.status === 'observed' &&
+    snapshot.currentDocument.value?.documentType === 1 && candidateSchematicSnapshot !== null;
+  if (invalidatedSchematic) clearStagedSchematicCandidates();
   lastSnapshot = snapshot;
   lastSnapshotCapturedAt = new Date().toISOString();
   updatePinPadCandidateControls(snapshot);
-  resetPinPadCandidateReport('工程数据已更新；候选报告需基于暂存原理图页和当前 PCB 重新生成。');
+  resetPinPadCandidateReport(invalidatedSchematic
+    ? '原理图页已重新读取；旧暂存和候选报告已作废，请再次暂存后继续。'
+    : '工程数据已更新；候选报告需基于暂存原理图页和当前 PCB 重新生成。');
   exportPadNetCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.pads);
   exportNetInventoryCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.nets);
   exportComponentInventoryCsvButton.disabled = snapshot?.status !== 'observed' ||
@@ -2198,6 +2252,7 @@ function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   lastSnapshot = null;
   lastSnapshotCapturedAt = null;
+  clearStagedSchematicCandidates();
   updatePinPadCandidateControls(null);
   resetPinPadCandidateReport('当前工程捕获不可用，候选报告已清除。');
   byId('component-rollup').replaceChildren();

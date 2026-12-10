@@ -32,6 +32,25 @@ function unavailable(reason, schematicCoverage, pcbCoverage) {
   };
 }
 
+function sourceProvenance(snapshot, source, documentKind) {
+  const unknown = reason => ({ status: 'unknown', value: null, reason });
+  const observed = value => ({ status: 'observed', value });
+  const document = snapshot?.currentDocument?.status === 'observed' ? snapshot.currentDocument.value : null;
+  const project = snapshot?.project?.status === 'observed' ? snapshot.project.value : null;
+  const documentUuid = typeof document?.uuid === 'string' && document.uuid
+    ? observed(document.uuid) : unknown('document_identity_unavailable');
+  const projectUuid = typeof project?.uuid === 'string' && project.uuid
+    ? observed(project.uuid) : unknown('project_identity_unavailable');
+  const candidates = source?.target?.documents?.filter(row => row?.kind === documentKind &&
+    documentUuid.status === 'observed' && row.native_id === documentUuid.value) || [];
+  const digest = candidates.length === 1 && typeof candidates[0].capture_sha256 === 'string' &&
+    /^[0-9a-f]{64}$/.test(candidates[0].capture_sha256)
+    ? observed(candidates[0].capture_sha256) : unknown('capture_digest_unavailable');
+  const capturedAt = typeof source?.capturedAt === 'string' && source.capturedAt.length > 0
+    ? observed(source.capturedAt) : unknown('capture_time_unavailable');
+  return { projectUuid, documentUuid, captureSha256: digest, capturedAt };
+}
+
 function targetMismatch(schematicSnapshot, pcbSnapshot) {
   if (schematicSnapshot?.status !== 'observed' || pcbSnapshot?.status !== 'observed') {
     return 'capture_unavailable';
@@ -134,13 +153,17 @@ function addIndex(root, first, second, value) {
  * Compare exact designator/number pairs as unconfirmed Pin-to-Pad candidates.
  * A candidate is never promoted to a PCB-IR PinPadBinding.
  */
-export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot) {
+export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot, sources = {}) {
   const pins = schematicSnapshot?.details?.pins;
   const pads = pcbSnapshot?.details?.pads;
   const schematicCoverage = sourceCoverage(schematicSnapshot?.statistics?.logicalPins, pins);
   const pcbCoverage = sourceCoverage(pcbSnapshot?.statistics?.physicalPads, pads);
+  const provenance = {
+    schematic: sourceProvenance(schematicSnapshot, sources?.schematic, 'schematic'),
+    pcb: sourceProvenance(pcbSnapshot, sources?.pcb, 'pcb'),
+  };
   const mismatch = targetMismatch(schematicSnapshot, pcbSnapshot);
-  if (mismatch) return unavailable(mismatch, schematicCoverage, pcbCoverage);
+  if (mismatch) return { ...unavailable(mismatch, schematicCoverage, pcbCoverage), provenance };
 
   const schematicComponents = componentIndex(schematicSnapshot);
   const pcbComponents = componentIndex(pcbSnapshot);
@@ -224,6 +247,7 @@ export function buildPinPadCandidateReport(schematicSnapshot, pcbSnapshot) {
   return {
     status: 'available',
     reason: null,
+    provenance,
     coverage: { schematicPins: schematicCoverage, pcbPads: pcbCoverage },
     summary: {
       candidateCount: rows.filter(row => row.status === 'candidate').length,

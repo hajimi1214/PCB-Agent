@@ -2,6 +2,7 @@ const COLUMNS = [
   'schema_id', 'row_type', 'report_status', 'report_reason', 'binding_status',
   'schematic_project_uuid', 'pcb_project_uuid', 'schematic_document_uuid', 'pcb_document_uuid',
   'schematic_board_identity', 'pcb_board_identity',
+  'schematic_capture_sha256', 'schematic_captured_at', 'pcb_capture_sha256', 'pcb_captured_at',
   'schematic_pin_coverage_status', 'schematic_pin_coverage_reason',
   'schematic_pin_count_reported', 'schematic_pin_count_captured', 'schematic_pin_coverage_complete',
   'pcb_pad_coverage_status', 'pcb_pad_coverage_reason',
@@ -47,15 +48,23 @@ function coverageFields(coverage) {
 function reportMetadata(report, schematicSnapshot, pcbSnapshot) {
   const coverage = report?.coverage || {};
   const summary = report?.summary || {};
+  const provenance = report?.provenance || {};
+  const schematicSource = provenance.schematic || {};
+  const pcbSource = provenance.pcb || {};
+  const unknown = reason => ({ status: 'unknown', value: null, reason });
   return [
-    'pcb-agent-pin-pad-candidates/1', null,
+    'pcb-agent-pin-pad-candidates/2', null,
     report?.status || 'unknown', report?.reason || '', 'unconfirmed_candidate_only',
-    factValue(nestedFact(schematicSnapshot, 'project', 'uuid')),
-    factValue(nestedFact(pcbSnapshot, 'project', 'uuid')),
-    factValue(nestedFact(schematicSnapshot, 'currentDocument', 'uuid')),
-    factValue(nestedFact(pcbSnapshot, 'currentDocument', 'uuid')),
+    factValue(schematicSource.projectUuid || nestedFact(schematicSnapshot, 'project', 'uuid')),
+    factValue(pcbSource.projectUuid || nestedFact(pcbSnapshot, 'project', 'uuid')),
+    factValue(schematicSource.documentUuid || nestedFact(schematicSnapshot, 'currentDocument', 'uuid')),
+    factValue(pcbSource.documentUuid || nestedFact(pcbSnapshot, 'currentDocument', 'uuid')),
     factValue(nestedFact(schematicSnapshot, 'board', 'identity')),
     factValue(nestedFact(pcbSnapshot, 'board', 'identity')),
+    factValue(schematicSource.captureSha256 || unknown('capture_digest_unavailable')),
+    factValue(schematicSource.capturedAt || unknown('capture_time_unavailable')),
+    factValue(pcbSource.captureSha256 || unknown('capture_digest_unavailable')),
+    factValue(pcbSource.capturedAt || unknown('capture_time_unavailable')),
     ...coverageFields(coverage.schematicPins),
     ...coverageFields(coverage.pcbPads),
     summary.candidateCount ?? 'UNKNOWN:summary_unavailable',

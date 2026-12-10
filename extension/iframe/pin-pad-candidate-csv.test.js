@@ -35,6 +35,16 @@ function candidate(index) {
 function report(rows = [candidate(0)]) {
   return {
     status: 'available', reason: null,
+    provenance: {
+      schematic: {
+        projectUuid: observed('project-1'), documentUuid: observed('schematic-1'),
+        captureSha256: observed('a'.repeat(64)), capturedAt: observed('2026-12-10T01:02:03.000Z'),
+      },
+      pcb: {
+        projectUuid: observed('project-1'), documentUuid: observed('pcb-1'),
+        captureSha256: observed('b'.repeat(64)), capturedAt: observed('2026-12-10T01:03:04.000Z'),
+      },
+    },
     coverage: {
       schematicPins: { status: 'observed', reason: null, reportedCount: 301, capturedCount: 301, complete: true },
       pcbPads: { status: 'unknown', reason: 'pad_read_partial', reportedCount: 400, capturedCount: 301, complete: false },
@@ -47,8 +57,9 @@ function report(rows = [candidate(0)]) {
 test('exports candidate evidence and coverage as formula-safe CSV without promoting bindings', () => {
   const csv = buildPinPadCandidateCsv(report(), target(1, 'schematic-1'), target(3, 'pcb-1'));
   assert.deepEqual([...Buffer.from(csv).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
-  assert.match(csv, /pcb-agent-pin-pad-candidates\/1,candidate,available,,unconfirmed_candidate_only/);
-  assert.match(csv, /,observed,,301,301,true,unknown,pad_read_partial,400,301,false,/);
+  assert.match(csv, /pcb-agent-pin-pad-candidates\/2,candidate,available,,unconfirmed_candidate_only/);
+  assert.match(csv, /schematic_capture_sha256,schematic_captured_at,pcb_capture_sha256,pcb_captured_at/);
+  assert.match(csv, /board-1,board-1,[a]{64},2026-12-10T01:02:03\.000Z,[b]{64},2026-12-10T01:03:04\.000Z,observed,,301,301,true,unknown,pad_read_partial,400,301,false,/);
   assert.match(csv, /,'=U1,pin-0,sch-component-1,0,UNKNOWN:pin_name_not_captured,GND,false/);
   assert.match(csv, /pad-0,pcb-component-1,pcb-component-1,0,UNKNOWN:pad_net_not_captured,ambiguous,unknown,explicit_nc_pad_connected/);
   assert.match(csv, /multiple_pad_candidates;=formula_reason/);
@@ -72,6 +83,6 @@ test('unavailable reports retain reason and coverage in a summary row', () => {
     summary: { candidateCount: 0, ambiguousCount: 0, unmatchedCount: 0, conflictCount: 0 }, rows: [],
   };
   const csv = buildPinPadCandidateCsv(unavailable, target(1, 'schematic-1'), target(3, 'pcb-1'));
-  assert.match(csv, /pcb-agent-pin-pad-candidates\/1,summary,unavailable,board_identity_unknown,unconfirmed_candidate_only/);
-  assert.match(csv, /unknown,pin_capture_failed,UNKNOWN:reported_count_unavailable,0,false/);
+  assert.match(csv, /pcb-agent-pin-pad-candidates\/2,summary,unavailable,board_identity_unknown,unconfirmed_candidate_only/);
+  assert.match(csv, /UNKNOWN:capture_digest_unavailable,UNKNOWN:capture_time_unavailable,UNKNOWN:capture_digest_unavailable,UNKNOWN:capture_time_unavailable,unknown,pin_capture_failed,UNKNOWN:reported_count_unavailable,0,false/);
 });

@@ -1254,6 +1254,13 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(comparePinPads.disabled, true, 'Candidate comparison waits for a staged schematic and a PCB focus.');
     await stageSchematic.click();
     assert.match(nodes.get('pin-pad-candidate-source').textContent, /暂存原理图页 panel-page（4 条捕获 Pin/);
+    assert.match(nodes.get('pin-pad-candidate-source').textContent, /SHA-256 [0-9a-f]{12}…/);
+    await nodes.get('refresh').click();
+    assert.equal(comparePinPads.disabled, true, 'A refreshed schematic invalidates its previous staged capture.');
+    assert.match(nodes.get('pin-pad-candidate-status').textContent, /旧暂存和候选报告已作废/);
+    assert.match(nodes.get('pin-pad-candidate-source').textContent, /尚未暂存/);
+    await stageSchematic.click();
+    assert.match(nodes.get('pin-pad-candidate-source').textContent, /SHA-256 [0-9a-f]{12}…/);
     assert.equal(comparePinPads.disabled, true);
     assert.equal(nodes.get('run-pcb-drc').disabled, true);
     assert.equal(nodes.get('read-pcb-ratlines').disabled, true);
@@ -1317,6 +1324,8 @@ test('panel exposes read-only capture and disables native writes without host at
     await comparePinPads.click();
     assert.match(nodes.get('pin-pad-candidate-status').textContent, /候选 0.*歧义 1.*冲突 0.*未确认绑定/);
     const candidateReport = nodes.get('pin-pad-candidate-report');
+    assert.match(deepText(candidateReport), /只读捕获来源：原理图 panel-page · SHA-256 [0-9a-f]{12}… · .*；PCB panel-pcb · SHA-256 [0-9a-f]{12}… · /);
+    assert.match(deepText(candidateReport), /摘要标识各自捕获内容，不认证当前 EDA 会话或工程路径/);
     assert.match(deepText(candidateReport), /U1 · Pin 3 ↔ Pad 3 · 歧义候选/);
     assert.match(deepText(candidateReport), /Pin Net SDA · Pad ID pad-u1-gnd · Pad Net SDA · Net 对照 名称一致/);
     assert.match(deepText(candidateReport), /候选均未确认绑定|候选/);
@@ -1340,7 +1349,9 @@ test('panel exposes read-only capture and disables native writes without host at
     exportKind = 'pin-pad-candidates-csv';
     await candidateCsvButton.click();
     const candidateCsv = new TextDecoder().decode(new Uint8Array(await exportedPinPadCandidateCsv));
-    assert.match(candidateCsv, /pcb-agent-pin-pad-candidates\/1,candidate,available,,unconfirmed_candidate_only/);
+    assert.match(candidateCsv, /pcb-agent-pin-pad-candidates\/2,candidate,available,,unconfirmed_candidate_only/);
+    assert.match(candidateCsv, /schematic_capture_sha256,schematic_captured_at,pcb_capture_sha256,pcb_captured_at/);
+    assert.match(candidateCsv, /panel-page,panel-pcb.*[0-9a-f]{64},2026-.*[0-9a-f]{64},2026-/);
     assert.match(candidateCsv, /U1,schematic-pin-1.*pad-u1-gnd/);
     assert.match(candidateCsv, /ambiguous,match,/);
     assert.match(candidateCsv, /unconfirmed_candidate_only/);
