@@ -230,6 +230,26 @@ class PcbIrV1Tests(unittest.TestCase):
         self.assertNotEqual(decoded.project.boards[0].components[0].pads[0].pad_id,
                             decoded.project.boards[0].components[0].pads[1].pad_id)
 
+    def test_pad_ellipse_and_oval_kinds_round_trip_distinctly(self):
+        footprint = self.project.footprints[0]
+        ellipse_shape = replace(footprint.pads[0].shape, kind=observed(ShapeKind.ELLIPSE),
+                                width=observed(quantity("1")), height=observed(quantity("0.5")))
+        oval_shape = replace(ellipse_shape, kind=observed(ShapeKind.OVAL))
+        ellipse_pad = replace(footprint.pads[0], pad_id="FP-ELLIPSE", shape=ellipse_shape)
+        oval_pad = replace(footprint.pads[0], pad_id="FP-OVAL", pad_number=observed("2"), shape=oval_shape)
+        project = replace(self.project, footprints=(replace(footprint, pads=(ellipse_pad, oval_pad),
+                                                           coverage={"pads": complete(2)}),))
+
+        model = build_ir(project, self.ir.adapter)
+        errors = [item for item in validate_ir(model) if item.level == DiagnosticLevel.ERROR]
+        self.assertEqual(errors, [])
+        decoded = decode_ir(canonical_json_bytes(model))
+        kinds = tuple(pad.shape.kind.value for pad in decoded.project.footprints[0].pads)
+        self.assertEqual(kinds, (ShapeKind.ELLIPSE, ShapeKind.OVAL))
+        schema_kinds = load_schema()["$defs"]["Fact_ShapeKind"]["properties"]["value"]["enum"]
+        self.assertIn("ellipse", schema_kinds)
+        self.assertIn("oval", schema_kinds)
+
     def test_native_primitive_geometry_json_is_optional_and_provenance_bound(self):
         board = self.project.boards[0]
         primitive = board.primitives[0]

@@ -74,6 +74,7 @@ class ShapeKind(str, Enum):
     RECTANGLE = "rectangle"
     CIRCLE = "circle"
     OVAL = "oval"
+    ELLIPSE = "ellipse"
     POLYGON = "polygon"
     SEGMENT = "segment"
     ARC = "arc"
@@ -972,13 +973,13 @@ def _pad_shape_checks(out: list[Diagnostic], shape: PadShape, entity_type: str, 
                  f"shape.{fact_name} must use the pad's coordinate frame unit.", entity_type, entity_id)
 
     kind = shape.kind.value if shape.kind is not None else None
-    if kind in (ShapeKind.RECTANGLE, ShapeKind.CIRCLE, ShapeKind.OVAL, ShapeKind.POLYGON):
+    if kind in (ShapeKind.RECTANGLE, ShapeKind.CIRCLE, ShapeKind.OVAL, ShapeKind.ELLIPSE, ShapeKind.POLYGON):
         for field_name in ("width", "height"):
             if getattr(shape, field_name) is None:
                 _add(out, DiagnosticLevel.ERROR, "pad_shape_fact_missing",
                      f"Known {kind.value} pad shape requires {field_name} as an explicit fact.", entity_type, entity_id)
     if kind == ShapeKind.POLYGON or kind in (ShapeKind.UNKNOWN, ShapeKind.OPAQUE) or kind not in (
-        ShapeKind.RECTANGLE, ShapeKind.CIRCLE, ShapeKind.OVAL, ShapeKind.POLYGON
+        ShapeKind.RECTANGLE, ShapeKind.CIRCLE, ShapeKind.OVAL, ShapeKind.ELLIPSE, ShapeKind.POLYGON
     ):
         if shape.opaque_payload is None:
             _add(out, DiagnosticLevel.ERROR, "pad_shape_payload_fact_missing",
@@ -1723,7 +1724,7 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 if geometry.kind == ShapeKind.CIRCLE:
                     _required_geometry_fact(out, geometry.center, "center", primitive.primitive_id)
                     _required_geometry_fact(out, geometry.radius, "radius", primitive.primitive_id)
-                if geometry.kind in (ShapeKind.RECTANGLE, ShapeKind.OVAL):
+                if geometry.kind in (ShapeKind.RECTANGLE, ShapeKind.OVAL, ShapeKind.ELLIPSE):
                     _required_geometry_fact(out, geometry.center, "center", primitive.primitive_id)
                     _required_geometry_fact(out, geometry.width, "width", primitive.primitive_id)
                     _required_geometry_fact(out, geometry.height, "height", primitive.primitive_id)

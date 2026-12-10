@@ -290,11 +290,8 @@ function nativePadShapeFacts(shapeFact, holeFact, shapeEvidence, holeEvidence) {
     const parsedWidth = width.status === 'observed' ? decimalParts(width.value?.value) : null;
     const parsedHeight = height.status === 'observed' ? decimalParts(height.value?.value) : null;
     if (!parsedWidth || !parsedHeight) return malformedShape('native_pad_shape_dimensions_invalid');
-    if (shape[0] === 'ELLIPSE' && compareDecimalParts(parsedWidth, parsedHeight) === 0) {
-      kind = observedKind('circle');
-    } else {
-      kind = observedKind('oval');
-    }
+    kind = observedKind(shape[0] === 'OVAL' ? 'oval'
+      : compareDecimalParts(parsedWidth, parsedHeight) === 0 ? 'circle' : 'ellipse');
   } else if (shape[0] === 'RECT' && shape.length === 4) {
     const mapped = dimensions(shape[1], shape[2]);
     width = mapped.width;
@@ -543,7 +540,7 @@ function footprintPadDefinition(pad, padIndex, footprintIndex, documentType, doc
     : { status: 'unknown', evidence_refs: [xEvidence, yEvidence],
       limitation_codes: [x.status === 'observed' ? y.limitation_codes[0] : x.limitation_codes[0]] };
   const nativeShape = rawStringFact(pad.shape, fieldEvidence('shape'), 'footprint_pad_shape_not_observed');
-  const shapeKinds = { RECT: 'rectangle', OVAL: 'oval', ELLIPSE: 'oval', POLYGON: 'polygon' };
+  const shapeKinds = { RECT: 'rectangle', OVAL: 'oval', ELLIPSE: 'ellipse', POLYGON: 'polygon' };
   const shapeKind = nativeShape.status === 'observed' ? shapeKinds[nativeShape.value] || 'unknown' : 'unknown';
   const dimension = (field, reason) => {
     const raw = rawDecimalFact(pad[field], fieldEvidence(field), { positive: true });

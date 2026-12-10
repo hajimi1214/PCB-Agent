@@ -484,6 +484,7 @@ test('PCB-IR retains a captured pad with unresolved owner without inventing a co
 test('PCB-IR maps documented pad outline kinds and preserves an observed hole when shape is unknown', async () => {
   for (const [shape, expectedKind] of [
     [['ELLIPSE', 5, 5], 'circle'],
+    [['ELLIPSE', 10, 5], 'ellipse'],
     [['OVAL', 10, 5], 'oval'],
     [['NGON', 8, 6], 'polygon'],
     [['POLYGON', [[0, 0], [10, 0], [10, 10]]], 'polygon'],
@@ -620,7 +621,7 @@ test('PCB-IR maps observed library footprint pads to their mil local frame witho
   snapshot.details.footprints = [{
     libraryUuid: observed('footprint-lib'), uuid: observed('footprint-456'),
     geometry: observed({ uuid: observed('footprint-456'), pads: observed([{
-      padId: observed('library-pad-a'), padNumber: observed('A1'), shape: observed('RECT'),
+      padId: observed('library-pad-a'), padNumber: observed('A1'), shape: observed('ELLIPSE'),
       type: observed('NORMAL'), plated: observed(true), x: observed(25), y: observed(-50),
       rotation: observed(90), width: observed(40), height: observed(20),
       layerIds: observed([1, 4]), holeType: observed('SLOT'),
@@ -633,6 +634,7 @@ test('PCB-IR maps observed library footprint pads to their mil local frame witho
   const footprint = ir.project.footprints[0];
   assert.equal(footprint.coverage.pads.status, 'complete');
   assert.equal(footprint.pads[0].pad_number.value, 'A1');
+  assert.equal(footprint.pads[0].shape.kind.value, 'ellipse');
   assert.deepEqual(footprint.pads[0].local_position.value, {
     x: { value: '25', unit: 'mil' }, y: { value: '-50', unit: 'mil' },
     frame_id: footprint.local_frame_id.value,
@@ -642,7 +644,7 @@ test('PCB-IR maps observed library footprint pads to their mil local frame witho
   assert.equal(footprint.pads[0].local_angle_degrees.status, 'unknown');
   assert.equal(footprint.pads[0].layer_ids.status, 'unknown');
   assert.deepEqual(footprint.pads[0].shape.opaque_payload.value.native_geometry_fields, {
-    shape: { status: 'observed', value: 'RECT' },
+    shape: { status: 'observed', value: 'ELLIPSE' },
     holeType: { status: 'observed', value: 'SLOT' },
     slotSize: { status: 'observed', value: { length: '15.5', width: '2.5' } },
     layerIds: { status: 'observed', value: [1, 4] },
