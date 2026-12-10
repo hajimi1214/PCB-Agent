@@ -68,6 +68,9 @@ const exportRatlinesCsvButton = byId('export-ratlines-csv');
 const ratlineFilter = byId('ratline-filter');
 const clearRatlineFilterButton = byId('clear-ratline-filter');
 const drcFilter = byId('drc-filter');
+const selectFilteredDrcObjectsButton = byId('select-filtered-drc-objects');
+const drcBulkSelectionStatus = byId('drc-bulk-selection-status');
+const MAX_DRC_BULK_SELECTION_IDS = 50;
 const exportDrcButton = byId('export-drc');
 const exportDrcCsvButton = byId('export-drc-csv');
 const exportPadNetCsvButton = byId('export-pad-net-csv');
@@ -118,6 +121,7 @@ let currentRatlineSnapshot = null;
 let currentTaskReceipt = null;
 let selectedRatlineNet = null;
 let drcRunning = false;
+let drcBulkSelectionRunning = false;
 let ratlinesRunning = false;
 let selectedDrcRule = null;
 let kernel = null;
@@ -2344,6 +2348,8 @@ function resetDrcResult(message, label = '尚未检查') {
   exportDrcCsvButton.disabled = true;
   byId('drc-export-message').textContent = '导出只包含插件已捕获的 DRC 数据；明细可能不完整。';
   drcFilter.value = '';
+  selectFilteredDrcObjectsButton.disabled = true;
+  drcBulkSelectionStatus.textContent = '筛选并运行 DRC 后，可选择当前已捕获且唯一匹配的对象；选择可能替换或影响当前选集。真实宿主行为尚未验证。';
   byId('drc-status').textContent = message;
   byId('drc-result-state').textContent = label;
   byId('drc-result-state').className = 'pill neutral';
@@ -2427,17 +2433,8 @@ function renderDrcGroups(result) {
 
 function renderDrcViolations(result) {
   const violations = byId('drc-violations');
-  const query = drcFilter.value.trim().toLocaleLowerCase('zh-CN');
-  const filtered = result.violations.slice(0, 200).filter(violation => {
-    if (selectedDrcRule !== null && violation.ruleName !== selectedDrcRule) return false;
-    if (!query) return true;
-    const position = violation.position;
-    return [
-      violation.ruleName, violation.errorType, violation.explanation, violation.globalIndex,
-      violation.layerIds.join(' '), position.x, position.y,
-      violation.obj1, violation.obj1Type, violation.obj2 || '', violation.obj2Type || '',
-    ].join(' ').toLocaleLowerCase('zh-CN').includes(query);
-  });
+  const filtered = filteredDrcViolations(result);
+  const query = drcFilter.value.trim();
   byId('drc-filter-status').textContent = `已捕获明细匹配 ${filtered.length}/${result.violations.length} 项；DRC 总数 ${result.totalCount} 项。` +
     (selectedDrcRule !== null ? ` 规则筛选：${selectedDrcRule}。` : '') +
     (query ? ` 文本筛选：“${drcFilter.value.trim()}”。` : '') +
@@ -2478,7 +2475,151 @@ function renderDrcViolations(result) {
     cap.textContent = `仅展示 ${result.violations.length} 项违规明细；DRC 总数为 ${result.totalCount}。`;
     violations.append(cap);
   }
+  renderDrcBulkSelection(result);
 }
+
+function filteredDrcViolations(result) {
+  const query = drcFilter.value.trim().toLocaleLowerCase('zh-CN');
+  return result.violations.slice(0, 200).filter(violation => {
+    if (selectedDrcRule !== null && violation.ruleName !== selectedDrcRule) return false;
+    if (!query) return true;
+    const position = violation.position;
+    return [
+      violation.ruleName, violation.errorType, violation.explanation, violation.globalIndex,
+      violation.layerIds.join(' '), position.x, position.y,
+      violation.obj1, violation.obj1Type, violation.obj2 || '', violation.obj2Type || '',
+    ].join(' ').toLocaleLowerCase('zh-CN').includes(query);
+  });
+}
+
+function getDrcBulkSelection(result) {
+  const rows = filteredDrcViolations(result);
+  const ids = new Set();
+  let excludedObjectReferences = 0;
+  let rowsWithoutSelectableObjects = 0;
+  for (const violation of rows) {
+    let rowHasSelectableObject = false;
+    for (const [idKey, typeKey] of [['obj1', 'obj1Type'], ['obj2', 'obj2Type']]) {
+      const id = violation?.[idKey];
+      if (typeof id !== 'string' || !id) continue;
+      if (!uniqueCapturedDrcObject(id, violation?.[typeKey])) {
+        excludedObjectReferences += 1;
+        continue;
+      }
+      ids.add(id);
+      rowHasSelectableObject = true;
+    }
+    if (!rowHasSelectableObject) rowsWithoutSelectableObjects += 1;
+  }
+  return {
+    rows,
+    ids: [...ids],
+    excludedObjectReferences,
+    rowsWithoutSelectableObjects,
+    filterText: drcFilter.value,
+    selectedRule: selectedDrcRule,
+    overLimit: ids.size > MAX_DRC_BULK_SELECTION_IDS,
+  };
+}
+
+function sameDrcBulkSelection(left, right) {
+  return left.filterText === right.filterText && left.selectedRule === right.selectedRule &&
+    left.rows.length === right.rows.length && left.rows.every((row, index) => row === right.rows[index]) &&
+    left.ids.length === right.ids.length && left.ids.every((id, index) => id === right.ids[index]);
+}
+
+function renderDrcBulkSelection(result) {
+  const selection = getDrcBulkSelection(result);
+  const api = globalThis.eda?.pcb_SelectControl;
+  const targetIsCurrent = currentDrcResult === result && currentDrcSnapshot === lastSnapshot &&
+    isCapturedPcbTarget(lastSnapshot) && currentNetDocument === lastSnapshot.currentDocument;
+  selectFilteredDrcObjectsButton.disabled = drcBulkSelectionRunning || !targetIsCurrent || !selection.ids.length ||
+    selection.overLimit ||
+    typeof api?.doSelectPrimitives !== 'function' ||
+    typeof api?.getAllSelectedPrimitives_PrimitiveId !== 'function';
+  drcBulkSelectionStatus.textContent = `当前筛选明细 ${selection.rows.length} 项；可选的唯一匹配图元 ${selection.ids.length} 个；排除对象引用 ${selection.excludedObjectReferences} 个；无可选对象的违规行 ${selection.rowsWithoutSelectableObjects} 项。范围仅为已捕获的前 200 条违规明细，DRC 总数 ${result.totalCount} 项。官方未定义 DRC 类型枚举，仅尝试 Pad、器件、line、arc、via 的精确匹配。选择可能替换或影响当前选集；真实宿主行为尚未验证。`;
+  if (selection.overLimit) {
+    drcBulkSelectionStatus.textContent += ` 已超过批量选择上限 ${MAX_DRC_BULK_SELECTION_IDS} 个，请缩小筛选范围后再选择。`;
+  }
+}
+
+selectFilteredDrcObjectsButton.addEventListener('click', async () => {
+  if (drcBulkSelectionRunning) return;
+  const result = currentDrcResult;
+  const snapshot = currentDrcSnapshot;
+  if (!result || !snapshot) return;
+  const selection = getDrcBulkSelection(result);
+  if (!selection.ids.length) return;
+  if (selection.overLimit) {
+    drcBulkSelectionStatus.textContent += ` 已超过批量选择上限 ${MAX_DRC_BULK_SELECTION_IDS} 个，请缩小筛选范围后再选择。`;
+    return;
+  }
+  drcBulkSelectionRunning = true;
+  selectFilteredDrcObjectsButton.disabled = true;
+  try {
+    const eda = globalThis.eda;
+    let before;
+    try {
+      before = await readDrcTarget(eda);
+    } catch {
+      drcBulkSelectionStatus.textContent = '当前工程、PCB 焦点、DRC 结果或对象捕获已变化；请重新捕获并运行 DRC。';
+      return;
+    }
+    const latestSelection = getDrcBulkSelection(result);
+    if (latestSelection.overLimit) {
+      drcBulkSelectionStatus.textContent = `当前候选超过批量选择上限 ${MAX_DRC_BULK_SELECTION_IDS} 个，请缩小筛选范围后再选择。`;
+      return;
+    }
+    if (currentDrcResult !== result || currentDrcSnapshot !== snapshot || lastSnapshot !== snapshot ||
+      !isCapturedPcbTarget(snapshot) || currentNetDocument !== snapshot.currentDocument ||
+      !drcTargetMatchesSnapshot(before, snapshot) || !sameDrcBulkSelection(selection, latestSelection)) {
+      drcBulkSelectionStatus.textContent = '当前工程、PCB 焦点、DRC 结果、筛选条件或对象捕获已变化；请重新捕获并运行 DRC。';
+      return;
+    }
+    if (await eda.pcb_SelectControl.doSelectPrimitives(selection.ids) !== true) {
+      drcBulkSelectionStatus.textContent = 'EDA Beta API 未接受筛选对象的选择请求。';
+      return;
+    }
+    let selectedIds;
+    let readbackFailed = false;
+    try {
+      selectedIds = await eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId();
+    } catch {
+      readbackFailed = true;
+    }
+    let after;
+    try {
+      after = await readDrcTarget(eda);
+    } catch { /* Report an accepted but unconfirmed request below. */ }
+    const postSelection = getDrcBulkSelection(result);
+    if (currentDrcResult !== result || currentDrcSnapshot !== snapshot || lastSnapshot !== snapshot ||
+      !isCapturedPcbTarget(snapshot) || currentNetDocument !== snapshot.currentDocument ||
+      !drcTargetMatchesSnapshot(after || {}, snapshot) || !sameDrcBulkSelection(selection, postSelection)) {
+      drcBulkSelectionStatus.textContent = 'API 已接受选择请求，但无法确认读回后的工程、PCB 焦点、DRC 结果、筛选条件或对象捕获仍匹配；请求未确认。';
+      return;
+    }
+    if (readbackFailed) {
+      drcBulkSelectionStatus.textContent = `API 已接受 ${selection.ids.length} 个对象的选择请求，但选中 ID 读回失败；未确认。`;
+      return;
+    }
+    const confirmed = Array.isArray(selectedIds) && selection.ids.every(id => selectedIds.includes(id));
+    drcBulkSelectionStatus.textContent = confirmed
+      ? `已读回确认 ${selection.ids.length} 个筛选对象均处于选中状态；排除对象引用 ${selection.excludedObjectReferences} 个。`
+      : `API 已接受 ${selection.ids.length} 个对象的选择请求，但读回未包含全部请求 ID；结果未确认。`;
+  } catch (error) {
+    const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+    drcBulkSelectionStatus.textContent = `选择筛选 DRC 对象失败${code}。`;
+  } finally {
+    drcBulkSelectionRunning = false;
+    if (currentDrcResult === result && currentDrcSnapshot === snapshot && lastSnapshot === snapshot) {
+      const latestSelection = getDrcBulkSelection(result);
+      const api = globalThis.eda?.pcb_SelectControl;
+      selectFilteredDrcObjectsButton.disabled = !latestSelection.ids.length || latestSelection.overLimit ||
+        typeof api?.doSelectPrimitives !== 'function' ||
+        typeof api?.getAllSelectedPrimitives_PrimitiveId !== 'function';
+    }
+  }
+});
 
 drcFilter.addEventListener('input', () => {
   if (currentDrcResult) renderDrcViolations(currentDrcResult);
@@ -2937,7 +3078,11 @@ function uniqueCapturedDrcObject(primitiveId, type) {
   if (matchingKinds.length !== 1) return null;
   if (type === 'pad' && matchingKinds[0] === 'pad') return uniqueCapturedPad(primitiveId);
   if (type === 'component' && matchingKinds[0] === 'component') return uniqueCapturedComponent(primitiveId);
-  if (matchingKinds[0] === 'copper') return uniqueCapturedCopperPrimitive(primitiveId);
+  if (matchingKinds[0] === 'copper') {
+    const expectedKind = ({ line: 'line', arc: 'arc', via: 'via' })[type];
+    const primitive = uniqueCapturedCopperPrimitive(primitiveId);
+    return expectedKind && primitive?.kind === expectedKind ? primitive : null;
+  }
   return null;
 }
 

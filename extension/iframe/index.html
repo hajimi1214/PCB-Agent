@@ -100,6 +100,11 @@
           </div>
           <p id="drc-filter-status" class="message" role="status" aria-live="polite">尚未读取 DRC 明细。</p>
           <div class="task-controls">
+            <button id="select-filtered-drc-objects" type="button" class="secondary" disabled>在 EDA 中选择筛选对象（Beta）</button>
+          </div>
+          <p id="drc-bulk-selection-status" class="message" role="status" aria-live="polite">筛选并运行 DRC 后，可选择当前已捕获且唯一匹配的对象；选择可能替换或影响当前选集。真实宿主行为尚未验证。</p>
+          <p class="message">官方只将 DRC 对象类型声明为字符串，没有定义该字段的类型枚举；当前仅尝试精确匹配 Pad、器件、line、arc、via，其他或未知类型保守排除。</p>
+          <div class="task-controls">
             <button id="export-drc" type="button" class="secondary" disabled>导出已捕获 DRC JSON</button>
             <button id="export-drc-csv" type="button" class="secondary" disabled>导出 DRC 明细 CSV</button>
           </div>

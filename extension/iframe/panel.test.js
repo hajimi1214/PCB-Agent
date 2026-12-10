@@ -679,6 +679,8 @@ test('panel exposes read-only capture and disables native writes without host at
   let activeDocumentUuid = null;
   let selectedPrimitiveIds = ['pad-u1-gnd'];
   let selectionReadbackFails = false;
+  let selectionReadbackChangesProject = false;
+  let overflowSelectionFixture = false;
   let focusedDocumentType = 3;
   let candidateMappingMode = false;
   const nativePad = {
@@ -852,6 +854,10 @@ test('panel exposes read-only capture and disables native writes without host at
     pcb_SelectControl: {
       async doSelectPrimitives(ids) { padSelectionCalls.push(ids); return true; },
       async getAllSelectedPrimitives_PrimitiveId() {
+        if (selectionReadbackChangesProject) {
+          selectionReadbackChangesProject = false;
+          activeProjectUuid = 'changed-project';
+        }
         if (selectionReadbackFails) throw new Error('readback_failed');
         return selectedPrimitiveIds;
       },
@@ -867,11 +873,17 @@ test('panel exposes read-only capture and disables native writes without host at
     } },
     pcb_PrimitiveLine: { async getAll() {
       copperPrimitiveReads += 1;
-      return [{
+      const line = {
         getState_PrimitiveId: () => '=trace-1', getState_Net: () => 'USB_D+', getState_Layer: () => 1,
         getState_StartX: () => 10, getState_StartY: () => 20, getState_EndX: () => 30, getState_EndY: () => 40,
         getState_LineWidth: () => 8,
-      }];
+      };
+      const extraLines = overflowSelectionFixture ? Array.from({ length: 51 }, (_, index) => ({
+        getState_PrimitiveId: () => `cap-line-${index}`, getState_Net: () => 'CAP', getState_Layer: () => 1,
+        getState_StartX: () => 0, getState_StartY: () => index,
+        getState_EndX: () => 10, getState_EndY: () => index, getState_LineWidth: () => 8,
+      })) : [];
+      return [line, ...extraLines];
     } },
     pcb_PrimitiveArc: { async getAll() {
       copperPrimitiveReads += 1;
@@ -918,13 +930,21 @@ test('panel exposes read-only capture and disables native writes without host at
     pcb_Drc: { async checkDetailed(options) {
       drcCalls += 1;
       assert.deepEqual(options, { includeGroups: true });
+      if (overflowSelectionFixture) {
+        const violations = Array.from({ length: 51 }, (_, index) => ({
+          ruleName: '批量上限', errorType: 'clearance', explanation: 'cap case', globalIndex: `cap-${index}`,
+          layerIds: [1], position: { x: index, y: index }, obj1: `cap-line-${index}`, obj1Type: 'line',
+        }));
+        return { state: 'failed', totalCount: violations.length, failedItems: 0, checkedAt: 1234,
+          groups: [{ name: '批量上限', count: violations.length }], violations };
+      }
       return {
         state: 'failed', totalCount: 3, failedItems: 0, checkedAt: 1234,
         groups: [{ name: '间距', count: 2 }, { name: '间距扩展', count: 1 }],
         violations: [{
           ruleName: '间距', errorType: 'clearance', explanation: '<script>raw</script>', globalIndex: 'v1',
           layerIds: [1], position: { x: 10, y: 20 }, obj1: 'pad-u1-gnd', obj1Type: 'pad',
-          obj2: 'unowned-pad', obj2Type: 'pad',
+          obj2: 'arc-1', obj2Type: 'future_type',
         }, {
           ruleName: '间距扩展', errorType: '=1+1', explanation: 'second captured violation', globalIndex: 'v2',
           layerIds: [1], position: { x: 30, y: 40 }, obj1: '=trace-1', obj1Type: 'line',
@@ -1371,6 +1391,30 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('drc-result-state').textContent, '存在违规');
     assert.equal(nodes.get('drc-total-count').textContent, '3');
     assert.equal(nodes.get('export-drc').disabled, false);
+    const selectFilteredDrcObjects = nodes.get('select-filtered-drc-objects');
+    assert.equal(selectFilteredDrcObjects.disabled, false);
+    assert.match(nodes.get('drc-bulk-selection-status').textContent,
+      /当前筛选明细 2 项；可选的唯一匹配图元 3 个；排除对象引用 1 个；无可选对象的违规行 0 项.*DRC 总数 3 项/);
+    selectedPrimitiveIds = ['pad-u1-gnd', '=trace-1', 'component-1'];
+    await selectFilteredDrcObjects.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd', '=trace-1', 'component-1'],
+      'Bulk selection uses only unique captured object IDs and deduplicates in visible row order.');
+    assert.match(nodes.get('drc-bulk-selection-status').textContent, /已读回确认 3 个筛选对象均处于选中状态.*排除对象引用 1 个/);
+    const bulkCallsBeforePostSelectionDrift = padSelectionCalls.length;
+    selectionReadbackChangesProject = true;
+    await selectFilteredDrcObjects.click();
+    assert.equal(padSelectionCalls.length, bulkCallsBeforePostSelectionDrift + 1,
+      'The API request is sent before a project change discovered in the post-call readback.');
+    assert.match(nodes.get('drc-bulk-selection-status').textContent,
+      /API 已接受选择请求，但无法确认读回后的工程.*请求未确认/);
+    activeProjectUuid = 'panel-project';
+    const bulkSelectionCallsBeforeMismatch = padSelectionCalls.length;
+    activeProjectUuid = 'changed-project';
+    await selectFilteredDrcObjects.click();
+    assert.equal(padSelectionCalls.length, bulkSelectionCallsBeforeMismatch,
+      'Bulk selection is blocked when the current project no longer matches the exact DRC capture.');
+    assert.match(nodes.get('drc-bulk-selection-status').textContent, /当前工程、PCB 焦点、DRC 结果或对象捕获已变化/);
+    activeProjectUuid = 'panel-project';
     assert.equal(nodes.get('drc-violations').children[0].children[2].textContent, '<script>raw</script>');
     const drcFilter = nodes.get('drc-filter');
     const filterDrcRows = () => nodes.get('drc-violations').children.filter(row => row.className === 'component-row');
@@ -1383,6 +1427,13 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.doesNotMatch(deepText(filterDrcRows()[0]), /v2/);
     assert.equal(nodes.get('drc-total-count').textContent, '3', 'Filtering details must preserve the native DRC total.');
     assert.match(nodes.get('drc-filter-status').textContent, /匹配 1\/2 项；DRC 总数 3 项/);
+    assert.match(nodes.get('drc-bulk-selection-status').textContent,
+      /当前筛选明细 1 项；可选的唯一匹配图元 1 个；排除对象引用 1 个；无可选对象的违规行 0 项/);
+    assert.equal(selectFilteredDrcObjects.disabled, false);
+    selectedPrimitiveIds = ['pad-u1-gnd'];
+    await selectFilteredDrcObjects.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd'],
+      'The bulk action is recalculated from the current text filter.');
     const drcRuleButton = ruleName => nodes.get('drc-groups').children
       .map(item => item.children[0])
       .find(button => button?.textContent.startsWith(ruleName));
@@ -1391,6 +1442,8 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(spacingExtension.getAttribute('aria-pressed'), 'false');
     await spacingExtension.click();
     assert.equal(filterDrcRows().length, 0, 'The exact rule filter combines with the current text filter.');
+    assert.equal(selectFilteredDrcObjects.disabled, true,
+      'The bulk action is disabled when the combined filters contain no captured DRC rows.');
     assert.equal(nodes.get('drc-total-count').textContent, '3', 'Selecting a group does not change native totals.');
     assert.equal(nodes.get('drc-failed-items').textContent, '0', 'Selecting a group does not change failed rule count.');
     assert.match(nodes.get('drc-filter-status').textContent, /规则筛选：间距扩展.*文本筛选：“v1”/);
@@ -1398,6 +1451,16 @@ test('panel exposes read-only capture and disables native writes without host at
     drcFilter.listeners.get('input')();
     assert.equal(filterDrcRows().length, 1, 'Text search narrows the selected rule group.');
     assert.match(deepText(filterDrcRows()[0]), /v2/);
+    assert.match(nodes.get('drc-bulk-selection-status').textContent,
+      /当前筛选明细 1 项；可选的唯一匹配图元 2 个；排除对象引用 0 个/);
+    selectedPrimitiveIds = ['=trace-1', 'component-1'];
+    await selectFilteredDrcObjects.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['=trace-1', 'component-1'],
+      'Bulk selection follows the active rule and text filters.');
+    selectedPrimitiveIds = ['component-1'];
+    await selectFilteredDrcObjects.click();
+    assert.match(nodes.get('drc-bulk-selection-status').textContent,
+      /读回未包含全部请求 ID；结果未确认/);
     drcFilter.value = '';
     drcFilter.listeners.get('input')();
     assert.equal(filterDrcRows().length, 1, 'Clearing text search retains the selected rule group.');
@@ -2001,6 +2064,17 @@ test('panel exposes read-only capture and disables native writes without host at
     ]);
     assert.match(nodes.get('runtime-state').textContent, /已读取/);
     assert.equal(writeCount, 0, 'Opening and refreshing another document does not invoke EDA design writes.');
+    overflowSelectionFixture = true;
+    await nodes.get('refresh').click();
+    await nodes.get('run-pcb-drc').click();
+    assert.match(nodes.get('drc-bulk-selection-status').textContent,
+      /可选的唯一匹配图元 51 个.*超过批量选择上限 50 个，请缩小筛选范围/);
+    assert.equal(selectFilteredDrcObjects.disabled, true,
+      'An oversized candidate set is disabled instead of silently truncated.');
+    const callsBeforeOverLimitClick = padSelectionCalls.length;
+    await selectFilteredDrcObjects.click();
+    assert.equal(padSelectionCalls.length, callsBeforeOverLimitClick,
+      'The click handler also rejects oversized candidates if invoked despite the disabled UI.');
   } finally {
     URL.createObjectURL = previousCreateObjectURL;
     URL.revokeObjectURL = previousRevokeObjectURL;
