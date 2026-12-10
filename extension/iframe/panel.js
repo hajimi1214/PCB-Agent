@@ -122,6 +122,7 @@ let candidateSchematicSnapshot = null;
 let candidateSchematicTarget = null;
 let candidateSchematicCapturedAt = null;
 let currentPinPadCandidateReport = null;
+let footprintPadFilterSequence = 0;
 
 function showMessage(text, tone = 'neutral') {
   byId('message').textContent = text;
@@ -590,6 +591,10 @@ function appendOfficialFootprintRender(container, component) {
 }
 
 function appendFootprintLibraryPadDetails(container, component, footprints) {
+  const searchableFact = fact => {
+    if (fact?.status !== 'observed') return `unknown ${fact?.reason || 'not_observed'}`;
+    try { return String(JSON.stringify(fact.value) ?? fact.value ?? ''); } catch { return ''; }
+  };
   const section = document.createElement('section');
   section.className = 'object-list footprint-library-pad-details';
   const heading = document.createElement('h4');
@@ -647,7 +652,29 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     empty.textContent = '封装 API 返回 0 个焊盘。';
     section.append(empty);
   }
+  let padFilterInput = null;
+  let padFilterStatus = null;
   if (padRows.length) {
+    const filter = document.createElement('div');
+    filter.className = 'preview-search footprint-pad-filter-control';
+    const label = document.createElement('label');
+    const filterId = `footprint-pad-filter-${++footprintPadFilterSequence}`;
+    label.setAttribute('for', filterId);
+    label.textContent = '筛选封装 Pad';
+    padFilterInput = document.createElement('input');
+    padFilterInput.className = 'footprint-pad-filter';
+    padFilterInput.id = filterId;
+    padFilterInput.type = 'search';
+    padFilterInput.autocomplete = 'off';
+    padFilterInput.spellcheck = false;
+    padFilterInput.placeholder = '编号、ID、类型、尺寸、层 ID 或 BBox';
+    padFilterInput.setAttribute('aria-label', '筛选封装库 Pad');
+    filter.append(label, padFilterInput);
+    padFilterStatus = document.createElement('p');
+    padFilterStatus.className = 'message footprint-pad-filter-status';
+    padFilterStatus.setAttribute('role', 'status');
+    padFilterStatus.setAttribute('aria-live', 'polite');
+
     const previewButton = document.createElement('button');
     previewButton.type = 'button';
     previewButton.className = 'secondary footprint-preview-toggle';
@@ -676,9 +703,11 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
       }
     });
     section.append(previewButton, previewContainer);
+    section.append(filter, padFilterStatus);
   }
   const rows = document.createElement('ul');
   rows.className = 'footprint-library-pad-rows';
+  const rowSearchValues = [];
   for (const pad of padRows) {
     const row = document.createElement('li');
     const fact = (value, formatter = item => String(item)) => value?.status === 'observed'
@@ -691,10 +720,35 @@ function appendFootprintLibraryPadDetails(container, component, footprints) {
     const width = fact(pad.width, value => `${value} mil`);
     const height = fact(pad.height, value => `${value} mil`);
     const bbox = fact(pad.bbox, value => JSON.stringify(value));
-    row.textContent = `Pad ${number} · ID ${id} · 局部 X ${x} · Y ${y} · 形状 ${shape} · 尺寸 ${width} × ${height} · API BBox 原值 ${bbox}（文档声明 mil / PCB 坐标系；不与封装局部 X/Y 合并）`;
+    const type = fact(pad.type);
+    const layerIds = fact(pad.layerIds, value => JSON.stringify(value));
+    row.textContent = `Pad ${number} · ID ${id} · 局部 X ${x} · Y ${y} · 形状 ${shape} · 尺寸 ${width} × ${height} · 类型 ${type} · 层 ID ${layerIds} · API BBox 原值 ${bbox}（文档声明 mil / PCB 坐标系；不与封装局部 X/Y 合并）`;
+    rowSearchValues.push([
+      pad.padNumber, pad.padId, pad.shape, pad.type, pad.width, pad.height, pad.layerIds, pad.bbox,
+    ].map(searchableFact).join(' ').toLowerCase());
     rows.append(row);
   }
   section.append(rows);
+  if (padRows.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty footprint-pad-filter-empty';
+    empty.textContent = '当前搜索没有匹配的封装 Pad。';
+    empty.hidden = true;
+    section.append(empty);
+    const filterRows = () => {
+      const query = padFilterInput.value.trim().toLowerCase();
+      let visible = 0;
+      for (let index = 0; index < rows.children.length; index += 1) {
+        const row = rows.children[index];
+        row.hidden = Boolean(query) && !rowSearchValues[index].includes(query);
+        if (!row.hidden) visible += 1;
+      }
+      padFilterStatus.textContent = `显示 ${visible} / ${padRows.length} 个封装 Pad；筛选仅影响此列表，不改变预览或 CSV。`;
+      empty.hidden = visible !== 0;
+    };
+    padFilterInput.addEventListener('input', filterRows);
+    filterRows();
+  }
   container.append(section);
 }
 

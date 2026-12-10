@@ -1825,6 +1825,24 @@ test('panel shows footprint-local library pad definitions without claiming PCB i
     assert.match(deepText(details), /API BBox 原值 未知（pad_bbox_unavailable）（文档声明 mil \/ PCB 坐标系；不与封装局部 X\/Y 合并）/);
     assert.match(deepText(details), /API BBox 原值 {"minX":32.5,"minY":5,"maxX":47.5,"maxY":35}（文档声明 mil \/ PCB 坐标系；不与封装局部 X\/Y 合并）/);
 
+    const footprintPadFilter = details.children.find(child => child.className.includes('footprint-pad-filter-control'))
+      .children.find(child => child.className === 'footprint-pad-filter');
+    const footprintPadFilterStatus = details.children.find(child => child.className === 'message footprint-pad-filter-status');
+    const footprintPadRows = details.children.find(child => child.className === 'footprint-library-pad-rows');
+    const noFootprintPadMatches = details.children.find(child => child.className === 'empty footprint-pad-filter-empty');
+    assert.ok(footprintPadFilter && footprintPadFilterStatus && footprintPadRows && noFootprintPadMatches);
+    footprintPadFilter.value = '32.5';
+    footprintPadFilter.listeners.get('input')();
+    assert.deepEqual(footprintPadRows.children.map(row => row.hidden), [true, false]);
+    assert.match(footprintPadFilterStatus.textContent, /显示 1 \/ 2 个封装 Pad/);
+    footprintPadFilter.value = 'no-matching-pad';
+    footprintPadFilter.listeners.get('input')();
+    assert.ok(footprintPadRows.children.every(row => row.hidden));
+    assert.equal(noFootprintPadMatches.hidden, false);
+    footprintPadFilter.value = 'A1';
+    footprintPadFilter.listeners.get('input')();
+    assert.deepEqual(footprintPadRows.children.map(row => row.hidden), [false, true]);
+
     const previewToggle = details.children.find(child => child.className === 'secondary footprint-preview-toggle');
     const preview = details.children.find(child => child.className === 'footprint-preview');
     assert.equal(preview.hidden, true);
