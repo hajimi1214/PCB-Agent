@@ -12,9 +12,22 @@
 4. 离线示例通过后，会在 `local/demo-runs/<运行编号>/` 写入本次比较、PCB-IR 校验和几何试算回执。运行编号各不相同，不会覆盖旧结果。所有示例不访问 EDA，也不修改设计。
 5. 内核窗口需要填写插件面板显示的 IFrame Origin。填写后点击“启动只读内核”，再复制配对码。配对码只用于本次内核进程，不要发送给他人。
 
+在“EDA 插件内核连接”页点击 **读取 CLI 诊断**，可查看本机嘉立创 EDA CLI 的连接、版本匹配、运行模式和文档化能力；点击 **导出诊断摘要 JSON** 可保存脱敏摘要。摘要不含会话 ID、工程 UUID 或路径，并标记 `design_writes=0`。该诊断只证明 CLI/文档状态，不证明插件已安装或当前工程已读取。
+
 源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。
 
 停止内核或关闭其窗口不会关闭 EDA。
+
+若需要在终端生成一次脱敏的固定只读观察回执，可使用已有 CLI 会话 ID：
+
+```powershell
+.\.venv\Scripts\pcb-agent.exe observe inspect_environment `
+  --session "<当前 CLI 会话 ID>" `
+  --executable "D:\嘉立创EDA\lceda-pro\lceda-pro.exe" `
+  --receipt local/runtime/observe-environment.json
+```
+
+`inspect_project` 在没有当前工程时会返回 `status=unavailable`；这是实际业务状态，不会被当成读取成功。该命令只调用仓库固定的只读动作，不执行 EDA 写入。
 
 ## 无需安装插件，直接运行离线案例
 
