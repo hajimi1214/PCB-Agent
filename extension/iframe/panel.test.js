@@ -140,6 +140,8 @@ test('authentication failure state callback immediately disables the real task c
   let focusedDocumentType = 3;
   let geometryTrackOrigin = 0;
   let geometryTracks = [];
+  let geometryViaX = 21;
+  let geometryVias = [];
   const emitResponse = async (request, status, result) => {
     const response = {
       protocol: 'pcb-agent-ipc/1', kind: 'response',
@@ -168,6 +170,7 @@ test('authentication failure state callback immediately disables the real task c
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 1 }]; } },
     pcb_PrimitiveLine: { async getAll() { return geometryTracks; } },
     pcb_PrimitiveArc: { async getAll() { return []; } },
+    pcb_PrimitiveVia: { async getAll() { return geometryVias; } },
     pcb_Layer: { async getStackup() { return {
       totalThickness: '1.6', unit: 'mm', layers: [{ layerId: 1, layerName: 'Top', layerType: 'SIGNAL',
         kind: 'copper', material: 'Copper', thickness: '0.035', permittivity: '4.2',
@@ -402,6 +405,11 @@ test('authentication failure state callback immediately disables the real task c
       getState_EndY: () => 4,
       getState_LineWidth: () => 0.2,
     }));
+    geometryVias = [{
+      getState_PrimitiveId: () => 'panel-via', getState_Net: () => 'GND',
+      getState_X: () => geometryViaX, getState_Y: () => 2,
+      getState_Diameter: () => 0.6, getState_HoleDiameter: () => 0.3,
+    }];
     nodes.get('geometry-input').value = JSON.stringify({
       operation: 'relation', context: { board_id: 'sample', frame_id: 'board', unit: 'mm' },
       precision: { quantum: '0.001', tolerance: '0', uncertainty: '0' },
@@ -410,18 +418,25 @@ test('authentication failure state callback immediately disables the real task c
     });
     await nodes.get('preview-ir').click();
     nodes.get('geometry-track-a').value = 'panel-track-a';
-    nodes.get('geometry-track-b').value = 'panel-track-b';
+    nodes.get('geometry-track-b').value = 'panel-via';
     nodes.get('geometry-track-a').listeners.get('change')();
     nodes.get('geometry-track-b').listeners.get('change')();
     await nodes.get('load-captured-tracks').click();
+    assert.deepEqual(JSON.parse(nodes.get('geometry-input').value).b,
+      { kind: 'circle', center: ['21', '2'], radius: '0.3' });
     geometryTrackOrigin = 100;
+    geometryViaX = 200;
     await nodes.get('submit-geometry').click();
     assert.equal(submittedTasks.length, 1, nodes.get('geometry-result').textContent);
     assert.equal(submittedTasks[0].payload.task_type, 'geometry.evaluate');
     assert.equal(submittedTasks[0].payload.input.context.board_id, 'panel-project/panel-schematic/panel-pcb');
     assert.deepEqual(submittedTasks[0].payload.input.a.start, ['101', '2'],
       'Captured geometry is reread from the current PCB before the task is submitted.');
-    assert.deepEqual(submittedTasks[0].payload.input.b.start, ['111', '2']);
+    assert.deepEqual(submittedTasks[0].payload.input.b,
+      { kind: 'circle', center: ['200', '2'], radius: '0.3' },
+      'The via is reread before submission; only its outer circle participates, without inferring hole or layers.');
+    assert.deepEqual(JSON.parse(nodes.get('geometry-input').value), submittedTasks[0].payload.input,
+      'The input and preview use the same fresh geometry that was submitted.');
     await nodes.get('refresh-task').click();
     assert.equal(nodes.get('task-conclusion').textContent, '几何关系：contains');
     assert.equal(JSON.parse(nodes.get('geometry-result').textContent).scope, 'geometry_only_not_drc');
@@ -822,7 +837,20 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
       getState_StartX: () => 1, getState_StartY: () => 1, getState_EndX: () => 2,
       getState_EndY: () => 2, getState_LineWidth: () => 0.2, getState_ArcAngle: () => 90,
     }]; } },
-    pcb_PrimitiveVia: { async getAll() { return []; } },
+    pcb_PrimitiveVia: { async getAll() { return [
+      {
+        getState_PrimitiveId: () => 'preview-via', getState_Net: () => 'GND',
+        getState_X: () => 9, getState_Y: () => 2, getState_Diameter: () => 0.6,
+      },
+      {
+        getState_PrimitiveId: () => 'preview-via-unknown', getState_Net: () => 'GND',
+        getState_X: () => 9, getState_Y: () => 2, getState_Diameter: () => null,
+      },
+      ...[1, 2].map(() => ({
+        getState_PrimitiveId: () => 'preview-via-duplicate', getState_Net: () => 'GND',
+        getState_X: () => 10, getState_Y: () => 2, getState_Diameter: () => 0.6,
+      })),
+    ]; } },
     pcb_PrimitivePolyline: { async getAll() { return []; } },
     pcb_PrimitivePour: { async getAll() { return []; } },
   };
@@ -845,8 +873,8 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     const geometryTrackA = panelNodes.get('geometry-track-a');
     const geometryTrackB = panelNodes.get('geometry-track-b');
     const capturedTrackOptions = geometryTrackA.children.filter(option => option.value);
-    assert.deepEqual(capturedTrackOptions.map(option => option.value), ['preview-track-a', 'preview-track-b'],
-      'Only unique line geometry with observed endpoints and width is selectable; arcs and unknown widths stay excluded.');
+    assert.deepEqual(capturedTrackOptions.map(option => option.value), ['preview-track-a', 'preview-track-b', 'preview-via'],
+      'Only unique tracks and vias with known geometry are selectable; arcs, unknown dimensions and duplicate IDs stay excluded.');
     geometryTrackA.value = 'preview-track-a';
     geometryTrackB.value = 'preview-track-b';
     geometryTrackA.listeners.get('change')();
@@ -864,7 +892,7 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     });
     assert.match(panelNodes.get('geometry-captured-tracks-status').textContent,
       /preview-track-a.*preview-track-b.*仅为这些捕获几何的关系，不是 DRC/);
-    assert.match(panelNodes.get('geometry-preview-status').textContent, /示意，仅用户输入形状，不代表工程数据/);
+    assert.match(panelNodes.get('geometry-preview-status').textContent, /几何示意，仅用于试算预览，不代表 DRC 或工程坐标验证/);
     assert.match(deepText(panelNodes.get('ir-coverage-report')), /Beta API 物理叠层：complete/);
     const coverageReport = deepText(panelNodes.get('ir-coverage-report'));
     assert.match(coverageReport, /native_board_frame_origin_and_footprint_transform_unverified/);

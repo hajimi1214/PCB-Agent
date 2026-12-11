@@ -483,11 +483,11 @@
           <label for="geometry-input">几何试算 JSON</label>
           <textarea id="geometry-input" class="task-result" spellcheck="false">{"operation":"relation","context":{"board_id":"example-board","frame_id":"board","unit":"mm"},"precision":{"quantum":"0.001","tolerance":"0","uncertainty":"0"},"a":{"kind":"capsule","start":["2","5"],"end":["8","5"],"radius":"1"},"b":{"kind":"polygon","outer":[["0","0"],["10","0"],["10","10"],["0","10"]],"holes":[]}}</textarea>
           <div class="form-grid">
-            <label for="geometry-track-a">捕获走线 A</label><select id="geometry-track-a"><option value="">先生成 PCB-IR 预览</option></select>
-            <label for="geometry-track-b">捕获走线 B</label><select id="geometry-track-b"><option value="">先生成 PCB-IR 预览</option></select>
+            <label for="geometry-track-a">捕获几何对象 A</label><select id="geometry-track-a"><option value="">先生成 PCB-IR 预览</option></select>
+            <label for="geometry-track-b">捕获几何对象 B</label><select id="geometry-track-b"><option value="">先生成 PCB-IR 预览</option></select>
           </div>
-          <button id="load-captured-tracks" type="button" class="secondary" disabled>将两条捕获走线载入 A/B</button>
-          <p id="geometry-captured-tracks-status" class="message" role="status" aria-live="polite">仅列出当前 PCB-IR 中有确定端点、宽度和共同坐标框架的直线图元；载入后仍需手动运行几何试算，不代表 DRC。</p>
+          <button id="load-captured-tracks" type="button" class="secondary" disabled>将捕获走线/过孔载入 A/B</button>
+          <p id="geometry-captured-tracks-status" class="message" role="status" aria-live="polite">仅列出当前 PCB-IR 中几何明确、同坐标框架的走线和过孔；提交前重新读取图元。过孔仅用外径圆盘，不表示钻孔环形铜或跨层连通；结果不是 DRC、电气间距或制造验证。</p>
           <p id="geometry-preview-status" class="message" role="status">示意预览仅依据用户输入的形状，不代表工程数据。</p>
           <div class="preview-canvas"><svg id="geometry-preview" role="img" aria-label="用户输入几何形状示意"></svg></div>
           <div class="task-controls"><button id="submit-geometry" type="button" disabled>运行几何试算</button></div>

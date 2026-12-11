@@ -3,7 +3,7 @@ const WIDTH = 640;
 const HEIGHT = 360;
 const MARGIN = 38;
 const MAX_ABS_VALUE = 1e12;
-const NOTE = '示意，仅用户输入形状，不代表工程数据。';
+const NOTE = '几何示意，仅用于试算预览，不代表 DRC 或工程坐标验证。';
 
 function svgElement(documentRef, name, attributes = {}) {
   const element = documentRef.createElementNS(SVG_NS, name);
@@ -57,6 +57,12 @@ function shape(value, name) {
     if (!exactKeys(value, ['kind', 'start', 'end'])) throw new Error(`${name}线段字段无效。`);
     return { kind: 'segment', start: point(value.start), end: point(value.end) };
   }
+  if (value.kind === 'circle') {
+    if (!exactKeys(value, ['kind', 'center', 'radius'])) throw new Error(`${name}圆形字段无效。`);
+    const radius = coordinate(value.radius);
+    if (radius <= 0) throw new Error(`${name}圆形半径必须大于零。`);
+    return { kind: 'circle', center: point(value.center), radius };
+  }
   if (value.kind === 'polygon') {
     if (!exactKeys(value, ['kind', 'outer', 'holes'])) throw new Error(`${name}多边形字段无效。`);
     if (!Array.isArray(value.holes) || value.holes.length > 32) throw new Error(`${name}洞区数量超出范围。`);
@@ -80,6 +86,7 @@ function parseInput(input) {
 
 function shapePoints(value) {
   if (value.kind === 'capsule' || value.kind === 'segment') return [value.start, value.end];
+  if (value.kind === 'circle') return [value.center];
   return [value.outer, ...value.holes].flat();
 }
 
@@ -89,7 +96,7 @@ function boundsFor(shapes) {
   let maxX = Math.max(...points.map(point => point.x));
   let minY = Math.min(...points.map(point => point.y));
   let maxY = Math.max(...points.map(point => point.y));
-  const radius = Math.max(...shapes.map(value => value.kind === 'capsule' ? value.radius : 0));
+  const radius = Math.max(...shapes.map(value => ['capsule', 'circle'].includes(value.kind) ? value.radius : 0));
   minX -= radius;
   maxX += radius;
   minY -= radius;
@@ -124,6 +131,14 @@ function drawShape(documentRef, svg, value, map, scale) {
       'clip-rule': 'evenodd',
     });
     svg.append(polygon);
+    return;
+  }
+  if (value.kind === 'circle') {
+    const center = map(value.center);
+    svg.append(svgElement(documentRef, 'circle', {
+      cx: coordinateText(center.x), cy: coordinateText(center.y),
+      r: coordinateText(value.radius * scale), class: 'geometry-via',
+    }));
     return;
   }
   const start = map(value.start);

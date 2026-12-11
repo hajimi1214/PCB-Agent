@@ -52,6 +52,7 @@ footer { margin: 14px 2px 0; color: #7a8790; font-size: 11px; line-height: 1.5; 
 .task-card textarea:focus { outline: 2px solid #76b6ca; border-color: #267c96; }
 #geometry-preview .geometry-region { fill: #73b8cc; fill-opacity: .28; stroke: #206f83; stroke-width: 1.5; fill-rule: evenodd; }
 #geometry-preview .geometry-track { stroke: #de7d2f; stroke-linecap: round; }
+#geometry-preview .geometry-via { fill: #2c9c78; fill-opacity: .35; stroke: #176b50; stroke-width: 1.5; }
 #geometry-preview .geometry-label { fill: #52636e; font-size: 11px; }
 .preview-canvas { margin-top: 12px; overflow: hidden; border: 1px solid #e3e9ed; border-radius: 6px; background: #f8fafb; }
 .preview-canvas svg { display: block; width: 100%; min-height: 250px; max-height: 420px; }

@@ -28,7 +28,7 @@ const validInput = {
   b: { kind: 'polygon', outer: [['0', '0'], ['10', '0'], ['10', '10'], ['0', '10']], holes: [[['4', '4'], ['6', '4'], ['6', '6'], ['4', '6']]] },
 };
 
-test('renders a uniformly scaled capsule and evenodd polygon holes with a user-input label', () => {
+test('renders a uniformly scaled capsule and evenodd polygon holes with a geometry-only label', () => {
   const svg = new Element('svg');
   const status = new Element('status');
   const preview = createGeometryPreview({ svg, status, documentRef });
@@ -39,8 +39,24 @@ test('renders a uniformly scaled capsule and evenodd polygon holes with a user-i
   const capsule = svg.children.find(child => child.name === 'line');
   assert.equal(polygon.getAttribute('fill-rule'), 'evenodd');
   assert.equal(capsule.getAttribute('stroke-linecap'), 'round');
-  assert.match(status.textContent, /示意，仅用户输入形状，不代表工程数据/);
-  assert.match(svg.textContent, /示意，仅用户输入形状，不代表工程数据/);
+  assert.match(status.textContent, /几何示意，仅用于试算预览，不代表 DRC 或工程坐标验证/);
+  assert.match(svg.textContent, /几何示意，仅用于试算预览，不代表 DRC 或工程坐标验证/);
+});
+
+test('renders a captured via circle beside a track capsule', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const preview = createGeometryPreview({ svg, status, documentRef });
+  const via = { kind: 'circle', center: ['2', '3'], radius: '0.5' };
+  const track = { kind: 'capsule', start: ['0', '0'], end: ['4', '0'], radius: '0.25' };
+
+  assert.deepEqual(preview.render({ a: via, b: track }), { ok: true });
+  const circle = svg.children.find(child => child.name === 'circle');
+  assert.ok(circle);
+  assert.equal(circle.getAttribute('class'), 'geometry-via');
+  assert.ok(Number(circle.getAttribute('r')) > 0);
+  assert.equal(svg.children.filter(child => child.name === 'line').length, 1);
+  assert.match(status.textContent, /不代表 DRC 或工程坐标验证/);
 });
 
 test('renders user-entered segment and capsule pairs', () => {
@@ -64,10 +80,13 @@ test('invalid, unsupported and out-of-range input clears old geometry', () => {
   const preview = createGeometryPreview({ svg, status, documentRef });
   preview.render(validInput);
   assert.equal(svg.children.length, 3);
-  const invalid = preview.render({ a: { kind: 'circle', center: ['0', '0'], radius: '1' }, b: validInput.b });
+  const invalid = preview.render({ a: { kind: 'rectangle', width: '2' }, b: validInput.b });
   assert.equal(invalid.ok, false);
   assert.equal(svg.children.length, 0);
   assert.match(status.textContent, /不支持的形状类型/);
+  preview.render({ a: { kind: 'circle', center: ['0', '0'], radius: '0' }, b: validInput.b });
+  assert.equal(svg.children.length, 0);
+  assert.match(status.textContent, /圆形半径必须大于零/);
   preview.render({ a: { ...validInput.a, start: ['Infinity', '0'] }, b: validInput.b });
   assert.equal(svg.children.length, 0);
   assert.match(status.textContent, /有限十进制数字/);
