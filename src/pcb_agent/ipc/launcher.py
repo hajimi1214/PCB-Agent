@@ -18,6 +18,7 @@ from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
 
 from .geometry_canvas import geometry_canvas_scene
 from .service import KernelServer, KernelTaskError
+from .ir_canvas import pcb_ir_pose_scene
 
 
 OFFLINE_EXAMPLES = {
@@ -59,8 +60,13 @@ def analyze_offline_file(path: Path) -> dict:
             diagnostics = validate_ir(model)
             errors = sum(item.level == DiagnosticLevel.ERROR for item in diagnostics)
             warnings = sum(item.level == DiagnosticLevel.WARNING for item in diagnostics)
+            pose_preview = pcb_ir_pose_scene(payload) if errors == 0 else {
+                "status": "unknown", "items": [], "skipped_count": 0,
+                "reason": "pcb_ir_validation_failed",
+            }
             report.update(
                 status="invalid" if errors else "valid", error_count=errors, warning_count=warnings,
+                pose_preview=pose_preview,
                 diagnostics=[{
                     "level": item.level.value, "code": item.code, "message": item.message,
                     **({"entity_type": item.entity_type} if item.entity_type is not None else {}),
@@ -363,10 +369,21 @@ class KernelLauncher:
         ttk.Label(self.geometry_tab, textvariable=self.geometry_preview_status,
                   wraplength=650).grid(sticky="w", pady=(8, 0))
         self.geometry_canvas.bind("<Configure>", lambda _event: self._display_geometry_preview())
+        self.ir_pose_tab = ttk.Frame(self.analysis_results, padding=8)
+        self.ir_pose_tab.rowconfigure(0, weight=1)
+        self.ir_pose_tab.columnconfigure(0, weight=1)
+        self.analysis_results.add(self.ir_pose_tab, text="PCB-IR 元件位置")
+        self.ir_pose_canvas = tk.Canvas(self.ir_pose_tab, width=640, height=260,
+                                        background="#f8fafc", highlightthickness=0)
+        self.ir_pose_canvas.grid(sticky="nsew")
+        self.ir_pose_status = tk.StringVar(value="运行有效 PCB-IR 校验后，若有同一 Board frame 的 typed pose 即显示位置示意。")
+        ttk.Label(self.ir_pose_tab, textvariable=self.ir_pose_status,
+                  wraplength=650).grid(sticky="w", pady=(8, 0))
         self.analysis_json_tab = ttk.Frame(self.analysis_results)
         self.analysis_json_tab.rowconfigure(0, weight=1)
         self.analysis_json_tab.columnconfigure(0, weight=1)
         self.analysis_results.add(self.analysis_json_tab, text="结果 JSON")
+        self.ir_pose_canvas.bind("<Configure>", lambda _event: self._display_ir_pose_preview())
         self.analysis_output = ScrolledText(self.analysis_json_tab, width=86, height=16,
                                            wrap="word", state="disabled")
         self.analysis_output.grid(sticky="nsew")
@@ -389,6 +406,7 @@ class KernelLauncher:
         self.analysis_export_button.configure(state="disabled")
         self._display_analysis("")
         self._display_geometry_preview()
+        self._display_ir_pose_preview()
         self.analysis_status.set("已选择文件。点击“运行分析”调用确定性计算核心。")
 
     def run_builtin_example(self, filename: str):
@@ -432,6 +450,28 @@ class KernelLauncher:
             f"A 蓝色 · B 棕色；输入单位 {unit}，Y 轴向上，统一缩放。仅为输入示意，不代表 DRC 或工程来源验证。"
         )
 
+    def _display_ir_pose_preview(self):
+        self.ir_pose_canvas.delete("all")
+        scene = (self.analysis_report or {}).get("pose_preview")
+        if not isinstance(scene, dict) or scene.get("status") != "preview":
+            reason = scene.get("reason", "pcb_ir_pose_unavailable") if isinstance(scene, dict) else "尚无 PCB-IR 校验结果"
+            self.ir_pose_status.set(f"没有可绘制的 typed PCB-IR 器件位置：{reason}。请查看“结果 JSON”；unknown 原始坐标不会被提升为板坐标。")
+            return
+        for item in scene["items"]:
+            x, y = item["x"], item["y"]
+            if item["direction_x"] is not None and item["direction_y"] is not None:
+                self.ir_pose_canvas.create_line(x, y, item["direction_x"], item["direction_y"],
+                                                fill="#146b8c", width=2, arrow="last")
+            self.ir_pose_canvas.create_oval(x - 4, y - 4, x + 4, y + 4,
+                                            fill="#fff", outline="#146b8c", width=2)
+            self.ir_pose_canvas.create_text(x + 8, y - 8, anchor="sw", text=item["reference"],
+                                            fill="#273844", font=("Segoe UI", 9))
+        oriented = sum(item["direction_x"] is not None for item in scene["items"])
+        self.ir_pose_status.set(
+            f"显示 {len(scene['items'])} 个 typed pose（方向 {oriented} 个）· 同一 Board frame {scene['frame_id']} · 单位 {scene['unit']}；"
+            f"跳过 {scene['skipped_count']} 个 unknown/不匹配器件。仅为坐标示意，不表示捕获身份认证、DRC 或制造验证。"
+        )
+
     def run_analysis(self):
         if self.analysis_path is None:
             return
@@ -439,7 +479,13 @@ class KernelLauncher:
         report = self.analysis_report
         self._display_analysis(json.dumps(report, ensure_ascii=False, indent=2))
         self._display_geometry_preview()
-        self.analysis_results.select(self.geometry_tab if report.get("input") else self.analysis_json_tab)
+        self._display_ir_pose_preview()
+        if report.get("input"):
+            self.analysis_results.select(self.geometry_tab)
+        elif report.get("pose_preview", {}).get("status") == "preview":
+            self.analysis_results.select(self.ir_pose_tab)
+        else:
+            self.analysis_results.select(self.analysis_json_tab)
         self.analysis_export_button.configure(state="normal")
         if report["analysis"] == "pcb_ir_validation" and report["status"] in {"valid", "invalid"}:
             state = "结构/语义校验通过" if report["status"] == "valid" else "结构/语义校验不通过"
