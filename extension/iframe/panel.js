@@ -307,6 +307,72 @@ function appendSchematicPinCrossProbe(container, pin, netName) {
   container.append(button, note, status);
 }
 
+function appendSchematicComponentSelection(container, component) {
+  const snapshot = lastSnapshot;
+  const primitiveId = component?.primitiveId?.status === 'observed' ? component.primitiveId.value : null;
+  const api = globalThis.eda?.sch_SelectControl;
+  if (typeof primitiveId !== 'string' || !primitiveId || snapshot?.status !== 'observed' ||
+    snapshot?.currentDocument?.status !== 'observed' || snapshot.currentDocument.value?.documentType !== 1 ||
+    typeof api?.doSelectPrimitives !== 'function' ||
+    typeof api?.getAllSelectedPrimitives_PrimitiveId !== 'function') return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary schematic-component-selection-action';
+  button.textContent = '在原理图中选择此器件（Beta）';
+  const note = document.createElement('small');
+  note.className = 'message schematic-component-selection-note';
+  note.textContent = '按唯一捕获器件 ID 选择；可能替换或影响当前选择，不修改工程。真实宿主行为尚未验证。';
+  const status = document.createElement('small');
+  status.className = 'message schematic-component-selection-status';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const eda = globalThis.eda;
+      const [project, current] = await Promise.all([
+        eda?.dmt_Project?.getCurrentProjectInfo?.(),
+        eda?.dmt_SelectControl?.getCurrentDocumentInfo?.(),
+      ]);
+      const currentComponents = Array.isArray(lastSnapshot?.details?.components)
+        ? lastSnapshot.details.components.filter(row => row?.primitiveId?.status === 'observed' &&
+          row.primitiveId.value === primitiveId) : [];
+      if (lastSnapshot !== snapshot || currentNetDocument !== snapshot.currentDocument ||
+        project?.uuid !== snapshot.project.value.uuid || current?.uuid !== snapshot.currentDocument.value.uuid ||
+        current?.documentType !== 1 || currentComponents.length !== 1) {
+        status.textContent = '当前工程、原理图页或器件捕获已变化；请重新读取后操作。';
+        return;
+      }
+      if (await api.doSelectPrimitives([primitiveId]) !== true) {
+        status.textContent = 'EDA 原理图选择 API 未接受此器件 ID。';
+        return;
+      }
+      const selectedIds = await api.getAllSelectedPrimitives_PrimitiveId();
+      const [afterProject, afterCurrent] = await Promise.all([
+        eda?.dmt_Project?.getCurrentProjectInfo?.(),
+        eda?.dmt_SelectControl?.getCurrentDocumentInfo?.(),
+      ]);
+      const afterComponents = Array.isArray(lastSnapshot?.details?.components)
+        ? lastSnapshot.details.components.filter(row => row?.primitiveId?.status === 'observed' &&
+          row.primitiveId.value === primitiveId) : [];
+      if (lastSnapshot !== snapshot || currentNetDocument !== snapshot.currentDocument ||
+        afterProject?.uuid !== snapshot.project.value.uuid || afterCurrent?.uuid !== snapshot.currentDocument.value.uuid ||
+        afterCurrent?.documentType !== 1 || afterComponents.length !== 1) {
+        status.textContent = 'API 已接受选择请求，但读回期间工程、原理图页或器件捕获已变化；结果未确认。';
+        return;
+      }
+      status.textContent = Array.isArray(selectedIds) && selectedIds.includes(primitiveId)
+        ? '已读回确认此原理图器件处于选中状态。'
+        : 'API 已接受选择请求，但选中 ID 读回未包含此器件；结果未确认。';
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      status.textContent = `选择原理图器件失败${code}。`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  container.append(button, note, status);
+}
+
 function appendExplicitNcPinDetails(container, pins, coverage, query) {
   const section = document.createElement('section');
   section.className = 'component-row schematic-nc-pin-details';
@@ -954,6 +1020,8 @@ export function renderInventory(snapshot) {
       });
       article.append(locate);
     }
+    if (key !== null && snapshot.currentDocument?.status === 'observed' &&
+      snapshot.currentDocument.value?.documentType === 1) appendSchematicComponentSelection(article, component);
     const facts = document.createElement('div');
     facts.className = 'inventory-grid';
     addCell(facts, '坐标 X', component.x, value => String(value));

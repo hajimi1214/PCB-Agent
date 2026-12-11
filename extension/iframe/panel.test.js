@@ -732,6 +732,7 @@ test('panel exposes read-only capture and disables native writes without host at
   const netSelectionCalls = [];
   const netUnselectionCalls = [];
   const schematicCrossProbeCalls = [];
+  const schematicComponentSelectCalls = [];
   const padSelectionCalls = [];
   let activeProjectUuid = 'panel-project';
   let activeDocumentUuid = null;
@@ -890,6 +891,7 @@ test('panel exposes read-only capture and disables native writes without host at
     } },
     sch_SelectControl: {
       doCrossProbeSelect(...args) { schematicCrossProbeCalls.push(args); return true; },
+      async doSelectPrimitives(ids) { schematicComponentSelectCalls.push(ids); return true; },
       async getAllSelectedPrimitives_PrimitiveId() { return selectedSchematicPrimitiveIds; },
     },
     sch_PrimitiveComponent: { async getAll() { return focusedDocumentType === 1 ? [schematicComponent] : []; } },
@@ -2077,6 +2079,17 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(ncCsv, /schematic-pin-4,7,NC_ONLY,/);
     assert.doesNotMatch(ncCsv, /schematic-pin-1|schematic-pin-2|schematic-pin-3/);
     assert.match(nodes.get('schematic-nc-export-message').textContent, /1 条 API 明确 NC Pin；unknown 和 false 未列为 NC/);
+    const schematicComponentCard = nodes.get('inventory').children.find(row =>
+      row.className === 'component-row' && deepText(row).includes('Panel schematic fixture'));
+    const selectSchematicComponent = schematicComponentCard?.children.find(child =>
+      child.className.includes('schematic-component-selection-action'));
+    assert.ok(selectSchematicComponent, 'A uniquely captured schematic component offers native selection.');
+    selectedSchematicPrimitiveIds = ['schematic-component-1'];
+    await selectSchematicComponent.click();
+    assert.deepEqual(schematicComponentSelectCalls.at(-1), ['schematic-component-1']);
+    assert.match(schematicComponentCard.children.find(child =>
+      child.className.includes('schematic-component-selection-status')).textContent,
+    /已读回确认此原理图器件处于选中状态/);
     const pinCoverage = nodes.get('schematic-pin-net-coverage').textContent;
     assert.match(pinCoverage, /明细行 4；API Pin 数 4/);
     assert.match(pinCoverage, /Net 非空 2、空\/无连接 1、未知 1/);
