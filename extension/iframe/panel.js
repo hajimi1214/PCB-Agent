@@ -5383,7 +5383,7 @@ function applyBomPriceFact() {
   const leadTime = optionalQuantity(bomSupplyLeadTimeInput.value);
   const difficultyValue = bomManufacturingDifficultyInput.value;
   const difficulty = difficultyValue === '' ? null : /^[1-5]$/.test(difficultyValue) ? Number(difficultyValue) : NaN;
-  const validPrice = status === 'unknown' || (/^[A-Z]{3}$/.test(currency) && Number.isSafeInteger(tier) && tier > 0 &&
+  const validPrice = status === 'unknown' || (/^[A-Z]{3}$/.test(currency) && Number.isSafeInteger(tier) && tier > 0 && tier <= 2_000_000_000 &&
     /^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(unitPrice) && Boolean(source) && source.length <= 512 &&
     Boolean(updatedAt) && updatedAt.length <= 64);
   if (!reference || !partNumber || !validPrice || Number.isNaN(stock) || Number.isNaN(leadTime) || Number.isNaN(difficulty) ||
@@ -5407,16 +5407,65 @@ function applyBomPriceFact() {
     message.textContent = candidates.length ? '候选料号重复；报价没有写入。' : '成本草稿中没有该候选料号；报价没有写入。';
     return;
   }
-  candidates[0].price = status === 'unknown'
-    ? { status: 'unknown', reason: 'price_not_provided' }
-    : { status, currency, quantity: tier, unit_price: unitPrice, source, updated_at: updatedAt };
+  if (status === 'unknown') {
+    candidates[0].price = { status: 'unknown', reason: 'price_not_provided' };
+  } else {
+    const priceFact = { status, currency, quantity: tier, unit_price: unitPrice, source, updated_at: updatedAt };
+    const tiers = Array.isArray(candidates[0].price_tiers) ? candidates[0].price_tiers.slice() : [];
+    const existingTierIndex = tiers.findIndex(item => item?.quantity === tier);
+    if (!tiers.length && candidates[0].price?.status !== 'unknown' &&
+      Number.isSafeInteger(candidates[0].price?.quantity) && candidates[0].price.quantity !== tier) {
+      tiers.push(candidates[0].price);
+    }
+    const currencies = new Set(tiers.filter((item, index) => index !== existingTierIndex &&
+      item?.status !== 'unknown' && typeof item?.currency === 'string').map(item => item.currency));
+    if ([...currencies].some(existingCurrency => existingCurrency !== currency)) {
+      message.textContent = '同一候选的价格阶梯必须使用同一币种；报价未写入。';
+      return;
+    }
+    const upsertIndex = tiers.findIndex(item => item?.quantity === tier);
+    if (upsertIndex >= 0) tiers[upsertIndex] = priceFact;
+    else tiers.push(priceFact);
+    tiers.sort((left, right) => left.quantity - right.quantity);
+    candidates[0].price = priceFact;
+    candidates[0].price_tiers = tiers;
+  }
   if (stock !== null) candidates[0].stock_quantity = stock;
   if (leadTime !== null) candidates[0].lead_time_days = leadTime;
   candidates[0].manufacturing_difficulty = difficulty;
   bomCostInput.value = JSON.stringify(input, null, 2);
+  updateBomPriceTiersStatus();
   const priceText = status === 'unknown' ? '价格保持 unknown' :
     `${status === 'observed' ? '已观测' : '估算'}价格 ${unitPrice} ${currency} · 阶梯 ${tier} · 来源 ${source} · 更新 ${updatedAt}`;
   message.textContent = `${reference} · ${partNumber}：${priceText}${stock !== null ? ` · 库存 ${stock}` : ''}${leadTime !== null ? ` · 交期 ${leadTime} 天` : ''} · 制造难度（用户评估）${difficulty ?? 'unknown'}。系统未验证来源真实性，也未修改原理图。`;
+}
+
+function updateBomPriceTiersStatus() {
+  const status = byId('bom-price-tiers-status');
+  let input;
+  try { input = JSON.parse(bomCostInput.value); }
+  catch { status.textContent = '成本草稿 JSON 无效；数量阶梯未知。'; return; }
+  const reference = bomPriceReferenceInput.value.trim();
+  const partNumber = bomPricePartNumberInput.value.trim();
+  const lines = Array.isArray(input?.lines) ? input.lines.filter(line => line?.reference === reference) : [];
+  const candidates = lines.length === 1 && Array.isArray(lines[0].candidates)
+    ? lines[0].candidates.filter(candidate => candidate?.part_number === partNumber) : [];
+  if (candidates.length !== 1) {
+    status.textContent = '当前位号与料号没有唯一匹配的候选，无法显示阶梯。';
+    return;
+  }
+  const candidate = candidates[0];
+  const tiers = Array.isArray(candidate.price_tiers) ? candidate.price_tiers
+    : candidate.price?.status !== 'unknown' && candidate.price ? [candidate.price] : [];
+  const labels = tiers.slice(0, 10).map(item => {
+    const quantity = Number.isSafeInteger(item?.quantity) ? `${item.quantity} 件起` : '阶梯数量未知';
+    const price = typeof item?.unit_price === 'string' ? `${item.unit_price} ${item?.currency || '币种未知'}`
+      : `unknown（${item?.reason || 'price_unknown'}）`;
+    return `${quantity} ${price} · ${item?.status || 'unknown'}${item?.source ? ` · ${item.source}` : ''}${item?.updated_at ? ` · ${item.updated_at}` : ''}`;
+  });
+  status.textContent = tiers.length
+    ? `当前候选已记录 ${tiers.length} 个价格阶梯：${labels.join('；')}${tiers.length > labels.length ? '；…' : ''}`
+    : '当前候选没有已记录的价格阶梯。';
 }
 
 function applyBomCompatibilityFacts() {
@@ -5769,6 +5818,9 @@ submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostT
 captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
 searchBomCandidateButton.addEventListener('click', () => runTaskAction(searchBomLibraryCandidate));
 applyBomPriceButton.addEventListener('click', applyBomPriceFact);
+bomPriceReferenceInput.addEventListener('input', updateBomPriceTiersStatus);
+bomPricePartNumberInput.addEventListener('input', updateBomPriceTiersStatus);
+bomCostInput.addEventListener('input', updateBomPriceTiersStatus);
 applyBomCompatibilityButton.addEventListener('click', applyBomCompatibilityFacts);
 
 byId('geometry-input').addEventListener('input', () => {

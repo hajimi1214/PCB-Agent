@@ -73,6 +73,8 @@ test('authentication failure state callback immediately disables the real task c
   const previousEda = globalThis.eda;
   const previousLocation = globalThis.location;
   const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const previousCreateObjectURL = URL.createObjectURL;
+  const previousRevokeObjectURL = URL.revokeObjectURL;
   const token = 'synthetic-panel-pairing-token-0123456789';
   let copiedOrigin;
   const navigatorFixture = { clipboard: { async writeText(value) { copiedOrigin = value; } } };
@@ -84,6 +86,7 @@ test('authentication failure state callback immediately disables the real task c
   let socketRegisterCount = 0;
   let socketSendCount = 0;
   const submittedTasks = [];
+  let exportedBomCostCsv;
   const cliStatusRequests = [];
   const cliExtensionStatusRequests = [];
   let cliStatusResult = { connected: true, version_match: true, client_version: '4.1.126.e878aa07',
@@ -234,6 +237,11 @@ test('authentication failure state callback immediately disables the real task c
   globalThis.eda = api;
   globalThis.location = { origin: 'https://extension.example' };
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: navigatorFixture });
+  URL.createObjectURL = blob => {
+    if (blob.type === 'text/csv;charset=utf-8') exportedBomCostCsv = blob.arrayBuffer();
+    return 'blob:panel-test-export';
+  };
+  URL.revokeObjectURL = () => {};
   try {
     const panel = await import('./panel.js');
     importedPanel = panel;
@@ -413,6 +421,25 @@ test('authentication failure state callback immediately disables the real task c
     await nodes.get('apply-bom-price').click();
     assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates[1].manufacturing_difficulty, 3);
     assert.match(nodes.get('bom-price-message').textContent, /制造难度（用户评估）3/);
+    let enteredTiers = JSON.parse(bomCostInput.value).lines[0].candidates[1].price_tiers;
+    assert.deepEqual(enteredTiers.map(({ quantity, unit_price }) => [quantity, unit_price]), [[10, '6.25']]);
+    nodes.get('bom-price-tier').value = '100';
+    nodes.get('bom-price-unit').value = '5.50';
+    nodes.get('bom-price-source').value = 'user_quote_100';
+    await nodes.get('apply-bom-price').click();
+    enteredTiers = JSON.parse(bomCostInput.value).lines[0].candidates[1].price_tiers;
+    assert.deepEqual(enteredTiers.map(({ quantity, unit_price }) => [quantity, unit_price]), [
+      [10, '6.25'], [100, '5.50'],
+    ]);
+    nodes.get('bom-price-tier').value = '10';
+    nodes.get('bom-price-unit').value = '6.10';
+    nodes.get('bom-price-source').value = 'user_quote_10_updated';
+    await nodes.get('apply-bom-price').click();
+    enteredTiers = JSON.parse(bomCostInput.value).lines[0].candidates[1].price_tiers;
+    assert.deepEqual(enteredTiers.map(({ quantity, unit_price }) => [quantity, unit_price]), [
+      [10, '6.10'], [100, '5.50'],
+    ], 'Adding the same quantity threshold updates that tier without dropping others.');
+    assert.match(nodes.get('bom-price-tiers-status').textContent, /已记录 2 个价格阶梯.*10 件起 6\.10 CNY.*100 件起 5\.50 CNY/);
     const submitBomCost = nodes.get('submit-bom-cost');
     assert.equal(submitBomCost.disabled, false,
       'BOM cost submission requires a captured schematic, connected kernel, and ready persistent task storage.');
@@ -421,7 +448,10 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(bomRequest.payload.task_type, 'bom.cost.optimize');
     assert.equal(bomRequest.payload.input.order_quantity, 2);
     assert.deepEqual(bomRequest.payload.input.budget, { currency: 'CNY', amount: '15.00' });
-    assert.equal(bomRequest.payload.input.lines[0].candidates[1].price.source, 'user_quote');
+    assert.equal(bomRequest.payload.input.lines[0].candidates[1].price.source, 'user_quote_10_updated');
+    assert.deepEqual(bomRequest.payload.input.lines[0].candidates[1].price_tiers.map(({ quantity, unit_price }) => [quantity, unit_price]), [
+      [10, '6.10'], [100, '5.50'],
+    ], 'The authenticated IPC task retains all entered price tiers.');
     assert.equal(bomRequest.payload.input.lines[0].candidates[1].manufacturing_difficulty, 3);
     assert.match(nodes.get('bom-cost-message').textContent, /未修改原理图器件/);
     await nodes.get('refresh-task').click();
@@ -443,6 +473,10 @@ test('authentication failure state callback immediately disables the real task c
       element.download === 'pcb-agent-bom-cost-scenarios.csv');
     assert.ok(costCsvDownload);
     assert.equal(costCsvDownload.clickCount, 1);
+    const costCsv = new TextDecoder().decode(await exportedBomCostCsv).replace(/^\uFEFF/, '');
+    assert.match(costCsv, /pcb-agent-bom-cost\/2,item,economic/);
+    assert.match(costCsv, /observed,CNY,6\.25,user_quote,2026-12-11,10,12\.50/,
+      'BOM CSV carries the selected price tier returned in the kernel result.');
     assert.match(nodes.get('bom-cost-export-message').textContent, /已导出 CSV/);
     importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
       taskType: 'bom.cost.optimize', status: 'succeeded', taskId: 'cost-delta', inputSha256: 'a'.repeat(64),
@@ -475,6 +509,9 @@ test('authentication failure state callback immediately disables the real task c
       status: 'observed', currency: 'CNY', quantity: 10, unit_price: '6.25',
       source: 'user_quote', updated_at: '2026-12-11',
     });
+    assert.deepEqual(pricedDraft.lines[0].candidates[1].price_tiers.map(({ quantity, unit_price }) => [quantity, unit_price]), [
+      [10, '6.25'], [100, '5.50'],
+    ]);
     assert.equal(pricedDraft.lines[0].candidates[1].stock_quantity, 100);
     assert.equal(pricedDraft.lines[0].candidates[1].lead_time_days, 3);
     assert.match(nodes.get('bom-price-message').textContent, /系统未验证来源真实性，也未修改原理图/);
@@ -489,6 +526,9 @@ test('authentication failure state callback immediately disables the real task c
     const supplyOnlyDraft = JSON.parse(bomCostInput.value);
     assert.deepEqual(supplyOnlyDraft.lines[0].candidates[1].price,
       { status: 'unknown', reason: 'price_not_provided' });
+    assert.deepEqual(supplyOnlyDraft.lines[0].candidates[1].price_tiers.map(({ quantity, unit_price }) => [quantity, unit_price]), [
+      [10, '6.25'], [100, '5.50'],
+    ], 'Recording unknown price does not erase previously entered price tiers.');
     assert.equal(supplyOnlyDraft.lines[0].candidates[1].stock_quantity, 80);
     assert.equal(supplyOnlyDraft.lines[0].candidates[1].lead_time_days, 5);
     assert.equal(supplyOnlyDraft.lines[0].candidates[1].manufacturing_difficulty, null);
@@ -538,6 +578,8 @@ test('authentication failure state callback immediately disables the real task c
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
+    URL.createObjectURL = previousCreateObjectURL;
+    URL.revokeObjectURL = previousRevokeObjectURL;
     if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator);
     else delete globalThis.navigator;
     if (previousLocation === undefined) delete globalThis.location;
