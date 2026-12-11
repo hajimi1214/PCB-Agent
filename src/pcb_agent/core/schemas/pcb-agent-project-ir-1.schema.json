@@ -4228,6 +4228,16 @@
               "type": "null"
             }
           ]
+        },
+        "add_into_bom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_bool"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

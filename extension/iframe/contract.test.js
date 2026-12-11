@@ -309,6 +309,7 @@ test('capture projection retains unknown engineering facts and passes the Python
   for (const kind of ['schematic', 'pcb']) {
     const snapshot = captureSnapshot(kind);
     snapshot.details.components[0].componentType = observed('IC');
+    snapshot.details.components[0].addIntoBom = observed(kind === 'schematic');
     if (kind === 'pcb') {
       snapshot.details.pads[0].shape = observed(['RECT', 10, 8, 50]);
       snapshot.details.pads[0].hole = observed(['ROUND', 1.25]);
@@ -332,6 +333,10 @@ test('capture projection retains unknown engineering facts and passes the Python
     assert.equal(projectedComponent.native_attributes.component_type.value, 'IC');
     assert.deepEqual(projectedComponent.native_attributes.component_type.evidence_refs.map(row => row.field_path), [
       '/details/components/0/componentType',
+    ]);
+    assert.equal(projectedComponent.native_attributes.add_into_bom.value, kind === 'schematic');
+    assert.deepEqual(projectedComponent.native_attributes.add_into_bom.evidence_refs.map(row => row.field_path), [
+      '/details/components/0/addIntoBom',
     ]);
     assert.equal(projectedComponent.native_attributes.name.value, 'Example');
     assert.equal(projectedComponent.native_attributes.manufacturer.value, 'Example Manufacturer');
@@ -533,6 +538,21 @@ test('PCB-IR keeps unavailable native component type explicitly unknown', async 
   assert.deepEqual(component.native_attributes.component_type.evidence_refs.map(row => row.field_path), [
     '/details/components/0/componentType',
   ]);
+});
+
+test('PCB-IR keeps unavailable AddIntoBom explicitly unknown with field evidence', async () => {
+  const snapshot = captureSnapshot('schematic');
+  snapshot.details.components[0].addIntoBom = unknown('api_missing:getState_AddIntoBom');
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const fact = ir.project.schematics[0].pages[0].components[0].native_attributes.add_into_bom;
+
+  assert.equal(fact.status, 'unknown');
+  assert.equal(fact.limitation_codes[0], 'api_missing:getState_AddIntoBom');
+  assert.deepEqual(fact.evidence_refs.map(row => row.field_path), ['/details/components/0/addIntoBom']);
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout).filter(item => item.level === 'error'), []);
 });
 
 test('PCB-IR retains boolean Pad lock evidence and accepts older records without it', async () => {

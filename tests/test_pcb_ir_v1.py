@@ -451,6 +451,7 @@ class PcbIrV1Tests(unittest.TestCase):
                 '{"Value":"STM32","Voltage":"3.3V"}',
                 source("components/PCB-COMP-1/other_property")),
             component_type=observed("IC", source("components/PCB-COMP-1/component_type")),
+            add_into_bom=observed(False, source("components/PCB-COMP-1/add_into_bom")),
         )
         updated_component = replace(component, native_attributes=attributes)
         project = replace(self.project, boards=(replace(board, components=(updated_component,)),))
@@ -463,6 +464,9 @@ class PcbIrV1Tests(unittest.TestCase):
         self.assertEqual(component_data["native_attributes"]["component_type"]["value"], "IC")
         self.assertEqual(component_data["native_attributes"]["component_type"]["evidence_refs"][0]["field_path"],
                          "components/PCB-COMP-1/component_type")
+        self.assertIs(component_data["native_attributes"]["add_into_bom"]["value"], False)
+        self.assertEqual(component_data["native_attributes"]["add_into_bom"]["evidence_refs"][0]["field_path"],
+                         "components/PCB-COMP-1/add_into_bom")
         self.assertEqual(component_data["native_attributes"]["model"]["status"], "unknown")
         self.assertNotIn("value", component_data["native_attributes"]["model"])
         restored = decode_ir(json.dumps(to_dict(ir))).project.boards[0].components[0]
@@ -484,6 +488,10 @@ class PcbIrV1Tests(unittest.TestCase):
         self.assertEqual(native_attribute_schema["properties"]["component_type"], {
             "anyOf": [{"$ref": "#/$defs/Fact_str"}, {"type": "null"}],
         })
+        self.assertNotIn("add_into_bom", native_attribute_schema["required"])
+        self.assertEqual(native_attribute_schema["properties"]["add_into_bom"], {
+            "anyOf": [{"$ref": "#/$defs/Fact_bool"}, {"type": "null"}],
+        })
         missing_evidence = replace(attributes, manufacturer=Fact(EvidenceStatus.OBSERVED, "Example Semi", (), ()))
         invalid_project = replace(self.project, boards=(replace(board, components=(
             replace(component, native_attributes=missing_evidence),)),))
@@ -495,6 +503,12 @@ class PcbIrV1Tests(unittest.TestCase):
             replace(component, native_attributes=invalid_json),)),))
         self.assertIn("component_other_properties_json_invalid",
                       [item.code for item in self._diagnostics_for(invalid_project)])
+
+        older_payload = to_dict(ir)
+        older_component_data = older_payload["project"]["boards"][0]["components"][0]
+        older_component_data["native_attributes"].pop("add_into_bom")
+        older_component = decode_ir(json.dumps(older_payload), validate=False).project.boards[0].components[0]
+        self.assertIsNone(older_component.native_attributes.add_into_bom)
 
     def test_legacy_payload_without_physical_stackup_keeps_its_digest(self):
         legacy_digest = "af6ddead7e1f03ee3facfc0997e4713f796167c958294d5e2cd48c5375369800"

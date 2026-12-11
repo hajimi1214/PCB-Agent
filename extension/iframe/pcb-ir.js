@@ -143,6 +143,12 @@ function rawStringFact(fact, evidence, missingReason) {
     : factUnknown(fact?.reason || missingReason, evidence);
 }
 
+function rawBooleanFact(fact, evidence, missingReason) {
+  return fact?.status === 'observed' && typeof fact.value === 'boolean'
+    ? factObserved(fact.value, evidence)
+    : factUnknown(fact?.reason || missingReason, evidence);
+}
+
 function rawNativeIdFact(fact, evidence) {
   return fact?.status === 'observed' && ['string', 'number'].includes(sourceType(fact.value))
     ? factObserved(String(fact.value), evidence)
@@ -424,6 +430,8 @@ function nativeComponentAttributes(component, evidenceForField) {
     name: rawStringFact(component?.name, evidenceForField('name'), 'native_name_not_observed'),
     component_type: rawStringFact(component?.componentType, evidenceForField('componentType'),
       'native_component_type_not_observed'),
+    add_into_bom: rawBooleanFact(component?.addIntoBom, evidenceForField('addIntoBom'),
+      'native_component_add_into_bom_not_observed'),
     manufacturer: rawStringFact(component?.manufacturer, evidenceForField('manufacturer'), 'native_manufacturer_not_observed'),
     manufacturer_id: rawStringFact(component?.manufacturerId, evidenceForField('manufacturerId'), 'native_manufacturer_id_not_observed'),
     model: factUnknown('native_model_field_not_exposed'),

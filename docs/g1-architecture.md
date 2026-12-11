@@ -56,6 +56,7 @@ PCB-IR V1 用独立版本化 JSON Schema 和 typed Python model 表示，不覆�
 
 - Project、多个 Board、原理图文档/页和 PCB 文档，均使用命名空间化 `NativeIdentity(adapter_id, document_type, native_id)` 与内部 `entity_id`；不同 board/document 的对象 ID 不混用。
 - Component、Symbol、Device、Footprint、Pin、Physical Pad、Net、明确的 PinPadBinding。每个 Pad 是独立实例，多对多 binding 可表达重复编号，不以 `pad_number` 当主键。
+- 组件原生属性可选保留 API `component_type` 原始字符串和 `add_into_bom` 布尔 Fact，分别绑定字段证据；不解释类型枚举，`false` 与 `unknown` 不合并，旧 IR 记录允许缺失。
 - Board outline、cutout/hole、机械边界、keepout、铜层、物理叠层、track/arc/via/copper region、禁布区、已知 rule 与原生 opaque rule。每种对象包含所属 board、frame、层/网络引用和读取证据。
 - Component pose（位置、角度约定、镜像和板面）、lock/fixed 状态；Pad local 坐标、形状、孔径、层和尺寸。单位、角度正方向、原点、Y 轴方向和映射是否已验证都显式建模。
 - `CoordinateFrame(id, kind, parent_id, to_parent, handedness, evidence)` 形成无环的 frame tree。至少区分 project、board、footprint-local、schematic-page 与 layer frame；不允许在缺少可验证变换路径时对点或形状做跨 frame 运算。
