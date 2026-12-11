@@ -416,6 +416,21 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('bom-cost-result').textContent, /替换前需要用户确认/);
     assert.equal(nodes.get('task-diagnostics').children.length, 0,
       'BOM scenario results are shown as costs, not PCB-IR diagnostics.');
+    importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskType: 'bom.cost.optimize', status: 'succeeded', taskId: 'cost-delta', inputSha256: 'a'.repeat(64),
+      resultSha256: 'b'.repeat(64), lastSequence: 0, events: [], target: null,
+      result: {
+        order_quantity: 1,
+        original: { name: 'original', replacement_count: 0, requires_user_confirmation: false, items: [],
+          total_cost: { status: 'observed', currency: 'CNY', total: '20.00' } },
+        economic: { name: 'economic', replacement_count: 1, requires_user_confirmation: true, items: [],
+          total_cost: { status: 'observed', currency: 'CNY', total: '12.50' } },
+        stable_supply: { name: 'stable_supply', replacement_count: 0, requires_user_confirmation: false, items: [],
+          total_cost: { status: 'observed', currency: 'CNY', total: '15' } },
+      },
+    } });
+    assert.match(nodes.get('bom-cost-result').textContent, /经济方案较原始方案节省 7\.5 CNY/);
+    assert.match(nodes.get('bom-cost-result').textContent, /稳定供应方案较原始方案节省 5 CNY/);
     focusedDocumentType = 3;
     await nodes.get('refresh').click();
 

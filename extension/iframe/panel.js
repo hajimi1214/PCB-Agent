@@ -4974,6 +4974,33 @@ function bomCostScenarioText(name, scenario) {
   return lines.join('\n');
 }
 
+function bomScenarioDifference(name, scenario, original) {
+  const amount = scenario?.total_cost?.total;
+  const baseline = original?.total_cost?.total;
+  const currency = scenario?.total_cost?.currency;
+  if (typeof amount !== 'string' || typeof baseline !== 'string' || !currency || currency !== original?.total_cost?.currency) {
+    return `${name}与原始方案无法比较（总价未知或币种不同）。`;
+  }
+  const parse = value => {
+    const match = /^(0|[1-9][0-9]*)(?:\.([0-9]+))?$/.exec(value);
+    if (!match || value.length > 128) return null;
+    return { whole: match[1], fraction: match[2] || '' };
+  };
+  const left = parse(amount);
+  const right = parse(baseline);
+  if (!left || !right) return `${name}与原始方案无法比较（总价格式未知）。`;
+  const scale = Math.max(left.fraction.length, right.fraction.length);
+  const scaled = value => BigInt(value.whole + value.fraction.padEnd(scale, '0'));
+  const difference = scaled(right) - scaled(left);
+  const magnitude = difference < 0n ? -difference : difference;
+  let digits = magnitude.toString().padStart(scale + 1, '0');
+  const formatted = scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}`.replace(/\.?0+$/, '') : digits;
+  if (difference === 0n) return `${name}与原始方案成本相同。`;
+  return difference > 0n
+    ? `${name}较原始方案节省 ${formatted} ${currency}。`
+    : `${name}较原始方案增加 ${formatted} ${currency}。`;
+}
+
 function renderBomCostTask(active, result) {
   if (result && typeof result === 'object') {
     byId('bom-cost-message').textContent = '方案基于面板提交的 BOM 与候选事实；没有自动修改原理图。替换候选仍需用户确认，真实价格/库存只按结果中所列来源和更新时间解释。';
@@ -4982,6 +5009,7 @@ function renderBomCostTask(active, result) {
       bomCostScenarioText('原始方案', result.original),
       bomCostScenarioText('经济方案', result.economic),
       bomCostScenarioText('稳定供应方案', result.stable_supply),
+      `成本差异：${bomScenarioDifference('经济方案', result.economic, result.original)} ${bomScenarioDifference('稳定供应方案', result.stable_supply, result.original)}`,
     ].join('\n\n');
   } else {
     byId('bom-cost-message').textContent = active?.error?.code
