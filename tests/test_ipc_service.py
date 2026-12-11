@@ -557,6 +557,46 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             await registry.run("bom.cost.optimize", value, rehash_target(wrong_target))
         self.assertEqual(caught.exception.code, "target_mismatch")
 
+    async def test_bom_cost_task_selects_supplied_price_tier_and_rejects_malformed_tier(self) -> None:
+        registry = default_task_registry()
+        target = dict(self.target)
+        target["documents"] = [{"kind": "schematic", "native_id": "opaque-schematic",
+                                "source_sha256": None, "capture_sha256": "d" * 64}]
+        target = rehash_target(target)
+        value = {
+            "order_quantity": 6,
+            "lines": [{
+                "reference": "R1", "original_part_number": "R-ORIG", "quantity_per_board": 2,
+                "candidates": [{
+                    "part_number": "R-ORIG", "electrical_compatible": True,
+                    "package_compatible": True, "temperature_ok": True, "power_ok": True,
+                    "manufacturing_ok": True,
+                    "price": {"status": "unknown", "reason": "base_quote_unavailable"},
+                    "price_tiers": [
+                        {"status": "observed", "currency": "CNY", "quantity": 1,
+                         "unit_price": "0.50", "source": "tier-1", "updated_at": "2026-12-11"},
+                        {"status": "observed", "currency": "CNY", "quantity": 10,
+                         "unit_price": "0.30", "source": "tier-10", "updated_at": "2026-12-11"},
+                        {"status": "observed", "currency": "CNY", "quantity": 13,
+                         "unit_price": "0.10", "source": "tier-13", "updated_at": "2026-12-11"},
+                    ],
+                }],
+            }],
+        }
+        result = await registry.run("bom.cost.optimize", value, target)
+        item = result["original"]["items"][0]
+        self.assertEqual(item["quantity"], 12)
+        self.assertEqual(item["cost"]["price_break_quantity"], 10)
+        self.assertEqual(item["cost"]["unit_price"], "0.30")
+        self.assertEqual(item["cost"]["source"], "tier-10")
+        self.assertEqual(item["cost"]["total"], "3.60")
+
+        malformed = deepcopy(value)
+        malformed["lines"][0]["candidates"][0]["price_tiers"][1]["unit_price"] = 0.30
+        with self.assertRaises(KernelTaskError) as caught:
+            await registry.run("bom.cost.optimize", malformed, target)
+        self.assertEqual(caught.exception.code, "bom_cost_input_invalid")
+
     async def test_deadline_and_cancel_are_terminal_and_replayable(self) -> None:
         client = await self.open()
         await self.authenticate(client)

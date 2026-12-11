@@ -79,6 +79,7 @@
         "power_ok": { "type": ["boolean", "null"] },
         "manufacturing_ok": { "type": ["boolean", "null"] },
         "price": { "$ref": "#/$defs/bomCostPrice" },
+        "price_tiers": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/bomCostPrice" } },
         "stock_quantity": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 2000000000 }, { "type": "null" }] },
         "lead_time_days": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 2000000000 }, { "type": "null" }] },
         "manufacturing_difficulty": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 2000000000 }, { "type": "null" }] }

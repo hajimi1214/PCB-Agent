@@ -12,6 +12,7 @@ from pcb_agent.core.bom_cost import (
     BomLine,
     PartCandidate,
     PriceFact,
+    PriceTier,
     PriceStatus,
     optimize_bom,
 )
@@ -88,6 +89,19 @@ def _price(value: Any) -> PriceFact:
     )
 
 
+def _price_tier(value: Any) -> PriceTier:
+    price = _price(value)
+    return PriceTier(
+        status=price.status,
+        currency=price.currency,
+        quantity=price.quantity,
+        unit_price=price.unit_price,
+        source=price.source,
+        updated_at=price.updated_at,
+        reason=price.reason,
+    )
+
+
 def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None, dict[str, Any] | None]:
     """Decode an exact, bounded JSON shape to the deterministic cost model."""
     root = _object(value, {"order_quantity", "lines"}, {"currency", "budget"})
@@ -130,7 +144,7 @@ def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None, di
                 candidate_row,
                 {"part_number", "electrical_compatible", "package_compatible", "temperature_ok",
                  "power_ok", "manufacturing_ok", "price"},
-                {"package", "stock_quantity", "lead_time_days", "manufacturing_difficulty"},
+                {"package", "stock_quantity", "lead_time_days", "manufacturing_difficulty", "price_tiers"},
             )
             hard_facts: dict[str, bool | None] = {}
             for field in _HARD_FACTS:
@@ -138,11 +152,15 @@ def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None, di
                 if fact is not None and not isinstance(fact, bool):
                     raise ValueError("invalid_hard_constraint")
                 hard_facts[field] = fact
+            price_tier_rows = candidate_data.get("price_tiers", [])
+            if not isinstance(price_tier_rows, list) or len(price_tier_rows) > 100:
+                raise ValueError("invalid_price_tiers")
             candidates.append(PartCandidate(
                 part_number=_text(candidate_data["part_number"], maximum=256),
                 package=_text(candidate_data.get("package"), maximum=256, optional=True),
                 **hard_facts,
                 price=_price(candidate_data["price"]),
+                price_tiers=tuple(_price_tier(tier) for tier in price_tier_rows),
                 stock_quantity=_optional_nonnegative_int(candidate_data.get("stock_quantity")),
                 lead_time_days=_optional_nonnegative_int(candidate_data.get("lead_time_days")),
                 manufacturing_difficulty=_optional_nonnegative_int(candidate_data.get("manufacturing_difficulty")),

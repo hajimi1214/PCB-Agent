@@ -35,18 +35,40 @@ class PriceFact:
     reason: str | None = None
 
     def __post_init__(self) -> None:
-        if self.status == PriceStatus.UNKNOWN:
-            if self.unit_price is not None:
-                raise ValueError("unknown_price_must_not_have_unit_price")
-            return
-        if self.currency is None or len(self.currency) != 3 or not self.currency.isalpha() or self.currency != self.currency.upper():
-            raise ValueError("price_currency_must_be_iso_4217_code")
-        if isinstance(self.quantity, bool) or not isinstance(self.quantity, int) or self.quantity < 1:
-            raise ValueError("price_break_quantity_must_be_positive")
-        if not isinstance(self.unit_price, Decimal) or not self.unit_price.is_finite() or self.unit_price < 0:
-            raise ValueError("unit_price_must_be_finite_nonnegative_decimal")
-        if not self.source or not self.source.strip() or not self.updated_at or not self.updated_at.strip():
-            raise ValueError("known_price_requires_source_and_updated_at")
+        _validate_price(self.status, self.currency, self.quantity, self.unit_price,
+                        self.source, self.updated_at)
+
+
+@dataclass(frozen=True)
+class PriceTier:
+    """A unit quote available once the procurement quantity reaches its break."""
+
+    status: PriceStatus
+    currency: str | None = None
+    quantity: int | None = None
+    unit_price: Decimal | None = None
+    source: str | None = None
+    updated_at: str | None = None
+    reason: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_price(self.status, self.currency, self.quantity, self.unit_price,
+                        self.source, self.updated_at)
+
+
+def _validate_price(status, currency, quantity, unit_price, source, updated_at) -> None:
+    if status == PriceStatus.UNKNOWN:
+        if unit_price is not None:
+            raise ValueError("unknown_price_must_not_have_unit_price")
+        return
+    if currency is None or len(currency) != 3 or not currency.isalpha() or currency != currency.upper():
+        raise ValueError("price_currency_must_be_iso_4217_code")
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
+        raise ValueError("price_break_quantity_must_be_positive")
+    if not isinstance(unit_price, Decimal) or not unit_price.is_finite() or unit_price < 0:
+        raise ValueError("unit_price_must_be_finite_nonnegative_decimal")
+    if not source or not source.strip() or not updated_at or not updated_at.strip():
+        raise ValueError("known_price_requires_source_and_updated_at")
 
 
 @dataclass(frozen=True)
@@ -62,6 +84,7 @@ class PartCandidate:
     stock_quantity: int | None = None
     lead_time_days: int | None = None
     manufacturing_difficulty: int | None = None
+    price_tiers: tuple[PriceTier, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.part_number or not self.part_number.strip():
@@ -70,6 +93,16 @@ class PartCandidate:
             value = getattr(self, field_name)
             if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
                 raise ValueError(f"{field_name}_must_be_nonnegative_integer_or_unknown")
+        if not isinstance(self.price_tiers, tuple) or any(not isinstance(tier, PriceTier) for tier in self.price_tiers):
+            raise ValueError("price_tiers_must_be_a_tuple_of_price_tiers")
+        thresholds = [tier.quantity for tier in self.price_tiers if tier.quantity is not None]
+        if len(thresholds) != len(set(thresholds)):
+            raise ValueError("duplicate_price_break_quantity")
+        currencies = {tier.currency for tier in self.price_tiers if tier.status != PriceStatus.UNKNOWN}
+        if self.price.status != PriceStatus.UNKNOWN:
+            currencies.add(self.price.currency)
+        if len(currencies) > 1:
+            raise ValueError("price_tiers_must_use_one_currency")
 
     @property
     def hard_compatible(self) -> bool:
@@ -266,14 +299,27 @@ def _comparison_currency(lines: Sequence[BomLine], order_quantity: int, preferre
     for line in lines:
         need = line.quantity_per_board * order_quantity
         for candidate in line.candidates:
+            price = _price_for_quantity(candidate, need)
             if ((candidate.part_number == line.original_part_number or candidate.hard_compatible)
-                    and _usable_price(candidate.price, need)):
-                currencies.add(candidate.price.currency)
+                    and _usable_price(price, need)):
+                currencies.add(price.currency)
     return next(iter(currencies)) if len(currencies) == 1 else None
 
 
 def _usable_price(price: PriceFact, quantity: int) -> bool:
     return price.status != PriceStatus.UNKNOWN and price.quantity is not None and price.quantity <= quantity
+
+
+def _price_for_quantity(candidate: PartCandidate, quantity: int) -> PriceFact | PriceTier:
+    eligible = [tier for tier in candidate.price_tiers if _usable_price(tier, quantity)]
+    if eligible:
+        return max(eligible, key=lambda tier: tier.quantity)
+    if _usable_price(candidate.price, quantity):
+        return candidate.price
+    known = [tier for tier in candidate.price_tiers if tier.status != PriceStatus.UNKNOWN]
+    if candidate.price.status != PriceStatus.UNKNOWN:
+        known.append(candidate.price)
+    return min(known, key=lambda price: price.quantity) if known else candidate.price
 
 
 def _economic_choice(
@@ -283,16 +329,19 @@ def _economic_choice(
     currency: str | None,
 ) -> tuple[PartCandidate | None, str]:
     options = []
-    if original is not None and currency is not None and original.price.currency == currency and _usable_price(original.price, quantity):
-        options.append(original)
+    if original is not None:
+        price = _price_for_quantity(original, quantity)
+        if currency is not None and price.currency == currency and _usable_price(price, quantity):
+            options.append((original, price))
     for candidate in line.candidates:
         if candidate.part_number == line.original_part_number or not candidate.hard_compatible:
             continue
-        if currency is not None and candidate.price.currency == currency and _usable_price(candidate.price, quantity):
-            options.append(candidate)
+        price = _price_for_quantity(candidate, quantity)
+        if currency is not None and price.currency == currency and _usable_price(price, quantity):
+            options.append((candidate, price))
     if not options:
         return original, "no_comparable_price_candidate_kept_original"
-    selected = min(options, key=lambda candidate: (candidate.price.unit_price, candidate.part_number))
+    selected, _ = min(options, key=lambda item: (item[1].unit_price, item[0].part_number))
     reason = "lowest_cost_hard_compatible_candidate" if selected is not original else "lowest_cost_current_selection"
     return selected, reason
 
@@ -326,7 +375,7 @@ def _cost(candidate: PartCandidate | None, quantity: int) -> CostEvidence:
     if candidate is None:
         return CostEvidence(PriceStatus.UNKNOWN, None, quantity, None, None, None, None, None,
                             "original_price_not_provided")
-    price = candidate.price
+    price = _price_for_quantity(candidate, quantity)
     if price.status == PriceStatus.UNKNOWN:
         return CostEvidence(PriceStatus.UNKNOWN, price.currency, quantity, None, price.source,
                             price.updated_at, None, price.quantity, price.reason or "price_unknown")

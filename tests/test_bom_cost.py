@@ -1,7 +1,7 @@
 import unittest
 from decimal import Decimal
 
-from pcb_agent.core.bom_cost import BomLine, PartCandidate, PriceFact, PriceStatus, optimize_bom
+from pcb_agent.core.bom_cost import BomLine, PartCandidate, PriceFact, PriceStatus, PriceTier, optimize_bom
 
 
 def quote(unit_price, *, status=PriceStatus.OBSERVED, quantity=1, source="JLC official quote"):
@@ -11,8 +11,14 @@ def quote(unit_price, *, status=PriceStatus.OBSERVED, quantity=1, source="JLC of
                      source=source, updated_at="2026-12-11T00:00:00Z")
 
 
+def tier(unit_price, quantity):
+    return PriceTier(status=PriceStatus.OBSERVED, currency="CNY", quantity=quantity,
+                     unit_price=Decimal(unit_price), source=f"quote tier {quantity}",
+                     updated_at="2026-12-11T00:00:00Z")
+
+
 def candidate(part_number, price, *, electrical=True, package=True, temperature=True,
-              power=True, manufacturing=True, stock=None, lead=None, difficulty=None):
+              power=True, manufacturing=True, stock=None, lead=None, difficulty=None, price_tiers=()):
     return PartCandidate(
         part_number=part_number,
         package="0603",
@@ -22,6 +28,7 @@ def candidate(part_number, price, *, electrical=True, package=True, temperature=
         power_ok=power,
         manufacturing_ok=manufacturing,
         price=price,
+        price_tiers=price_tiers,
         stock_quantity=stock,
         lead_time_days=lead,
         manufacturing_difficulty=difficulty,
@@ -29,6 +36,26 @@ def candidate(part_number, price, *, electrical=True, package=True, temperature=
 
 
 class BomCostTests(unittest.TestCase):
+    def test_price_tiers_select_highest_break_reached_and_preserve_legacy_fallback(self):
+        original = candidate("R-ORIGINAL", quote("0.00", status=PriceStatus.UNKNOWN),
+                             price_tiers=(tier("0.50", 1), tier("0.30", 10), tier("0.10", 13)))
+        economic = candidate("R-ECON", quote("0.00", status=PriceStatus.UNKNOWN),
+                             price_tiers=(tier("0.20", 1), tier("0.15", 12), tier("0.01", 13)))
+        result = optimize_bom([BomLine("R1", "R-ORIGINAL", 1, "0603", (original, economic))], 12)
+
+        self.assertEqual(result.original.items[0].cost.price_break_quantity, 10)
+        self.assertEqual(result.original.items[0].cost.total, Decimal("3.60"))
+        self.assertEqual(result.economic.items[0].selected_part_number, "R-ECON")
+        self.assertEqual(result.economic.items[0].cost.price_break_quantity, 12)
+        self.assertEqual(result.economic.items[0].cost.unit_price, Decimal("0.15"))
+        self.assertEqual(result.economic.items[0].cost.source, "quote tier 12")
+        self.assertEqual(result.economic.items[0].cost.total, Decimal("1.80"))
+
+        legacy = candidate("R-LEGACY", quote("0.40"), price_tiers=(tier("0.05", 20),))
+        fallback = optimize_bom([BomLine("R2", "R-LEGACY", 1, "0603", (legacy,))], 12)
+        self.assertEqual(fallback.original.items[0].cost.price_break_quantity, 1)
+        self.assertEqual(fallback.original.items[0].cost.total, Decimal("4.80"))
+
     def test_generates_cost_and_stable_supply_scenarios_without_applying_replacements(self):
         original = candidate("R-ORIGINAL", quote("1.00"), stock=100, lead=10, difficulty=1)
         economic = candidate("R-ECON", quote("0.50"), stock=1000, lead=2, difficulty=1)
