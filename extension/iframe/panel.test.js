@@ -2584,6 +2584,8 @@ test('panel exposes read-only capture and disables native writes without host at
     const batchCandidateRows = nodes.get('bom-candidate-results').children;
     assert.equal(batchCandidateRows.length, 2,
       'Keyword search exposes multiple library choices instead of treating the top hit as compatible.');
+    assert.match(batchCandidateRows[0].children[0].textContent, /Value: 3\.3V/,
+      'Candidate library attributes remain visible for user review without being treated as compatibility.');
     await batchCandidateRows[0].children[2].click();
     assert.match(batchCandidateRows[0].children[3].textContent, /Pad 定义 MATCH：1 个唯一编号的 Pad 字段一致/);
     assert.match(batchCandidateRows[0].children[3].textContent, /不证明完整封装、电气/);

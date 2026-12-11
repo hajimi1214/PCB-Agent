@@ -5048,6 +5048,13 @@ function bomPartNumberProperty(properties) {
   return null;
 }
 
+function bomCandidateAttributeSummary(attributes) {
+  if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) return '';
+  const entries = Object.entries(attributes).filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
+    .slice(0, 8).map(([key, value]) => `${key}: ${String(value).slice(0, 80)}`);
+  return entries.length ? ` · 属性 ${entries.join(' · ')}${Object.keys(attributes).length > entries.length ? ' · …' : ''}` : '';
+}
+
 function captureBomCostDraft() {
   const snapshot = lastSnapshot;
   if (!snapshotIdentityIsObserved(snapshot) || snapshot.currentDocument.value.documentType !== 1) {
@@ -5186,7 +5193,7 @@ async function searchBomLibraryCandidate() {
         const row = document.createElement('div');
         row.className = 'bom-library-candidate';
         const label = document.createElement('span');
-        label.textContent = `${device.displayTitle || device.title || '器件标题未知'} · ${supplierPart || `采购料号未知 · ${device.uuid}`}${footprintName ? ` · 封装 ${footprintName}` : ''}`;
+        label.textContent = `${device.displayTitle || device.title || '器件标题未知'} · ${supplierPart || `采购料号未知 · ${device.uuid}`}${footprintName ? ` · 封装 ${footprintName}` : ''}${bomCandidateAttributeSummary(attributes)}`;
         const add = document.createElement('button');
         add.type = 'button';
         add.className = 'secondary';
