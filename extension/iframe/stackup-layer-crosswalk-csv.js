@@ -1,6 +1,6 @@
 import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 
-const SCHEMA_ID = 'pcb-agent-stackup-layer-crosswalk/1';
+const SCHEMA_ID = 'pcb-agent-stackup-layer-crosswalk/2';
 
 const STACKUP_FIELDS = [
   ['layer_id', 'layerId'], ['layer_name', 'layerName'], ['layer_type', 'layerType'], ['kind', 'kind'],
@@ -20,9 +20,9 @@ function fieldColumns(prefix, fields) {
 const COLUMNS = [
   'schema_id', 'row_type', 'captured_at', 'project_uuid', 'pcb_document_uuid',
   'document_type_status', 'document_type_reason', 'document_type_type', 'document_type_json',
-  'report_status', 'report_reason',
-  'unique_count', 'missing_count', 'ambiguous_count', 'unknown_count', 'stackup_index',
-  'native_id_type', 'native_id_json', 'match_status', 'match_reason',
+  'report_status', 'report_reason', 'mapping_interpretation',
+  'candidate_count', 'missing_count', 'ambiguous_count', 'unknown_count', 'stackup_index',
+  'native_id_type', 'native_id_json', 'candidate_status', 'candidate_reason',
   'name_comparison_status', 'name_comparison_reason', 'type_comparison_status', 'type_comparison_reason',
   ...fieldColumns('stackup', STACKUP_FIELDS),
   ...fieldColumns('editor', EDITOR_FIELDS),
@@ -102,7 +102,8 @@ export function buildStackupLayerCrosswalkCsv(snapshot, capturedAt) {
     ...factCells(documentType, 'document_type_unavailable'),
     typeof report?.status === 'string' ? report.status : 'unknown',
     typeof report?.reason === 'string' ? report.reason : '',
-    Number.isSafeInteger(summary.unique) ? summary.unique : 0,
+    'native_id_equality_is_candidate_only;semantic_mapping_unconfirmed',
+    Number.isSafeInteger(summary.candidate) ? summary.candidate : 0,
     Number.isSafeInteger(summary.missing) ? summary.missing : 0,
     Number.isSafeInteger(summary.ambiguous) ? summary.ambiguous : 0,
     Number.isSafeInteger(summary.unknown) ? summary.unknown : 0,

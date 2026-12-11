@@ -1757,9 +1757,21 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.ok(stackupCsv.includes('string,Top'));
     assert.ok(stackupCsv.includes('string,Inner'));
     assert.match(nodes.get('stackup-layer-crosswalk-summary').textContent,
-      /按原生 ID 精确对照：唯一匹配 2 · 未映射 0 · 歧义 0 · 未知 0/);
+      /按原始 ID 值精确相等形成候选：候选 2 · 未映射 0 · 歧义 0 · 未知 0/);
     assert.match(deepText(nodes.get('stackup-layer-crosswalk-list')),
-      /叠层行 1 · ID 1 · Top · SIGNAL · ID 对照 唯一匹配.*编辑器图层 ID 1 · Top · SIGNAL.*名称 一致.*类型 一致/);
+      /叠层行 1 · ID 1 · Top · SIGNAL · ID 对照 候选 ID 相等.*编辑器图层 ID 1 · Top · SIGNAL.*名称 一致.*类型 一致/);
+    const stackupTopRow = nodes.get('stackup-layer-crosswalk-list').children[0];
+    const stackupCopperFilter = stackupTopRow.children.find(child =>
+      child.textContent === '按候选 Layer ID 筛选已捕获铜图元');
+    assert.ok(stackupCopperFilter,
+      'A candidate exact-value crosswalk with a unique editor Layer ID offers captured copper filtering.');
+    let copperScrolls = 0;
+    nodes.get('copper-primitives').scrollIntoView = () => { copperScrolls += 1; };
+    await stackupCopperFilter.click();
+    assert.equal(nodes.get('copper-primitives').children.length, 2,
+      'The crosswalk action filters only captured primitives on the candidate editor Layer ID.');
+    assert.match(nodes.get('copper-primitive-count').textContent, /API Layer ID 1.*未知 Layer ID 已排除/);
+    assert.equal(copperScrolls, 1, 'Filtering from a crosswalk row scrolls to the copper inventory.');
     assert.equal(layerReads, 1, 'Stackup CSV export reuses the captured snapshot without rereading EDA.');
     assert.match(nodes.get('physical-stackup-export-message').textContent, /不证明板厂叠层、阻抗或制造合规/);
     const stackupCrosswalkExport = nodes.get('export-stackup-layer-crosswalk-csv');
@@ -1772,10 +1784,11 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.ok(stackupCrosswalkDownload);
     assert.equal(stackupCrosswalkDownload.clickCount, 1);
     const stackupCrosswalkCsv = new TextDecoder().decode(await exportedStackupLayerCrosswalkCsv).replace(/^\uFEFF/, '');
-    assert.match(stackupCrosswalkCsv, /pcb-agent-stackup-layer-crosswalk\/1,summary/);
+    assert.match(stackupCrosswalkCsv, /pcb-agent-stackup-layer-crosswalk\/2,summary/);
+    assert.match(stackupCrosswalkCsv, /native_id_equality_is_candidate_only;semantic_mapping_unconfirmed/);
     assert.equal(stackupCrosswalkCsv.split('\r\n').filter(Boolean).length, 4,
       'Crosswalk CSV includes a summary row and both observed layer mappings.');
-    assert.match(stackupCrosswalkCsv, /,0,number,1,unique,/);
+    assert.match(stackupCrosswalkCsv, /,0,number,1,candidate,/);
     assert.match(nodes.get('stackup-layer-crosswalk-export-status').textContent, /已导出 2 条物理叠层对照记录/);
     const copperExport = nodes.get('export-copper-primitives-csv');
     assert.equal(copperExport.disabled, false);
@@ -2886,6 +2899,12 @@ test('panel exposes read-only capture and disables native writes without host at
     await selectFilteredDrcObjects.click();
     assert.equal(padSelectionCalls.length, callsBeforeOverLimitClick,
       'The click handler also rejects oversized candidates if invoked despite the disabled UI.');
+    activeProjectUuid = 'changed-project';
+    await nodes.get('refresh').click();
+    await stackupCopperFilter.click();
+    assert.match(nodes.get('copper-primitive-count').textContent,
+      /当前捕获、目标或候选图层身份已变化；请重新读取后筛选/,
+    'A previously rendered crosswalk action is rejected after the current project target changes.');
   } finally {
     URL.createObjectURL = previousCreateObjectURL;
     URL.revokeObjectURL = previousRevokeObjectURL;

@@ -943,11 +943,11 @@ test('physical stackup projection preserves API rows, field evidence and unknown
   snapshot.details.stackup = observed({
     totalThickness: observed(1.6), unit: observed('mm'),
     layers: observed([
-      makeLayer(observed('native-id'), 'Top', 0),
-      makeLayer(observed('native-id'), 'Core', 1, observed('4.2'), observed('0.02')),
-      makeLayer(unknown('native_id_missing'), 'Bottom', 2,
+      makeLayer(observed(1), 'Top', 0),
+      makeLayer(observed(3), 'Core', 1, observed('4.2'), observed('0.02')),
+      makeLayer(observed(4), 'Bottom', 2,
         unknown('permittivity_not_returned'), unknown('loss_tangent_not_returned')),
-      makeLayer(observed('native-type-check'), 'Type check', 3, observed(false), observed(null)),
+      makeLayer(observed(99), 'Type check', 3, observed(false), observed(null)),
     ]),
   });
   const target = await targetForSnapshot(snapshot);
@@ -962,8 +962,18 @@ test('physical stackup projection preserves API rows, field evidence and unknown
   assert.equal(stackup.raw_total_thickness_type.value, 'number');
   assert.deepEqual(stackup.layers.map(layer => layer.array_index), [0, 1, 2, 3]);
   assert.deepEqual(stackup.layers.map(layer => layer.native_layer_id.value ?? null),
-    ['native-id', 'native-id', null, 'native-type-check']);
-  assert.equal(stackup.layers[2].native_layer_id.status, 'unknown');
+    ['1', '3', '4', '99']);
+  assert.deepEqual(stackup.layers.map(layer => layer.editor_layer_match_status),
+    ['candidate', 'candidate', 'candidate', 'missing']);
+  assert.equal(stackup.layers[0].editor_layer_id_candidate.status, 'candidate');
+  assert.equal(stackup.layers[0].editor_layer_id_candidate.value, 1,
+    'The candidate retains the raw editor-layer ID type.');
+  assert.ok(stackup.layers[0].editor_layer_id_candidate.limitation_codes.includes('layer_id_namespace_unconfirmed'));
+  assert.deepEqual(stackup.layers[0].editor_layer_id_candidate.evidence_refs.map(ref => ref.field_path), [
+    '/details/stackup/value/layers/0/layerId', '/details/layers/0/id',
+  ]);
+  assert.equal(stackup.layers[3].editor_layer_id_candidate.status, 'unknown');
+  assert.equal(stackup.layers[3].editor_layer_id_candidate.limitation_codes[0], 'editor_layer_id_candidate_not_found');
   assert.equal(stackup.layers[2].native_layer_id.evidence_refs[0].field_path,
     '/details/stackup/value/layers/2/layerId');
   assert.deepEqual(stackup.layers[0].thickness.value, { value: '0.035', unit: 'mm' });
@@ -987,6 +997,15 @@ test('physical stackup projection preserves API rows, field evidence and unknown
   assert.ifError(knownUnitValidation.error);
   assert.equal(knownUnitValidation.status, 0, knownUnitValidation.stderr);
   assert.equal(JSON.parse(knownUnitValidation.stdout).some(item => item.level === 'error'), false);
+
+  const incompleteStackup = captureSnapshot('pcb');
+  incompleteStackup.details.stackup = observed({
+    totalThickness: observed(1.6), unit: observed('mm'),
+    layers: observed([makeLayer(observed(1), 'Top', 0), makeLayer(unknown('native_id_missing'), 'Bottom', 1)]),
+  });
+  const incompleteIr = await buildCapturePcbIrV1(incompleteStackup, await targetForSnapshot(incompleteStackup));
+  assert.ok(incompleteIr.project.boards[0].physical_stackup.value.layers.every(layer =>
+    layer.editor_layer_match_status === 'unknown' && layer.editor_layer_id_candidate.status === 'unknown'));
 
   snapshot.details.stackup.value.unit = observed('ft');
   const unknownUnitIr = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));

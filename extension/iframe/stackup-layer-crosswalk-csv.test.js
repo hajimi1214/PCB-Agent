@@ -81,15 +81,18 @@ test('crosswalk CSV retains summary, exact ID types, differences and unknown fie
 
   assert.ok(header.length > 0);
   assert.ok(rows.every(row => row.length === header.length), 'Every CSV row aligns to the schema header.');
-  assert.equal(summaryRow.schema_id, 'pcb-agent-stackup-layer-crosswalk/1');
+  assert.equal(summaryRow.schema_id, 'pcb-agent-stackup-layer-crosswalk/2');
   assert.equal(summaryRow.row_type, 'summary');
   assert.equal(summaryRow.report_status, 'partial');
-  assert.equal(summaryRow.unique_count, '1');
+  assert.equal(summaryRow.mapping_interpretation,
+    'native_id_equality_is_candidate_only;semantic_mapping_unconfirmed');
+  assert.equal(summaryRow.candidate_count, '1');
   assert.equal(summaryRow.missing_count, '1');
   assert.equal(summaryRow.unknown_count, '0');
   assert.equal(matchedRow.native_id_type, 'number');
   assert.equal(matchedRow.native_id_json, '1');
-  assert.equal(matchedRow.match_status, 'unique');
+  assert.equal(matchedRow.candidate_status, 'candidate');
+  assert.equal(matchedRow.candidate_reason, '');
   assert.equal(matchedRow.name_comparison_status, 'mismatch');
   assert.equal(matchedRow.type_comparison_status, 'match');
   assert.equal(matchedRow.stackup_layer_id_type, 'number');
@@ -100,8 +103,8 @@ test('crosswalk CSV retains summary, exact ID types, differences and unknown fie
   assert.equal(matchedRow.stackup_thickness_status, 'unknown');
   assert.equal(matchedRow.stackup_thickness_reason, `'${formulaReason}`,
     'Formula-like unknown reasons are escaped in the spreadsheet cell.');
-  assert.equal(missingRow.match_status, 'missing');
-  assert.equal(missingRow.match_reason, 'dielectric_has_no_editor_layer_id_match');
+  assert.equal(missingRow.candidate_status, 'missing');
+  assert.equal(missingRow.candidate_reason, 'dielectric_has_no_editor_layer_id_candidate');
   assert.equal(missingRow.name_comparison_status, 'unknown');
   assert.equal(missingRow.type_comparison_status, 'unknown');
 });
@@ -117,7 +120,7 @@ test('unobserved stackup emits an unknown summary row without fabricating missin
   assert.equal(item.row_type, 'summary');
   assert.equal(item.report_status, 'unknown');
   assert.equal(item.report_reason, 'stackup_read_failed');
-  assert.equal(item.unique_count, '0');
+  assert.equal(item.candidate_count, '0');
   assert.equal(item.missing_count, '0');
   assert.equal(item.unknown_count, '0');
   assert.equal(item.pcb_document_uuid, 'pcb-1');

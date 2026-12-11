@@ -1,4 +1,5 @@
 import { canonicalJson, sha256Hex, targetForSnapshot } from './ipc.js';
+import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 
 const ADAPTER = 'lceda';
 const UNKNOWN_EDITOR_VERSION = 'unknown';
@@ -6,11 +7,19 @@ const CANONICAL_DECIMAL = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/;
 const LENGTH_UNITS = new Set(['mm', 'mil', 'um', 'inch']);
 
 function factUnknown(reason, evidence = null) {
-  return { status: 'unknown', evidence_refs: evidence ? [evidence] : [], limitation_codes: [reason] };
+  const evidenceRefs = Array.isArray(evidence) ? evidence : evidence ? [evidence] : [];
+  return { status: 'unknown', evidence_refs: evidenceRefs, limitation_codes: [reason] };
 }
 
 function factObserved(value, evidence) {
   return { status: 'observed', value, evidence_refs: [evidence], limitation_codes: [] };
+}
+
+function factCandidate(value, evidenceRefs) {
+  return {
+    status: 'candidate', value, evidence_refs: evidenceRefs,
+    limitation_codes: ['layer_id_namespace_unconfirmed', 'exact_raw_id_equality_only'],
+  };
 }
 
 function collectionCoverage(status, expected, observed, omittedReason = null) {
@@ -1355,6 +1364,14 @@ export async function buildCapturePcbIrV1(snapshot, target) {
   const capturedStackup = snapshot.details?.stackup?.status === 'observed'
     ? snapshot.details.stackup.value : null;
   const physicalLayers = stackupRows(snapshot);
+  const stackupCrosswalk = isPcb && physicalLayers ? buildStackupLayerCrosswalk(snapshot) : null;
+  const stackupIdsComplete = Array.isArray(physicalLayers) && physicalLayers.every(row => {
+    const value = row?.layerId?.value;
+    return row?.layerId?.status === 'observed' &&
+      ((typeof value === 'string' && value.length > 0) ||
+        (typeof value === 'number' && Number.isSafeInteger(value)));
+  });
+  const layerIdCrosswalkAvailable = layerInventoryComplete && stackupIdsComplete;
   const physicalStackupCoverage = physicalLayers
     ? exactCoverage(physicalLayers.length)
     : unknownCoverage(snapshot.details?.stackup?.reason || 'physical_stackup_not_read');
@@ -1376,6 +1393,30 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       const permittivityEvidence = field('permittivity');
       const lossTangentEvidence = field('lossTangent');
       const idEvidence = field('layerId');
+      const crosswalkRow = stackupCrosswalk?.rows?.[index];
+      let matchStatus = layerIdCrosswalkAvailable ? crosswalkRow?.match_status || 'unknown' : 'unknown';
+      let matchReason = !layerInventoryComplete ? 'editor_layer_inventory_or_identity_incomplete'
+        : !stackupIdsComplete ? 'physical_stackup_layer_ids_incomplete'
+          : crosswalkRow?.reason || 'layer_id_correspondence_not_observed';
+      let editorLayerIdCandidate = factUnknown(matchReason, idEvidence);
+      if (matchStatus === 'candidate') {
+        const editorIdFact = crosswalkRow?.editor_layer?.id;
+        const editorId = editorIdFact?.status === 'observed' &&
+          ((typeof editorIdFact.value === 'string' && editorIdFact.value.length > 0) ||
+            (typeof editorIdFact.value === 'number' && Number.isSafeInteger(editorIdFact.value)))
+          ? editorIdFact.value : null;
+        const editorLayerIndex = editorId === null ? -1 : layerRows(snapshot).findIndex(layer =>
+          layer?.id?.status === 'observed' && layer.id.value === editorId);
+        if (editorLayerIndex >= 0) {
+          const editorIdEvidence = evidence(documentType, documentInfo.uuid,
+            apiFieldPath('layers', editorLayerIndex, 'id'));
+          editorLayerIdCandidate = factCandidate(editorId, [idEvidence, editorIdEvidence]);
+        } else {
+          matchStatus = 'unknown';
+          matchReason = 'editor_layer_id_candidate_unavailable';
+          editorLayerIdCandidate = factUnknown(matchReason, idEvidence);
+        }
+      }
       return {
         array_index: index,
         native_layer_id: rawNativeIdFact(row.layerId, idEvidence),
@@ -1396,6 +1437,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         z_index: row.zIndex?.status === 'observed' && Number.isSafeInteger(row.zIndex.value)
           ? factObserved(row.zIndex.value, field('zIndex'))
           : factUnknown(row.zIndex?.reason || 'stackup_z_index_not_observed', field('zIndex')),
+        editor_layer_match_status: matchStatus,
+        editor_layer_id_candidate: editorLayerIdCandidate,
         evidence_refs: [evidence(documentType, documentInfo.uuid,
           `/details/stackup/value/layers/${index}`)],
       };

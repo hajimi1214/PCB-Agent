@@ -43,6 +43,10 @@
 | 官方 SDK/扩展构建与发布 | 官方 SDK 1.6.31 指定 Node >=20.17.0，`.eext` 构建、调试和审核流程已研究 | 当前项目未安装 SDK 依赖、构建或发布扩展 | 研究完成；实际构建/上架未验证 |
 | CLI MCP | 安装端 `--mcp --help` 提供 stdio 和 stateless HTTP 帮助 | 本轮未启动服务或修改配置 | 文档/帮助级；未运行 |
 
+### 物理叠层与编辑器图层 ID（2026-12-11）
+
+Pro **4.1.126.e878aa07** 随附类型包 **`@jlceda/pro-api-types` 0.4.29** 将 `IPCB_LayerItem.id` 声明为 `EPCB_LayerId`（`extension/node_modules/@jlceda/pro-api-types/index.d.ts:10446`），将 `IPCB_StackupLayer.layerId` 声明为 `number`（同文件 `:10551`）。两处说明均称“图层 ID”，但类型与安装端 API 文档没有声明二者共享 ID 命名空间或外键关系；因此原始值相等只能显示为**候选对应**，不能称为已确认的语义映射。`PCB_Layer.getStackup()` 仍为 Beta，尚未对任何工程调用；真实返回值及 ID 对应关系均为 unknown。
+
 ## 查询与运行边界
 
 - 官方 CLI 和客户端版本号分别记录。在线 GUI、HALF_OFFLINE headless、全离线窗口属于不同实际运行状态；不能用一个会话的观察替另一个会话背书。

@@ -56,8 +56,9 @@ function inventoryAvailability(snapshot, boardLayers) {
 }
 
 /**
- * Match physical stackup rows to editor layer rows by exact native ID only.
- * The result compares raw labels; it does not verify stackup order or DFM.
+ * Report exact native-ID equality as a candidate correspondence only.
+ * The API does not establish a shared ID namespace; raw labels are hints, not
+ * proof of semantic correspondence, stackup order, or DFM.
  */
 export function buildStackupLayerCrosswalk(snapshot) {
   const boardLayers = Array.isArray(snapshot?.details?.layers) ? snapshot.details.layers : null;
@@ -71,7 +72,7 @@ export function buildStackupLayerCrosswalk(snapshot) {
       status: 'unknown',
       reason: stackupFact?.reason || 'physical_stackup_not_observed',
       rows: [],
-      summary: { unique: 0, missing: 0, ambiguous: 0, unknown: 0 },
+      summary: { candidate: 0, missing: 0, ambiguous: 0, unknown: 0 },
     };
   }
 
@@ -103,7 +104,7 @@ export function buildStackupLayerCrosswalk(snapshot) {
         status = 'ambiguous';
         reason = 'duplicate_editor_layer_id';
       } else if (matches.length === 1) {
-        status = 'unique';
+        status = 'candidate';
         boardLayer = matches[0].row;
       } else if (!availability.available) {
         reason = availability.reason;
@@ -111,18 +112,20 @@ export function buildStackupLayerCrosswalk(snapshot) {
         reason = 'editor_layer_ids_incomplete';
       } else {
         status = 'missing';
-        reason = dielectric ? 'dielectric_has_no_editor_layer_id_match' : 'editor_layer_id_not_found';
+        reason = dielectric
+          ? 'dielectric_has_no_editor_layer_id_candidate'
+          : 'editor_layer_id_candidate_not_found';
       }
     }
 
-    const nameComparison = status === 'unique'
+    const nameComparison = status === 'candidate'
       ? compareText(stackupLayer?.layerName, boardLayer?.name, 'name')
-      : { status: 'unknown', reason: 'unique_editor_layer_match_required' };
+      : { status: 'unknown', reason: 'exact_editor_layer_id_candidate_required' };
     const typeComparison = dielectric
       ? { status: 'unknown', reason: 'dielectric_layer_type_not_compared_to_editor_copper_type' }
-      : status === 'unique'
+      : status === 'candidate'
         ? compareText(stackupLayer?.layerType, boardLayer?.type, 'type')
-        : { status: 'unknown', reason: 'unique_editor_layer_match_required' };
+        : { status: 'unknown', reason: 'exact_editor_layer_id_candidate_required' };
 
     return {
       stackup_index: index,
@@ -141,10 +144,11 @@ export function buildStackupLayerCrosswalk(snapshot) {
     };
   });
 
-  const summary = { unique: 0, missing: 0, ambiguous: 0, unknown: 0 };
+  const summary = { candidate: 0, missing: 0, ambiguous: 0, unknown: 0 };
   for (const row of rows) summary[row.match_status] += 1;
   return {
-    status: rows.every(row => row.match_status === 'unique') ? 'observed' : 'partial',
+    status: rows.length === 0 ? 'observed'
+      : rows.every(row => row.match_status === 'candidate') ? 'candidate' : 'partial',
     reason: null,
     rows,
     summary,

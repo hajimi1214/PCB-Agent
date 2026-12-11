@@ -42,6 +42,13 @@ class CoverageStatus(str, Enum):
     NOT_APPLICABLE = "not_applicable"
 
 
+class LayerIdCrosswalkStatus(str, Enum):
+    CANDIDATE = "candidate"
+    MISSING = "missing"
+    AMBIGUOUS = "ambiguous"
+    UNKNOWN = "unknown"
+
+
 class LengthUnit(str, Enum):
     MM = "mm"
     MIL = "mil"
@@ -352,7 +359,7 @@ class StackupEntry:
 
 @dataclass(frozen=True)
 class PhysicalStackupLayer:
-    """One raw layer row from an EDA stackup API, without cross-linking IDs."""
+    """One raw stackup row with a tentative editor-layer ID correspondence."""
     array_index: int
     native_layer_id: Fact[str]
     layer_name: Fact[str]
@@ -369,11 +376,14 @@ class PhysicalStackupLayer:
     evidence_refs: tuple[EvidenceRef, ...]
     raw_permittivity_type: Fact[str] | None = field(default=None, metadata={"omit_none": True})
     raw_loss_tangent_type: Fact[str] | None = field(default=None, metadata={"omit_none": True})
+    # Optional to keep older PCB-IR V1 payloads decodable.
+    editor_layer_match_status: LayerIdCrosswalkStatus | None = field(default=None, metadata={"omit_none": True})
+    editor_layer_id_candidate: Fact[str | int] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
 class PhysicalStackup:
-    """Physical stackup API observation; its native layer IDs are opaque."""
+    """Physical stackup API observation with a separate ID candidate crosswalk."""
     raw_unit: Fact[str]
     raw_total_thickness: Fact[str]
     raw_total_thickness_type: Fact[str]
@@ -531,8 +541,8 @@ class Board:
     constraints: tuple[Constraint, ...]
     coverage: Mapping[str, Coverage]
     evidence_refs: tuple[EvidenceRef, ...]
-    # Keep the vendor physical stackup separate from StackupEntry.layer_id:
-    # the API has not established that these IDs share the board-layer namespace.
+    # Keep the vendor physical stackup separate from StackupEntry.layer_id;
+    # equal raw IDs are recorded only as an unconfirmed candidate.
     physical_stackup: Fact[PhysicalStackup] | None = field(default=None, metadata={"omit_none": True})
     # Optional for backwards compatibility with earlier PCB-IR V1 payload hashes.
     unassigned_pads: tuple[UnassignedPad, ...] | None = field(default=None, metadata={"omit_none": True})
@@ -1424,6 +1434,31 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 for layer_index, layer in enumerate(physical_layers):
                     _positive_quantity_fact(out, layer.thickness, "physical_stackup_layer", board.board_id,
                                             f"layers[{layer_index}].thickness")
+                    match_status = layer.editor_layer_match_status
+                    candidate = layer.editor_layer_id_candidate
+                    if match_status is None and candidate is None:
+                        continue
+                    if match_status is None or candidate is None:
+                        _add(out, DiagnosticLevel.ERROR, "physical_stackup_layer_crosswalk_incomplete",
+                             "A physical stackup layer crosswalk requires both a status and a candidate/unknown fact.",
+                             "physical_stackup_layer", f"{board.board_id}:{layer_index}")
+                    elif match_status == LayerIdCrosswalkStatus.CANDIDATE:
+                        if candidate.status != EvidenceStatus.CANDIDATE:
+                            _add(out, DiagnosticLevel.ERROR, "physical_stackup_layer_candidate_fact_invalid",
+                                 "Only a candidate correspondence may carry an editor-layer ID candidate.",
+                                 "physical_stackup_layer", f"{board.board_id}:{layer_index}")
+                        if "layer_id_namespace_unconfirmed" not in candidate.limitation_codes:
+                            _add(out, DiagnosticLevel.ERROR, "physical_stackup_layer_candidate_limit_missing",
+                                 "An editor-layer ID candidate must state that the ID namespace is unconfirmed.",
+                                 "physical_stackup_layer", f"{board.board_id}:{layer_index}")
+                        if len(candidate.evidence_refs) < 2:
+                            _add(out, DiagnosticLevel.ERROR, "physical_stackup_layer_candidate_evidence_insufficient",
+                                 "An editor-layer ID candidate requires evidence for both raw IDs.",
+                                 "physical_stackup_layer", f"{board.board_id}:{layer_index}")
+                    elif candidate.status != EvidenceStatus.UNKNOWN:
+                        _add(out, DiagnosticLevel.ERROR, "physical_stackup_layer_non_candidate_fact_invalid",
+                             "Missing, ambiguous and unknown correspondences cannot carry an editor-layer ID value.",
+                             "physical_stackup_layer", f"{board.board_id}:{layer_index}")
 
                 array_indices = [layer.array_index for layer in physical_layers]
                 valid_indices = [index for index in array_indices if type(index) is int and index >= 0]

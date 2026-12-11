@@ -35,6 +35,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     Handedness,
     Layer,
     LengthUnit,
+    LayerIdCrosswalkStatus,
     Net,
     NetMember,
     NetMemberKind,
@@ -594,6 +595,57 @@ class PcbIrV1Tests(unittest.TestCase):
                                                     if key != "physical_stackup"})
         missing_ir = build_ir(replace(self.project, boards=(missing_coverage,)), self.ir.adapter)
         self.assertIn("coverage_entry_missing", {item.code for item in validate_ir(missing_ir)})
+
+    def test_physical_stackup_editor_layer_correspondence_is_candidate_only_and_backward_compatible(self):
+        row = PhysicalStackupLayer(
+            0, observed("1"), observed("Top"), observed("SIGNAL"), observed("copper"), observed("Copper"),
+            observed("0.035"), observed("number"), observed(quantity("0.035")), observed(Decimal("4.2")),
+            observed(Decimal("0.02")), observed(False), observed(0), (E,),
+        )
+        editor_id_evidence = evidence("PCB", "PCB-NATIVE", "/details/layers/0/id")
+        candidate = Fact(EvidenceStatus.CANDIDATE, 1, (E, editor_id_evidence),
+                         ("layer_id_namespace_unconfirmed", "exact_raw_id_equality_only"))
+        rows = (
+            replace(row, editor_layer_match_status=LayerIdCrosswalkStatus.CANDIDATE,
+                    editor_layer_id_candidate=candidate),
+            replace(row, array_index=1, native_layer_id=observed("2"),
+                    editor_layer_match_status=LayerIdCrosswalkStatus.MISSING,
+                    editor_layer_id_candidate=unknown("editor_layer_id_candidate_not_found")),
+            replace(row, array_index=2, native_layer_id=observed("3"),
+                    editor_layer_match_status=LayerIdCrosswalkStatus.AMBIGUOUS,
+                    editor_layer_id_candidate=unknown("duplicate_editor_layer_id")),
+            replace(row, array_index=3, native_layer_id=unknown("native_layer_id_not_returned"),
+                    editor_layer_match_status=LayerIdCrosswalkStatus.UNKNOWN,
+                    editor_layer_id_candidate=unknown("physical_stackup_layer_ids_incomplete")),
+        )
+        stackup = PhysicalStackup(observed("mm"), observed("1.6"), observed("number"),
+                                  observed(quantity("1.6")), rows, (E,))
+        base_board = self.project.boards[0]
+        board = replace(base_board,
+                        coverage={**base_board.coverage, "physical_stackup": complete(4)},
+                        physical_stackup=observed(stackup))
+        ir = build_ir(replace(self.project, boards=(board,)), self.ir.adapter)
+        errors = [item.code for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR]
+        self.assertEqual(errors, [])
+
+        decoded = decode_ir(json.dumps(to_dict(ir)))
+        decoded_rows = decoded.project.boards[0].physical_stackup.value.layers
+        self.assertEqual([item.editor_layer_match_status for item in decoded_rows], [
+            LayerIdCrosswalkStatus.CANDIDATE, LayerIdCrosswalkStatus.MISSING,
+            LayerIdCrosswalkStatus.AMBIGUOUS, LayerIdCrosswalkStatus.UNKNOWN,
+        ])
+        self.assertEqual(decoded_rows[0].editor_layer_id_candidate.value, 1)
+        self.assertIn("layer_id_namespace_unconfirmed", decoded_rows[0].editor_layer_id_candidate.limitation_codes)
+        self.assertIsNone(decoded_rows[1].editor_layer_id_candidate.value)
+
+        legacy_rows = tuple(replace(item, editor_layer_match_status=None, editor_layer_id_candidate=None)
+                            for item in decoded_rows)
+        legacy_stackup = replace(decoded.project.boards[0].physical_stackup.value, layers=legacy_rows)
+        legacy_board = replace(decoded.project.boards[0], physical_stackup=observed(legacy_stackup))
+        legacy_ir = build_ir(replace(decoded.project, boards=(legacy_board,)), decoded.adapter)
+        legacy_decoded = decode_ir(json.dumps(to_dict(legacy_ir)))
+        self.assertTrue(all(item.editor_layer_match_status is None and item.editor_layer_id_candidate is None
+                            for item in legacy_decoded.project.boards[0].physical_stackup.value.layers))
 
     def test_physical_stackup_unknown_unit_keeps_raw_values_and_checks_nested_facts(self):
         layer = PhysicalStackupLayer(

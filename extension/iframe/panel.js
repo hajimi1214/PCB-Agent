@@ -5012,12 +5012,25 @@ function renderStackupLayerCrosswalk(snapshot) {
     summary.textContent = `物理叠层—编辑器图层对照未知：${report.reason || 'stackup_crosswalk_unavailable'}`;
     return;
   }
-  const { unique, missing, ambiguous, unknown } = report.summary;
-  summary.textContent = `按原生 ID 精确对照：唯一匹配 ${unique} · 未映射 ${missing} · 歧义 ${ambiguous} · 未知 ${unknown}。名称与类型仅比较 API 原值；不推断叠层顺序、阻抗或制造合规。`;
-  const matchLabels = { unique: '唯一匹配', missing: '未映射', ambiguous: '歧义', unknown: '未知' };
+  const { candidate, missing, ambiguous, unknown } = report.summary;
+  summary.textContent = `按原始 ID 值精确相等形成候选：候选 ${candidate} · 未映射 ${missing} · 歧义 ${ambiguous} · 未知 ${unknown}。名称与类型仅比较 API 原值；不证明叠层语义映射、物理叠层或制造合规。`;
+  const matchLabels = { candidate: '候选 ID 相等', missing: '未映射', ambiguous: '歧义', unknown: '未知' };
   const comparisonLabels = { match: '一致', mismatch: '不同', unknown: '未知' };
   const factText = fact => fact?.status === 'observed'
     ? String(fact.value ?? 'null') : `未知（${fact?.reason || 'not_observed'}）`;
+  const editorLayerRows = Array.isArray(snapshot.details?.layers) ? snapshot.details.layers : [];
+  const editorLayerIdCounts = new Map();
+  for (const layer of editorLayerRows) {
+    const id = observedLayerId(layer?.id);
+    if (id !== null) editorLayerIdCounts.set(id, (editorLayerIdCounts.get(id) || 0) + 1);
+  }
+  const capturedCopper = snapshot.details?.copperPrimitives;
+  const capturedDocument = snapshot.currentDocument;
+  const capturedTarget = {
+    projectUuid: snapshot.project.value.uuid,
+    boardUuid: snapshot.board.value.pcbUuid.value,
+    documentUuid: capturedDocument.value.uuid,
+  };
   for (const row of report.rows) {
     const item = document.createElement('li');
     const stackup = row.stackup_layer || {};
@@ -5032,6 +5045,49 @@ function renderStackupLayerCrosswalk(snapshot) {
       ? `编辑器图层 ID ${factText(editor.id)} · ${factText(editor.name)} · ${factText(editor.type)} · 状态 ${factText(editor.layerStatus)}`
       : '编辑器图层字段未知';
     item.textContent = `叠层行 ${row.stackup_index + 1} · ID ${factText(stackup.layerId)} · ${factText(stackup.layerName)} · ${factText(stackup.layerType)} · ID 对照 ${matchLabels[row.match_status] || row.match_status}${row.reason ? `（${row.reason}）` : ''} · ${editorText} · ${comparisons.join(' · ')}`;
+    const stackupId = stackup.layerId;
+    const editorId = editor?.id;
+    const editorLayerId = observedLayerId(editorId);
+    if (row.match_status === 'candidate' && stackupId?.status === 'observed' &&
+      editorId?.status === 'observed' && stackupId.value === editorId.value &&
+      editorLayerId !== null && editorLayerIdCounts.get(editorLayerId) === 1 &&
+      Array.isArray(capturedCopper)) {
+      const filterButton = document.createElement('button');
+      filterButton.type = 'button';
+      filterButton.className = 'secondary layer-copper-filter';
+      filterButton.textContent = '按候选 Layer ID 筛选已捕获铜图元';
+      filterButton.addEventListener('click', () => {
+        const currentReport = buildStackupLayerCrosswalk(lastSnapshot);
+        const currentRows = currentReport.rows.filter(candidateRow => candidateRow.stackup_index === row.stackup_index);
+        const currentRow = currentRows.length === 1 ? currentRows[0] : null;
+        const currentEditorLayerId = observedLayerId(currentRow?.editor_layer?.id);
+        const currentEditorLayerRows = Array.isArray(lastSnapshot?.details?.layers) ? lastSnapshot.details.layers : [];
+        const currentEditorLayerCount = currentEditorLayerRows.filter(layer =>
+          observedLayerId(layer?.id) === editorLayerId).length;
+        const targetUnchanged = lastSnapshot === snapshot && isCapturedPcbTarget(lastSnapshot) &&
+          lastSnapshot.project.value.uuid === capturedTarget.projectUuid &&
+          lastSnapshot.board.value.pcbUuid.value === capturedTarget.boardUuid &&
+          lastSnapshot.currentDocument.value.uuid === capturedTarget.documentUuid &&
+          lastSnapshot.currentDocument === capturedDocument;
+        const crosswalkUnchanged = currentRow?.match_status === 'candidate' &&
+          currentRow.stackup_layer?.layerId?.status === 'observed' &&
+          currentRow.stackup_layer.layerId.value === stackupId.value &&
+          currentRow.editor_layer?.id?.status === 'observed' &&
+          currentRow.editor_layer.id.value === editorId.value &&
+          currentRow.stackup_layer.layerId.value === currentRow.editor_layer.id.value &&
+          currentEditorLayerId === editorLayerId && currentEditorLayerCount === 1;
+        if (!targetUnchanged || !crosswalkUnchanged ||
+          currentCopperPrimitives !== capturedCopper || currentCopperPrimitiveDocument !== capturedDocument ||
+          currentNetDocument !== capturedDocument || lastSnapshot.details?.copperPrimitives !== capturedCopper) {
+          byId('copper-primitive-count').textContent = '当前捕获、目标或候选图层身份已变化；请重新读取后筛选。';
+          return;
+        }
+        copperPrimitiveFilter.value = '';
+        renderCopperPrimitiveInventory(capturedCopper, capturedDocument, null, null, editorLayerId);
+        byId('copper-primitives').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      });
+      item.append(filterButton);
+    }
     list.append(item);
   }
 }

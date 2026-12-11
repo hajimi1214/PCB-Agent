@@ -31,15 +31,15 @@ function snapshot(boardLayers, stackupLayers, copperLayers = observed({ count: b
   };
 }
 
-test('crosswalk matches exact numeric and string IDs and compares raw names and types', () => {
+test('crosswalk reports exact numeric and string ID equality as candidate correspondence', () => {
   const report = buildStackupLayerCrosswalk(snapshot(
     [editorLayer(11, 'Top', 'SIGNAL'), editorLayer('12', 'Bottom', 'PLANE')],
     [physicalLayer(11, 'Top', 'SIGNAL'), physicalLayer('12', 'Bottom', 'PLANE')],
   ));
 
-  assert.equal(report.status, 'observed');
-  assert.deepEqual(report.summary, { unique: 2, missing: 0, ambiguous: 0, unknown: 0 });
-  assert.deepEqual(report.rows.map(row => row.match_status), ['unique', 'unique']);
+  assert.equal(report.status, 'candidate');
+  assert.deepEqual(report.summary, { candidate: 2, missing: 0, ambiguous: 0, unknown: 0 });
+  assert.deepEqual(report.rows.map(row => row.match_status), ['candidate', 'candidate']);
   assert.deepEqual(report.rows.map(row => row.name_comparison.status), ['match', 'match']);
   assert.deepEqual(report.rows.map(row => row.type_comparison.status), ['match', 'match']);
   assert.equal(report.rows[0].editor_layer.id.value, 11);
@@ -52,7 +52,7 @@ test('ID matching does not coerce strings to numbers and reports a complete-inve
   ));
 
   assert.equal(report.rows[0].match_status, 'missing');
-  assert.equal(report.rows[0].reason, 'editor_layer_id_not_found');
+  assert.equal(report.rows[0].reason, 'editor_layer_id_candidate_not_found');
   assert.equal(report.rows[0].name_comparison.status, 'unknown');
 });
 
@@ -101,7 +101,7 @@ test('dielectric rows are not compared as editor copper types', () => {
     [editorLayer(21, 'Core', 'PLANE')], [dielectric],
   ));
 
-  assert.equal(report.rows[0].match_status, 'unique');
+  assert.equal(report.rows[0].match_status, 'candidate');
   assert.equal(report.rows[0].name_comparison.status, 'match');
   assert.equal(report.rows[0].type_comparison.status, 'unknown');
   assert.equal(report.rows[0].type_comparison.reason, 'dielectric_layer_type_not_compared_to_editor_copper_type');
