@@ -4120,10 +4120,15 @@ function renderBoardInventory(fact, currentProjectUuid) {
         const pageName = board?.schematicPageNames?.status === 'observed' &&
           board.schematicPageNames.value?.[pageIndex]?.status === 'observed'
           ? board.schematicPageNames.value[pageIndex].value : null;
-        openPage.textContent = pageName
-          ? `打开 ${pageName}（原理图页 ${pageIndex + 1}）` : `打开原理图页 ${pageIndex + 1}`;
-        openPage.disabled = !navigationAvailable;
-        if (openPage.disabled) openPage.title = '当前客户端未提供完整的打开、就绪等待和标签激活 API。';
+        const isCurrentPage = lastSnapshot?.currentDocument?.status === 'observed' &&
+          lastSnapshot.currentDocument.value?.documentType === 1 &&
+          lastSnapshot.currentDocument.value?.uuid === pageUuid;
+        const pageLabel = pageName ? `${pageName}（原理图页 ${pageIndex + 1}）` : `原理图页 ${pageIndex + 1}`;
+        openPage.textContent = isCurrentPage ? `当前页：${pageLabel}` : `打开 ${pageLabel}`;
+        openPage.setAttribute('aria-current', isCurrentPage ? 'page' : 'false');
+        openPage.disabled = !navigationAvailable || isCurrentPage;
+        if (isCurrentPage) openPage.title = '当前焦点原理图页';
+        else if (!navigationAvailable) openPage.title = '当前客户端未提供完整的打开、就绪等待和标签激活 API。';
         openPage.addEventListener('click', () => {
           void openBoardDocument(board, openPage, pageUuid, 1, '原理图页');
         });

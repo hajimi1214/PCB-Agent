@@ -848,7 +848,9 @@ test('panel exposes read-only capture and disables native writes without host at
     dmt_Board: { async getAllBoardsInfo() {
       boardInventoryReads += 1;
       return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
-        schematic: { uuid: 'panel-schematic', page: [{ uuid: 'panel-page', name: '主控制页' }] }, pcb: { uuid: 'panel-pcb' } },
+        schematic: { uuid: 'panel-schematic', page: [
+          { uuid: 'panel-page', name: '主控制页' }, { uuid: 'panel-page-2', name: '接口页' },
+        ] }, pcb: { uuid: 'panel-pcb' } },
       { name: 'Second Board', parentProjectUuid: 'panel-project',
         schematic: { uuid: 'panel-schematic-2', page: [{ uuid: 'page-2a', name: '接口页' }, { uuid: 'page-2b', name: '电源页' }] },
         pcb: { uuid: 'panel-pcb-2' } },
@@ -859,7 +861,7 @@ test('panel exposes read-only capture and disables native writes without host at
       async openDocument(uuid) {
         boardNavigationCalls.push(['openDocument', uuid]);
         activeDocumentUuid = uuid;
-        focusedDocumentType = uuid === 'panel-page' ? 1 : 3;
+        focusedDocumentType = uuid.startsWith('panel-page') ? 1 : 3;
         return 'panel-pcb-tab';
       },
       async waitForDocumentReady(tabId) {
@@ -1038,7 +1040,7 @@ test('panel exposes read-only capture and disables native writes without host at
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     const boardRows = nodes.get('board-inventory-list').children.map(row => row.textContent);
     assert.equal(boardRows.length, 3, 'The panel shows all API-returned Board relationship rows.');
-    assert.match(boardRows[0], /Panel Board.*页面数 1.*PCB panel-pcb.*当前焦点关联/);
+    assert.match(boardRows[0], /Panel Board.*页面数 2.*PCB panel-pcb.*当前焦点关联/);
     assert.match(boardRows[1], /Second Board.*页面数 2.*PCB panel-pcb-2.*非当前焦点关联/);
     assert.match(boardRows[2], /Other Project Board.*原理图 other-schematic.*PCB 未知.*其他工程记录/);
     assert.equal(nodes.get('board-inventory-list').children[2].children.some(
@@ -2254,13 +2256,20 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(deepText(rollup), /U3：device_library_uuid_device_library_missing/);
     assert.match(deepText(rollup), /真实价格、库存和兼容性尚未接入/);
     let boardRow = nodes.get('board-inventory-list').children[0];
-    const openSchematicPage = boardRow.children.find(child => child.textContent === '打开 主控制页（原理图页 1）');
+    const currentPageButton = boardRow.children.find(child => child.textContent === '当前页：主控制页（原理图页 1）');
+    assert.ok(currentPageButton?.disabled, 'The Board list marks the active schematic page.');
+    assert.equal(currentPageButton.getAttribute('aria-current'), 'page');
+    const openSchematicPage = boardRow.children.find(child => child.textContent === '打开 接口页（原理图页 2）');
     assert.ok(openSchematicPage && !openSchematicPage.disabled,
-      'A confirmed current-project schematic page offers document navigation.');
+      'A sibling schematic page offers document navigation by its observed name.');
     const readsBeforeNavigation = boardInventoryReads;
     await openSchematicPage.click();
-    await waitFor(() => boardNavigationCalls.some(([method, uuid]) => method === 'openDocument' && uuid === 'panel-page') &&
+    await waitFor(() => boardNavigationCalls.some(([method, uuid]) => method === 'openDocument' && uuid === 'panel-page-2') &&
       boardInventoryReads > readsBeforeNavigation);
+    const activePageButton = nodes.get('board-inventory-list').children[0].children.find(child =>
+      child.textContent === '当前页：接口页（原理图页 2）');
+    assert.ok(activePageButton?.disabled, 'The Board list marks the focused schematic page and prevents redundant opening.');
+    assert.equal(activePageButton.getAttribute('aria-current'), 'page');
     const schematicBomButton = nodes.get('export-schematic-bom');
     assert.equal(schematicBomButton.disabled, false,
       'The native BOM export is available after the plugin captures the focused schematic page.');
@@ -2279,7 +2288,7 @@ test('panel exposes read-only capture and disables native writes without host at
     await nodes.get('refresh').click();
     assert.equal(schematicBomButton.disabled, true, 'The BOM export is disabled outside a focused schematic page.');
     assert.deepEqual(boardNavigationCalls.slice(0, 3), [
-      ['openDocument', 'panel-page'], ['waitForDocumentReady', 'panel-pcb-tab'],
+      ['openDocument', 'panel-page-2'], ['waitForDocumentReady', 'panel-pcb-tab'],
       ['activateDocument', 'panel-pcb-tab'],
     ]);
     boardRow = nodes.get('board-inventory-list').children[0];
