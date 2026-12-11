@@ -1,0 +1,45 @@
+const SCENARIOS = ['original', 'economic', 'stable_supply'];
+const COLUMNS = [
+  'schema_id', 'row_type', 'scenario', 'order_quantity', 'reference', 'original_part_number',
+  'selected_part_number', 'package', 'quantity', 'price_status', 'currency', 'unit_price',
+  'price_source', 'price_updated_at', 'price_break_quantity', 'line_total',
+  'scenario_total_status', 'scenario_total_currency', 'scenario_total', 'replacement_count',
+  'requires_user_confirmation', 'reason',
+];
+
+function csvCell(value) {
+  const formulaLikeText = typeof value === 'string';
+  let text = value === null || value === undefined ? '' : String(value);
+  if (formulaLikeText && /^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function row(values) {
+  return values.map(csvCell).join(',');
+}
+
+/** Export cost evidence and recommendations without claiming unknown prices are zero. */
+export function buildBomCostCsv(result) {
+  const rows = [row(COLUMNS)];
+  for (const scenarioName of SCENARIOS) {
+    const scenario = result?.[scenarioName];
+    const total = scenario?.total_cost || {};
+    rows.push(row([
+      'pcb-agent-bom-cost/1', 'scenario', scenarioName, result?.order_quantity,
+      null, null, null, null, null, null, null, null, null, null, null, null,
+      total.status || 'unknown', total.currency, total.total, scenario?.replacement_count,
+      scenario?.requires_user_confirmation, total.reason,
+    ]));
+    for (const item of Array.isArray(scenario?.items) ? scenario.items : []) {
+      const cost = item?.cost || {};
+      rows.push(row([
+        'pcb-agent-bom-cost/1', 'item', scenarioName, result?.order_quantity,
+        item?.reference, item?.original_part_number, item?.selected_part_number, item?.package,
+        item?.quantity, cost.status || 'unknown', cost.currency, cost.unit_price, cost.source,
+        cost.updated_at, cost.price_break_quantity, cost.total, null, null, null, null,
+        item?.requires_user_confirmation, item?.reason,
+      ]));
+    }
+  }
+  return `\uFEFF${rows.join('\r\n')}\r\n`;
+}

@@ -416,6 +416,14 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('bom-cost-result').textContent, /替换前需要用户确认/);
     assert.equal(nodes.get('task-diagnostics').children.length, 0,
       'BOM scenario results are shown as costs, not PCB-IR diagnostics.');
+    const exportBomCostCsv = nodes.get('export-bom-cost-csv');
+    assert.equal(exportBomCostCsv.disabled, false, 'A successful BOM result enables scenario CSV export.');
+    await exportBomCostCsv.click();
+    const costCsvDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-bom-cost-scenarios.csv');
+    assert.ok(costCsvDownload);
+    assert.equal(costCsvDownload.clickCount, 1);
+    assert.match(nodes.get('bom-cost-export-message').textContent, /已导出 CSV/);
     importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
       taskType: 'bom.cost.optimize', status: 'succeeded', taskId: 'cost-delta', inputSha256: 'a'.repeat(64),
       resultSha256: 'b'.repeat(64), lastSequence: 0, events: [], target: null,

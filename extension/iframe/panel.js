@@ -26,6 +26,7 @@ import { comparePcbComponentSnapshots } from './component-snapshot-diff.js';
 import { buildComponentSnapshotDiffCsv } from './component-snapshot-diff-csv.js';
 import { downloadSchematicBom } from './bom-export.js';
 import { compareFootprintPadDefinitions } from './bom-footprint-compare.js';
+import { buildBomCostCsv } from './bom-cost-csv.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -109,6 +110,8 @@ const bomPriceUnitInput = byId('bom-price-unit');
 const bomPriceSourceInput = byId('bom-price-source');
 const bomPriceUpdatedInput = byId('bom-price-updated');
 const applyBomPriceButton = byId('apply-bom-price');
+const exportBomCostCsvButton = byId('export-bom-cost-csv');
+const bomCostExportMessage = byId('bom-cost-export-message');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
 const exportBoardInventoryCsvButton = byId('export-board-inventory-csv');
 const exportPhysicalStackupCsvButton = byId('export-physical-stackup-csv');
@@ -154,6 +157,7 @@ let currentDrcSnapshot = null;
 let currentRatlineExport = null;
 let currentRatlineSnapshot = null;
 let currentTaskReceipt = null;
+let currentBomCostResult = null;
 let selectedRatlineNet = null;
 let drcRunning = false;
 let drcBulkSelectionRunning = false;
@@ -5408,6 +5412,7 @@ export function renderTaskState(state) {
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
   const bomCostTask = active?.taskType === 'bom.cost.optimize';
+  currentBomCostResult = bomCostTask ? result : null;
   if (geometryTask && result && typeof result.relation === 'string') {
     conclusion.textContent = `几何关系：${result.relation}`;
     conclusion.className = 'pill neutral';
@@ -5460,6 +5465,7 @@ export function renderTaskState(state) {
     lastSnapshot?.currentDocument?.value?.documentType !== 1 || Boolean(active && !isFinishedTask(active.status));
   captureBomCostInputButton.disabled = state.busy || refreshButton.getAttribute('aria-busy') === 'true' ||
     !snapshotIdentityIsObserved(lastSnapshot) || lastSnapshot?.currentDocument?.value?.documentType !== 1;
+  exportBomCostCsvButton.disabled = !currentBomCostResult;
   searchBomCandidateButton.disabled = bomCandidateSearchRunning || state.busy ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 1 ||
@@ -5480,6 +5486,25 @@ function exportCurrentTaskResult() {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   byId('task-result-export-message').textContent = '已导出当前面板显示的任务回执；事件 payload 未包含在文件中。';
+}
+
+function exportBomCostScenarios() {
+  if (!currentBomCostResult) return;
+  try {
+    const csv = buildBomCostCsv(currentBomCostResult);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-bom-cost-scenarios.csv';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    bomCostExportMessage.textContent = `已导出 CSV（${blob.size} 字节）；包含三个方案及用户提供的价格来源。`;
+  } catch {
+    bomCostExportMessage.textContent = '成本方案 CSV 导出失败；原始任务结果仍可单独下载。';
+  }
 }
 
 function initializeModelTasks() {
@@ -6627,6 +6652,7 @@ byId('query-cli-extension-status').addEventListener('click', queryCliExtensionSt
 byId('query-cli-capabilities').addEventListener('click', queryCliCapabilities);
 byId('copy-kernel-origin').addEventListener('click', copyKernelOrigin);
 byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
+exportBomCostCsvButton.addEventListener('click', exportBomCostScenarios);
 byId('disconnect-kernel').addEventListener('click', () => {
   kernel?.disconnect();
   setKernelState('disconnected', '已关闭当前内核连接。');
