@@ -19,6 +19,22 @@ from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
 from .service import KernelServer, KernelTaskError
 
 
+OFFLINE_EXAMPLES = {
+    "geometry-touching.json",
+    "pcb-ir-valid.json",
+}
+
+
+def offline_example_path(filename: str) -> Path | None:
+    if filename not in OFFLINE_EXAMPLES:
+        return None
+    roots = (
+        Path(sys.executable).resolve().parent / "examples",
+        Path(__file__).resolve().parents[3] / "examples",
+    )
+    return next((root / filename for root in roots if (root / filename).is_file()), None)
+
+
 def analyze_offline_file(path: Path) -> dict:
     """Run the existing deterministic core on a user-selected, bounded JSON file."""
     report = {
@@ -327,6 +343,12 @@ class KernelLauncher:
         self.analysis_run_button.grid(row=0, column=1, padx=(0, 8))
         self.analysis_export_button = ttk.Button(controls, text="导出结果 JSON", command=self.export_analysis, state="disabled")
         self.analysis_export_button.grid(row=0, column=2)
+        ttk.Button(controls, text="运行几何示例", command=lambda: self.run_builtin_example("geometry-touching.json")).grid(
+            row=0, column=3, padx=(8, 0),
+        )
+        ttk.Button(controls, text="运行 PCB-IR 示例", command=lambda: self.run_builtin_example("pcb-ir-valid.json")).grid(
+            row=0, column=4, padx=(8, 0),
+        )
         self.analysis_output = ScrolledText(frame, width=86, height=20, wrap="word", state="disabled")
         self.analysis_output.grid(sticky="nsew")
         self.analysis_status = tk.StringVar(value="可先选择包内 examples/geometry-touching.json，或插件导出的 PCB-IR 文件。")
@@ -348,6 +370,18 @@ class KernelLauncher:
         self.analysis_export_button.configure(state="disabled")
         self._display_analysis("")
         self.analysis_status.set("已选择文件。点击“运行分析”调用确定性计算核心。")
+
+    def run_builtin_example(self, filename: str):
+        path = offline_example_path(filename)
+        if path is None:
+            self.analysis_status.set("内置示例不可用；可直接打开自己的 JSON 文件。")
+            return
+        self.analysis_path = path
+        self.analysis_report = None
+        self.analysis_file.set(str(path))
+        self.analysis_run_button.configure(state="normal")
+        self.analysis_export_button.configure(state="disabled")
+        self.run_analysis()
 
     def _display_analysis(self, text):
         self.analysis_output.configure(state="normal")
