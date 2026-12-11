@@ -1896,6 +1896,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
     const netNameForHighlight = row?.name?.status === 'observed' && typeof row.name.value === 'string'
       ? row.name.value : null;
     if (documentType === 3 && netNameForHighlight && netNameCounts.get(netNameForHighlight) === 1) {
+      appendNetLengthRefreshControl(article, netNameForHighlight, row);
       appendNetHighlightControls(article, netNameForHighlight);
       appendNetSelectionControl(article, netNameForHighlight);
       appendNetPadSelectionControl(article, netNameForHighlight);
@@ -2478,6 +2479,93 @@ function hasUniqueCurrentPcbNet(netName) {
   return currentNetDocument?.status === 'observed' && currentNetDocument.value?.documentType === 3 &&
     Array.isArray(currentNets) && typeof netName === 'string' && netName.length > 0 &&
     currentNets.filter(row => row?.name?.status === 'observed' && row.name.value === netName).length === 1;
+}
+
+async function isCurrentPcbNetLengthTarget(snapshot, capturedDocument, capturedRows, capturedRow, netName) {
+  const matchesCapture = () => lastSnapshot === snapshot && currentNetDocument === capturedDocument &&
+    capturedDocument === snapshot?.currentDocument && currentNets === capturedRows &&
+    capturedRows.includes(capturedRow) && isCapturedPcbTarget(snapshot) && hasUniqueCurrentPcbNet(netName);
+  if (!matchesCapture()) return false;
+
+  const eda = globalThis.eda;
+  const getProject = eda?.dmt_Project?.getCurrentProjectInfo;
+  const getDocument = eda?.dmt_SelectControl?.getCurrentDocumentInfo;
+  if (typeof getProject !== 'function' || typeof getDocument !== 'function') return false;
+  const [project, current] = await Promise.all([
+    getProject.call(eda.dmt_Project),
+    getDocument.call(eda.dmt_SelectControl),
+  ]);
+  const projectUuid = snapshot.project.value.uuid;
+  return matchesCapture() && project?.uuid === projectUuid &&
+    current?.uuid === capturedDocument.value.uuid && current?.documentType === 3 &&
+    (current.parentProjectUuid === undefined || current.parentProjectUuid === projectUuid);
+}
+
+function appendNetLengthRefreshControl(article, netName, capturedRow) {
+  const snapshot = lastSnapshot;
+  const capturedDocument = currentNetDocument;
+  const capturedRows = currentNets;
+  if (!hasUniqueCurrentPcbNet(netName) || !isCapturedPcbTarget(snapshot) ||
+    capturedDocument !== snapshot.currentDocument || !capturedRows.includes(capturedRow) ||
+    typeof globalThis.eda?.pcb_Net?.getNetLength !== 'function') return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary net-length-refresh-action';
+  button.textContent = '重新读取长度';
+  const status = document.createElement('small');
+  status.className = 'message net-length-refresh-status';
+  status.textContent = '尚未重新读取 API 长度。';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    status.textContent = '正在重新读取…';
+    try {
+      let beforeMatches;
+      try {
+        beforeMatches = await isCurrentPcbNetLengthTarget(snapshot, capturedDocument, capturedRows,
+          capturedRow, netName);
+      } catch {
+        status.textContent = '无法确认当前工程和 PCB 身份；未显示长度。';
+        return;
+      }
+      if (!beforeMatches) {
+        status.textContent = '当前工程、PCB 文档或 Net 捕获已变化；请重新捕获后读取。';
+        return;
+      }
+
+      let value;
+      let readFailed = false;
+      try {
+        const api = globalThis.eda?.pcb_Net;
+        value = await api.getNetLength.call(api, netName);
+      } catch {
+        readFailed = true;
+      }
+
+      let afterMatches;
+      try {
+        afterMatches = await isCurrentPcbNetLengthTarget(snapshot, capturedDocument, capturedRows,
+          capturedRow, netName);
+      } catch {
+        status.textContent = '读取后无法确认当前工程和 PCB 身份；长度结果作废。';
+        return;
+      }
+      if (!afterMatches) {
+        status.textContent = '读取期间工程、PCB 文档或 Net 捕获已变化；长度结果作废，请重新捕获。';
+      } else if (readFailed) {
+        status.textContent = '重新读取失败；长度未知。';
+      } else if (typeof value === 'undefined') {
+        status.textContent = '重新读取返回 undefined；长度未知。';
+      } else if ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string') {
+        status.textContent = `重新读取 API 原值（JSON；单位和含义未知）：${JSON.stringify(value)}。不表示连通性或布线完成。`;
+      } else {
+        status.textContent = '重新读取返回非 number/string 值；长度未知。';
+      }
+    } finally {
+      button.disabled = false;
+    }
+  });
+  article.append(button, status);
 }
 
 function showNetDetails(netName) {

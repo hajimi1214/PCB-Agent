@@ -948,6 +948,10 @@ test('panel exposes read-only capture and disables native writes without host at
   let drcCalls = 0;
   let ratlineReads = 0;
   let netReads = 0;
+  const netLengthCalls = [];
+  let netLengthResult = 0;
+  let changeProjectDuringNetLength = false;
+  let failNetLength = false;
   let footprintGeometryReads = 0;
   let layerReads = 0;
   let copperPrimitiveReads = 0;
@@ -1181,6 +1185,14 @@ test('panel exposes read-only capture and disables native writes without host at
       return [
         { net: 'GND', length: 127 }, { net: 'VCC', length: '=1+1' }, { net: 'AUX' },
       ];
+    }, async getNetLength(net) {
+      netLengthCalls.push(net);
+      if (changeProjectDuringNetLength) {
+        changeProjectDuringNetLength = false;
+        activeProjectUuid = 'changed-project';
+      }
+      if (failNetLength) throw new Error('net_length_read_failed');
+      return netLengthResult;
     }, async highlightNet(net) { netHighlightCalls.push(['highlightNet', net]); return true; },
     async unhighlightNet(net) { netHighlightCalls.push(['unhighlightNet', net]); return true; },
     async selectNet(net) { netSelectionCalls.push(net); return true; },
@@ -1357,6 +1369,38 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('pcb-preview-details').children.map(child => child.textContent).join(' '), /U1/);
     const gndRow = nodes.get('net-inventory').children.find(row => row.children[0]?.textContent === 'GND');
     assert.ok(gndRow, 'The captured GND Net row should be rendered.');
+    const gndLengthButton = gndRow.children.find(child => child.textContent === '重新读取长度');
+    const gndLengthStatus = gndRow.children.find(child => child.className.includes('net-length-refresh-status'));
+    assert.ok(gndLengthButton, 'A unique captured PCB Net offers user-triggered native length refresh.');
+    assert.equal(netLengthCalls.length, 0, 'Native length is not reread automatically during panel capture.');
+    netLengthResult = 127;
+    await gndLengthButton.click();
+    assert.deepEqual(netLengthCalls, ['GND']);
+    assert.match(gndLengthStatus.textContent, /JSON.*单位和含义未知.*：127。.*不表示连通性或布线完成/);
+    const vccRow = nodes.get('net-inventory').children.find(row => row.children[0]?.textContent === 'VCC');
+    const vccLengthButton = vccRow.children.find(child => child.textContent === '重新读取长度');
+    const vccLengthStatus = vccRow.children.find(child => child.className.includes('net-length-refresh-status'));
+    netLengthResult = '127';
+    await vccLengthButton.click();
+    assert.deepEqual(netLengthCalls, ['GND', 'VCC']);
+    assert.match(vccLengthStatus.textContent, /JSON.*："127"/,
+      'A string result remains a JSON string instead of being coerced to a number.');
+    const auxRow = nodes.get('net-inventory').children.find(row => row.children[0]?.textContent === 'AUX');
+    const auxLengthButton = auxRow.children.find(child => child.textContent === '重新读取长度');
+    const auxLengthStatus = auxRow.children.find(child => child.className.includes('net-length-refresh-status'));
+    netLengthResult = undefined;
+    await auxLengthButton.click();
+    assert.match(auxLengthStatus.textContent, /返回 undefined；长度未知/);
+    netLengthResult = 12;
+    changeProjectDuringNetLength = true;
+    await auxLengthButton.click();
+    assert.match(auxLengthStatus.textContent, /读取期间工程.*变化；长度结果作废/,
+      'A target change during the async native read discards its result.');
+    activeProjectUuid = 'panel-project';
+    failNetLength = true;
+    await gndLengthButton.click();
+    assert.match(gndLengthStatus.textContent, /重新读取失败；长度未知/);
+    failNetLength = false;
     const gndHighlight = gndRow.children.find(child => child.textContent === '高亮该 Net（Beta）');
     const gndUnhighlight = gndRow.children.find(child => child.textContent === '取消该 Net 高亮');
     assert.ok(gndHighlight, 'A uniquely observed PCB Net row offers direct canvas highlighting.');
