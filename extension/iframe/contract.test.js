@@ -553,6 +553,30 @@ test('PCB-IR retains boolean Pad lock evidence and accepts older records without
   assert.deepEqual(JSON.parse(legacyValidation.stdout), { locked: null, errors: [] });
 });
 
+test('PCB-IR maps copper primitive lock facts without inferring unavailable values', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.details.copperPrimitives[0].primitiveLock = observed(true);
+  snapshot.details.copperPrimitives[1].primitiveLock = observed(false);
+  snapshot.details.copperPrimitives[2].primitiveLock = unknown('api_missing:getState_PrimitiveLock');
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const [line, arc, via] = ir.project.boards[0].primitives;
+
+  assert.deepEqual(line.locked, {
+    status: 'observed', value: true,
+    evidence_refs: [expectedEvidenceReference(target, '/details/copperPrimitives/0/primitiveLock')],
+    limitation_codes: [],
+  });
+  assert.equal(arc.locked.status, 'observed');
+  assert.equal(arc.locked.value, false);
+  assert.equal(via.locked.status, 'unknown');
+  assert.deepEqual(via.locked.limitation_codes, ['api_missing:getState_PrimitiveLock']);
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout).filter(item => item.level === 'error'), []);
+});
+
 test('PCB-IR preserves observed poured copper fills without treating them as pour geometry or net facts', async () => {
   const snapshot = captureSnapshot('pcb');
   snapshot.statistics.pouredCopperRegions = observed({ count: 2, scope: 'current_pcb_document', fillCount: 1 });
@@ -572,6 +596,8 @@ test('PCB-IR preserves observed poured copper fills without treating them as pou
 
   assert.ok(fill);
   assert.equal(fill.kind, 'copper_region');
+  assert.equal(fill.locked.status, 'unknown');
+  assert.deepEqual(fill.locked.limitation_codes, ['poured_primitive_lock_not_exposed']);
   assert.equal(fill.geometry.status, 'unknown');
   assert.equal(fill.net_id.status, 'unknown');
   assert.deepEqual(fill.layer_ids.value, ['1']);

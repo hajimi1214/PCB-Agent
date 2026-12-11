@@ -1242,6 +1242,10 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       ? row.net.value : null;
     const netId = netName && !duplicateNetNames.has(netName) ? netIdByName.get(netName) : null;
     const rawGeometryJson = nativeGeometryJson(row);
+    const locked = row.kind === 'poured_copper'
+      ? factUnknown('poured_primitive_lock_not_exposed')
+      : observedBoolean(row.primitiveLock, evidence(documentType, documentInfo.uuid,
+        apiFieldPath(source, index, 'primitiveLock')));
     const geometryEvidence = (nativeGeometryFieldsByKind[row.kind] || []).map(field =>
       evidence(documentType, documentInfo.uuid, apiFieldPath(source, index, field)));
     mappedBoardPrimitives.push({
@@ -1258,6 +1262,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       net_id: netId
         ? factObserved({ net_id: netId }, evidence(documentType, documentInfo.uuid, apiFieldPath(source, index, 'net')))
         : factUnknown('primitive_net_not_resolved_to_one_unique_observed_net'),
+      locked,
       evidence_refs: [primitiveEvidence],
     });
   }

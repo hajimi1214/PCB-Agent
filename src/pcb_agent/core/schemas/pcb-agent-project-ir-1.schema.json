@@ -253,6 +253,16 @@
               "type": "null"
             }
           ]
+        },
+        "locked": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_bool"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

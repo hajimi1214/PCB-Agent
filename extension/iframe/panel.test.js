@@ -1143,7 +1143,7 @@ test('panel exposes read-only capture and disables native writes without host at
       const line = {
         getState_PrimitiveId: () => '=trace-1', getState_Net: () => 'USB_D+', getState_Layer: () => 1,
         getState_StartX: () => 10, getState_StartY: () => 20, getState_EndX: () => 30, getState_EndY: () => 40,
-        getState_LineWidth: () => 8,
+        getState_LineWidth: () => 8, getState_PrimitiveLock: () => false,
       };
       const extraLines = overflowSelectionFixture ? Array.from({ length: 51 }, (_, index) => ({
         getState_PrimitiveId: () => `cap-line-${index}`, getState_Net: () => 'CAP', getState_Layer: () => 1,
@@ -1438,8 +1438,8 @@ test('panel exposes read-only capture and disables native writes without host at
       'CSV includes the captured native pad type, formula-safe raw hole placement, and metallization values.');
     assert.ok(downloadedPadNetCsv.includes(',"{""shape"":""圆, <script>alert(1)</script>"",""width"":1.25}",null'),
       'CSV preserves the raw Pad shape JSON and a null hole value.');
-    assert.ok(downloadedPadNetCsv.includes(',UNKNOWN:api_missing:getState_Pad,UNKNOWN:api_missing:getState_Hole\r\n'),
-      'Missing shape and hole getters remain explicit unknown values.');
+    assert.ok(downloadedPadNetCsv.includes(',UNKNOWN:api_missing:getState_Pad,UNKNOWN:api_missing:getState_Hole,UNKNOWN:api_missing:getState_PrimitiveLock\r\n'),
+      'Missing shape, hole, and lock getters remain explicit unknown values.');
     assert.ok(downloadedPadNetCsv.includes(',true\r\n'), 'Captured Pad lock state is exported.');
     assert.ok(downloadedPadNetCsv.includes(',UNKNOWN:api_missing:getState_PrimitiveLock\r\n'),
       'An unavailable Pad lock getter remains explicit unknown.');
@@ -1683,7 +1683,11 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(copperLines.length, 9, 'CSV contains the header and all eight captured copper primitives.');
     assert.match(copperLines[0], /primitive_rows_captured,track_inventory_status,track_inventory_reason,track_count_reported/);
     assert.match(copperLines[0], /coordinate_unit,width_unit,primitive_kind,primitive_id/);
-    assert.match(copperLines[1], /pcb-agent-copper-primitive-capture\/1,primitive,panel-project/);
+    assert.equal(copperLines[0].split(',').at(-1), 'primitive_lock_raw');
+    assert.match(copperLines[1], /pcb-agent-copper-primitive-capture\/2,primitive,panel-project/);
+    assert.ok(copperLines[1].endsWith(',false'), 'Observed false lock state is exported without coercion.');
+    assert.ok(copperLines[2].endsWith(',UNKNOWN:api_missing:getState_PrimitiveLock'),
+      'A missing lock getter remains explicitly unknown in the CSV.');
     assert.ok(copperCsv.includes('UNKNOWN:coordinate_unit_not_verified,UNKNOWN:width_unit_not_verified'));
     assert.ok(copperCsv.includes(",line,'=trace-1,USB_D+,1,10,20,30,40,,,8,"),
       'Formula-like IDs are escaped while raw line coordinates and width are retained.');

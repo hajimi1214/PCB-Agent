@@ -6423,13 +6423,14 @@ function exportCapturedCopperPrimitivesCsv() {
     'start_x_raw', 'start_y_raw', 'end_x_raw', 'end_y_raw', 'x_raw', 'y_raw',
     'line_width_raw', 'arc_angle_raw', 'hole_diameter_raw', 'diameter_raw', 'via_type',
     'blind_via_rule', 'pour_fill_method', 'pour_name', 'polygon_source_json', 'complex_polygon_source_json',
+    'primitive_lock_raw',
   ];
   const coverage = key => {
     const fact = statistics[key];
     return [fact?.status || 'unknown', fact?.reason || '', csvCount(fact)];
   };
   const metadata = [
-    'pcb-agent-copper-primitive-capture/1', null, snapshot.project.value.uuid,
+    'pcb-agent-copper-primitive-capture/2', null, snapshot.project.value.uuid,
     csvFact(snapshot.board.value.identity), csvFact(snapshot.board.value.schematicUuid),
     csvFact(snapshot.board.value.pcbUuid), lastSnapshotCapturedAt || 'UNKNOWN:capture_time_unavailable',
     primitives.length,
@@ -6460,6 +6461,7 @@ function exportCapturedCopperPrimitivesCsv() {
     fields.push(
       kind === 'board_outline' ? csvJsonFact(primitive?.polygonSource) : '',
       kind === 'copper_pour' ? csvJsonFact(primitive?.complexPolygonSource) : '',
+      applicableFields[kind] ? csvFact(primitive?.primitiveLock) : '',
     );
     return [...metadata.slice(0, 1), 'primitive', ...metadata.slice(2),
       kind || 'UNKNOWN:primitive_kind_unavailable', csvFact(primitive?.primitiveId), ...fields];

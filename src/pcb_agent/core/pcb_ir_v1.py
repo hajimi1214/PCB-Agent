@@ -485,6 +485,7 @@ class BoardPrimitive:
     net_id: Fact[NetReference]
     evidence_refs: tuple[EvidenceRef, ...]
     native_geometry_json: Fact[str] | None = field(default=None, metadata={"omit_none": True})
+    locked: Fact[bool] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1797,6 +1798,8 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
             _fact(out, primitive.geometry, "primitive", primitive.primitive_id, "geometry")
             _fact(out, primitive.layer_ids, "primitive", primitive.primitive_id, "layer_ids")
             _fact(out, primitive.net_id, "primitive", primitive.primitive_id, "net_id")
+            if primitive.locked is not None:
+                _fact(out, primitive.locked, "primitive", primitive.primitive_id, "locked")
             if primitive.geometry.value is not None:
                 geometry = primitive.geometry.value
                 if geometry.frame_id not in frames:
