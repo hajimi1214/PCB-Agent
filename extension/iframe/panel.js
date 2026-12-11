@@ -6475,6 +6475,8 @@ export function renderTaskState(state) {
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
   const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';
+  const capturedOutlineAreaResult = geometryAreaResult && currentGeometryRun?.task_id === active.taskId &&
+    currentGeometryRun.input_origin?.kind === 'captured_outline_with_user_supplied_unit';
   const bomCostTask = active?.taskType === 'bom.cost.optimize';
   if (geometryTask && currentGeometryRun?.task_id === active.taskId) {
     currentGeometryRun.status = active.status;
@@ -6513,7 +6515,9 @@ export function renderTaskState(state) {
   }
   byId('task-conclusion-note').textContent = geometryTask
     ? geometryAreaResult
-      ? '面积仅为所提交单个 polygon 外环扣除洞区的几何面积，不是可制造板面积或多个轮廓的并集面积；不表示来自当前工程，也不代表 DRC、电气或制造验证。'
+      ? capturedOutlineAreaResult
+        ? `面积按单个捕获轮廓的原始坐标计算；单位 ${currentGeometryRun.input_origin.unit} 由用户指定，未经 EDA 验证。未合并其他轮廓或推断洞区，也不代表可制造板面积、DRC、电气或制造验证。`
+        : '面积仅为所提交单个 polygon 外环扣除洞区的几何面积，不是可制造板面积或多个轮廓的并集面积；不表示来自当前工程，也不代表 DRC、电气或制造验证。'
       : '几何关系只描述提交形状之间的确定性关系，不表示形状来自当前工程，也不代表 DRC、铜连通、制造或功能通过。'
     : bomCostTask
       ? '成本方案仅按提交的 BOM、兼容性与价格事实计算；unknown 硬约束不通过。它不会修改原理图，所有替换都须用户确认。'

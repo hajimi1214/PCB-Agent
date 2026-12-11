@@ -4266,6 +4266,8 @@ test('geometry area submits the polygon despite captured A/B and renders squared
     assert.deepEqual(submitted.at(-1).polygon.outer, [['10', '20'], ['70', '20'], ['70', '60'], ['10', '60']],
       'The area request refreshes the selected native outline before submission.');
     assert.equal(submitted.at(-1).context.unit, 'mil');
+    assert.match(nodes.get('task-conclusion-note').textContent, /单位 mil 由用户指定，未经 EDA 验证/);
+    assert.match(nodes.get('task-conclusion-note').textContent, /未合并其他轮廓或推断洞区/);
 
     globalThis.eda.dmt_Project.getCurrentProjectInfo = async () => { throw new Error('capture_failed'); };
     await nodes.get('refresh').click();
