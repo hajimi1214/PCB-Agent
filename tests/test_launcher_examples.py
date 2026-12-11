@@ -41,9 +41,9 @@ class LauncherExampleTests(unittest.TestCase):
 
             with patch.object(launcher.sys, "executable", str(executable)):
                 launcher.KernelLauncher.run_builtin_example(instance, "geometry-touching.json")
+                self.assertTrue(instance.analysis_path.samefile(example))
+                self.assertTrue(Path(instance.analysis_file.value).samefile(example))
 
-        self.assertEqual(instance.analysis_path, example)
-        self.assertEqual(instance.analysis_file.value, str(example))
         self.assertIsNone(instance.analysis_report)
         self.assertEqual(instance.analysis_run_button.states, [{"state": "normal"}])
         self.assertEqual(instance.analysis_export_button.states, [{"state": "disabled"}])

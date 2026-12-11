@@ -806,6 +806,12 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
   URL.revokeObjectURL = () => {};
   let projectReads = 0;
   globalThis.document = panelDocument(panelNodes);
+  panelNodes.get('geometry-input').value = JSON.stringify({
+    operation: 'relation', context: { board_id: 'preview', frame_id: 'board', unit: 'mm' },
+    precision: { quantum: '0.001', tolerance: '0', uncertainty: '0' },
+    a: { kind: 'capsule', start: ['2', '5'], end: ['8', '5'], radius: '1' },
+    b: { kind: 'capsule', start: ['2', '5'], end: ['8', '5'], radius: '1' },
+  });
   const nativePad = primitiveId => ({
     getState_PrimitiveId: () => primitiveId,
     getState_PadNumber: () => '1',
@@ -922,7 +928,9 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.equal(panelNodes.get('load-captured-tracks').disabled, false);
     await panelNodes.get('load-captured-tracks').click();
     const capturedGeometryInput = JSON.parse(panelNodes.get('geometry-input').value);
-    assert.equal(capturedGeometryInput.context.frame_id, model.project.boards[0].frames[0].frame_id);
+    const boardFrame = model.project.boards[0].frames.find(frame => frame.kind === 'board');
+    assert.ok(boardFrame, JSON.stringify(model.project.boards[0]));
+    assert.equal(capturedGeometryInput.context.frame_id, boardFrame.frame_id);
     assert.equal(capturedGeometryInput.context.unit, 'mil');
     assert.deepEqual(capturedGeometryInput.a, {
       kind: 'capsule', start: ['1', '2'], end: ['3', '4'], radius: '0.1',

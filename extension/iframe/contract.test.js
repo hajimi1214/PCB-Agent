@@ -763,7 +763,8 @@ test('PCB-IR retains a captured pad with unresolved owner without inventing a co
   assert.equal(unassigned.pad.pad_number.value, '2');
   assert.deepEqual(unassigned.reported_parent_component_primitive_id.value, 'component-missing');
   assert.equal(unassigned.owner_resolution.status, 'unknown');
-  assert.equal(unassigned.pad.shape.opaque_payload.value.native_json, JSON.stringify(['RECT', 10, 8, 2]));
+  assert.equal(unassigned.pad.shape.opaque_payload.value.native_json,
+    JSON.stringify(snapshot.details.pads[0].shape.value));
   const nativePose = JSON.parse(unassigned.pad.native_pose_json.value);
   assert.equal(nativePose.fields.x.value, 10);
   assert.equal(nativePose.fields.y.value, 20);
@@ -949,8 +950,10 @@ test('PCB-IR maps observed library footprint pads to their mil local frame witho
     x: { value: '25', unit: 'mil' }, y: { value: '-50', unit: 'mil' },
     frame_id: footprint.local_frame_id.value,
   });
-  assert.equal(ir.project.boards[0].frames[0].kind, 'footprint_local');
-  assert.equal(ir.project.boards[0].frames[0].unit, 'mil');
+  const localFrame = ir.project.boards[0].frames.find(frame => frame.frame_id === footprint.local_frame_id.value);
+  assert.ok(localFrame);
+  assert.equal(localFrame.kind, 'footprint_local');
+  assert.equal(localFrame.unit, 'mil');
   assert.equal(footprint.pads[0].local_angle_degrees.status, 'unknown');
   assert.equal(footprint.pads[0].layer_ids.status, 'unknown');
   assert.deepEqual(footprint.pads[0].shape.opaque_payload.value.native_geometry_fields, {
