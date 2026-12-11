@@ -118,6 +118,9 @@ jobs:
                       "iframe/component-rollup-csv.js",
                       "iframe/pin-pad-candidates.js",
                       "iframe/pin-pad-candidate-csv.js",
+                      "iframe/bom-capture-coverage.js",
+                      "iframe/stackup-layer-crosswalk.js",
+                      "iframe/stackup-layer-crosswalk-csv.js",
                       "dist/index.js"}
           with zipfile.ZipFile(packages[0]) as archive:
               names = set(archive.namelist())
@@ -126,6 +129,13 @@ jobs:
               assert packaged_manifest == manifest, "Packaged extension manifest differs from source"
               assert archive.getinfo("dist/index.js").file_size > 0, "Bundled extension entry point is empty"
           print("Built .eext archive and entry point verified")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pcb-agent-project-eext-${{ github.sha }}-${{ matrix.os }}
+          path: extension/build/dist/*.eext
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       - name: Verify extension test files are discoverable
         shell: python
         run: |
