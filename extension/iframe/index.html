@@ -82,6 +82,8 @@
           <strong>物理叠层—编辑器图层对照</strong>
           <p id="stackup-layer-crosswalk-summary" class="message" role="status" aria-live="polite">读取 PCB 图层和物理叠层后，按唯一原生 ID 对照。</p>
           <ul id="stackup-layer-crosswalk-list" class="object-list" aria-live="polite"></ul>
+          <button id="export-stackup-layer-crosswalk-csv" type="button" class="secondary" disabled>导出叠层—图层对照 CSV</button>
+          <p id="stackup-layer-crosswalk-export-status" class="message" role="status" aria-live="polite">读取当前 PCB 后可导出对照报告。</p>
           <p class="message">未映射、重复 ID 和 unknown 分开显示；介质层不与铜层类型比较。名称/类型匹配仅为 API 原值一致，不证明制造叠层或顺序正确。</p>
         </div>
         <div class="drc-panel">

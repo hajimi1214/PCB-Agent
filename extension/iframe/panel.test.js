@@ -920,6 +920,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedLayerInventoryCsv;
   let exportedBoardInventoryCsv;
   let exportedPhysicalStackupCsv;
+  let exportedStackupLayerCrosswalkCsv;
   let exportedConstraintRegionsCsv;
   let exportedPinPadCandidateCsv;
   let exportedFootprintPadMatchCsv;
@@ -941,6 +942,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'layer-inventory-csv') exportedLayerInventoryCsv = blob.arrayBuffer();
     else if (exportKind === 'board-inventory-csv') exportedBoardInventoryCsv = blob.arrayBuffer();
     else if (exportKind === 'physical-stackup-csv') exportedPhysicalStackupCsv = blob.arrayBuffer();
+    else if (exportKind === 'stackup-layer-crosswalk-csv') exportedStackupLayerCrosswalkCsv = blob.arrayBuffer();
     else if (exportKind === 'constraint-regions-csv') exportedConstraintRegionsCsv = blob.arrayBuffer();
     else if (exportKind === 'component-rollup-csv') exportedComponentRollupCsv = blob.arrayBuffer();
     else if (exportKind === 'footprint-pad-csv') exportedFootprintPadCsv = blob.arrayBuffer();
@@ -1760,6 +1762,21 @@ test('panel exposes read-only capture and disables native writes without host at
       /叠层行 1 · ID 1 · Top · SIGNAL · ID 对照 唯一匹配.*编辑器图层 ID 1 · Top · SIGNAL.*名称 一致.*类型 一致/);
     assert.equal(layerReads, 1, 'Stackup CSV export reuses the captured snapshot without rereading EDA.');
     assert.match(nodes.get('physical-stackup-export-message').textContent, /不证明板厂叠层、阻抗或制造合规/);
+    const stackupCrosswalkExport = nodes.get('export-stackup-layer-crosswalk-csv');
+    assert.equal(stackupCrosswalkExport.disabled, false,
+      'The captured PCB crosswalk, including unknown/missing states, can be exported.');
+    exportKind = 'stackup-layer-crosswalk-csv';
+    await stackupCrosswalkExport.click();
+    const stackupCrosswalkDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-stackup-layer-crosswalk.csv');
+    assert.ok(stackupCrosswalkDownload);
+    assert.equal(stackupCrosswalkDownload.clickCount, 1);
+    const stackupCrosswalkCsv = new TextDecoder().decode(await exportedStackupLayerCrosswalkCsv).replace(/^\uFEFF/, '');
+    assert.match(stackupCrosswalkCsv, /pcb-agent-stackup-layer-crosswalk\/1,summary/);
+    assert.equal(stackupCrosswalkCsv.split('\r\n').filter(Boolean).length, 4,
+      'Crosswalk CSV includes a summary row and both observed layer mappings.');
+    assert.match(stackupCrosswalkCsv, /,0,number,1,unique,/);
+    assert.match(nodes.get('stackup-layer-crosswalk-export-status').textContent, /已导出 2 条物理叠层对照记录/);
     const copperExport = nodes.get('export-copper-primitives-csv');
     assert.equal(copperExport.disabled, false);
     const copperFilter = nodes.get('copper-primitive-filter');

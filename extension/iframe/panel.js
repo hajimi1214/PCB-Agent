@@ -29,6 +29,7 @@ import { buildBomCaptureCoverageCsv } from './bom-capture-coverage.js';
 import { compareFootprintPadDefinitions } from './bom-footprint-compare.js';
 import { buildBomCostCsv } from './bom-cost-csv.js';
 import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
+import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -138,6 +139,7 @@ const bomCostExportMessage = byId('bom-cost-export-message');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
 const exportBoardInventoryCsvButton = byId('export-board-inventory-csv');
 const exportPhysicalStackupCsvButton = byId('export-physical-stackup-csv');
+const exportStackupLayerCrosswalkCsvButton = byId('export-stackup-layer-crosswalk-csv');
 const exportCopperPrimitivesCsvButton = byId('export-copper-primitives-csv');
 const constraintRegionFilter = byId('constraint-region-filter');
 const exportConstraintRegionsCsvButton = byId('export-constraint-regions-csv');
@@ -4387,6 +4389,10 @@ function renderSnapshot(snapshot) {
   exportLayerInventoryCsvButton.disabled = !isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.layers);
   exportBoardInventoryCsvButton.disabled = snapshot?.status !== 'observed' || !snapshot.details?.boardInventory;
   exportPhysicalStackupCsvButton.disabled = !isCapturedPcbTarget(snapshot);
+  exportStackupLayerCrosswalkCsvButton.disabled = !isCapturedPcbTarget(snapshot);
+  byId('stackup-layer-crosswalk-export-status').textContent = isCapturedPcbTarget(snapshot)
+    ? '导出最近一次 PCB 捕获的叠层—编辑器图层对照，包括未映射、歧义和 unknown。'
+    : '读取当前 PCB 后可导出叠层—编辑器图层对照。';
   exportCopperPrimitivesCsvButton.disabled = !isCapturedPcbTarget(snapshot) ||
     !Array.isArray(snapshot.details?.copperPrimitives);
   exportConstraintRegionsCsvButton.disabled = !isCapturedPcbTarget(snapshot) ||
@@ -6747,6 +6753,23 @@ function exportCapturedPhysicalStackupCsv() {
     `已导出本次物理叠层状态与 ${layers?.length ?? 0} 条原始图层记录，保留 API 原值与 unknown；不证明板厂叠层、阻抗或制造合规。`;
 }
 
+function exportCapturedStackupLayerCrosswalkCsv() {
+  const snapshot = lastSnapshot;
+  if (exportStackupLayerCrosswalkCsvButton.disabled || !isCapturedPcbTarget(snapshot)) return;
+  const report = buildStackupLayerCrosswalk(snapshot);
+  const csv = buildStackupLayerCrosswalkCsv(snapshot, lastSnapshotCapturedAt);
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-stackup-layer-crosswalk.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('stackup-layer-crosswalk-export-status').textContent =
+    `已导出 ${report.rows.length} 条物理叠层对照记录；摘要保留匹配、未映射、歧义与 unknown。`;
+}
+
 function exportCapturedCopperPrimitivesCsv() {
   const snapshot = lastSnapshot;
   if (!isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.copperPrimitives)) return;
@@ -7150,6 +7173,7 @@ exportBomCaptureCoverageButton.addEventListener('click', exportBomCaptureCoverag
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
 exportBoardInventoryCsvButton.addEventListener('click', exportCapturedBoardInventoryCsv);
 exportPhysicalStackupCsvButton.addEventListener('click', exportCapturedPhysicalStackupCsv);
+exportStackupLayerCrosswalkCsvButton.addEventListener('click', exportCapturedStackupLayerCrosswalkCsv);
 exportCopperPrimitivesCsvButton.addEventListener('click', exportCapturedCopperPrimitivesCsv);
 exportConstraintRegionsCsvButton.addEventListener('click', exportCapturedConstraintRegionsCsv);
 stageSchematicPinPadButton.addEventListener('click', stageCurrentSchematicForPinPadCandidates);
