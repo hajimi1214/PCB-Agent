@@ -450,6 +450,7 @@ class PcbIrV1Tests(unittest.TestCase):
             other_properties_json=observed(
                 '{"Value":"STM32","Voltage":"3.3V"}',
                 source("components/PCB-COMP-1/other_property")),
+            component_type=observed("IC", source("components/PCB-COMP-1/component_type")),
         )
         updated_component = replace(component, native_attributes=attributes)
         project = replace(self.project, boards=(replace(board, components=(updated_component,)),))
@@ -459,6 +460,9 @@ class PcbIrV1Tests(unittest.TestCase):
 
         component_data = to_dict(ir)["project"]["boards"][0]["components"][0]
         self.assertEqual(component_data["reference"]["value"], "U1")
+        self.assertEqual(component_data["native_attributes"]["component_type"]["value"], "IC")
+        self.assertEqual(component_data["native_attributes"]["component_type"]["evidence_refs"][0]["field_path"],
+                         "components/PCB-COMP-1/component_type")
         self.assertEqual(component_data["native_attributes"]["model"]["status"], "unknown")
         self.assertNotIn("value", component_data["native_attributes"]["model"])
         restored = decode_ir(json.dumps(to_dict(ir))).project.boards[0].components[0]
@@ -474,6 +478,11 @@ class PcbIrV1Tests(unittest.TestCase):
         self.assertNotIn("native_attributes", schema["required"])
         self.assertEqual(schema["properties"]["native_attributes"], {
             "anyOf": [{"$ref": "#/$defs/NativeComponentAttributes"}, {"type": "null"}],
+        })
+        native_attribute_schema = load_schema()["$defs"]["NativeComponentAttributes"]
+        self.assertNotIn("component_type", native_attribute_schema["required"])
+        self.assertEqual(native_attribute_schema["properties"]["component_type"], {
+            "anyOf": [{"$ref": "#/$defs/Fact_str"}, {"type": "null"}],
         })
         missing_evidence = replace(attributes, manufacturer=Fact(EvidenceStatus.OBSERVED, "Example Semi", (), ()))
         invalid_project = replace(self.project, boards=(replace(board, components=(

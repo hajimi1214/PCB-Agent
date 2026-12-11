@@ -422,6 +422,8 @@ function nativeComponentAttributes(component, evidenceForField) {
   }
   return {
     name: rawStringFact(component?.name, evidenceForField('name'), 'native_name_not_observed'),
+    component_type: rawStringFact(component?.componentType, evidenceForField('componentType'),
+      'native_component_type_not_observed'),
     manufacturer: rawStringFact(component?.manufacturer, evidenceForField('manufacturer'), 'native_manufacturer_not_observed'),
     manufacturer_id: rawStringFact(component?.manufacturerId, evidenceForField('manufacturerId'), 'native_manufacturer_id_not_observed'),
     model: factUnknown('native_model_field_not_exposed'),

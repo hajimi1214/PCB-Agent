@@ -4218,6 +4218,16 @@
         },
         "other_properties_json": {
           "$ref": "#/$defs/Fact_str"
+        },
+        "component_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

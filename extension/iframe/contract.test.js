@@ -308,6 +308,7 @@ test('a task-scoped protocol error must echo the pending task ID or the client c
 test('capture projection retains unknown engineering facts and passes the Python PCB-IR validator', async () => {
   for (const kind of ['schematic', 'pcb']) {
     const snapshot = captureSnapshot(kind);
+    snapshot.details.components[0].componentType = observed('IC');
     if (kind === 'pcb') {
       snapshot.details.pads[0].shape = observed(['RECT', 10, 8, 50]);
       snapshot.details.pads[0].hole = observed(['ROUND', 1.25]);
@@ -328,6 +329,10 @@ test('capture projection retains unknown engineering facts and passes the Python
       ? board.components[0]
       : ir.project.schematics[0].pages[0].components[0];
     assert.equal(projectedComponent.reference.value, 'U1');
+    assert.equal(projectedComponent.native_attributes.component_type.value, 'IC');
+    assert.deepEqual(projectedComponent.native_attributes.component_type.evidence_refs.map(row => row.field_path), [
+      '/details/components/0/componentType',
+    ]);
     assert.equal(projectedComponent.native_attributes.name.value, 'Example');
     assert.equal(projectedComponent.native_attributes.manufacturer.value, 'Example Manufacturer');
     assert.equal(projectedComponent.native_attributes.manufacturer_id.value, 'M-001');
@@ -516,6 +521,18 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.deepEqual(JSON.parse(noHoleValidation.stdout), []);
     }
   }
+});
+
+test('PCB-IR keeps unavailable native component type explicitly unknown', async () => {
+  const snapshot = captureSnapshot('schematic');
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const component = ir.project.schematics[0].pages[0].components[0];
+
+  assert.equal(component.native_attributes.component_type.status, 'unknown');
+  assert.equal(component.native_attributes.component_type.limitation_codes[0], 'type_not_read');
+  assert.deepEqual(component.native_attributes.component_type.evidence_refs.map(row => row.field_path), [
+    '/details/components/0/componentType',
+  ]);
 });
 
 test('PCB-IR retains boolean Pad lock evidence and accepts older records without it', async () => {

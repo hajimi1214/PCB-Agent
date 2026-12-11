@@ -270,6 +270,7 @@ class NativeComponentAttributes:
     supplier: Fact[str]
     supplier_id: Fact[str]
     other_properties_json: Fact[str]
+    component_type: Fact[str] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1336,8 +1337,10 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                     _fact(out, getattr(component, field_name), "schematic_component", component.component_id, field_name)
                 if component.native_attributes is not None:
                     for field_name in ("name", "manufacturer", "manufacturer_id", "model", "supplier", "supplier_id",
-                                       "other_properties_json"):
+                                       "other_properties_json", "component_type"):
                         fact = getattr(component.native_attributes, field_name)
+                        if fact is None:
+                            continue
                         _fact(out, fact, "schematic_component", component.component_id,
                               f"native_attributes.{field_name}")
                     raw_properties = component.native_attributes.other_properties_json
@@ -1583,8 +1586,10 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 _fact(out, component.native_pose_json, "component", component.component_id, "native_pose_json")
             if component.native_attributes is not None:
                 for field_name in ("name", "manufacturer", "manufacturer_id", "model", "supplier", "supplier_id",
-                                   "other_properties_json"):
+                                   "other_properties_json", "component_type"):
                     fact = getattr(component.native_attributes, field_name)
+                    if fact is None:
+                        continue
                     _fact(out, fact, "component", component.component_id, f"native_attributes.{field_name}")
                 raw_properties = component.native_attributes.other_properties_json
                 if raw_properties.value is not None:
