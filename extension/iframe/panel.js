@@ -110,6 +110,8 @@ const bomPreferredBrandsInput = byId('bom-preferred-brands');
 const searchBomCandidateButton = byId('search-bom-candidate');
 const bomCandidateReferenceInput = byId('bom-candidate-reference');
 const bomCandidateLcscInput = byId('bom-candidate-lcsc-id');
+const bomCandidateRemovePartNumberInput = byId('bom-candidate-remove-part-number');
+const removeBomCandidateButton = byId('remove-bom-candidate');
 const bomCandidateResults = byId('bom-candidate-results');
 const bomPriceReferenceInput = byId('bom-price-reference');
 const bomPricePartNumberInput = byId('bom-price-part-number');
@@ -5622,6 +5624,44 @@ function addBomLibraryCandidate(reference, partNumber, footprintName) {
   return true;
 }
 
+function removeBomCostCandidate() {
+  const message = byId('bom-candidate-remove-message');
+  const reference = bomCandidateReferenceInput.value.trim();
+  const partNumber = bomCandidateRemovePartNumberInput.value.trim();
+  let input;
+  try { input = JSON.parse(bomCostInput.value); }
+  catch {
+    message.textContent = '成本草稿 JSON 无效；候选没有移除。';
+    return;
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !Array.isArray(input.lines) ||
+    !reference || !partNumber) {
+    message.textContent = '请提供有效成本草稿、位号和候选完整料号；候选没有移除。';
+    return;
+  }
+  const lines = input.lines.filter(line => line?.reference === reference);
+  if (lines.length !== 1) {
+    message.textContent = lines.length ? '位号在成本草稿中重复；候选没有移除。' : '成本草稿中没有此位号；候选没有移除。';
+    return;
+  }
+  const line = lines[0];
+  if (line.original_part_number === partNumber) {
+    message.textContent = '不能移除原始料号；原始方案必须保留。';
+    return;
+  }
+  const candidates = Array.isArray(line.candidates) ? line.candidates : [];
+  const matches = candidates.filter(candidate => candidate?.part_number === partNumber);
+  if (matches.length !== 1) {
+    message.textContent = matches.length ? '候选料号重复，无法唯一删除。' : '成本草稿中没有此备选料号。';
+    return;
+  }
+  line.candidates = candidates.filter(candidate => candidate !== matches[0]);
+  bomCostInput.value = JSON.stringify(input, null, 2);
+  updateBomCostInputCsvAvailability();
+  updateBomPriceTiersStatus();
+  message.textContent = `已从 ${reference} 的成本草稿移除备选 ${partNumber}；原始料号保留，原理图未修改。`;
+}
+
 async function compareBomCandidateFootprint(reference, candidateFootprint, snapshot, statusNode) {
   statusNode.textContent = '正在读取原封装与候选封装的 Pad 定义…';
   const components = Array.isArray(snapshot.details?.components) ? snapshot.details.components : [];
@@ -6275,6 +6315,7 @@ submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostT
 captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
 exportBomCostInputCsvButton.addEventListener('click', exportBomCostInputCsv);
 searchBomCandidateButton.addEventListener('click', () => runTaskAction(searchBomLibraryCandidate));
+removeBomCandidateButton.addEventListener('click', removeBomCostCandidate);
 applyBomPriceButton.addEventListener('click', applyBomPriceFact);
 removeBomPriceTierButton.addEventListener('click', removeBomPriceTier);
 bomPriceReferenceInput.addEventListener('input', updateBomPriceTiersStatus);

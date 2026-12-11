@@ -519,6 +519,24 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(costInputCsv, /temperature_ok.*price_tiers_json/);
     assert.match(costInputCsv, /user_quote_10_updated/);
     assert.match(nodes.get('bom-cost-input-export-status').textContent, /已导出成本草稿 CSV.*unknown 保持为 unknown/);
+    const draftBeforeCandidateRemoval = JSON.parse(bomCostInput.value);
+    nodes.get('bom-candidate-reference').value = 'U1';
+    nodes.get('bom-candidate-remove-part-number').value = 'MCU-1';
+    await nodes.get('remove-bom-candidate').click();
+    assert.match(nodes.get('bom-candidate-remove-message').textContent, /不能移除原始料号/);
+    assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates.length, 2,
+      'The original candidate and alternatives remain after refusing to remove the original part number.');
+    nodes.get('bom-candidate-remove-part-number').value = 'MCU-2';
+    await nodes.get('remove-bom-candidate').click();
+    const afterCandidateRemoval = JSON.parse(bomCostInput.value).lines[0];
+    assert.deepEqual(afterCandidateRemoval.candidates.map(candidate => candidate.part_number), ['MCU-1']);
+    assert.equal(afterCandidateRemoval.original_part_number, 'MCU-1');
+    assert.equal(exportBomCostInputCsv.disabled, false,
+      'Removing one alternative keeps the non-empty BOM draft exportable.');
+    assert.match(nodes.get('bom-price-tiers-status').textContent, /没有唯一匹配的候选/);
+    assert.match(nodes.get('bom-candidate-remove-message').textContent, /原始料号保留，原理图未修改/);
+    bomCostInput.value = JSON.stringify(draftBeforeCandidateRemoval, null, 2);
+    bomCostInput.listeners.get('input')();
     nodes.get('bom-preferred-brands').value = ' NXP, TI,,nxp ';
     const submitBomCost = nodes.get('submit-bom-cost');
     assert.equal(submitBomCost.disabled, false,
