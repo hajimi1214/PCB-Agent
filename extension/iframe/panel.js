@@ -5204,9 +5204,11 @@ function bomCostScenarioText(name, scenario) {
       cost.updated_at && `更新 ${cost.updated_at}`,
       cost.price_break_quantity !== null && cost.price_break_quantity !== undefined && `阶梯 ${cost.price_break_quantity}`,
     ].filter(Boolean).join(' · ');
+    const availability = `库存 ${item?.stock_quantity ?? 'unknown'} · 交期 ${item?.lead_time_days === null || item?.lead_time_days === undefined
+      ? 'unknown' : `${item.lead_time_days} 天`} · 制造难度 ${item?.manufacturing_difficulty ?? 'unknown'}`;
     const brand = typeof item?.brand === 'string' && item.brand.trim()
       ? ` · 品牌（用户录入）${item.brand.trim()}` : '';
-    lines.push(`  ${item.reference || '位号未知'}：${item.original_part_number || '原型号未知'} → ${item.selected_part_number || '型号未知'}${brand} · 数量 ${item.quantity ?? '未知'} · ${costText}${unitPrice}${supply ? ` · ${supply}` : ''}`);
+    lines.push(`  ${item.reference || '位号未知'}：${item.original_part_number || '原型号未知'} → ${item.selected_part_number || '型号未知'}${brand} · 数量 ${item.quantity ?? '未知'} · ${costText}${unitPrice} · ${availability}${supply ? ` · ${supply}` : ''}`);
     lines.push(`    理由：${bomCostReasonText(item.reason)}${item.requires_user_confirmation ? ' · 替换前需要用户确认' : ''}`);
   }
   return lines.join('\n');
@@ -5248,7 +5250,7 @@ function bomScenarioDifference(name, scenario, original) {
 
 function renderBomCostTask(active, result) {
   if (result && typeof result === 'object') {
-    byId('bom-cost-message').textContent = '方案基于面板提交的 BOM 与候选事实；没有自动修改原理图。替换候选仍需用户确认，真实价格/库存只按结果中所列来源和更新时间解释。';
+    byId('bom-cost-message').textContent = '方案基于面板提交的 BOM 与候选事实；价格、库存、交期和制造难度按输入原值展示，未验证来源真实性。没有自动修改原理图，替换候选仍需用户确认。';
     const budget = result.budget_assessment;
     const budgetLines = budget && typeof budget === 'object' ? [
       `预算：${budget.amount} ${budget.currency}`,
