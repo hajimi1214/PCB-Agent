@@ -24,6 +24,7 @@ import { buildPinPadCandidateReport } from './pin-pad-candidates.js';
 import { buildPinPadCandidateCsv } from './pin-pad-candidate-csv.js';
 import { comparePcbComponentSnapshots } from './component-snapshot-diff.js';
 import { buildComponentSnapshotDiffCsv } from './component-snapshot-diff-csv.js';
+import { downloadSchematicBom } from './bom-export.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -85,6 +86,7 @@ const exportFootprintPadMatchesCsvButton = byId('export-footprint-pad-matches-cs
 const exportComponentRollupCsvButton = byId('export-component-rollup-csv');
 const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
+const exportSchematicBomButton = byId('export-schematic-bom');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
 const exportBoardInventoryCsvButton = byId('export-board-inventory-csv');
 const exportPhysicalStackupCsvButton = byId('export-physical-stackup-csv');
@@ -134,6 +136,7 @@ let selectedRatlineNet = null;
 let drcRunning = false;
 let drcBulkSelectionRunning = false;
 let copperBulkSelectionRunning = false;
+let schematicBomExportRunning = false;
 let ratlinesRunning = false;
 let selectedDrcRule = null;
 let kernel = null;
@@ -1480,6 +1483,9 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   list.replaceChildren();
 
   const documentType = currentDocument?.status === 'observed' ? currentDocument.value?.documentType : null;
+  exportSchematicBomButton.disabled = currentDocument !== lastSnapshot?.currentDocument ||
+    lastSnapshot?.status !== 'observed' || lastSnapshot?.project?.status !== 'observed' || documentType !== 1 ||
+    typeof globalThis.eda?.sch_ManufactureData?.getBomFile !== 'function';
   netPadFilter.disabled = documentType !== 3;
   if (documentType !== 3) netPadFilter.value = 'all';
   const pinCoverage = byId('schematic-pin-net-coverage');
@@ -5217,6 +5223,56 @@ function exportCapturedSchematicNcCsv() {
     `已导出本次原理图页捕获的 ${explicitNcCount} 条 API 明确 NC Pin；unknown 和 false 未列为 NC。`;
 }
 
+function canExportSchematicPageBom(snapshot = lastSnapshot) {
+  return !schematicBomExportRunning && snapshot?.status === 'observed' &&
+    snapshot.project?.status === 'observed' && snapshot.currentDocument?.status === 'observed' &&
+    snapshot.currentDocument.value?.documentType === 1 &&
+    typeof globalThis.eda?.sch_ManufactureData?.getBomFile === 'function';
+}
+
+async function exportSchematicPageBom() {
+  if (!canExportSchematicPageBom()) return;
+  const snapshot = lastSnapshot;
+  const expectedProjectUuid = snapshot.project.value.uuid;
+  const expectedDocumentUuid = snapshot.currentDocument.value.uuid;
+  const status = byId('schematic-bom-export-message');
+  const targetStillMatches = async eda => {
+    const [project, current] = await Promise.all([
+      eda?.dmt_Project?.getCurrentProjectInfo?.(),
+      eda?.dmt_SelectControl?.getCurrentDocumentInfo?.(),
+    ]);
+    return project?.uuid === expectedProjectUuid && current?.uuid === expectedDocumentUuid &&
+      current?.documentType === 1 &&
+      (!current.parentProjectUuid || current.parentProjectUuid === expectedProjectUuid);
+  };
+
+  schematicBomExportRunning = true;
+  exportSchematicBomButton.disabled = true;
+  exportSchematicBomButton.setAttribute('aria-busy', 'true');
+  status.textContent = '正在导出当前原理图页 BOM…';
+  try {
+    const eda = globalThis.eda;
+    if (lastSnapshot !== snapshot || !await targetStillMatches(eda)) {
+      status.textContent = '当前工程或原理图页已变化；未导出，请重新读取后操作。';
+      return;
+    }
+    const file = await eda.sch_ManufactureData.getBomFile('pcb-agent-schematic-page-bom', 'csv');
+    if (lastSnapshot !== snapshot || !await targetStillMatches(eda)) {
+      status.textContent = 'BOM 已返回，但工程或原理图页在导出期间变化；文件未下载。';
+      return;
+    }
+    const downloaded = downloadSchematicBom(file);
+    status.textContent = `已下载当前原理图页的 EDA BOM（${downloaded.bytes} 字节）。不代表多页工程完整 BOM，且不提供已验证的价格或库存。`;
+  } catch (error) {
+    const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+    status.textContent = `原理图页 BOM 导出失败${code}；结果未知。`;
+  } finally {
+    schematicBomExportRunning = false;
+    exportSchematicBomButton.removeAttribute('aria-busy');
+    exportSchematicBomButton.disabled = !canExportSchematicPageBom();
+  }
+}
+
 function exportCapturedPadNetCsv() {
   const snapshot = lastSnapshot;
   if (!isCapturedPcbTarget(snapshot) || !Array.isArray(snapshot.details?.pads)) return;
@@ -5808,6 +5864,7 @@ exportFootprintPadMatchesCsvButton.addEventListener('click', exportCapturedFootp
 exportComponentRollupCsvButton.addEventListener('click', exportCapturedComponentRollupCsv);
 exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematicPinNetCsv);
 exportSchematicNcCsvButton.addEventListener('click', exportCapturedSchematicNcCsv);
+exportSchematicBomButton.addEventListener('click', exportSchematicPageBom);
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
 exportBoardInventoryCsvButton.addEventListener('click', exportCapturedBoardInventoryCsv);
 exportPhysicalStackupCsvButton.addEventListener('click', exportCapturedPhysicalStackupCsv);

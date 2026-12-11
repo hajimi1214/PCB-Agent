@@ -57,6 +57,7 @@ async function main() {
     'iframe/component-inventory-csv.js',
     'iframe/component-snapshot-diff.js',
     'iframe/component-snapshot-diff-csv.js',
+    'iframe/bom-export.js',
     'iframe/board-inventory-csv.js',
     'iframe/footprint-pad-csv.js',
     'iframe/footprint-pad-match.js',

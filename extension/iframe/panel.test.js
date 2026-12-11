@@ -670,6 +670,7 @@ test('panel exposes read-only capture and disables native writes without host at
   const previousRevokeObjectURL = URL.revokeObjectURL;
   let exportedDrcJson;
   let exportedDrcCsv;
+  let exportedSchematicBom;
   let exportedRatlineJson;
   let exportedRatlineCsv;
   let exportedNetNameComparisonCsv;
@@ -691,6 +692,7 @@ test('panel exposes read-only capture and disables native writes without host at
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
     else if (exportKind === 'drc-csv') exportedDrcCsv = blob.arrayBuffer();
+    else if (exportKind === 'schematic-bom') exportedSchematicBom = blob.text();
     else if (exportKind === 'ratlines') exportedRatlineJson = blob.text();
     else if (exportKind === 'ratlines-csv') exportedRatlineCsv = blob.arrayBuffer();
     else if (exportKind === 'net-name-comparison-csv') exportedNetNameComparisonCsv = blob.arrayBuffer();
@@ -720,6 +722,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let copperPrimitiveReads = 0;
   let constraintRegionReads = 0;
   let schematicNetReads = 0;
+  const schematicBomCalls = [];
   const boardNavigationCalls = [];
   let boardInventoryReads = 0;
   const netHighlightCalls = [];
@@ -879,7 +882,15 @@ test('panel exposes read-only capture and disables native writes without host at
           ] : [])] }];
     } },
     sch_PrimitiveComponent: { async getAll() { return focusedDocumentType === 1 ? [schematicComponent] : []; } },
-    sch_ManufactureData: { async getNetlistFile() { return schematicNetlist; } },
+    sch_ManufactureData: {
+      async getNetlistFile() { return schematicNetlist; },
+      async getBomFile(...args) {
+        schematicBomCalls.push(args);
+        const file = new Blob(['Designator,Quantity\r\nR1,2\r\n'], { type: 'text/csv' });
+        file.name = 'current-page-bom.csv';
+        return file;
+      },
+    },
     pcb_PrimitiveComponent: {
       async getAll() { return [component]; },
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
@@ -2249,6 +2260,21 @@ test('panel exposes read-only capture and disables native writes without host at
     await openSchematicPage.click();
     await waitFor(() => boardNavigationCalls.some(([method, uuid]) => method === 'openDocument' && uuid === 'panel-page') &&
       boardInventoryReads > readsBeforeNavigation);
+    const schematicBomButton = nodes.get('export-schematic-bom');
+    assert.equal(schematicBomButton.disabled, false,
+      'The native BOM export is available after the plugin captures the focused schematic page.');
+    exportKind = 'schematic-bom';
+    await schematicBomButton.click();
+    assert.deepEqual(schematicBomCalls, [['pcb-agent-schematic-page-bom', 'csv']]);
+    assert.equal(await exportedSchematicBom, 'Designator,Quantity\r\nR1,2\r\n');
+    assert.equal(nodes.get('schematic-bom-export-message').textContent,
+      '已下载当前原理图页的 EDA BOM（27 字节）。不代表多页工程完整 BOM，且不提供已验证的价格或库存。');
+    const bomDownload = globalThis.document.createdElements.find(element => element.download === 'current-page-bom.csv');
+    assert.ok(bomDownload);
+    assert.equal(bomDownload.clickCount, 1, 'The native BOM file downloads only after explicit user action.');
+    focusedDocumentType = 3;
+    await nodes.get('refresh').click();
+    assert.equal(schematicBomButton.disabled, true, 'The BOM export is disabled outside a focused schematic page.');
     assert.deepEqual(boardNavigationCalls.slice(0, 3), [
       ['openDocument', 'panel-page'], ['waitForDocumentReady', 'panel-pcb-tab'],
       ['activateDocument', 'panel-pcb-tab'],
