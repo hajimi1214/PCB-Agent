@@ -79,6 +79,10 @@
           <button id="export-physical-stackup-csv" type="button" class="secondary" disabled>导出物理叠层 CSV</button>
           <p id="physical-stackup-export-message" class="message" role="status" aria-live="polite">导出本次 API 原始值与 unknown；不证明板厂叠层、阻抗或制造合规。</p>
           <p class="message">仅展示嘉立创 EDA API 返回的原值；不验证板厂叠层、阻抗、DRC 或制造合规。该 API 为 Beta，读取失败或缺失字段均保留为未知。</p>
+          <strong>物理叠层—编辑器图层对照</strong>
+          <p id="stackup-layer-crosswalk-summary" class="message" role="status" aria-live="polite">读取 PCB 图层和物理叠层后，按唯一原生 ID 对照。</p>
+          <ul id="stackup-layer-crosswalk-list" class="object-list" aria-live="polite"></ul>
+          <p class="message">未映射、重复 ID 和 unknown 分开显示；介质层不与铜层类型比较。名称/类型匹配仅为 API 原值一致，不证明制造叠层或顺序正确。</p>
         </div>
         <div class="drc-panel">
           <div class="section-heading">

@@ -1218,6 +1218,15 @@ test('panel exposes read-only capture and disables native writes without host at
         { name: 'Unused', type: 'SIGNAL', layerStatus: 0 },
         { id: '=1+1', name: 'Formula', type: 'CUSTOM', layerStatus: 2 },
       ];
+    }, async getStackup() {
+      return {
+        totalThickness: 1.6, unit: 'mm', layers: [
+          { layerId: 1, layerName: 'Top', layerType: 'SIGNAL', kind: 'copper', material: 'Copper', thickness: 0.035,
+            permittivity: 4.2, lossTangent: 0.02, isKeepIsland: false, zIndex: 0 },
+          { layerId: 3, layerName: 'Inner', layerType: 'PLANE', kind: 'copper', material: 'Copper', thickness: 0.035,
+            permittivity: 4.2, lossTangent: 0.02, isKeepIsland: false, zIndex: 1 },
+        ],
+      };
     } },
     pcb_PrimitiveLine: { async getAll() {
       copperPrimitiveReads += 1;
@@ -1735,11 +1744,15 @@ test('panel exposes read-only capture and disables native writes without host at
     await physicalStackupExport.click();
     const stackupCsv = new TextDecoder().decode(await exportedPhysicalStackupCsv).replace(/^\uFEFF/, '');
     const stackupLines = stackupCsv.trimEnd().split('\r\n');
-    assert.equal(stackupLines.length, 2, 'An unknown stackup still exports a summary row.');
+    assert.equal(stackupLines.length, 3, 'Both observed physical layer rows are exported beside the CSV header.');
     assert.match(stackupLines[0], /physical_stackup_status,physical_stackup_reason,stackup_status,stackup_reason/);
-    assert.match(stackupLines[1], /pcb-agent-physical-stackup-capture\/1,summary,panel-project/);
-    assert.ok(stackupLines[1].includes('UNKNOWN:api_missing:pcb_Layer.getStackup'),
-      'Unavailable stackup fields and inventory coverage remain explicitly unknown.');
+    assert.match(stackupLines[1], /pcb-agent-physical-stackup-capture\/1,layer,panel-project/);
+    assert.ok(stackupCsv.includes('string,Top'));
+    assert.ok(stackupCsv.includes('string,Inner'));
+    assert.match(nodes.get('stackup-layer-crosswalk-summary').textContent,
+      /按原生 ID 精确对照：唯一匹配 2 · 未映射 0 · 歧义 0 · 未知 0/);
+    assert.match(deepText(nodes.get('stackup-layer-crosswalk-list')),
+      /叠层行 1 · ID 1 · Top · SIGNAL · ID 对照 唯一匹配.*编辑器图层 ID 1 · Top · SIGNAL.*名称 一致.*类型 一致/);
     assert.equal(layerReads, 1, 'Stackup CSV export reuses the captured snapshot without rereading EDA.');
     assert.match(nodes.get('physical-stackup-export-message').textContent, /不证明板厂叠层、阻抗或制造合规/);
     const copperExport = nodes.get('export-copper-primitives-csv');

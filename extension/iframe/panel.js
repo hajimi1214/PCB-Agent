@@ -28,6 +28,7 @@ import { downloadSchematicBom } from './bom-export.js';
 import { buildBomCaptureCoverageCsv } from './bom-capture-coverage.js';
 import { compareFootprintPadDefinitions } from './bom-footprint-compare.js';
 import { buildBomCostCsv } from './bom-cost-csv.js';
+import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -4433,6 +4434,7 @@ function renderSnapshot(snapshot) {
   setCount('copper-pours', 'copper-pours-scope', snapshot.statistics.copperPours);
   renderCopperLayerInventory(snapshot.statistics.copperLayers, snapshot.details?.layers);
   renderPhysicalStackup(snapshot.details?.stackup);
+  renderStackupLayerCrosswalk(snapshot);
   const nc = snapshot.statistics.explicitNoConnects;
   byId('no-connects').textContent = nc?.status === 'observed' ? String(nc.value.count) : '未知';
   byId('no-connects').title = nc?.reason || '';
@@ -4989,6 +4991,43 @@ function renderPhysicalStackup(fact) {
     row.textContent = `返回顺序 ${index + 1} · ${values.join(' · ')}`;
     list.append(row);
   });
+}
+
+function renderStackupLayerCrosswalk(snapshot) {
+  const summary = byId('stackup-layer-crosswalk-summary');
+  const list = byId('stackup-layer-crosswalk-list');
+  list.replaceChildren();
+  if (!isCapturedPcbTarget(snapshot)) {
+    summary.textContent = '仅适用于已捕获的当前 PCB；物理叠层与编辑器图层对照不适用。';
+    return;
+  }
+  const report = buildStackupLayerCrosswalk(snapshot);
+  if (report.status === 'unknown') {
+    summary.textContent = `物理叠层—编辑器图层对照未知：${report.reason || 'stackup_crosswalk_unavailable'}`;
+    return;
+  }
+  const { unique, missing, ambiguous, unknown } = report.summary;
+  summary.textContent = `按原生 ID 精确对照：唯一匹配 ${unique} · 未映射 ${missing} · 歧义 ${ambiguous} · 未知 ${unknown}。名称与类型仅比较 API 原值；不推断叠层顺序、阻抗或制造合规。`;
+  const matchLabels = { unique: '唯一匹配', missing: '未映射', ambiguous: '歧义', unknown: '未知' };
+  const comparisonLabels = { match: '一致', mismatch: '不同', unknown: '未知' };
+  const factText = fact => fact?.status === 'observed'
+    ? String(fact.value ?? 'null') : `未知（${fact?.reason || 'not_observed'}）`;
+  for (const row of report.rows) {
+    const item = document.createElement('li');
+    const stackup = row.stackup_layer || {};
+    const editor = row.editor_layer;
+    const nameStatus = row.name_comparison?.status || 'unknown';
+    const typeStatus = row.type_comparison?.status || 'unknown';
+    const comparisons = [
+      `名称 ${comparisonLabels[nameStatus] || nameStatus}${row.name_comparison?.reason ? `（${row.name_comparison.reason}）` : ''}`,
+      `类型 ${comparisonLabels[typeStatus] || typeStatus}${row.type_comparison?.reason ? `（${row.type_comparison.reason}）` : ''}`,
+    ];
+    const editorText = editor
+      ? `编辑器图层 ID ${factText(editor.id)} · ${factText(editor.name)} · ${factText(editor.type)} · 状态 ${factText(editor.layerStatus)}`
+      : '编辑器图层字段未知';
+    item.textContent = `叠层行 ${row.stackup_index + 1} · ID ${factText(stackup.layerId)} · ${factText(stackup.layerName)} · ${factText(stackup.layerType)} · ID 对照 ${matchLabels[row.match_status] || row.match_status}${row.reason ? `（${row.reason}）` : ''} · ${editorText} · ${comparisons.join(' · ')}`;
+    list.append(item);
+  }
 }
 
 const taskStatusText = Object.freeze({
