@@ -491,14 +491,15 @@ class KernelServer:
         self._closing = True
         if self._server is not None:
             self._server.close()
-            await self._server.wait_closed()
-            self._server = None
         for task in self._tasks.values():
             if task.worker and not task.worker.done():
                 if not task.terminal and task.status != "cancel_requested":
                     task.status = "cancel_requested"
                     task.emit("cancel_requested", {})
                 task.worker.cancel()
+        if self._server is not None:
+            await self._server.wait_closed()
+            self._server = None
         workers = [task.worker for task in self._tasks.values() if task.worker]
         if workers:
             await asyncio.gather(*workers, return_exceptions=True)

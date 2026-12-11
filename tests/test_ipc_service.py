@@ -751,11 +751,26 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
                         health = await self.send(client, envelope("health.get"))
                         self.assertTrue(health["result"]["ready"])
                         if trigger == "close_after_deadline":
-                            closing = asyncio.create_task(self.server.close())
-                            await asyncio.sleep(0.05)
-                            self.assertFalse(closing.done())
-                            self.assertEqual(task.status, "cancel_requested")
-                            self.assertFalse(task.terminal)
+                            transport = self.server._server
+                            wait_closed = transport.wait_closed
+                            transport_closing = asyncio.Event()
+                            release_transport = asyncio.Event()
+
+                            async def delayed_wait_closed():
+                                transport_closing.set()
+                                await release_transport.wait()
+                                await wait_closed()
+
+                            with patch.object(transport, "wait_closed", side_effect=delayed_wait_closed):
+                                closing = asyncio.create_task(self.server.close())
+                                try:
+                                    await asyncio.wait_for(transport_closing.wait(), 2)
+                                    self.assertFalse(closing.done())
+                                    self.assertEqual(task.status, "cancel_requested")
+                                    self.assertFalse(task.terminal)
+                                    self.assertFalse(finished.is_set())
+                                finally:
+                                    release_transport.set()
                     finally:
                         release.set()
                         if closing is not None:

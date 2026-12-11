@@ -34,7 +34,7 @@ def build_bundle(eext: Path, output_dir: Path) -> Path:
         "tools/start-kernel.ps1": ROOT / "tools/start-kernel.ps1",
         f"pcb-agent_v{version}.eext": eext,
     })
-    for name in ("valid-duplicate-pads", "wrong-pad-net", "missing-explicit-nc", "geometry-touching"):
+    for name in ("valid-duplicate-pads", "wrong-pad-net", "missing-explicit-nc", "geometry-touching", "pcb-ir-valid"):
         relative = f"examples/{name}.json"
         files[relative] = ROOT / relative
 

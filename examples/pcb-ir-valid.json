@@ -1,0 +1,2983 @@
+{
+  "adapter": {
+    "adapter_id": "lceda",
+    "api_version": "4.1.126",
+    "editor_version": "4.1.126",
+    "sdk_version": "1.6.31"
+  },
+  "payload_sha256": "6247d326a7f2645c1b98217ac36a88bf56da1ab78cb8454634a843ab138623e3",
+  "project": {
+    "boards": [
+      {
+        "bindings": [
+          {
+            "binding_id": "BIND-1",
+            "board_component_id": "BC-1",
+            "board_pin_id": "PIN-1",
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "method": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "native_exact"
+            },
+            "physical_pad_id": "PAD-A",
+            "pin_id": "SPIN-1",
+            "schematic_component_id": "SC-1",
+            "schematic_document_id": "SCH-DOC-1"
+          },
+          {
+            "binding_id": "BIND-2",
+            "board_component_id": "BC-1",
+            "board_pin_id": "PIN-1",
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "method": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "native_exact"
+            },
+            "physical_pad_id": "PAD-B",
+            "pin_id": "SPIN-1",
+            "schematic_component_id": "SC-1",
+            "schematic_document_id": "SCH-DOC-1"
+          }
+        ],
+        "board_id": "BOARD-1",
+        "components": [
+          {
+            "component_id": "BC-1",
+            "coverage": {
+              "pads": {
+                "expected": 2,
+                "observed": 2,
+                "omitted_reason": null,
+                "status": "complete"
+              },
+              "pins": {
+                "expected": 2,
+                "observed": 2,
+                "omitted_reason": null,
+                "status": "complete"
+              }
+            },
+            "device_identity": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": {
+                "adapter_id": "lceda",
+                "document_type": "DEVICE",
+                "native_id": "DEVICE-NATIVE-1"
+              }
+            },
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "fixed": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": false
+            },
+            "footprint_identity": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": {
+                "adapter_id": "lceda",
+                "document_type": "FOOTPRINT",
+                "native_id": "FOOTPRINT-NATIVE-1"
+              }
+            },
+            "identity": {
+              "adapter_id": "lceda",
+              "document_type": "PCB_COMPONENT",
+              "native_id": "PCB-COMP-1"
+            },
+            "locked": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": false
+            },
+            "pads": [
+              {
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "layer_ids": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": [
+                    "TOP-CU"
+                  ]
+                },
+                "local_angle_degrees": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "0"
+                },
+                "local_position": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": {
+                    "frame_id": "FP-FRAME",
+                    "x": {
+                      "unit": "mm",
+                      "value": "0"
+                    },
+                    "y": {
+                      "unit": "mm",
+                      "value": "0"
+                    }
+                  }
+                },
+                "mirrored_x": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": false
+                },
+                "native_pad_type": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": 0
+                },
+                "net_id": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": {
+                    "net_id": "NET-1"
+                  }
+                },
+                "pad_id": "PAD-A",
+                "pad_number": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "1"
+                },
+                "plated": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": true
+                },
+                "raw_hole_offset_x": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "0"
+                },
+                "raw_hole_offset_y": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "0"
+                },
+                "raw_hole_rotation": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "0"
+                },
+                "shape": {
+                  "corner_radius": {
+                    "evidence_refs": [],
+                    "limitation_codes": [
+                      "api_field_unavailable"
+                    ],
+                    "status": "unknown"
+                  },
+                  "height": {
+                    "evidence_refs": [
+                      {
+                        "adapter_id": "lceda",
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "capture_id": "capture-1",
+                        "editor_version": "4.1.126",
+                        "field_path": "/project",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": [],
+                    "status": "observed",
+                    "value": {
+                      "unit": "mm",
+                      "value": "1"
+                    }
+                  },
+                  "hole_diameter": {
+                    "evidence_refs": [],
+                    "limitation_codes": [
+                      "api_field_unavailable"
+                    ],
+                    "status": "unknown"
+                  },
+                  "kind": {
+                    "evidence_refs": [
+                      {
+                        "adapter_id": "lceda",
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "capture_id": "capture-1",
+                        "editor_version": "4.1.126",
+                        "field_path": "/project",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": [],
+                    "status": "observed",
+                    "value": "rectangle"
+                  },
+                  "opaque_payload": {
+                    "evidence_refs": [],
+                    "limitation_codes": [
+                      "api_field_unavailable"
+                    ],
+                    "status": "unknown"
+                  },
+                  "width": {
+                    "evidence_refs": [
+                      {
+                        "adapter_id": "lceda",
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "capture_id": "capture-1",
+                        "editor_version": "4.1.126",
+                        "field_path": "/project",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": [],
+                    "status": "observed",
+                    "value": {
+                      "unit": "mm",
+                      "value": "1"
+                    }
+                  }
+                }
+              },
+              {
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "layer_ids": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": [
+                    "TOP-CU"
+                  ]
+                },
+                "local_angle_degrees": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "0"
+                },
+                "local_position": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": {
+                    "frame_id": "FP-FRAME",
+                    "x": {
+                      "unit": "mm",
+                      "value": "2"
+                    },
+                    "y": {
+                      "unit": "mm",
+                      "value": "0"
+                    }
+                  }
+                },
+                "mirrored_x": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": false
+                },
+                "native_pad_type": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": 0
+                },
+                "net_id": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": {
+                    "net_id": "NET-1"
+                  }
+                },
+                "pad_id": "PAD-B",
+                "pad_number": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "1"
+                },
+                "plated": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": true
+                },
+                "raw_hole_offset_x": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "0"
+                },
+                "raw_hole_offset_y": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "0"
+                },
+                "raw_hole_rotation": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "0"
+                },
+                "shape": {
+                  "corner_radius": {
+                    "evidence_refs": [],
+                    "limitation_codes": [
+                      "api_field_unavailable"
+                    ],
+                    "status": "unknown"
+                  },
+                  "height": {
+                    "evidence_refs": [
+                      {
+                        "adapter_id": "lceda",
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "capture_id": "capture-1",
+                        "editor_version": "4.1.126",
+                        "field_path": "/project",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": [],
+                    "status": "observed",
+                    "value": {
+                      "unit": "mm",
+                      "value": "1"
+                    }
+                  },
+                  "hole_diameter": {
+                    "evidence_refs": [],
+                    "limitation_codes": [
+                      "api_field_unavailable"
+                    ],
+                    "status": "unknown"
+                  },
+                  "kind": {
+                    "evidence_refs": [
+                      {
+                        "adapter_id": "lceda",
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "capture_id": "capture-1",
+                        "editor_version": "4.1.126",
+                        "field_path": "/project",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": [],
+                    "status": "observed",
+                    "value": "rectangle"
+                  },
+                  "opaque_payload": {
+                    "evidence_refs": [],
+                    "limitation_codes": [
+                      "api_field_unavailable"
+                    ],
+                    "status": "unknown"
+                  },
+                  "width": {
+                    "evidence_refs": [
+                      {
+                        "adapter_id": "lceda",
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "capture_id": "capture-1",
+                        "editor_version": "4.1.126",
+                        "field_path": "/project",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": [],
+                    "status": "observed",
+                    "value": {
+                      "unit": "mm",
+                      "value": "1"
+                    }
+                  }
+                }
+              }
+            ],
+            "pins": [
+              {
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "explicit_no_connect": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": false
+                },
+                "logical_number": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "1"
+                },
+                "name": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "DATA"
+                },
+                "net_id": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": {
+                    "net_id": "NET-1"
+                  }
+                },
+                "pin_id": "PIN-1"
+              },
+              {
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "explicit_no_connect": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": true
+                },
+                "logical_number": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "2"
+                },
+                "name": {
+                  "evidence_refs": [],
+                  "limitation_codes": [
+                    "api_field_unavailable"
+                  ],
+                  "status": "unknown"
+                },
+                "net_id": {
+                  "evidence_refs": [],
+                  "limitation_codes": [
+                    "api_field_unavailable"
+                  ],
+                  "status": "unknown"
+                },
+                "pin_id": "PIN-2"
+              }
+            ],
+            "pose": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": {
+                "angle_convention": "counterclockwise_from_x",
+                "angle_degrees": "0",
+                "mirrored_x": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": false
+                },
+                "position": {
+                  "frame_id": "BOARD-FRAME",
+                  "x": {
+                    "unit": "mm",
+                    "value": "10"
+                  },
+                  "y": {
+                    "unit": "mm",
+                    "value": "20"
+                  }
+                },
+                "side": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "top"
+                }
+              }
+            },
+            "reference": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "U1"
+            },
+            "schematic_component_id": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "SC-1"
+            },
+            "symbol_identity": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": {
+                "adapter_id": "lceda",
+                "document_type": "SYMBOL",
+                "native_id": "SYMBOL-NATIVE-1"
+              }
+            }
+          }
+        ],
+        "constraints": [
+          {
+            "applicability": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "api_field_unavailable"
+              ],
+              "status": "unknown"
+            },
+            "constraint_id": "RULE-OPAQUE-1",
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "kind": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "opaque"
+            },
+            "value": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": {
+                "native": "kept"
+              }
+            }
+          }
+        ],
+        "coverage": {
+          "bindings": {
+            "expected": 2,
+            "observed": 2,
+            "omitted_reason": null,
+            "status": "complete"
+          },
+          "components": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          },
+          "constraints": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          },
+          "frames": {
+            "expected": 2,
+            "observed": 2,
+            "omitted_reason": null,
+            "status": "complete"
+          },
+          "layers": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          },
+          "nets": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          },
+          "no_connects": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          },
+          "pads": {
+            "expected": 2,
+            "observed": 2,
+            "omitted_reason": null,
+            "status": "complete"
+          },
+          "primitives": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          },
+          "stackup": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          }
+        },
+        "evidence_refs": [
+          {
+            "adapter_id": "lceda",
+            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "capture_id": "capture-1",
+            "editor_version": "4.1.126",
+            "field_path": "/project",
+            "native_document": {
+              "adapter_id": "lceda",
+              "document_type": "SCH",
+              "native_id": "SCH-NATIVE-1"
+            },
+            "native_object_id": null
+          }
+        ],
+        "frames": [
+          {
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "frame_id": "BOARD-FRAME",
+            "handedness": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "right"
+            },
+            "kind": "board",
+            "parent_id": null,
+            "to_parent": null,
+            "unit": "mm"
+          },
+          {
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "frame_id": "FP-FRAME",
+            "handedness": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "right"
+            },
+            "kind": "footprint_local",
+            "parent_id": "BOARD-FRAME",
+            "to_parent": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": {
+                "matrix": [
+                  "1",
+                  "0",
+                  "0",
+                  "1"
+                ],
+                "offset_x": {
+                  "unit": "mm",
+                  "value": "10"
+                },
+                "offset_y": {
+                  "unit": "mm",
+                  "value": "20"
+                }
+              }
+            },
+            "unit": "mm"
+          }
+        ],
+        "identity": {
+          "adapter_id": "lceda",
+          "document_type": "BOARD",
+          "native_id": "BOARD-NATIVE-1"
+        },
+        "layers": [
+          {
+            "copper": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": true
+            },
+            "enabled": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": true
+            },
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "frame_id": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "api_field_unavailable"
+              ],
+              "status": "unknown"
+            },
+            "kind": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "copper"
+            },
+            "layer_id": "TOP-CU",
+            "name": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "Top copper"
+            }
+          }
+        ],
+        "nets": [
+          {
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "identity": {
+              "adapter_id": "lceda",
+              "document_type": "PCB_NET",
+              "native_id": "NET-NATIVE-1"
+            },
+            "member_coverage": {
+              "expected": 3,
+              "observed": 3,
+              "omitted_reason": null,
+              "status": "complete"
+            },
+            "members": [
+              {
+                "component_id": "BC-1",
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "kind": "logical_pin",
+                "terminal_id": "PIN-1"
+              },
+              {
+                "component_id": "BC-1",
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "kind": "physical_pad",
+                "terminal_id": "PAD-A"
+              },
+              {
+                "component_id": "BC-1",
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "kind": "physical_pad",
+                "terminal_id": "PAD-B"
+              }
+            ],
+            "name": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "DATA"
+            },
+            "net_id": "NET-1"
+          }
+        ],
+        "no_connects": [
+          {
+            "component_id": "SC-1",
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "no_connect_id": "NC-1",
+            "pin_id": "SPIN-2",
+            "schematic_document_id": "SCH-DOC-1"
+          }
+        ],
+        "pcb_document": {
+          "evidence_refs": [
+            {
+              "adapter_id": "lceda",
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "capture_id": "capture-1",
+              "editor_version": "4.1.126",
+              "field_path": "/project",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "native_object_id": null
+            }
+          ],
+          "limitation_codes": [],
+          "status": "observed",
+          "value": {
+            "adapter_id": "lceda",
+            "document_type": "PCB",
+            "native_id": "PCB-NATIVE-1"
+          }
+        },
+        "primitives": [
+          {
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "geometry": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": {
+                "center": null,
+                "frame_id": "BOARD-FRAME",
+                "height": null,
+                "holes": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": []
+                },
+                "kind": "polygon",
+                "opaque_payload": null,
+                "points": [
+                  {
+                    "frame_id": "BOARD-FRAME",
+                    "x": {
+                      "unit": "mm",
+                      "value": "0"
+                    },
+                    "y": {
+                      "unit": "mm",
+                      "value": "0"
+                    }
+                  },
+                  {
+                    "frame_id": "BOARD-FRAME",
+                    "x": {
+                      "unit": "mm",
+                      "value": "20"
+                    },
+                    "y": {
+                      "unit": "mm",
+                      "value": "0"
+                    }
+                  },
+                  {
+                    "frame_id": "BOARD-FRAME",
+                    "x": {
+                      "unit": "mm",
+                      "value": "20"
+                    },
+                    "y": {
+                      "unit": "mm",
+                      "value": "10"
+                    }
+                  }
+                ],
+                "radius": null,
+                "width": null
+              }
+            },
+            "kind": "board_outline",
+            "layer_ids": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "outline_has_no_layer"
+              ],
+              "status": "unknown"
+            },
+            "net_id": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "outline_has_no_net"
+              ],
+              "status": "unknown"
+            },
+            "primitive_id": "OUTLINE-1"
+          }
+        ],
+        "schematic_document_ids": [
+          "SCH-DOC-1"
+        ],
+        "stackup": [
+          {
+            "copper_weight_oz": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "api_field_unavailable"
+              ],
+              "status": "unknown"
+            },
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "layer_id": "TOP-CU",
+            "material": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "copper"
+            },
+            "order": 0,
+            "thickness": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": {
+                "unit": "mm",
+                "value": "0.035"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "coverage": {
+      "boards": {
+        "expected": 1,
+        "observed": 1,
+        "omitted_reason": null,
+        "status": "complete"
+      },
+      "devices": {
+        "expected": 1,
+        "observed": 1,
+        "omitted_reason": null,
+        "status": "complete"
+      },
+      "footprints": {
+        "expected": 1,
+        "observed": 1,
+        "omitted_reason": null,
+        "status": "complete"
+      },
+      "schematics": {
+        "expected": 1,
+        "observed": 1,
+        "omitted_reason": null,
+        "status": "complete"
+      },
+      "symbols": {
+        "expected": 1,
+        "observed": 1,
+        "omitted_reason": null,
+        "status": "complete"
+      }
+    },
+    "devices": [
+      {
+        "attributes": {
+          "evidence_refs": [
+            {
+              "adapter_id": "lceda",
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "capture_id": "capture-1",
+              "editor_version": "4.1.126",
+              "field_path": "/project",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "native_object_id": null
+            }
+          ],
+          "limitation_codes": [],
+          "status": "observed",
+          "value": {}
+        },
+        "coverage": {
+          "footprints": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          }
+        },
+        "device_id": "DEVICE-1",
+        "evidence_refs": [
+          {
+            "adapter_id": "lceda",
+            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "capture_id": "capture-1",
+            "editor_version": "4.1.126",
+            "field_path": "/project",
+            "native_document": {
+              "adapter_id": "lceda",
+              "document_type": "SCH",
+              "native_id": "SCH-NATIVE-1"
+            },
+            "native_object_id": null
+          }
+        ],
+        "footprints": {
+          "evidence_refs": [
+            {
+              "adapter_id": "lceda",
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "capture_id": "capture-1",
+              "editor_version": "4.1.126",
+              "field_path": "/project",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "native_object_id": null
+            }
+          ],
+          "limitation_codes": [],
+          "status": "observed",
+          "value": [
+            {
+              "adapter_id": "lceda",
+              "document_type": "FOOTPRINT",
+              "native_id": "FOOTPRINT-NATIVE-1"
+            }
+          ]
+        },
+        "identity": {
+          "adapter_id": "lceda",
+          "document_type": "DEVICE",
+          "native_id": "DEVICE-NATIVE-1"
+        },
+        "symbol": {
+          "evidence_refs": [
+            {
+              "adapter_id": "lceda",
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "capture_id": "capture-1",
+              "editor_version": "4.1.126",
+              "field_path": "/project",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "native_object_id": null
+            }
+          ],
+          "limitation_codes": [],
+          "status": "observed",
+          "value": {
+            "adapter_id": "lceda",
+            "document_type": "SYMBOL",
+            "native_id": "SYMBOL-NATIVE-1"
+          }
+        }
+      }
+    ],
+    "evidence_refs": [
+      {
+        "adapter_id": "lceda",
+        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capture_id": "capture-1",
+        "editor_version": "4.1.126",
+        "field_path": "/project",
+        "native_document": {
+          "adapter_id": "lceda",
+          "document_type": "SCH",
+          "native_id": "SCH-NATIVE-1"
+        },
+        "native_object_id": null
+      }
+    ],
+    "footprints": [
+      {
+        "attributes": {
+          "evidence_refs": [
+            {
+              "adapter_id": "lceda",
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "capture_id": "capture-1",
+              "editor_version": "4.1.126",
+              "field_path": "/project",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "native_object_id": null
+            }
+          ],
+          "limitation_codes": [],
+          "status": "observed",
+          "value": {}
+        },
+        "coverage": {
+          "pads": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          }
+        },
+        "evidence_refs": [
+          {
+            "adapter_id": "lceda",
+            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "capture_id": "capture-1",
+            "editor_version": "4.1.126",
+            "field_path": "/project",
+            "native_document": {
+              "adapter_id": "lceda",
+              "document_type": "SCH",
+              "native_id": "SCH-NATIVE-1"
+            },
+            "native_object_id": null
+          }
+        ],
+        "footprint_id": "FOOTPRINT-1",
+        "identity": {
+          "adapter_id": "lceda",
+          "document_type": "FOOTPRINT",
+          "native_id": "FOOTPRINT-NATIVE-1"
+        },
+        "local_frame_id": {
+          "evidence_refs": [
+            {
+              "adapter_id": "lceda",
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "capture_id": "capture-1",
+              "editor_version": "4.1.126",
+              "field_path": "/project",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "native_object_id": null
+            }
+          ],
+          "limitation_codes": [],
+          "status": "observed",
+          "value": "FP-LOCAL"
+        },
+        "pads": [
+          {
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "layer_ids": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": [
+                "TOP-CU"
+              ]
+            },
+            "local_angle_degrees": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "0"
+            },
+            "local_position": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": {
+                "frame_id": "FP-LOCAL",
+                "x": {
+                  "unit": "mm",
+                  "value": "0"
+                },
+                "y": {
+                  "unit": "mm",
+                  "value": "0"
+                }
+              }
+            },
+            "mirrored_x": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": false
+            },
+            "native_pad_type": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": 0
+            },
+            "net_id": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "library_pad_has_no_instance_net"
+              ],
+              "status": "unknown"
+            },
+            "pad_id": "FP-PAD-1",
+            "pad_number": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "1"
+            },
+            "plated": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": true
+            },
+            "raw_hole_offset_x": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "hole_offset_unit_unverified"
+              ],
+              "status": "unknown"
+            },
+            "raw_hole_offset_y": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "hole_offset_unit_unverified"
+              ],
+              "status": "unknown"
+            },
+            "raw_hole_rotation": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "hole_rotation_not_observed"
+              ],
+              "status": "unknown"
+            },
+            "shape": {
+              "corner_radius": {
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "api_field_unavailable"
+                ],
+                "status": "unknown"
+              },
+              "height": {
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": [],
+                "status": "observed",
+                "value": {
+                  "unit": "mm",
+                  "value": "1"
+                }
+              },
+              "hole_diameter": {
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "api_field_unavailable"
+                ],
+                "status": "unknown"
+              },
+              "kind": {
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": [],
+                "status": "observed",
+                "value": "rectangle"
+              },
+              "opaque_payload": {
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "api_field_unavailable"
+                ],
+                "status": "unknown"
+              },
+              "width": {
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": [],
+                "status": "observed",
+                "value": {
+                  "unit": "mm",
+                  "value": "1"
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "identity": {
+      "adapter_id": "lceda",
+      "document_type": "PROJECT",
+      "native_id": "PROJECT-NATIVE-1"
+    },
+    "project_id": "PROJECT-1",
+    "schematics": [
+      {
+        "coverage": {
+          "pages": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          }
+        },
+        "document_id": "SCH-DOC-1",
+        "evidence_refs": [
+          {
+            "adapter_id": "lceda",
+            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "capture_id": "capture-1",
+            "editor_version": "4.1.126",
+            "field_path": "/project",
+            "native_document": {
+              "adapter_id": "lceda",
+              "document_type": "SCH",
+              "native_id": "SCH-NATIVE-1"
+            },
+            "native_object_id": null
+          }
+        ],
+        "identity": {
+          "adapter_id": "lceda",
+          "document_type": "SCH",
+          "native_id": "SCH-NATIVE-1"
+        },
+        "pages": [
+          {
+            "components": [
+              {
+                "component_id": "SC-1",
+                "coverage": {
+                  "pins": {
+                    "expected": 2,
+                    "observed": 2,
+                    "omitted_reason": null,
+                    "status": "complete"
+                  }
+                },
+                "device_identity": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": {
+                    "adapter_id": "lceda",
+                    "document_type": "DEVICE",
+                    "native_id": "DEVICE-NATIVE-1"
+                  }
+                },
+                "evidence_refs": [
+                  {
+                    "adapter_id": "lceda",
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "capture_id": "capture-1",
+                    "editor_version": "4.1.126",
+                    "field_path": "/project",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "native_object_id": null
+                  }
+                ],
+                "identity": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH_COMPONENT",
+                  "native_id": "SC-NATIVE-1"
+                },
+                "pins": [
+                  {
+                    "evidence_refs": [
+                      {
+                        "adapter_id": "lceda",
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "capture_id": "capture-1",
+                        "editor_version": "4.1.126",
+                        "field_path": "/project",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "native_object_id": null
+                      }
+                    ],
+                    "explicit_no_connect": {
+                      "evidence_refs": [
+                        {
+                          "adapter_id": "lceda",
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "capture_id": "capture-1",
+                          "editor_version": "4.1.126",
+                          "field_path": "/project",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "SCH",
+                            "native_id": "SCH-NATIVE-1"
+                          },
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": [],
+                      "status": "observed",
+                      "value": false
+                    },
+                    "logical_number": {
+                      "evidence_refs": [
+                        {
+                          "adapter_id": "lceda",
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "capture_id": "capture-1",
+                          "editor_version": "4.1.126",
+                          "field_path": "/project",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "SCH",
+                            "native_id": "SCH-NATIVE-1"
+                          },
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": [],
+                      "status": "observed",
+                      "value": "1"
+                    },
+                    "name": {
+                      "evidence_refs": [
+                        {
+                          "adapter_id": "lceda",
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "capture_id": "capture-1",
+                          "editor_version": "4.1.126",
+                          "field_path": "/project",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "SCH",
+                            "native_id": "SCH-NATIVE-1"
+                          },
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": [],
+                      "status": "observed",
+                      "value": "DATA"
+                    },
+                    "net_id": {
+                      "evidence_refs": [
+                        {
+                          "adapter_id": "lceda",
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "capture_id": "capture-1",
+                          "editor_version": "4.1.126",
+                          "field_path": "/project",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "SCH",
+                            "native_id": "SCH-NATIVE-1"
+                          },
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": [],
+                      "status": "observed",
+                      "value": {
+                        "net_id": "NET-1"
+                      }
+                    },
+                    "pin_id": "SPIN-1"
+                  },
+                  {
+                    "evidence_refs": [
+                      {
+                        "adapter_id": "lceda",
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "capture_id": "capture-1",
+                        "editor_version": "4.1.126",
+                        "field_path": "/project",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "native_object_id": null
+                      }
+                    ],
+                    "explicit_no_connect": {
+                      "evidence_refs": [
+                        {
+                          "adapter_id": "lceda",
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "capture_id": "capture-1",
+                          "editor_version": "4.1.126",
+                          "field_path": "/project",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "SCH",
+                            "native_id": "SCH-NATIVE-1"
+                          },
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": [],
+                      "status": "observed",
+                      "value": true
+                    },
+                    "logical_number": {
+                      "evidence_refs": [
+                        {
+                          "adapter_id": "lceda",
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "capture_id": "capture-1",
+                          "editor_version": "4.1.126",
+                          "field_path": "/project",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "SCH",
+                            "native_id": "SCH-NATIVE-1"
+                          },
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": [],
+                      "status": "observed",
+                      "value": "2"
+                    },
+                    "name": {
+                      "evidence_refs": [],
+                      "limitation_codes": [
+                        "api_field_unavailable"
+                      ],
+                      "status": "unknown"
+                    },
+                    "net_id": {
+                      "evidence_refs": [],
+                      "limitation_codes": [
+                        "api_field_unavailable"
+                      ],
+                      "status": "unknown"
+                    },
+                    "pin_id": "SPIN-2"
+                  }
+                ],
+                "pose": {
+                  "evidence_refs": [],
+                  "limitation_codes": [
+                    "api_field_unavailable"
+                  ],
+                  "status": "unknown"
+                },
+                "reference": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": "U1"
+                },
+                "symbol_identity": {
+                  "evidence_refs": [
+                    {
+                      "adapter_id": "lceda",
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "capture_id": "capture-1",
+                      "editor_version": "4.1.126",
+                      "field_path": "/project",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": [],
+                  "status": "observed",
+                  "value": {
+                    "adapter_id": "lceda",
+                    "document_type": "SYMBOL",
+                    "native_id": "SYMBOL-NATIVE-1"
+                  }
+                }
+              }
+            ],
+            "coverage": {
+              "components": {
+                "expected": 1,
+                "observed": 1,
+                "omitted_reason": null,
+                "status": "complete"
+              }
+            },
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "frame_id": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "api_field_unavailable"
+              ],
+              "status": "unknown"
+            },
+            "identity": {
+              "adapter_id": "lceda",
+              "document_type": "SCH_PAGE",
+              "native_id": "PAGE-NATIVE-1"
+            },
+            "page_id": "PAGE-1"
+          }
+        ]
+      }
+    ],
+    "symbols": [
+      {
+        "attributes": {
+          "evidence_refs": [
+            {
+              "adapter_id": "lceda",
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "capture_id": "capture-1",
+              "editor_version": "4.1.126",
+              "field_path": "/project",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "native_object_id": null
+            }
+          ],
+          "limitation_codes": [],
+          "status": "observed",
+          "value": {
+            "unit": "1"
+          }
+        },
+        "coverage": {
+          "pins": {
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null,
+            "status": "complete"
+          }
+        },
+        "evidence_refs": [
+          {
+            "adapter_id": "lceda",
+            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "capture_id": "capture-1",
+            "editor_version": "4.1.126",
+            "field_path": "/project",
+            "native_document": {
+              "adapter_id": "lceda",
+              "document_type": "SCH",
+              "native_id": "SCH-NATIVE-1"
+            },
+            "native_object_id": null
+          }
+        ],
+        "identity": {
+          "adapter_id": "lceda",
+          "document_type": "SYMBOL",
+          "native_id": "SYMBOL-NATIVE-1"
+        },
+        "pins": [
+          {
+            "evidence_refs": [
+              {
+                "adapter_id": "lceda",
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "capture_id": "capture-1",
+                "editor_version": "4.1.126",
+                "field_path": "/project",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "native_object_id": null
+              }
+            ],
+            "explicit_no_connect": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "library_pin_has_no_instance_nc"
+              ],
+              "status": "unknown"
+            },
+            "logical_number": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "1"
+            },
+            "name": {
+              "evidence_refs": [
+                {
+                  "adapter_id": "lceda",
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "capture_id": "capture-1",
+                  "editor_version": "4.1.126",
+                  "field_path": "/project",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": [],
+              "status": "observed",
+              "value": "DATA"
+            },
+            "net_id": {
+              "evidence_refs": [],
+              "limitation_codes": [
+                "library_pin_has_no_instance_net"
+              ],
+              "status": "unknown"
+            },
+            "pin_id": "SYMBOL-PIN-1"
+          }
+        ],
+        "symbol_id": "SYMBOL-1"
+      }
+    ],
+    "title": {
+      "evidence_refs": [
+        {
+          "adapter_id": "lceda",
+          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "capture_id": "capture-1",
+          "editor_version": "4.1.126",
+          "field_path": "/project",
+          "native_document": {
+            "adapter_id": "lceda",
+            "document_type": "SCH",
+            "native_id": "SCH-NATIVE-1"
+          },
+          "native_object_id": null
+        }
+      ],
+      "limitation_codes": [],
+      "status": "observed",
+      "value": "SYNTHETIC PCB-IR validator example - no EDA capture"
+    }
+  },
+  "schema_id": "pcb-agent-project-ir/1",
+  "schema_version": "1"
+}

@@ -15,6 +15,7 @@ from pcb_agent.adapters.lceda.g0_capture import (
     read_replay_reference, validate_comparison_input,
 )
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
+from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
 
 
 def _linked_path(path: Path) -> bool:
@@ -91,6 +92,9 @@ def main(argv=None) -> int:
     geometry = sub.add_parser("geometry", help="Evaluate two explicit shapes offline without opening EDA")
     geometry.add_argument("--input", type=Path, required=True, help="Bounded geometry request JSON")
     geometry.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
+    validate = sub.add_parser("validate-ir", help="Validate an offline PCB-IR V1 file without opening EDA")
+    validate.add_argument("--input", type=Path, required=True, help="PCB-IR V1 JSON file")
+    validate.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
     args = parser.parse_args(argv)
     started_at = datetime.now(timezone.utc).isoformat()
     response, client, input_artifact = None, None, None
@@ -140,6 +144,49 @@ def main(argv=None) -> int:
                               "input_sha256": input_artifact.sha256, "receipt_sha256": digest,
                               "eda_access": False, "design_writes": 0}, ensure_ascii=False, sort_keys=True))
             return 0
+        if args.command == "validate-ir":
+            input_artifact = read_json_artifact(args.input)
+            try:
+                serialized = json.dumps(input_artifact.value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                model = decode_ir(serialized, validate=False)
+            except (TypeError, ValueError, RecursionError):
+                raise CaptureError("pcb_ir_v1_decode_failed") from None
+            diagnostics = validate_ir(model)
+            rows = [{
+                "level": item.level.value,
+                "code": item.code,
+                "message": item.message,
+                **({"entity_type": item.entity_type} if item.entity_type is not None else {}),
+                **({"entity_id": item.entity_id} if item.entity_id is not None else {}),
+            } for item in diagnostics]
+            errors = sum(item.level == DiagnosticLevel.ERROR for item in diagnostics)
+            warnings = sum(item.level == DiagnosticLevel.WARNING for item in diagnostics)
+            status = "invalid" if errors else "valid"
+            receipt = {
+                "schema_version": "pcb-agent-ir-validation/1",
+                "status": status,
+                "recorded_at": started_at,
+                "input_sha256": input_artifact.sha256,
+                "input_size": input_artifact.size,
+                "pcb_ir_schema_id": model.schema_id,
+                "pcb_ir_schema_version": model.schema_version,
+                "diagnostic_count": len(rows),
+                "error_count": errors,
+                "warning_count": warnings,
+                "diagnostics": rows,
+                "verification_scope": "offline PCB-IR V1 structural and semantic validation; source execution and identity are not authenticated",
+                "input_project_identity_authenticated": False,
+                "eda_access": False,
+                "design_writes": 0,
+            }
+            digest = _write_new_local(args.receipt, receipt)
+            print(json.dumps({"status": status, "diagnostic_count": len(rows), "error_count": errors,
+                              "warning_count": warnings, "diagnostics": rows,
+                              "input_sha256": input_artifact.sha256,
+                              "input_project_identity_authenticated": False,
+                              "receipt_sha256": digest, "eda_access": False, "design_writes": 0},
+                             ensure_ascii=False, sort_keys=True))
+            return 1 if errors else 0
         client = OfficialCli(args.executable)
         response = (client.doctor() if args.command == "doctor" else client.help() if args.command == "help" else
                     client.sessions() if args.command == "sessions" else
@@ -165,7 +212,9 @@ def main(argv=None) -> int:
         return 0
     except (CliError, OSError, ValueError) as exc:
         code = exc.code if isinstance(exc, (CliError, CaptureError)) else "evidence_io_failed"
-        summary = {"status": "unknown", "reason_code": code, "design_writes": 0}
+        summary = {"status": "unknown", "reason_code": code, "design_writes": 0,
+                   **({"eda_access": False, "input_project_identity_authenticated": False}
+                      if args.command == "validate-ir" else {})}
         if isinstance(exc, CliError):
             failure = cli_audit_receipt(
                 operation=args.command, query=query, executable=client.executable if client else "unresolved",
@@ -181,6 +230,17 @@ def main(argv=None) -> int:
                        "reason_code": exc.code, "input_sha256": input_artifact.sha256 if input_artifact else None,
                        "input_size": input_artifact.size if input_artifact else None,
                        "recorded_at": datetime.now(timezone.utc).isoformat(), "eda_access": False,
+                       "design_writes": 0}
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+        elif isinstance(exc, CaptureError) and args.command == "validate-ir":
+            failure = {"schema_version": "pcb-agent-ir-validation/1", "status": "unknown",
+                       "reason_code": exc.code, "input_sha256": input_artifact.sha256 if input_artifact else None,
+                       "input_size": input_artifact.size if input_artifact else None,
+                       "recorded_at": datetime.now(timezone.utc).isoformat(),
+                       "input_project_identity_authenticated": False, "eda_access": False,
                        "design_writes": 0}
             try:
                 summary["receipt_sha256"] = _write_new_local(args.receipt, failure)

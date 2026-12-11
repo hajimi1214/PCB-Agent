@@ -1,6 +1,6 @@
 # PCB-Agent Windows 预览包
 
-本包包含嘉立创 EDA 原生 `.eext`、本地 Python 计算内核、启动器和四个公开合成示例。需要 Windows 与 Python 3.11+；首次启动需联网安装 Python 依赖。不需要克隆 Git 仓库。
+本包包含嘉立创 EDA 原生 `.eext`、本地 Python 计算内核、启动器和五个公开合成示例。需要 Windows 与 Python 3.11+；首次启动需联网安装 Python 依赖。不需要克隆 Git 仓库。
 
 这是只读工程分析与几何试算预览版。原生 EDA 安装、真实宿主通信与工程读写验收尚未完成；不能视为 G1 已通过。当前项目安装限制仍有效，需负责人明确批准后才能在 EDA 中导入插件；本包及启动器不会自动安装或控制 EDA。
 
@@ -49,6 +49,18 @@
 ```
 
 正向案例应退出 0。将输入改为 `wrong-pad-net.json` 或 `missing-explicit-nc.json`，并为 `--receipt` 使用新的文件名，两个负向案例应退出 1。它们是比较算法的合成案例，不是真实 EDA 验收。
+
+## 无需 EDA 的 PCB-IR 模型校验
+
+依赖安装完成后，在解压目录运行：
+
+```powershell
+.\.venv\Scripts\pcb-agent.exe validate-ir --input examples/pcb-ir-valid.json --receipt local/cases/pcb-ir-valid.json
+```
+
+该样例完全由合成测试数据生成，其中工程身份、证据引用及摘要均为虚构声明，不是真实 EDA 捕获。命令检查 PCB-IR V1 结构和语义，返回 `status: valid`、退出码 0，并将输入字节 SHA-256、诊断与计数写入新 `local/` 回执。语义不通过返回 `invalid`、退出码 1；读取或解码错误返回 `unknown`、退出码 2。再次运行需更换回执文件名。
+
+回执明确 `eda_access: false`、`design_writes: 0`、`input_project_identity_authenticated: false`。模型校验不认证工程身份或证据来源，也不证明电气、DRC、制造或功能通过。
 
 ## 常见问题
 

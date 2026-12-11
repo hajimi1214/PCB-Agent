@@ -109,6 +109,16 @@ PCB 图层区显示 API 原始 Layer ID、名称、类型与状态；缺失 ID �
 
 ## 当前命令
 
+`pcb-agent validate-ir` 可离线校验 PCB-IR V1 文件，无需启动 EDA、插件面板或内核窗口：
+
+```powershell
+.\.venv\Scripts\pcb-agent.exe validate-ir `
+  --input examples/pcb-ir-valid.json `
+  --receipt local/cases/pcb-ir-valid.json
+```
+
+`pcb-ir-valid.json` 完全由合成测试数据生成，工程身份和证据引用都是虚构声明。有效模型返回 `valid`、退出码 0；语义错误返回 `invalid`、退出码 1；读取或解码错误返回 `unknown`、退出码 2。控制台及新建的 `local/` 回执包含诊断，回执绑定输入字节 SHA-256，并明确未访问 EDA、未写设计、未认证工程身份。该校验不证明证据来源、电气、DRC、制造或功能通过。
+
 `pcb-agent compare` 对一个离线捕获进行受限读取、哈希记录、身份预检和声明比较。可用 `--capture-manifest` 绑定输入来源文件的路径、大小、SHA-256 和可选 JSON pointer；`pcb-agent-g0-capture/2` 显式增加 Device 文件证据路线，验证器重读原始库观察、文件动作与归档并重算关联。manifest 只证明这些字节之间的对应关系，调用者填写的“来源”标签不证明文件由 EDA 实时产生；离线比较也不自行认证保存或独立重开。`--expected-replay` 用于对比一个已经登记的历史结果回执。
 
 只读 CLI 命令可查询本机安装端的连接、会话和 API/工程格式说明。仅在已安装嘉立创 EDA 专业版时使用：
