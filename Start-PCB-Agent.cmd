@@ -1,3 +1,29 @@
 @echo off
+setlocal
+
+if /i "%~1"=="offline" goto offline
+if /i "%~1"=="kernel" goto kernel
+
+echo PCB-Agent preview
+echo.
+echo 1. Run offline examples (no EDA access)
+echo 2. Start the local kernel window
+echo 3. Exit
+choice /c 123 /n /m "Select an option: "
+if errorlevel 3 exit /b 0
+if errorlevel 2 goto kernel
+if errorlevel 1 goto offline
+exit /b 0
+
+:offline
+powershell.exe -NoProfile -File "%~dp0tools\start-kernel.ps1" -OfflineDemo
+set "result=%ERRORLEVEL%"
+echo.
+echo Press any key to close this window.
+pause >nul
+exit /b %result%
+
+:kernel
 powershell.exe -NoProfile -File "%~dp0tools\start-kernel.ps1"
 if errorlevel 1 pause
+exit /b %ERRORLEVEL%
