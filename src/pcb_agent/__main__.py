@@ -94,10 +94,11 @@ def main(argv=None) -> int:
     geometry.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
     validate = sub.add_parser("validate-ir", help="Validate an offline PCB-IR V1 file without opening EDA")
     validate.add_argument("--input", type=Path, required=True, help="PCB-IR V1 JSON file")
-    validate.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
+    validate.add_argument("--receipt", type=Path,
+                          help="New result receipt under local/ (default: local/ir-validation/<timestamp>.json)")
     args = parser.parse_args(argv)
     started_at = datetime.now(timezone.utc).isoformat()
-    response, client, input_artifact = None, None, None
+    response, client, input_artifact, validation_receipt_path = None, None, None, None
     query = ({"kind": args.kind, "class_name": args.class_name, "method_name": args.method_name}
              if args.command == "doc" else {})
     try:
@@ -145,6 +146,8 @@ def main(argv=None) -> int:
                               "eda_access": False, "design_writes": 0}, ensure_ascii=False, sort_keys=True))
             return 0
         if args.command == "validate-ir":
+            validation_receipt_path = args.receipt or Path("local/ir-validation") / (
+                f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')}.json")
             input_artifact = read_json_artifact(args.input)
             try:
                 serialized = json.dumps(input_artifact.value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
@@ -179,11 +182,12 @@ def main(argv=None) -> int:
                 "eda_access": False,
                 "design_writes": 0,
             }
-            digest = _write_new_local(args.receipt, receipt)
+            digest = _write_new_local(validation_receipt_path, receipt)
             print(json.dumps({"status": status, "diagnostic_count": len(rows), "error_count": errors,
                               "warning_count": warnings, "diagnostics": rows,
                               "input_sha256": input_artifact.sha256,
                               "input_project_identity_authenticated": False,
+                              "receipt_path": str(validation_receipt_path),
                               "receipt_sha256": digest, "eda_access": False, "design_writes": 0},
                              ensure_ascii=False, sort_keys=True))
             return 1 if errors else 0
@@ -215,6 +219,8 @@ def main(argv=None) -> int:
         summary = {"status": "unknown", "reason_code": code, "design_writes": 0,
                    **({"eda_access": False, "input_project_identity_authenticated": False}
                       if args.command == "validate-ir" else {})}
+        if args.command == "validate-ir" and validation_receipt_path is not None:
+            summary["receipt_path"] = str(validation_receipt_path)
         if isinstance(exc, CliError):
             failure = cli_audit_receipt(
                 operation=args.command, query=query, executable=client.executable if client else "unresolved",
@@ -243,7 +249,7 @@ def main(argv=None) -> int:
                        "input_project_identity_authenticated": False, "eda_access": False,
                        "design_writes": 0}
             try:
-                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+                summary["receipt_sha256"] = _write_new_local(validation_receipt_path, failure)
             except (OSError, ValueError):
                 summary["evidence_write_confirmed"] = False
         elif isinstance(exc, CaptureError):

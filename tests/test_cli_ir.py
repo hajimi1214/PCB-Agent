@@ -16,6 +16,23 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples/pcb-ir-valid.json"
 
 
 class IrValidationCliTests(unittest.TestCase):
+    def test_validation_creates_a_timestamped_local_receipt_when_none_is_given(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch("pcb_agent.__main__.OfficialCli") as cli, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["validate-ir", "--input", str(EXAMPLE)])
+
+            cli.assert_not_called()
+            summary = json.loads(output.getvalue())
+            receipt_path = root / summary["receipt_path"]
+            self.assertEqual(status, 0)
+            self.assertEqual(summary["status"], "valid")
+            self.assertEqual(receipt_path.parent, root / "local/ir-validation")
+            self.assertTrue(receipt_path.is_file())
+            self.assertEqual(json.loads(receipt_path.read_bytes())["status"], "valid")
+
     def test_offline_validation_reports_diagnostics_and_writes_only_new_local_receipts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

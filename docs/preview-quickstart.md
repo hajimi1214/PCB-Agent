@@ -1,6 +1,6 @@
 # PCB-Agent Windows 预览包
 
-本包包含嘉立创 EDA 原生 `.eext`、本地 Python 计算内核、启动器和五个公开合成示例。需要 Windows 与 Python 3.11+；首次启动需联网安装 Python 依赖。不需要克隆 Git 仓库。
+本包包含嘉立创 EDA 原生 `.eext`、本地 Python 计算内核、启动器和五个公开合成示例。需要 Windows 与 Python 3.11+（含 `venv`、`pip`）；首次安装 Python 依赖需联网。不需要克隆 Git 仓库。启动图形内核窗口还需 Python 安装包含 `tkinter`。
 
 这是只读工程分析与几何试算预览版。原生 EDA 安装、真实宿主通信与工程读写验收尚未完成；不能视为 G1 已通过。当前项目安装限制仍有效，需负责人明确批准后才能在 EDA 中导入插件；本包及启动器不会自动安装或控制 EDA。
 
@@ -11,6 +11,23 @@
 3. 内核窗口需要填写插件面板显示的 IFrame Origin。填写后点击“启动只读内核”，再复制配对码。配对码只用于本次内核进程，不要发送给他人。
 
 停止内核或关闭其窗口不会关闭 EDA。
+
+## 无需安装插件，直接运行离线案例
+
+如果暂时不安装 EDA 插件，只需解压后在包目录打开 PowerShell，执行一次依赖安装：
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+```
+
+安装完成后可以直接运行离线命令，例如：
+
+```powershell
+.\.venv\Scripts\pcb-agent.exe validate-ir --input examples/pcb-ir-valid.json --receipt local/cases/pcb-ir-valid.json
+```
+
+这条路径不启动 GUI、不需要 EDA 或插件面板；CLI 的其它示例也可用同一虚拟环境运行。若 `py` 不可用，可用 Python 3.11+ 的完整安装替换该命令；启动 GUI 时还需要该安装包含 Tkinter。只有要让 EDA 插件连接本地计算内核时，才双击 `Start-PCB-Agent.cmd` 并提供插件当前的 IFrame Origin。Origin 无法从未安装的面板取得时，不要用手填地址代替。
 
 ## 原生插件入口（安装获准后）
 
