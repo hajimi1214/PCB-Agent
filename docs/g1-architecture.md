@@ -27,7 +27,7 @@ flowchart LR
     VERIFY --> SERVICE
 ```
 
-扩展和计算内核有意分开。当前软件包开放 EDA 只读捕获、身份与库存展示，以及发送给 Python 内核的 `model.validate` 和 `geometry.evaluate` 任务；几何试算接受用户提供的 JSON 图形，不会把输入识别为当前工程捕获图元。该软件 IPC/面板路径已通过定向测试，但真实 EDA 宿主 IPC 尚未验证；几何结果不代表 DRC 或铜几何连通，也没有 PCB 写入 dispatcher。当前官方 API 缺少可信的宿主 session 与工程路径 attestation，因此相同 UUID、手填 session/path 或 CLI session inventory 都不能授权写入。未来若恢复写入，仍须通过可信目标绑定和隔离副本复核；Python 内核不得返回可执行脚本。
+扩展和计算内核有意分开。当前软件包开放 EDA 只读捕获、身份与库存展示，以及发送给 Python 内核的 `model.validate` 和 `geometry.evaluate` 任务。几何输入既可由用户编辑，也可从当前 PCB-IR 中唯一匹配的已知走线/过孔加载；提交前会对当前 Board 和原生图元 ID 重新读取，再用最新端点、宽度或过孔外径构造试算输入。此映射仅用于几何关系计算，不代表 DRC、电气间距、铜连通或制造检查；过孔是外径圆盘模型，未表示钻孔环形铜或跨层导通。该软件 IPC/面板路径已通过定向测试，但真实 EDA 宿主 IPC 尚未验证，也没有 PCB 写入 dispatcher。当前官方 API 缺少可信的宿主 session 与工程路径 attestation，因此相同 UUID、手填 session/path 或 CLI session inventory 都不能授权写入。未来若恢复写入，仍须通过可信目标绑定和隔离副本复核；Python 内核不得返回可执行脚本。
 
 当前安装端 Pro **4.1.126.e878aa07** 提供公开 `SYS_WebSocket.register/send/close`，示例 URI 使用 `ws://127.0.0.1`；扩展须获用户开启的“外部交互”权限，否则方法会抛错。安装端签名为 `register(id, serviceUri, receiveMessageCallFn?, connectedCallFn?, protocols?)`；它没有可依赖的返回字段，连接状态由回调判断；同 ID 连接活跃时，再以不同参数注册不会更新既有连接，URI 变化时应先 `close` 再按真实行为重连。Pro V3 官方使用指南指出在 **Advanced → Extension Manager → Installed → 选择该扩展 → enabled/permissions** 管理开关；V2 入口不同，不硬编码旧版路径。`SYS_MessageBus` 的 RPC/topic/service 是扩展内 RPC，不能作为 Python 服务传输；`SYS_IFrame` 当前参考没有 message callback 合同；SDK 的 `ws://localhost:59394` 仅为开发热推送，不能用于产品数据通道。故 G1 应以官方 `SYS_WebSocket` 作为 Extension → 本机 Python kernel 的正式传输入口，同时验证连接生命周期、权限 UI、三种 EDA 运行模式和断连恢复。扩展没有已证实的启动本机进程 API，服务必须由单独安装的用户态 kernel launcher/service 启动；不能假设 `fetch`、Node `child_process`、任意文件访问或私有宿主接口可用。
 
