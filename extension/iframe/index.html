@@ -222,6 +222,10 @@
             <button id="search-bom-candidate" type="button" class="secondary" disabled>从嘉立创器件库查找候选</button>
             <p id="bom-candidate-message" class="message" role="status" aria-live="polite">仅按 C 编号检索器件库和关联封装；兼容性、价格、库存与交期不会由搜索结果推断。</p>
             <div id="bom-candidate-results" class="inventory-list" aria-live="polite"></div>
+            <label for="bom-candidate-manual-part-number">手动添加候选完整料号</label>
+            <input id="bom-candidate-manual-part-number" type="text" maxlength="256" autocomplete="off" placeholder="完整制造商料号">
+            <button id="add-bom-manual-candidate" type="button" class="secondary">加入成本草稿候选</button>
+            <p id="bom-candidate-manual-message" class="message" role="status" aria-live="polite">手动添加只记录你输入的完整料号；封装、兼容性、价格和供货事实保持 unknown，不代表嘉立创库查询结果。</p>
             <label for="bom-candidate-remove-part-number">已有候选完整料号</label>
             <input id="bom-candidate-remove-part-number" type="text" maxlength="256" autocomplete="off">
             <button id="remove-bom-candidate" type="button" class="secondary">从成本草稿移除候选</button>

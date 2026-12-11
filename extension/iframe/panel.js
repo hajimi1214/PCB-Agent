@@ -110,6 +110,8 @@ const bomPreferredBrandsInput = byId('bom-preferred-brands');
 const searchBomCandidateButton = byId('search-bom-candidate');
 const bomCandidateReferenceInput = byId('bom-candidate-reference');
 const bomCandidateLcscInput = byId('bom-candidate-lcsc-id');
+const bomCandidateManualPartNumberInput = byId('bom-candidate-manual-part-number');
+const addBomManualCandidateButton = byId('add-bom-manual-candidate');
 const bomCandidateRemovePartNumberInput = byId('bom-candidate-remove-part-number');
 const removeBomCandidateButton = byId('remove-bom-candidate');
 const bomCandidateResults = byId('bom-candidate-results');
@@ -5624,6 +5626,72 @@ function addBomLibraryCandidate(reference, partNumber, footprintName) {
   return true;
 }
 
+function addBomManualCandidate() {
+  const message = byId('bom-candidate-manual-message');
+  const rawReference = bomCandidateReferenceInput.value;
+  const reference = bomCandidateReferenceInput.value.trim();
+  const rawPartNumber = bomCandidateManualPartNumberInput.value;
+  const partNumber = rawPartNumber.trim();
+  if (!reference || rawReference.length > 128 || !partNumber || rawPartNumber.length > 256) {
+    message.textContent = '请输入成本草稿中的位号和不超过 256 字符的完整料号；未修改草稿。';
+    return;
+  }
+
+  let input;
+  try { input = JSON.parse(bomCostInput.value); }
+  catch {
+    message.textContent = '成本草稿 JSON 无效；未添加候选。';
+    return;
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !Array.isArray(input.lines)) {
+    message.textContent = '成本草稿需要包含 lines 数组；未添加候选。';
+    return;
+  }
+  const lines = input.lines.filter(line => line?.reference === reference);
+  if (lines.length !== 1) {
+    message.textContent = lines.length ? '位号在成本草稿中重复；未添加候选。' : '成本草稿中没有此位号；未添加候选。';
+    return;
+  }
+  const line = lines[0];
+  const candidates = line.candidates;
+  if (typeof line.original_part_number !== 'string' || !line.original_part_number.trim() ||
+    line.original_part_number.length > 256 || !Array.isArray(candidates) || candidates.length >= 100) {
+    message.textContent = '成本草稿该行的原始料号或候选列表无效/已达上限；未添加候选。';
+    return;
+  }
+  const seen = new Set();
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) ||
+      typeof candidate.part_number !== 'string' || !candidate.part_number.trim() || candidate.part_number.length > 256 ||
+      candidate.part_number !== candidate.part_number.trim() || seen.has(candidate.part_number)) {
+      message.textContent = '成本草稿候选列表格式无效或已有重复料号；未添加候选。';
+      return;
+    }
+    seen.add(candidate.part_number);
+  }
+  if (line.original_part_number.trim() === partNumber || seen.has(partNumber)) {
+    message.textContent = `${partNumber} 已是原始料号或现有候选；未重复添加。`;
+    return;
+  }
+
+  candidates.push({
+    part_number: partNumber,
+    package: null,
+    electrical_compatible: null,
+    package_compatible: null,
+    temperature_ok: null,
+    power_ok: null,
+    manufacturing_ok: null,
+    price: { status: 'unknown', reason: 'price_not_provided' },
+    stock_quantity: null,
+    lead_time_days: null,
+    manufacturing_difficulty: null,
+  });
+  bomCostInput.value = JSON.stringify(input, null, 2);
+  updateBomCostInputCsvAvailability();
+  message.textContent = `已将手动料号 ${partNumber} 加入 ${reference} 的成本草稿；封装、兼容性、价格和供货事实均为 unknown，不代表嘉立创库器件，也未修改原理图。`;
+}
+
 function removeBomCostCandidate() {
   const message = byId('bom-candidate-remove-message');
   const reference = bomCandidateReferenceInput.value.trim();
@@ -6315,6 +6383,7 @@ submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostT
 captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
 exportBomCostInputCsvButton.addEventListener('click', exportBomCostInputCsv);
 searchBomCandidateButton.addEventListener('click', () => runTaskAction(searchBomLibraryCandidate));
+addBomManualCandidateButton.addEventListener('click', addBomManualCandidate);
 removeBomCandidateButton.addEventListener('click', removeBomCostCandidate);
 applyBomPriceButton.addEventListener('click', applyBomPriceFact);
 removeBomPriceTierButton.addEventListener('click', removeBomPriceTier);

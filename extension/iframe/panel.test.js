@@ -535,6 +535,28 @@ test('authentication failure state callback immediately disables the real task c
       'Removing one alternative keeps the non-empty BOM draft exportable.');
     assert.match(nodes.get('bom-price-tiers-status').textContent, /没有唯一匹配的候选/);
     assert.match(nodes.get('bom-candidate-remove-message').textContent, /原始料号保留，原理图未修改/);
+    nodes.get('bom-candidate-manual-part-number').value = 'VENDOR-MPN-123';
+    await nodes.get('add-bom-manual-candidate').click();
+    const manuallyExtendedLine = JSON.parse(bomCostInput.value).lines[0];
+    assert.equal(manuallyExtendedLine.original_part_number, 'MCU-1');
+    assert.deepEqual(manuallyExtendedLine.candidates.at(-1), {
+      part_number: 'VENDOR-MPN-123', package: null,
+      electrical_compatible: null, package_compatible: null, temperature_ok: null,
+      power_ok: null, manufacturing_ok: null,
+      price: { status: 'unknown', reason: 'price_not_provided' },
+      stock_quantity: null, lead_time_days: null, manufacturing_difficulty: null,
+    });
+    assert.match(nodes.get('bom-candidate-manual-message').textContent,
+      /手动料号.*封装、兼容性、价格和供货事实均为 unknown.*不代表嘉立创库器件，也未修改原理图/);
+    await nodes.get('add-bom-manual-candidate').click();
+    assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates.length, 2,
+      'An exact duplicate manual part number cannot be added twice.');
+    assert.match(nodes.get('bom-candidate-manual-message').textContent, /未重复添加/);
+    nodes.get('bom-candidate-manual-part-number').value = 'X'.repeat(257);
+    await nodes.get('add-bom-manual-candidate').click();
+    assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates.length, 2,
+      'An overlong manual part number leaves the draft unchanged.');
+    assert.match(nodes.get('bom-candidate-manual-message').textContent, /不超过 256 字符.*未修改草稿/);
     bomCostInput.value = JSON.stringify(draftBeforeCandidateRemoval, null, 2);
     bomCostInput.listeners.get('input')();
     nodes.get('bom-preferred-brands').value = ' NXP, TI,,nxp ';
