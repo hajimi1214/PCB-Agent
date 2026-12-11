@@ -107,3 +107,7 @@ CLI 是客户端自带的 EDA 会话入口，适合 G0 迁移回归；浏览器�
 主执行链完成了新的`pcb-agent-g0-capture/2`真实采集，14器件/84逻辑Pin/96物理Pad/19网络/8显式NC全部重算符合；8组精确Device文件索引通过，3默认/5显式覆盖分别保留。完整比较结果SHA-256 `cfa89d7c1e62708e71fe65d34fe899bab7b40453f573ad9d074a6bf8dfddcc5d`。联合保存/独立重开/19文件完整性回执SHA-256 `0ee977eb13467004e16226ac90558392045ee0ff334b7e6d6e2c00854c43d13e`；全部55项引用的大小与SHA经独立审查。原件在ignored `local/g0-runtime/device-file-final-6462b4bb2ee1458eb5c7f4500a71aa02/`，研究子任务未重跑这些业务操作。
 
 G0工程验收PASS的范围是当前精确目标的声明、实例和保存重开完整性。原Device getter的8组失败/24条Error不变，owner与通用Pin→Pad映射unknown，`.elibu`opaque；Source/磁盘完整记录流不作等价结论。DRC、铜几何、制造、功能和赛事资格仍单列未验证。原“本阶段不进入G1”属于G0历史阶段限制；当前用户已授权进入G1，进度见[G1验收台账](../g1-acceptance-report.md)。G0完整依据见[G0验收报告](../g0-acceptance-report.md)。
+
+## G1 BOM 成本功能能力跟进（2026-12-11）
+
+本机嘉立创 EDA Pro `4.1.126.e878aa07` 的只读 CLI 文档/schema 声明 `LIB_Device.batchSearchDevices(options)` 为 Beta：按关键词批量返回排序后的系统库器件摘要、属性及可用的符号/封装关联；单词 `limit` 范围为 1–10，扩展当前请求前五条。`LIB_Device.getByLcscIds` 可在已知 C 编号时查询器件。`SCH_ManufactureData.getBomFile` 仍为当前原理图页的 Beta 导出接口，不能由单页结果推断多页采购总表。当前版本 API 文档搜索未找到单价、库存或交期 API，因此插件中的成本来源由用户手工提供并记录币种、数量阶梯、来源和更新时间；无价格时保持 unknown。扩展代码已接入候选搜索、候选封装 Pad 定义对照、价格/供货输入、确定性成本方案及 CSV 导出，但这些仅完成软件层实现和相应窄验证，未在真实 EDA 插件宿主运行。本轮只有安装端只读状态、API 文档与类型 schema 查询；未对工程调用器件搜索或 BOM 导出，也未读取/写入工程。
