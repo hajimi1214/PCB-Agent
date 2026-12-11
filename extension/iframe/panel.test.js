@@ -2265,7 +2265,9 @@ test('panel exposes read-only capture and disables native writes without host at
       'The native BOM export is available after the plugin captures the focused schematic page.');
     exportKind = 'schematic-bom';
     await schematicBomButton.click();
-    assert.deepEqual(schematicBomCalls, [['pcb-agent-schematic-page-bom', 'csv']]);
+    assert.deepEqual(schematicBomCalls, [[
+      'pcb-agent-schematic-page-bom', 'csv', undefined, [{ property: 'Add into BOM', includeValue: 'yes' }],
+    ]]);
     assert.equal(await exportedSchematicBom, 'Designator,Quantity\r\nR1,2\r\n');
     assert.equal(nodes.get('schematic-bom-export-message').textContent,
       '已下载当前原理图页的 EDA BOM（27 字节）。不代表多页工程完整 BOM，且不提供已验证的价格或库存。');

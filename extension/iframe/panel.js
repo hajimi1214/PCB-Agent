@@ -5256,7 +5256,8 @@ async function exportSchematicPageBom() {
       status.textContent = '当前工程或原理图页已变化；未导出，请重新读取后操作。';
       return;
     }
-    const file = await eda.sch_ManufactureData.getBomFile('pcb-agent-schematic-page-bom', 'csv');
+    const file = await eda.sch_ManufactureData.getBomFile(
+      'pcb-agent-schematic-page-bom', 'csv', undefined, [{ property: 'Add into BOM', includeValue: 'yes' }]);
     if (lastSnapshot !== snapshot || !await targetStillMatches(eda)) {
       status.textContent = 'BOM 已返回，但工程或原理图页在导出期间变化；文件未下载。';
       return;

@@ -167,7 +167,7 @@
           <button id="export-schematic-nc-csv" type="button" class="secondary" disabled>导出显式 NC Pin CSV</button>
           <button id="export-schematic-bom" type="button" class="secondary" disabled>导出当前原理图页 BOM（CSV，Beta）</button>
         </div>
-        <p id="schematic-bom-export-message" class="message" role="status" aria-live="polite">仅在当前原理图页显式导出 EDA 生成的 BOM；不保证多页工程完整覆盖，不含推测的价格或库存。</p>
+        <p id="schematic-bom-export-message" class="message" role="status" aria-live="polite">使用 EDA 的“Add into BOM=yes”筛选，仅导出当前原理图页的 BOM 项；不保证多页工程完整覆盖，不含推测的价格或库存。</p>
         <p id="component-inventory-export-message" class="message" role="status" aria-live="polite">器件清单导出本次捕获的库器件、封装和供应属性；不是完整 BOM，不含推测的兼容性、价格或库存。</p>
         <p id="component-rollup-export-message" class="message" role="status" aria-live="polite">汇总 CSV 按观测到的器件库与封装身份分组；未分类项目保留原因，价格与库存数据尚未接入。</p>
         <p id="footprint-pad-export-message" class="message" role="status" aria-live="polite">封装 Pad CSV 只导出本次读取的封装局部几何（mil），不代表 PCB 实例坐标、Net 或 Pin→Pad 关系。</p>
