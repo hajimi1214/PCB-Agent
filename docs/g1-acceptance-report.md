@@ -2,6 +2,8 @@
 
 状态：**IN PROGRESS；未验收，禁止宣称 G1 PASS。** 本表从用户给出的 G1 强制门槛逐项维护。G0 完成及绿色 G0 CI 只能通过第 9 项，不能代替插件、通信、模型、真实写入或演示验收。
 
+2026-12-12 通过公开 Actions 页面确认提交 `b3d864c0db757a75236c1c2a2fc7c0e0045516d2` 的 [run 48896860112](https://github.com/hajimi1214/PCB-Agent/actions/runs/48896860112) 为 Success：Windows/Ubuntu 软件矩阵与 Official SDK install package 均成功，产生三个插件包 artifact。该结果适用于该提交的软件构建与合同检查，不证明真实宿主安装、通信、工程修改或保存重开。
+
 ## 当前验证基线
 
 - 冻结 G0 提交：`3bdd1a2c8aa445b3c98b0c797270206236ff2a06`。标签 `g0-frozen-2026-12-08` 与 G1 分支 `codex/g1-native-plugin` 均以该提交为基点。

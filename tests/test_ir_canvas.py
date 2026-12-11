@@ -82,6 +82,22 @@ class IrCanvasTests(unittest.TestCase):
         self.assertEqual(scene["reason"], "board_selection_ambiguous")
         self.assertEqual(scene["skipped_count"], 2)
 
+    def test_explicit_board_selection_does_not_mix_board_coordinates(self):
+        boards = [{"board_id": board_id,
+                   "frames": [{"frame_id": "board-main", "kind": "board", "unit": "mm"}],
+                   "components": [component("C1", reference, pose(x, "2"))]}
+                  for board_id, reference, x in (("main", "U1", "1"), ("daughter", "U2", "900"))]
+        payload = {"project": {"boards": boards}}
+        first = pcb_ir_pose_scene(payload, board_id="main")
+        second = pcb_ir_pose_scene(payload, board_id="daughter")
+        self.assertEqual([row["reference"] for row in first["items"]], ["U1"])
+        self.assertEqual([row["reference"] for row in second["items"]], ["U2"])
+        self.assertEqual(first["bounds"]["min_x"], "1")
+        self.assertEqual(second["bounds"]["min_x"], "900")
+        self.assertEqual(pcb_ir_pose_scene(payload, board_id="missing")["reason"], "board_selection_not_found")
+        self.assertEqual(pcb_ir_pose_scene({"project": {"boards": [boards[0], boards[0]]}},
+                                           board_id="main")["reason"], "board_selection_ambiguous")
+
 
 if __name__ == "__main__":
     unittest.main()

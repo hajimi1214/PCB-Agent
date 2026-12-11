@@ -9,7 +9,7 @@ _LENGTH_UNITS = frozenset({"mm", "mil", "um", "inch"})
 _ANGLE_CONVENTION = "counterclockwise_from_x"
 
 
-def pcb_ir_pose_scene(payload: dict, width: int = 640, height: int = 260) -> dict:
+def pcb_ir_pose_scene(payload: dict, width: int = 640, height: int = 260, *, board_id: str | None = None) -> dict:
     """Project observed component poses from one board frame onto a screen."""
     if not isinstance(payload, dict):
         return _unknown("ir_unavailable")
@@ -19,6 +19,12 @@ def pcb_ir_pose_scene(payload: dict, width: int = 640, height: int = 260) -> dic
 
     project = payload.get("project")
     boards = project.get("boards") if isinstance(project, dict) else None
+    if board_id is not None:
+        matches = [board for board in boards if isinstance(board, dict) and board.get("board_id") == board_id] \
+            if isinstance(boards, list) else []
+        if len(matches) != 1:
+            return _unknown("board_selection_ambiguous" if matches else "board_selection_not_found")
+        boards = matches
     if not isinstance(boards, list) or len(boards) != 1 or not isinstance(boards[0], dict):
         reason = "board_selection_ambiguous" if isinstance(boards, list) and len(boards) > 1 else "board_unavailable"
         skipped = []
@@ -129,6 +135,7 @@ def pcb_ir_pose_scene(payload: dict, width: int = 640, height: int = 260) -> dic
 
     return {
         "status": "preview",
+        "board_id": board.get("board_id"),
         "frame_id": candidates[0]["frame_id"],
         "unit": candidates[0]["unit"],
         "bounds": {"min_x": str(min_x), "min_y": str(min_y),

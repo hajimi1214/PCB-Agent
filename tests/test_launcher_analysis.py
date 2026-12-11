@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from pcb_agent.core.pcb_ir_v1 import CoverageStatus, decode_ir
+from pcb_agent.core.pcb_ir_v1 import CoverageStatus, build_ir, decode_ir, to_dict
 from pcb_agent.ipc.launcher import (analyze_offline_file, main, pcb_ir_inventory,
                                     read_only_cli_diagnostics, save_offline_report)
 
@@ -139,6 +139,31 @@ class LauncherAnalysisTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(["--self-check", "--self-check-output", str(root / "check.json")]), 0)
             self.assertEqual(json.loads((root / "check.json").read_bytes())["status"], "ok")
+
+    def test_valid_multi_board_analysis_keeps_independent_preview_choices(self):
+        model = decode_ir((EXAMPLES / "pcb-ir-valid.json").read_bytes())
+        first = model.project.boards[0]
+        coverage = dict(first.coverage)
+        for name in ("components", "nets", "bindings", "pads"):
+            coverage[name] = replace(coverage[name], expected=0, observed=0)
+        second = replace(
+            first, board_id="BOARD-2", identity=replace(first.identity, native_id="BOARD-NATIVE-2"),
+            pcb_document=replace(first.pcb_document, value=replace(first.pcb_document.value, native_id="PCB-NATIVE-2")),
+            components=(), nets=(), bindings=(), no_connects=first.no_connects, coverage=coverage,
+        )
+        project_coverage = dict(model.project.coverage)
+        project_coverage["boards"] = replace(project_coverage["boards"], expected=2, observed=2)
+        payload = to_dict(build_ir(replace(model.project, boards=(first, second), coverage=project_coverage), model.adapter))
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "multi-board.json"
+            source.write_text(json.dumps(payload), encoding="utf-8")
+            report = analyze_offline_file(source)
+        self.assertEqual(report["status"], "valid", report.get("diagnostics"))
+        self.assertIsNone(report["selected_board_id"])
+        self.assertEqual(report["pose_preview"]["reason"], "board_selection_ambiguous")
+        self.assertEqual([row["board_id"] for row in report["pose_previews"]], [first.board_id, "BOARD-2"])
+        self.assertEqual(report["pose_previews"][0]["scene"]["status"], "preview")
+        self.assertEqual(report["pose_previews"][1]["scene"]["items"], [])
 
 
 if __name__ == "__main__":

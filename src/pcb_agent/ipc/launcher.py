@@ -145,10 +145,15 @@ def analyze_offline_file(path: Path) -> dict:
                 "status": "unknown", "items": [], "skipped_count": 0,
                 "reason": "pcb_ir_validation_failed",
             }
+            pose_previews = [{"board_id": board.board_id,
+                              "scene": pcb_ir_pose_scene(payload, board_id=board.board_id)}
+                             for board in model.project.boards] if errors == 0 else []
             report.update(
                 status="invalid" if errors else "valid", error_count=errors, warning_count=warnings,
                 inventory=inventory,
                 pose_preview=pose_preview,
+                pose_previews=pose_previews,
+                selected_board_id=pose_previews[0]["board_id"] if len(pose_previews) == 1 else None,
                 diagnostics=[{
                     "level": item.level.value, "code": item.code, "message": item.message,
                     **({"entity_type": item.entity_type} if item.entity_type is not None else {}),
@@ -513,9 +518,15 @@ class KernelLauncher:
                   wraplength=650).grid(sticky="w", pady=(8, 0))
         self.geometry_canvas.bind("<Configure>", lambda _event: self._display_geometry_preview())
         self.ir_pose_tab = ttk.Frame(self.analysis_results, padding=8)
-        self.ir_pose_tab.rowconfigure(0, weight=1)
+        self.ir_pose_tab.rowconfigure(1, weight=1)
         self.ir_pose_tab.columnconfigure(0, weight=1)
         self.analysis_results.add(self.ir_pose_tab, text="PCB-IR 元件位置")
+        board_controls = ttk.Frame(self.ir_pose_tab)
+        board_controls.grid(sticky="ew", pady=(0, 8))
+        ttk.Label(board_controls, text="Board").pack(side="left", padx=(0, 8))
+        self.ir_board_select = ttk.Combobox(board_controls, state="disabled", width=42)
+        self.ir_board_select.pack(side="left", fill="x", expand=True)
+        self.ir_board_select.bind("<<ComboboxSelected>>", self._select_ir_pose_board)
         self.ir_pose_canvas = tk.Canvas(self.ir_pose_tab, width=640, height=260,
                                         background="#f8fafc", highlightthickness=0)
         self.ir_pose_canvas.grid(sticky="nsew")
@@ -550,6 +561,7 @@ class KernelLauncher:
         self._display_analysis("")
         self._display_inventory(None)
         self._display_geometry_preview()
+        self._display_ir_board_choices()
         self._display_ir_pose_preview()
         self.analysis_status.set("已选择文件。点击“运行分析”调用确定性计算核心。")
 
@@ -624,6 +636,27 @@ class KernelLauncher:
             f"{legend}；输入单位 {unit}，Y 轴向上，统一缩放。仅为输入示意，不代表 DRC 或工程来源验证。"
         )
 
+    def _display_ir_board_choices(self):
+        report = self.analysis_report or {}
+        choices = report.get("pose_previews", []) if report.get("status") == "valid" else []
+        board_ids = tuple(row["board_id"] for row in choices)
+        self.ir_board_select.configure(values=board_ids, state="readonly" if board_ids else "disabled")
+        selected = report.get("selected_board_id")
+        self.ir_board_select.set(selected if selected in board_ids else "请选择 Board" if board_ids else "")
+
+    def _select_ir_pose_board(self, _event=None):
+        report = self.analysis_report or {}
+        if report.get("status") != "valid":
+            return
+        selected = self.ir_board_select.get()
+        matches = [row for row in report.get("pose_previews", []) if row["board_id"] == selected]
+        if len(matches) != 1:
+            return
+        report["selected_board_id"] = selected
+        report["pose_preview"] = matches[0]["scene"]
+        self._display_analysis(json.dumps(report, ensure_ascii=False, indent=2))
+        self._display_ir_pose_preview()
+
     def _display_ir_pose_preview(self):
         self.ir_pose_canvas.delete("all")
         scene = (self.analysis_report or {}).get("pose_preview")
@@ -642,7 +675,7 @@ class KernelLauncher:
                                             fill="#273844", font=("Segoe UI", 9))
         oriented = sum(item["direction_x"] is not None for item in scene["items"])
         self.ir_pose_status.set(
-            f"显示 {len(scene['items'])} 个 typed pose（方向 {oriented} 个）· 同一 Board frame {scene['frame_id']} · 单位 {scene['unit']}；"
+            f"Board {scene.get('board_id') or '未知'} · 显示 {len(scene['items'])} 个 typed pose（方向 {oriented} 个）· 同一 frame {scene['frame_id']} · 单位 {scene['unit']}；"
             f"跳过 {scene['skipped_count']} 个 unknown/不匹配器件。仅为坐标示意，不表示捕获身份认证、DRC 或制造验证。"
         )
 
@@ -654,6 +687,7 @@ class KernelLauncher:
         self._display_analysis(json.dumps(report, ensure_ascii=False, indent=2))
         self._display_inventory(report.get("inventory"))
         self._display_geometry_preview()
+        self._display_ir_board_choices()
         self._display_ir_pose_preview()
         if report.get("input"):
             self.analysis_results.select(self.geometry_tab)
