@@ -189,6 +189,14 @@
           </div>
           <p id="bom-cost-input-message" class="message" role="status">可从当前页明确勾选“加入 BOM”的器件生成草稿；未明确的型号和兼容性保持待补/unknown。</p>
           <div class="component-row">
+            <h4>采购预算（可选）</h4>
+            <label for="bom-budget-currency">币种（ISO 4217）</label>
+            <input id="bom-budget-currency" type="text" maxlength="3" value="CNY" autocomplete="off">
+            <label for="bom-budget-amount">本次采购总预算</label>
+            <input id="bom-budget-amount" type="text" inputmode="decimal" maxlength="27" placeholder="例如 1000.00">
+            <p class="message">预算只做方案评估，不改变候选选择；未知总价或币种不同显示 unknown，不做汇率换算。</p>
+          </div>
+          <div class="component-row">
             <h4>嘉立创器件库候选</h4>
             <label for="bom-candidate-reference">成本草稿位号</label>
             <input id="bom-candidate-reference" type="text" maxlength="128" autocomplete="off" placeholder="例如 U1">

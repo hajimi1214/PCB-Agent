@@ -120,6 +120,11 @@ test('authentication failure state callback immediately disables the real task c
     },
     stable_supply: { name: 'stable_supply', replacement_count: 0, requires_user_confirmation: false,
       total_cost: { status: 'unknown', currency: null, total: null, reason: 'price_unknown' }, items: [] },
+    budget_assessment: { currency: 'CNY', amount: '20.00', scenarios: {
+      original: { status: 'unknown', reason: 'total_cost_unknown' },
+      economic: { status: 'within_budget', reason: null },
+      stable_supply: { status: 'unknown', reason: 'total_cost_unknown' },
+    } },
   };
   const storageValues = new Map();
   let focusedDocumentType = 3;
@@ -397,6 +402,8 @@ test('authentication failure state callback immediately disables the real task c
         ],
       }],
     });
+    nodes.get('bom-budget-currency').value = 'CNY';
+    nodes.get('bom-budget-amount').value = '15.00';
     const submitBomCost = nodes.get('submit-bom-cost');
     assert.equal(submitBomCost.disabled, false,
       'BOM cost submission requires a captured schematic, connected kernel, and ready persistent task storage.');
@@ -404,11 +411,14 @@ test('authentication failure state callback immediately disables the real task c
     const bomRequest = submittedTasks.at(-1);
     assert.equal(bomRequest.payload.task_type, 'bom.cost.optimize');
     assert.equal(bomRequest.payload.input.order_quantity, 2);
+    assert.deepEqual(bomRequest.payload.input.budget, { currency: 'CNY', amount: '15.00' });
     assert.equal(bomRequest.payload.input.lines[0].candidates[1].price.source, 'user_quote');
     assert.match(nodes.get('bom-cost-message').textContent, /未修改原理图器件/);
     await nodes.get('refresh-task').click();
     assert.equal(nodes.get('task-conclusion').textContent, 'BOM 成本方案已生成');
     assert.match(nodes.get('bom-cost-result').textContent, /采购数量：2 块板/);
+    assert.match(nodes.get('bom-cost-result').textContent, /经济方案：预算内/);
+    assert.match(nodes.get('bom-cost-result').textContent, /原始方案：unknown（total_cost_unknown）/);
     assert.match(nodes.get('bom-cost-result').textContent, /原始方案：总计 UNKNOWN/);
     assert.match(nodes.get('bom-cost-result').textContent, /经济方案：总计 12\.50 CNY · observed/);
     assert.match(nodes.get('bom-cost-result').textContent, /单价 6\.25 CNY/);

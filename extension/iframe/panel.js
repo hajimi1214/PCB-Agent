@@ -97,6 +97,8 @@ const schematicBomFormat = byId('schematic-bom-format');
 const captureBomCostInputButton = byId('capture-bom-cost-input');
 const submitBomCostButton = byId('submit-bom-cost');
 const bomCostInput = byId('bom-cost-input');
+const bomBudgetCurrencyInput = byId('bom-budget-currency');
+const bomBudgetAmountInput = byId('bom-budget-amount');
 const searchBomCandidateButton = byId('search-bom-candidate');
 const bomCandidateReferenceInput = byId('bom-candidate-reference');
 const bomCandidateLcscInput = byId('bom-candidate-lcsc-id');
@@ -5031,8 +5033,21 @@ function bomScenarioDifference(name, scenario, original) {
 function renderBomCostTask(active, result) {
   if (result && typeof result === 'object') {
     byId('bom-cost-message').textContent = '方案基于面板提交的 BOM 与候选事实；没有自动修改原理图。替换候选仍需用户确认，真实价格/库存只按结果中所列来源和更新时间解释。';
+    const budget = result.budget_assessment;
+    const budgetLines = budget && typeof budget === 'object' ? [
+      `预算：${budget.amount} ${budget.currency}`,
+      ...['original', 'economic', 'stable_supply'].map(name => {
+        const assessment = budget.scenarios?.[name];
+        const label = name === 'original' ? '原始方案' : name === 'economic' ? '经济方案' : '稳定供应方案';
+        const status = assessment?.status === 'within_budget' ? '预算内'
+          : assessment?.status === 'over_budget' ? '超预算'
+            : `unknown（${assessment?.reason || '原因未知'}）`;
+        return `${label}：${status}`;
+      }),
+    ] : [];
     byId('bom-cost-result').textContent = [
       `采购数量：${result.order_quantity ?? '未知'} 块板`,
+      ...budgetLines,
       bomCostScenarioText('原始方案', result.original),
       bomCostScenarioText('经济方案', result.economic),
       bomCostScenarioText('稳定供应方案', result.stable_supply),
@@ -5109,7 +5124,13 @@ function captureBomCostDraft() {
       }],
     };
   });
-  bomCostInput.value = JSON.stringify({ order_quantity: orderQuantity, lines }, null, 2);
+  const budgetAmount = bomBudgetAmountInput.value.trim();
+  const input = { order_quantity: orderQuantity, lines };
+  if (/^[A-Z]{3}$/.test(bomBudgetCurrencyInput.value.trim().toUpperCase()) &&
+    /^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(budgetAmount)) {
+    input.budget = { currency: bomBudgetCurrencyInput.value.trim().toUpperCase(), amount: budgetAmount };
+  }
+  bomCostInput.value = JSON.stringify(input, null, 2);
   const unresolved = lines.filter(line => line.original_part_number.startsWith('UNRESOLVED:')).length;
   byId('bom-cost-input-message').textContent = `已从当前页捕获 ${lines.length} 个明确加入 BOM 的器件实例；${unresolved} 个缺少明确 MPN/料号，兼容性与价格均为 unknown。可编辑并补入有来源的候选事实。`;
 }
@@ -5437,6 +5458,18 @@ async function submitBomCostTask() {
     !Array.isArray(input.lines) || input.lines.length === 0) {
     byId('bom-cost-message').textContent = '输入必须包含正整数 order_quantity 和至少一条 lines；不提供价格时应明确标记 unknown。';
     return;
+  }
+  const budgetAmount = bomBudgetAmountInput.value.trim();
+  const budgetCurrency = bomBudgetCurrencyInput.value.trim().toUpperCase();
+  if (budgetAmount) {
+    if (!/^[A-Z]{3}$/.test(budgetCurrency) ||
+      !/^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(budgetAmount)) {
+      byId('bom-cost-message').textContent = '预算需要有效 ISO 4217 币种和十进制字符串金额；请修正或清空预算。';
+      return;
+    }
+    input.budget = { currency: budgetCurrency, amount: budgetAmount };
+  } else {
+    delete input.budget;
   }
   byId('bom-cost-message').textContent = '正在重新捕获当前原理图身份并提交 BOM 成本方案…';
   try {
