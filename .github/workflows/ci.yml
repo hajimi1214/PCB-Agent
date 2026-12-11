@@ -61,7 +61,32 @@ jobs:
               assert hashlib.sha256(data).hexdigest() == record["target_sha256"], "Migrated target hash differs"
           print(f"Verified {len(records)} migrated target hashes")
       - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+        shell: python
+        run: |
+          import re
+          import subprocess
+          import sys
+
+          result = subprocess.run(
+              [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
+              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+          )
+          print(result.stdout, end="")
+          if result.returncode:
+              details = re.findall(
+                  r"^(?:FAIL:|ERROR:|FAILED \(|[\w.]*Error:|[\w.]*Exception:).*$",
+                  result.stdout, re.MULTILINE,
+              )
+              detail = " | ".join(details) or " | ".join(result.stdout.splitlines()[-3:])
+              detail = re.sub(
+                  r"(?i)(\b(?:token|password|secret|api[_-]?key)\b['\"]?\s*[:=]\s*['\"]?)[^\s,'\";]+",
+                  r"\1[redacted]", detail,
+              )
+              detail = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [redacted]", detail)[:1200]
+              detail = (detail.replace("%", "%25").replace("\r", "%0D")
+                        .replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C"))
+              print(f"::error title=Python unittest failures::exit={result.returncode}; {detail}")
+              raise SystemExit(result.returncode)
       - name: Regenerate and verify the PCB-IR schema
         run: |
           python tools/generate_pcb_ir_schema.py
