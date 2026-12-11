@@ -671,6 +671,7 @@ test('panel exposes read-only capture and disables native writes without host at
   const previousRevokeObjectURL = URL.revokeObjectURL;
   let exportedDrcJson;
   let exportedDrcCsv;
+  let exportedFilteredDrcCsv;
   let exportedSchematicBom;
   let exportedRatlineJson;
   let exportedRatlineCsv;
@@ -693,6 +694,7 @@ test('panel exposes read-only capture and disables native writes without host at
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
     else if (exportKind === 'drc-csv') exportedDrcCsv = blob.arrayBuffer();
+    else if (exportKind === 'filtered-drc-csv') exportedFilteredDrcCsv = blob.arrayBuffer();
     else if (exportKind === 'schematic-bom') exportedSchematicBom = blob.text();
     else if (exportKind === 'ratlines') exportedRatlineJson = blob.text();
     else if (exportKind === 'ratlines-csv') exportedRatlineCsv = blob.arrayBuffer();
@@ -1553,7 +1555,7 @@ test('panel exposes read-only capture and disables native writes without host at
     const selectFilteredDrcObjects = nodes.get('select-filtered-drc-objects');
     assert.equal(selectFilteredDrcObjects.disabled, false);
     assert.match(nodes.get('drc-bulk-selection-status').textContent,
-      /当前筛选明细 2 项；可选的唯一匹配图元 3 个；排除对象引用 1 个；无可选对象的违规行 0 项.*DRC 总数 3 项/);
+      /当前筛选明细 2 项；可选的唯一匹配图元 3 个；排除对象引用 1 个；排除非铜对象引用 0 个；无可选对象的违规行 0 项.*DRC 总数 3 项/);
     selectedPrimitiveIds = ['pad-u1-gnd', '=trace-1', 'component-1'];
     await selectFilteredDrcObjects.click();
     assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd', '=trace-1', 'component-1'],
@@ -1564,13 +1566,13 @@ test('panel exposes read-only capture and disables native writes without host at
     drcCopperOnly.checked = true;
     drcCopperOnly.listeners.get('change')();
     assert.match(nodes.get('drc-bulk-selection-status').textContent,
-      /已启用铜类筛选，仅包含走线、圆弧和过孔.*可选的唯一匹配图元 1 个.*排除非铜对象引用 3 个/);
+      /当前筛选明细 2 项；可选的唯一匹配图元 1 个；排除对象引用 0 个；排除非铜对象引用 3 个.*已启用铜类筛选，仅包含走线、圆弧和过孔/);
     selectedPrimitiveIds = ['=trace-1'];
     await selectFilteredDrcObjects.click();
     assert.deepEqual(padSelectionCalls.at(-1), ['=trace-1'],
       'Copper-only bulk selection excludes pads, components, and unknown DRC object types.');
     assert.match(nodes.get('drc-bulk-selection-status').textContent,
-      /已读回确认 1 个筛选对象均处于选中状态.*排除非铜对象引用 3 个/);
+      /已读回确认 1 个筛选对象均处于选中状态；排除对象引用 0 个；排除非铜对象引用 3 个/);
     drcCopperOnly.checked = false;
     drcCopperOnly.listeners.get('change')();
     const bulkCallsBeforePostSelectionDrift = padSelectionCalls.length;
@@ -1601,7 +1603,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('drc-total-count').textContent, '3', 'Filtering details must preserve the native DRC total.');
     assert.match(nodes.get('drc-filter-status').textContent, /匹配 1\/2 项；DRC 总数 3 项/);
     assert.match(nodes.get('drc-bulk-selection-status').textContent,
-      /当前筛选明细 1 项；可选的唯一匹配图元 1 个；排除对象引用 1 个；无可选对象的违规行 0 项/);
+      /当前筛选明细 1 项；可选的唯一匹配图元 1 个；排除对象引用 1 个；排除非铜对象引用 0 个；无可选对象的违规行 0 项/);
     assert.equal(selectFilteredDrcObjects.disabled, false);
     selectedPrimitiveIds = ['pad-u1-gnd'];
     await selectFilteredDrcObjects.click();
@@ -1704,6 +1706,24 @@ test('panel exposes read-only capture and disables native writes without host at
     const drcCsvDownload = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-captured-drc.csv');
     assert.ok(drcCsvDownload);
     assert.equal(drcCsvDownload.clickCount, 1);
+    drcFilter.value = 'v1';
+    drcFilter.listeners.get('input')();
+    assert.equal(nodes.get('export-filtered-drc-csv').disabled, false);
+    exportKind = 'filtered-drc-csv';
+    await nodes.get('export-filtered-drc-csv').click();
+    const filteredDrcCsv = new TextDecoder().decode(new Uint8Array(await exportedFilteredDrcCsv));
+    assert.match(filteredDrcCsv, /^schema_id,row_type,export_scope,/);
+    assert.match(filteredDrcCsv, /pcb-agent-drc-filtered-capture\/1,summary,filtered,panel-project/);
+    assert.match(filteredDrcCsv, /pcb-agent-drc-filtered-capture\/1,violation,filtered/);
+    assert.match(filteredDrcCsv, /v1/);
+    assert.doesNotMatch(filteredDrcCsv, /second captured violation/,
+      'Filtered DRC CSV contains only rows matching the active search; the existing full CSV remains unchanged.');
+    assert.equal(filteredDrcCsv.match(/\r\n/g)?.length, 3, 'Filtered DRC CSV contains a header, summary, and one matching row.');
+    assert.match(nodes.get('drc-export-message').textContent, /导出筛选后的 1\/2 条.*原生总数 3/);
+    const filteredDrcDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-filtered-drc.csv');
+    assert.ok(filteredDrcDownload);
+    assert.equal(filteredDrcDownload.clickCount, 1);
     drcFilter.value = '';
     drcFilter.listeners.get('input')();
     assert.equal(filterDrcRows().length, 2, 'Clearing the filter restores all captured violations.');

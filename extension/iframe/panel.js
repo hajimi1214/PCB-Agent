@@ -81,6 +81,7 @@ const drcBulkSelectionStatus = byId('drc-bulk-selection-status');
 const MAX_DRC_BULK_SELECTION_IDS = 50;
 const exportDrcButton = byId('export-drc');
 const exportDrcCsvButton = byId('export-drc-csv');
+const exportFilteredDrcCsvButton = byId('export-filtered-drc-csv');
 const exportPadNetCsvButton = byId('export-pad-net-csv');
 const exportNetInventoryCsvButton = byId('export-net-inventory-csv');
 const exportComponentInventoryCsvButton = byId('export-component-inventory-csv');
@@ -2657,6 +2658,7 @@ function resetDrcResult(message, label = '尚未检查') {
   selectedDrcRule = null;
   exportDrcButton.disabled = true;
   exportDrcCsvButton.disabled = true;
+  exportFilteredDrcCsvButton.disabled = true;
   byId('drc-export-message').textContent = '导出只包含插件已捕获的 DRC 数据；明细可能不完整。';
   drcFilter.value = '';
   drcCopperOnly.checked = false;
@@ -2747,6 +2749,8 @@ function renderDrcGroups(result) {
 function renderDrcViolations(result) {
   const violations = byId('drc-violations');
   const filtered = filteredDrcViolations(result);
+  exportFilteredDrcCsvButton.disabled = !filtered.length || currentDrcSnapshot !== lastSnapshot ||
+    !isCapturedPcbTarget(lastSnapshot);
   const query = drcFilter.value.trim();
   byId('drc-filter-status').textContent = `已捕获明细匹配 ${filtered.length}/${result.violations.length} 项；DRC 总数 ${result.totalCount} 项。` +
     (selectedDrcRule !== null ? ` 规则筛选：${selectedDrcRule}。` : '') +
@@ -2929,7 +2933,7 @@ selectFilteredDrcObjectsButton.addEventListener('click', async () => {
     }
     const confirmed = Array.isArray(selectedIds) && selection.ids.every(id => selectedIds.includes(id));
     drcBulkSelectionStatus.textContent = confirmed
-      ? `已读回确认 ${selection.ids.length} 个筛选对象均处于选中状态；排除对象引用 ${selection.excludedObjectReferences} 个。`
+      ? `已读回确认 ${selection.ids.length} 个筛选对象均处于选中状态；排除对象引用 ${selection.excludedObjectReferences} 个；排除非铜对象引用 ${selection.excludedNonCopperReferences} 个。`
       : `API 已接受 ${selection.ids.length} 个对象的选择请求，但读回未包含全部请求 ID；结果未确认。`;
   } catch (error) {
     const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
@@ -5079,6 +5083,56 @@ function exportCapturedDrcCsv() {
     : `已导出本次完整捕获的 ${violations.length} 条 DRC 明细 CSV；不受搜索筛选影响。`;
 }
 
+function exportFilteredDrcCsv() {
+  const result = currentDrcResult;
+  const snapshot = currentDrcSnapshot;
+  if (!result || !snapshot || snapshot !== lastSnapshot || !isCapturedPcbTarget(snapshot)) return;
+  const violations = filteredDrcViolations(result);
+  if (!violations.length) return;
+  const truncated = result.violationsTruncated || result.totalCount > result.violations.length || result.state === 'incomplete';
+  const checkedAtDate = Number.isSafeInteger(result.checkedAt) && result.checkedAt >= 0
+    ? new Date(result.checkedAt) : null;
+  const checkedAt = checkedAtDate && Number.isFinite(checkedAtDate.getTime())
+    ? checkedAtDate.toISOString() : 'UNKNOWN:not_returned';
+  const columns = [
+    'schema_id', 'row_type', 'export_scope', 'project_uuid', 'board_identity', 'pcb_uuid',
+    'drc_capture_status', 'drc_state', 'total_count', 'failed_items', 'checked_at', 'position_unit',
+    'captured_violation_count', 'exported_violation_count', 'filter_text', 'selected_rule',
+    'rule_name', 'error_type', 'global_index', 'layer_ids', 'x_mil', 'y_mil',
+    'obj1', 'obj1_type', 'obj2', 'obj2_type', 'min_distance', 'clearance', 'explanation',
+  ];
+  const metadata = [
+    'pcb-agent-drc-filtered-capture/1', null, 'filtered', snapshot.project.value.uuid,
+    snapshot.board.value.identity?.value || 'UNKNOWN:board_identity_unavailable',
+    snapshot.currentDocument.value.uuid, truncated ? 'partial' : 'captured', result.state,
+    result.totalCount, result.failedItems, checkedAt, 'mil', result.violations.length,
+    violations.length, drcFilter.value.trim() || '', selectedDrcRule || '',
+  ];
+  const rows = [
+    [metadata[0], 'summary', ...metadata.slice(2), ...Array(columns.length - metadata.length).fill('')],
+    ...violations.map(violation => [
+      'pcb-agent-drc-filtered-capture/1', 'violation', ...metadata.slice(2),
+      violation.ruleName, violation.errorType, violation.globalIndex, violation.layerIds.join(';'),
+      violation.position.x, violation.position.y, violation.obj1, violation.obj1Type,
+      violation.obj2 === undefined ? 'UNKNOWN:not_returned' : violation.obj2,
+      violation.obj2Type === undefined ? 'UNKNOWN:not_returned' : violation.obj2Type,
+      violation.minDistance === undefined ? 'UNKNOWN:not_returned' : violation.minDistance,
+      violation.clearance === undefined ? 'UNKNOWN:not_returned' : violation.clearance,
+      violation.explanation,
+    ]),
+  ];
+  const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-filtered-drc.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('drc-export-message').textContent = `已导出筛选后的 ${violations.length}/${result.violations.length} 条已捕获 DRC 明细；原生总数 ${result.totalCount}，当前捕获${truncated ? '不完整' : '完整'}，文件保留筛选条件与捕获范围。`;
+}
+
 function exportCapturedRatlines() {
   if (!currentRatlineExport) return;
   const url = URL.createObjectURL(new Blob([JSON.stringify(currentRatlineExport, null, 2)], { type: 'application/json' }));
@@ -5908,6 +5962,7 @@ submitGeometryButton.addEventListener('click', submitGeometryTask);
 runPcbDrcButton.addEventListener('click', runCurrentPcbDrc);
 exportDrcButton.addEventListener('click', exportCapturedDrc);
 exportDrcCsvButton.addEventListener('click', exportCapturedDrcCsv);
+exportFilteredDrcCsvButton.addEventListener('click', exportFilteredDrcCsv);
 compareNetNamesButton.addEventListener('click', compareCurrentPcbNetNames);
 exportNetNameComparisonCsvButton.addEventListener('click', exportCurrentNetNameComparisonCsv);
 readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
