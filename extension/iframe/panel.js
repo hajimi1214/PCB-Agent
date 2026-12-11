@@ -222,6 +222,91 @@ function formatPin(pin) {
   return `${number}${pinName !== '未知' ? ` ${pinName}` : ''}${nc}${net}`;
 }
 
+function appendSchematicPinCrossProbe(container, pin, netName) {
+  const snapshot = lastSnapshot;
+  const primitiveId = pin?.primitiveId?.status === 'observed' ? pin.primitiveId.value : null;
+  const designator = pin?.designator?.status === 'observed' ? pin.designator.value : null;
+  const number = pin?.number?.status === 'observed' ? pin.number.value : null;
+  const key = typeof designator === 'string' && designator && typeof number === 'string' && number
+    ? `${designator}_${number}` : null;
+  const matches = key ? currentNetPins.filter(candidate =>
+    candidate?.designator?.status === 'observed' && candidate.designator.value === designator &&
+    candidate?.number?.status === 'observed' && candidate.number.value === number) : [];
+  const api = globalThis.eda?.sch_SelectControl;
+  if (!key || matches.length !== 1 || typeof primitiveId !== 'string' || !primitiveId ||
+    currentNetPins.filter(candidate => candidate?.primitiveId?.status === 'observed' &&
+      candidate.primitiveId.value === primitiveId).length !== 1 ||
+    pin?.net?.status !== 'observed' || pin.net.value !== netName ||
+    snapshot?.status !== 'observed' || snapshot?.project?.status !== 'observed' ||
+    snapshot?.currentDocument?.status !== 'observed' || snapshot.currentDocument.value?.documentType !== 1 ||
+    currentNetDocument !== snapshot.currentDocument ||
+    typeof api?.doCrossProbeSelect !== 'function') return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary schematic-pin-cross-probe-action';
+  button.textContent = '交叉定位此 Pin（Beta）';
+  const note = document.createElement('small');
+  note.className = 'message schematic-pin-cross-probe-note';
+  note.textContent = '使用 EDA 原生交叉探针；可能改变选择和高亮，不修改工程。此逻辑 Pin 不代表已验证的 Pin→Pad 绑定。';
+  const status = document.createElement('small');
+  status.className = 'message schematic-pin-cross-probe-status';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const eda = globalThis.eda;
+      const [project, current] = await Promise.all([
+        eda?.dmt_Project?.getCurrentProjectInfo?.(),
+        eda?.dmt_SelectControl?.getCurrentDocumentInfo?.(),
+      ]);
+      const currentPinMatches = currentNetPins.filter(candidate =>
+        candidate?.primitiveId?.status === 'observed' && candidate.primitiveId.value === primitiveId &&
+        candidate?.designator?.status === 'observed' && candidate.designator.value === designator &&
+        candidate?.number?.status === 'observed' && candidate.number.value === number &&
+        candidate?.net?.status === 'observed' && candidate.net.value === netName);
+      if (lastSnapshot !== snapshot || currentNetDocument !== snapshot.currentDocument ||
+        snapshot.currentDocument.value?.documentType !== 1 ||
+        project?.uuid !== snapshot.project.value.uuid || current?.uuid !== snapshot.currentDocument.value.uuid ||
+        current?.documentType !== 1 || currentPinMatches.length !== 1 ||
+        currentNetPins.filter(candidate => candidate?.designator?.status === 'observed' &&
+          candidate.designator.value === designator && candidate?.number?.status === 'observed' &&
+          candidate.number.value === number).length !== 1) {
+        status.textContent = '当前工程、原理图页或逻辑 Pin—Net 捕获已变化；请重新读取后操作。';
+        return;
+      }
+      if (api.doCrossProbeSelect(undefined, [key], undefined, true, true) !== true) {
+        status.textContent = 'EDA 原生交叉探针未接受此 Pin 定位请求。';
+        return;
+      }
+      const selectedApi = globalThis.eda?.sch_SelectControl;
+      if (typeof selectedApi?.getAllSelectedPrimitives_PrimitiveId !== 'function') {
+        status.textContent = 'EDA 已接受交叉探针请求；当前 API 没有已选 Pin ID 读回，定位结果未确认。';
+        return;
+      }
+      const selectedIds = await selectedApi.getAllSelectedPrimitives_PrimitiveId();
+      const [afterProject, afterCurrent] = await Promise.all([
+        eda?.dmt_Project?.getCurrentProjectInfo?.(),
+        eda?.dmt_SelectControl?.getCurrentDocumentInfo?.(),
+      ]);
+      if (lastSnapshot !== snapshot || currentNetDocument !== snapshot.currentDocument ||
+        afterProject?.uuid !== snapshot.project.value.uuid || afterCurrent?.uuid !== snapshot.currentDocument.value.uuid ||
+        afterCurrent?.documentType !== 1) {
+        status.textContent = 'API 已接受交叉探针请求，但读回期间工程或原理图页已变化；结果未确认。';
+        return;
+      }
+      status.textContent = Array.isArray(selectedIds) && selectedIds.includes(primitiveId)
+        ? 'EDA 已接受交叉探针，并读回确认此 Pin 处于选中状态；实际画布定位效果仍待宿主验证。'
+        : 'EDA 已接受交叉探针请求，但读回未包含此 Pin ID；定位结果未确认。';
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      status.textContent = `原理图 Pin 交叉定位失败${code}。`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  container.append(button, note, status);
+}
+
 function appendExplicitNcPinDetails(container, pins, coverage, query) {
   const section = document.createElement('section');
   section.className = 'component-row schematic-nc-pin-details';
@@ -1649,6 +1734,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
             const designator = textFact(pin?.designator, value => String(value));
             const primitiveId = textFact(pin?.primitiveId, value => String(value));
             pinRow.textContent = `${designator} · Pin ${formatPin(pin)} · ID ${primitiveId}`;
+            appendSchematicPinCrossProbe(pinRow, pin, netName);
             pinRows.append(pinRow);
           }
           pinDetail.append(pinRows);

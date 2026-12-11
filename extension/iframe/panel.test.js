@@ -731,10 +731,12 @@ test('panel exposes read-only capture and disables native writes without host at
   const netHighlightCalls = [];
   const netSelectionCalls = [];
   const netUnselectionCalls = [];
+  const schematicCrossProbeCalls = [];
   const padSelectionCalls = [];
   let activeProjectUuid = 'panel-project';
   let activeDocumentUuid = null;
   let selectedPrimitiveIds = ['pad-u1-gnd'];
+  let selectedSchematicPrimitiveIds = [];
   let selectionReadbackFails = false;
   let selectionReadbackChangesProject = false;
   let overflowSelectionFixture = false;
@@ -886,6 +888,10 @@ test('panel exposes read-only capture and disables native writes without host at
             { net: 'SCL', wires: [{ pageUuid: 'panel-page' }] },
           ] : [])] }];
     } },
+    sch_SelectControl: {
+      doCrossProbeSelect(...args) { schematicCrossProbeCalls.push(args); return true; },
+      async getAllSelectedPrimitives_PrimitiveId() { return selectedSchematicPrimitiveIds; },
+    },
     sch_PrimitiveComponent: { async getAll() { return focusedDocumentType === 1 ? [schematicComponent] : []; } },
     sch_ManufactureData: {
       async getNetlistFile() { return schematicNetlist; },
@@ -2087,6 +2093,25 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(deepText(sdaNetRow), /U1.*Pin 3 SDA.*schematic-pin-1/);
     assert.doesNotMatch(deepText(sdaNetRow), /schematic-pin-2|schematic-pin-3/,
       'A different observed Net and an unknown Net are not grouped under SDA.');
+    const sdaPinList = sdaNetRow.children.flatMap(child => child.children)
+      .find(child => child.className === 'schematic-pin-net-rows');
+    const sdaPinRow = sdaPinList.children[0];
+    const pinCrossProbe = sdaPinRow.children.find(child => child.className.includes('schematic-pin-cross-probe-action'));
+    assert.ok(pinCrossProbe, 'A uniquely identified logical Pin offers native cross-probe navigation.');
+    selectedSchematicPrimitiveIds = ['schematic-pin-1'];
+    await pinCrossProbe.click();
+    assert.deepEqual(schematicCrossProbeCalls.at(-1), [undefined, ['U1_3'], undefined, true, true],
+      'Cross-probe uses the documented designator_pin-number key for the exact captured logical Pin.');
+    assert.match(sdaPinRow.children.find(child => child.className.includes('schematic-pin-cross-probe-status')).textContent,
+      /交叉探针.*读回确认此 Pin 处于选中状态/);
+    const crossProbeCallsBeforePageDrift = schematicCrossProbeCalls.length;
+    activeDocumentUuid = 'changed-schematic-page';
+    await pinCrossProbe.click();
+    assert.equal(schematicCrossProbeCalls.length, crossProbeCallsBeforePageDrift,
+      'Cross-probe is blocked if the active schematic page changed after capture.');
+    assert.match(sdaPinRow.children.find(child => child.className.includes('schematic-pin-cross-probe-status')).textContent,
+      /原理图页.*已变化/);
+    activeDocumentUuid = null;
     assert.match(deepText(sclNetRow), /U1.*Pin 5 SCL.*schematic-pin-2/);
     assert.doesNotMatch(deepText(gndNetRow), /schematic-pin-/);
     assert.doesNotMatch(deepText(vccNetRow), /schematic-pin-/);
