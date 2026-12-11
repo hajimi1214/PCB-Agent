@@ -1395,13 +1395,22 @@ test('panel exposes read-only capture and disables native writes without host at
         footprint: { uuid: 'footprint-qfn-32', libraryUuid: 'system-library', name: 'QFN-32' } };
     }, async batchSearchDevices(...args) {
       libraryBomCandidateCalls.push(args);
-      return [{ wd: 'LM1117 3.3V SOT-223', total: 2, devices: [
+      const query = args[0].queries[0];
+      const firstPage = [
         { uuid: 'device-c9999', title: 'Regulator A', displayTitle: 'Regulator A 3.3V', description: '',
           attributes: { 'Supplier Part': 'C9999', Value: '3.3V' }, symbol: null,
           footprint: { uuid: 'footprint-candidate', libraryUuid: 'footprint-library', displayTitle: 'SOT-223' } },
         { uuid: 'device-no-part-number', title: 'Regulator B', displayTitle: 'Regulator B 3.3V', description: '',
           attributes: { Value: '3.3V' }, symbol: null, footprint: null },
-      ] }];
+      ];
+      const nextPage = [
+        firstPage[0],
+        { uuid: 'device-c9999-alias', title: 'Regulator A alias', displayTitle: 'Regulator A alias', description: '',
+          attributes: { 'Supplier Part': 'C9999', Value: '3.3V' }, symbol: null, footprint: null },
+        { uuid: 'device-c7777', title: 'Regulator C', displayTitle: 'Regulator C 3.3V', description: '',
+          attributes: { 'Supplier Part': 'C7777', Value: '3.3V' }, symbol: null, footprint: null },
+      ];
+      return [{ wd: query.wd, total: 7, devices: query.offset ? nextPage : firstPage }];
     } },
     pcb_PrimitiveComponent: {
       async getAll() { return [component]; },
@@ -3046,10 +3055,17 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('bom-candidate-message').textContent, /兼容性与价格\/库存\/交期仍为 unknown/);
     nodes.get('bom-candidate-lcsc-id').value = 'LM1117 3.3V SOT-223';
     await nodes.get('search-bom-candidate').click();
-    assert.deepEqual(libraryBomCandidateCalls[1], [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5 }] }]);
+    assert.deepEqual(libraryBomCandidateCalls[1], [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5, offset: 0 }] }]);
     const batchCandidateRows = nodes.get('bom-candidate-results').children;
     assert.equal(batchCandidateRows.length, 2,
       'Keyword search exposes multiple library choices instead of treating the top hit as compatible.');
+    const loadMoreCandidates = nodes.get('load-more-bom-candidates');
+    assert.equal(loadMoreCandidates.disabled, false);
+    assert.match(loadMoreCandidates.textContent, /2\/7/);
+    await loadMoreCandidates.click();
+    assert.deepEqual(libraryBomCandidateCalls[2], [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5, offset: 2 }] }]);
+    assert.equal(batchCandidateRows.length, 3, 'Duplicate UUIDs and supplier part numbers are not rendered twice.');
+    assert.match(loadMoreCandidates.textContent, /5\/7/);
     assert.match(batchCandidateRows[0].children[0].textContent, /Value: 3\.3V/,
       'Candidate library attributes remain visible for user review without being treated as compatibility.');
     await batchCandidateRows[0].children[2].click();
@@ -3064,7 +3080,9 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(nodes.get('bom-candidate-message').textContent, /没有采购料号/);
     assert.equal(unresolvedLibraryCandidate.electrical_compatible, null);
     assert.deepEqual(libraryBomCandidateCalls, [
-      ['C1523'], [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5 }] }],
+      ['C1523'],
+      [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5, offset: 0 }] }],
+      [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5, offset: 2 }] }],
     ]);
     bomCostInput.value = JSON.stringify({
       order_quantity: 2,
