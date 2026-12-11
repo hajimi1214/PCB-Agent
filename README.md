@@ -17,7 +17,7 @@ python -m venv .venv
 
 ## 在原生面板中运行只读工程校验
 
-完成上面的 editable 安装后，运行本地只读内核启动器：
+首次运行时，启动器会自动在仓库 `.venv` 创建 Python 3.11+ 虚拟环境并安装项目依赖，不修改全局 Python；已有环境只做依赖检查。运行本地只读内核启动器：
 
 ```powershell
 .\tools\start-kernel.ps1
