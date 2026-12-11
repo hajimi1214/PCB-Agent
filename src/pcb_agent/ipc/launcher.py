@@ -233,6 +233,8 @@ class KernelLauncher:
         self.runner = None
         self.token = None
         self.closing = False
+        self.background_events: Queue = Queue()
+        self.background_jobs: set[str] = set()
         root.title("PCB-Agent 本地计算")
         root.minsize(720, 560)
         root.rowconfigure(0, weight=1)
@@ -389,7 +391,53 @@ class KernelLauncher:
             self.analysis_status.set(f"已导出分析结果：{selected}")
 
     def query_cli_diagnostics(self):
-        report = read_only_cli_diagnostics()
+        self._start_background_job(
+            "cli-diagnostics", self.cli_diagnostics_button, self.cli_diagnostics_status,
+            "正在查询 CLI 只读诊断…",
+            read_only_cli_diagnostics,
+        )
+
+    def _start_background_job(self, name, button, status, message, operation):
+        if name in self.background_jobs:
+            return
+        self.background_jobs.add(name)
+        button.configure(state="disabled")
+        status.set(message)
+
+        def run():
+            try:
+                result = operation()
+            except Exception:
+                if name == "cli-diagnostics":
+                    result = {
+                        "status": "unknown", "detected": None, "doctor": None,
+                        "capabilities": None, "errors": ["background_operation_failed"],
+                        "design_writes": 0,
+                    }
+                else:
+                    result = {
+                        "status": "unknown", "reason": "background_operation_failed",
+                        "design_writes": 0,
+                    }
+            self.background_events.put((name, result))
+
+        threading.Thread(target=run, name=f"pcb-agent-{name}", daemon=True).start()
+
+    def _drain_background_events(self):
+        while True:
+            try:
+                name, report = self.background_events.get_nowait()
+            except Empty:
+                return
+            self.background_jobs.discard(name)
+            if name == "cli-diagnostics":
+                self.cli_diagnostics_button.configure(state="normal")
+                self._show_cli_diagnostics(report)
+            elif name == "project-observation":
+                self.project_observation_button.configure(state="normal")
+                self._show_project_observation(report)
+
+    def _show_cli_diagnostics(self, report):
         self.cli_diagnostics_report = report
         self.cli_diagnostics_export_button.configure(state="normal")
         errors = report["errors"]
@@ -445,7 +493,13 @@ class KernelLauncher:
             self.cli_diagnostics_status.set(f"已导出脱敏 CLI 诊断摘要：{selected}")
 
     def observe_current_project(self):
-        report = observe_unique_user_project()
+        self._start_background_job(
+            "project-observation", self.project_observation_button, self.project_observation_status,
+            "正在只读检查唯一活动工程…",
+            observe_unique_user_project,
+        )
+
+    def _show_project_observation(self, report):
         if report.get("status") == "observed":
             self.project_observation_status.set(
                 f"已只读读取当前工程：Board {report['board_count']}，PCB {report['pcb_count']}，"
@@ -511,6 +565,7 @@ class KernelLauncher:
             self.stop()
 
     def poll(self):
+        self._drain_background_events()
         if self.runner is not None:
             try:
                 while True:

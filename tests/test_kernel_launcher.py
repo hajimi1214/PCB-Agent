@@ -170,6 +170,104 @@ class KernelLauncherTests(unittest.TestCase):
         self.assertEqual(report["errors"], ["executable_unavailable"])
         self.assertEqual(report["design_writes"], 0)
 
+    def test_background_cli_diagnostics_updates_ui_from_poll_queue(self):
+        instance = launcher.KernelLauncher.__new__(launcher.KernelLauncher)
+        instance.background_events = launcher.Queue()
+        instance.background_jobs = set()
+        instance.cli_diagnostics_button = FakeControl()
+        instance.cli_diagnostics_status = FakeValue()
+        instance.cli_diagnostics_export_button = FakeControl()
+        instance.cli_diagnostics_output = FakeValue()
+        instance.cli_diagnostics_report = None
+        report = {
+            "status": "observed", "detected": True, "doctor": {"connected": True},
+            "capabilities": {}, "errors": [], "design_writes": 0,
+        }
+        workers = []
+
+        class FakeThread:
+            def __init__(self, *, target, **kwargs):
+                self.target = target
+                self.kwargs = kwargs
+                workers.append(self)
+
+            def start(self):
+                pass
+
+        with patch.object(launcher.threading, "Thread", FakeThread), \
+                patch.object(launcher, "read_only_cli_diagnostics", return_value=report) as operation:
+            launcher.KernelLauncher.query_cli_diagnostics(instance)
+            self.assertEqual(instance.cli_diagnostics_button.configurations, [{"state": "disabled"}])
+            self.assertIn("正在查询", instance.cli_diagnostics_status.get())
+            operation.assert_not_called()
+
+            workers[0].target()
+            operation.assert_called_once_with()
+            self.assertIsNone(instance.cli_diagnostics_report)
+            self.assertEqual(len(instance.cli_diagnostics_button.configurations), 1)
+
+            launcher.KernelLauncher._drain_background_events(instance)
+
+        self.assertEqual(instance.cli_diagnostics_button.configurations[-1], {"state": "normal"})
+        self.assertIs(instance.cli_diagnostics_report, report)
+        self.assertEqual(instance.cli_diagnostics_export_button.configurations[-1], {"state": "normal"})
+        self.assertIn("只读诊断完成", instance.cli_diagnostics_status.get())
+        self.assertEqual(instance.background_jobs, set())
+
+    def test_background_cli_exception_is_rendered_as_unknown(self):
+        instance = launcher.KernelLauncher.__new__(launcher.KernelLauncher)
+        instance.background_events = launcher.Queue()
+        instance.background_jobs = set()
+        instance.cli_diagnostics_button = FakeControl()
+        instance.cli_diagnostics_status = FakeValue()
+        instance.cli_diagnostics_export_button = FakeControl()
+        instance.cli_diagnostics_output = FakeValue()
+
+        class FakeThread:
+            def __init__(self, *, target, **kwargs):
+                self.target = target
+
+            def start(self):
+                self.target()
+
+        with patch.object(launcher.threading, "Thread", FakeThread), \
+                patch.object(launcher, "read_only_cli_diagnostics", side_effect=RuntimeError("private")):
+            launcher.KernelLauncher.query_cli_diagnostics(instance)
+            launcher.KernelLauncher._drain_background_events(instance)
+
+        self.assertEqual(instance.cli_diagnostics_button.configurations[-1], {"state": "normal"})
+        self.assertIn("未知", instance.cli_diagnostics_status.get())
+        self.assertIn("background_operation_failed", instance.cli_diagnostics_report["errors"])
+
+    def test_background_project_observation_updates_ui_and_restores_button(self):
+        instance = launcher.KernelLauncher.__new__(launcher.KernelLauncher)
+        instance.background_events = launcher.Queue()
+        instance.background_jobs = set()
+        instance.project_observation_button = FakeControl()
+        instance.project_observation_status = FakeValue()
+        report = {"status": "observed", "board_count": 1, "pcb_count": 1,
+                  "schematic_count": 2, "design_writes": 0}
+
+        class FakeThread:
+            def __init__(self, *, target, **kwargs):
+                self.target = target
+
+            def start(self):
+                self.target()
+
+        with patch.object(launcher.threading, "Thread", FakeThread), \
+                patch.object(launcher, "observe_unique_user_project", return_value=report) as operation:
+            launcher.KernelLauncher.observe_current_project(instance)
+            self.assertEqual(instance.project_observation_button.configurations, [{"state": "disabled"}])
+            self.assertIn("正在只读检查", instance.project_observation_status.get())
+            operation.assert_called_once_with()
+            launcher.KernelLauncher._drain_background_events(instance)
+
+        self.assertEqual(instance.project_observation_button.configurations[-1], {"state": "normal"})
+        self.assertIn("Board 1，PCB 1", instance.project_observation_status.get())
+        self.assertIn("design_writes=0", instance.project_observation_status.get())
+        self.assertEqual(instance.background_jobs, set())
+
     def test_runner_starts_only_the_model_validation_service(self):
         servers = []
 
