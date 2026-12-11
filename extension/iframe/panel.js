@@ -6365,13 +6365,30 @@ export function renderTaskState(state) {
   renderDiagnosticSummary(geometryTask || bomCostTask ? null : result, active?.target);
 
   const eventReceipt = Array.isArray(active?.events) ? active.events.map(event => ({
-    sequence: Number.isSafeInteger(event?.sequence) ? event.sequence : null,
-    event_type: typeof event?.event_type === 'string' ? event.event_type : null,
-    occurred_at: typeof event?.occurred_at === 'string' ? event.occurred_at : null,
-  })) : null;
-  const receipt = result
-    ? { result_sha256: active.resultSha256, result }
-    : active?.error ?? (eventReceipt?.length ? eventReceipt : null);
+    sequence: Number.isSafeInteger(event?.sequence) && event.sequence > 0 ? event.sequence : null,
+    event_type: typeof event?.event_type === 'string' && /^[a-z0-9_]{1,64}$/.test(event.event_type)
+      ? event.event_type : null,
+    occurred_at: typeof event?.occurred_at === 'string' && !Number.isNaN(Date.parse(event.occurred_at))
+      ? event.occurred_at.slice(0, 64) : null,
+  })) : [];
+  const errorCode = typeof active?.error?.code === 'string' && /^[a-z0-9_]{1,64}$/.test(active.error.code)
+    ? active.error.code : null;
+  const receipt = active && (result || errorCode || eventReceipt.length) ? {
+    schema: 'pcb-agent-task-receipt/1',
+    task_id: typeof active.taskId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(active.taskId)
+      ? active.taskId : null,
+    task_type: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize'].includes(active.taskType)
+      ? active.taskType : null,
+    status: ['accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown']
+      .includes(active.status) ? active.status : 'unknown',
+    input_sha256: /^[a-f0-9]{64}$/.test(active.inputSha256 || '') ? active.inputSha256 : null,
+    target_sha256: /^[a-f0-9]{64}$/.test(active.target?.target_sha256 || '')
+      ? active.target.target_sha256 : null,
+    result_sha256: result && /^[a-f0-9]{64}$/.test(active.resultSha256 || '') ? active.resultSha256 : null,
+    events: eventReceipt,
+    ...(result ? { result } : {}),
+    ...(errorCode ? { error: { code: errorCode, retryable: active.error.retryable === true } } : {}),
+  } : null;
   currentTaskReceipt = receipt;
   byId('export-task-result').disabled = !receipt;
   byId('task-result').textContent = receipt ? JSON.stringify(receipt, null, 2) : '尚无任务结果。';
@@ -6407,7 +6424,7 @@ function exportCurrentTaskResult() {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  byId('task-result-export-message').textContent = '已导出当前面板显示的任务回执；事件 payload 未包含在文件中。';
+  byId('task-result-export-message').textContent = '已导出版本化任务回执，包含结果与精简事件时间线；事件 payload 和工程身份未包含。';
 }
 
 function exportGeometryResult() {

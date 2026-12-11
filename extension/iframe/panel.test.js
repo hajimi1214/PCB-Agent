@@ -4127,7 +4127,8 @@ test('task execution status is separate from PCB-IR result and clears stale diag
       target_sha256: 'd'.repeat(64),
     };
     const task = (taskId, status, result) => ({
-      taskId, status, result, target, inputSha256: 'e'.repeat(64), resultSha256: 'f'.repeat(64),
+      taskId, taskType: 'model.validate', status, result, target,
+      inputSha256: 'e'.repeat(64), resultSha256: 'f'.repeat(64),
       lastSequence: 2, events: [], error: null,
     });
     const render = active => renderTaskState({ ready: true, storageAvailable: true, busy: false, active, error: null });
@@ -4149,7 +4150,14 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.match(diagnostics, /级别 error · 代码 duplicate_component_reference · 实体类型 component · 实体 ID component:U1/);
     assert.match(diagnostics, /级别 warning · 代码 unknown_metadata · 实体类型 project · 实体 ID 未提供/);
     const failedModelJson = JSON.parse(nodes.get('task-result').textContent);
-    assert.deepEqual(Object.keys(failedModelJson).sort(), ['result', 'result_sha256']);
+    assert.equal(failedModelJson.schema, 'pcb-agent-task-receipt/1');
+    assert.equal(failedModelJson.task_id, 'task-1');
+    assert.equal(failedModelJson.task_type, 'model.validate');
+    assert.equal(failedModelJson.status, 'succeeded');
+    assert.equal(failedModelJson.input_sha256, 'e'.repeat(64));
+    assert.equal(failedModelJson.target_sha256, 'd'.repeat(64));
+    assert.equal(failedModelJson.result_sha256, 'f'.repeat(64));
+    assert.deepEqual(failedModelJson.events, []);
     assert.equal(failedModelJson.result.valid, false);
     assert.equal(failedModelJson.result.input_target_claims_matched, true);
     assert.equal(failedModelJson.result.identity_sha256_revalidated, false);
@@ -4159,10 +4167,11 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     await exportButton.click();
     const downloadedModelResult = JSON.parse(await exportedTaskJson);
     assert.deepEqual(downloadedModelResult, failedModelJson, 'Download matches the sanitized receipt shown in the task details.');
+    assert.doesNotMatch(JSON.stringify(downloadedModelResult), /project-1|board-1|pcb-1/);
     const modelDownload = globalThis.document.createdElements.find(element => element.download === 'pcb-agent-task-result.json');
     assert.ok(modelDownload);
     assert.equal(modelDownload.clickCount, 1);
-    assert.match(nodes.get('task-result-export-message').textContent, /事件 payload 未包含/);
+    assert.match(nodes.get('task-result-export-message').textContent, /事件 payload 和工程身份未包含/);
 
     const progressTask = {
       ...task('task-2', 'running', null),
@@ -4185,11 +4194,15 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.doesNotMatch(nodes.get('task-result').textContent, /hidden-data|hidden-progress-data|hidden-future-data/);
     await exportButton.click();
     const downloadedProgress = JSON.parse(await exportedTaskJson);
-    assert.deepEqual(downloadedProgress, [
-      { sequence: 1, event_type: 'accepted', occurred_at: '2026-12-10T01:00:00.000Z' },
-      { sequence: 2, event_type: 'running', occurred_at: '2026-12-10T01:00:01.000Z' },
-      { sequence: 3, event_type: 'future_event', occurred_at: 'invalid-time' },
-    ]);
+    assert.deepEqual(downloadedProgress, {
+      schema: 'pcb-agent-task-receipt/1', task_id: 'task-2', task_type: 'model.validate', status: 'running',
+      input_sha256: 'e'.repeat(64), target_sha256: 'd'.repeat(64), result_sha256: null,
+      events: [
+        { sequence: 1, event_type: 'accepted', occurred_at: '2026-12-10T01:00:00.000Z' },
+        { sequence: 2, event_type: 'running', occurred_at: '2026-12-10T01:00:01.000Z' },
+        { sequence: 3, event_type: 'future_event', occurred_at: null },
+      ],
+    });
     assert.doesNotMatch(JSON.stringify(downloadedProgress), /hidden-data|hidden-progress-data|hidden-future-data/);
     assert.equal(nodes.get('task-conclusion').textContent, '尚无可判定结果');
     assert.equal(nodes.get('task-diagnostics').children.length, 0);
@@ -4227,15 +4240,19 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     render(missingResultTask);
     assert.equal(nodes.get('task-conclusion').textContent, '尚无可判定结果');
     assert.equal(nodes.get('task-diagnostic-counts').textContent, '错误/警告数量尚不可判定。');
-    assert.deepEqual(JSON.parse(nodes.get('task-result').textContent), [
-      { sequence: 3, event_type: null, occurred_at: null },
-    ]);
+    const missingResultReceipt = JSON.parse(nodes.get('task-result').textContent);
+    assert.equal(missingResultReceipt.status, 'succeeded');
+    assert.deepEqual(missingResultReceipt.events, [{ sequence: 3, event_type: null, occurred_at: null }]);
+    assert.equal('result' in missingResultReceipt, false);
     assert.doesNotMatch(nodes.get('task-result').textContent, /secret|hidden/);
 
     render({ ...task('task-5', 'failed', null), error: { code: 'schema_invalid' } });
     await exportButton.click();
-    assert.deepEqual(JSON.parse(await exportedTaskJson), { code: 'schema_invalid' },
-      'Failure export contains only the sanitized error receipt.');
+    const failedReceipt = JSON.parse(await exportedTaskJson);
+    assert.equal(failedReceipt.status, 'failed');
+    assert.deepEqual(failedReceipt.error, { code: 'schema_invalid', retryable: false });
+    assert.deepEqual(failedReceipt.events, []);
+    assert.equal('result' in failedReceipt, false);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
