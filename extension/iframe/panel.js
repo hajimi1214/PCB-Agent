@@ -3,6 +3,7 @@ import { KernelConnection, targetForSnapshot } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
 import { createPcbPreview } from './preview.js';
 import { createBoardOutlinePreview } from './board-outline-preview.js';
+import { buildCapturedBoardOutlineAreaInputs } from './board-outline-area.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
 import { runPcbDrc } from './drc.js';
 import { readPcbRatlines } from './ratlines.js';
@@ -37,6 +38,10 @@ const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
   svg: byId('board-outline-preview'), status: byId('board-outline-preview-status'),
 });
+const outlineAreaUnit = byId('outline-area-unit');
+const outlineAreaSource = byId('outline-area-source');
+const loadOutlineAreaButton = byId('load-outline-area');
+let capturedOutlineAreaSelection = null;
 const refreshButton = byId('refresh');
 const inventory = byId('inventory');
 const inventoryFilterInput = byId('inventory-filter');
@@ -4489,6 +4494,7 @@ function renderSnapshot(snapshot) {
   renderComponentSnapshotDiff(beforeSnapshot, currentPcbSnapshot, beforeCapturedAt, capturedAt);
   pcbPreview.render(snapshot);
   boardOutlinePreview.render(snapshot);
+  renderOutlineAreaOptions(snapshot);
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
 }
 
@@ -4836,6 +4842,26 @@ function renderCapturedGeometryTrackOptions(model) {
   updateCapturedGeometryTracksButton();
 }
 
+function renderOutlineAreaOptions(snapshot) {
+  capturedOutlineAreaSelection = null;
+  const report = buildCapturedBoardOutlineAreaInputs(snapshot, { unit: outlineAreaUnit.value });
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = report.rows.length ? '选择一个轮廓图元' : '先读取 PCB 并指定坐标单位';
+  outlineAreaSource.replaceChildren(placeholder);
+  for (const row of report.rows) {
+    const option = document.createElement('option');
+    option.value = row.primitiveId;
+    option.textContent = row.primitiveId;
+    outlineAreaSource.append(option);
+  }
+  outlineAreaSource.value = '';
+  loadOutlineAreaButton.disabled = true;
+  byId('outline-area-status').textContent = report.rows.length
+    ? `可选择 ${report.rows.length} 个单独轮廓，跳过 ${report.skipped.length} 个。单位由用户指定，未经 EDA 验证；不合并轮廓、不推断孔洞或可制造面积。`
+    : `没有可载入的轮廓：${report.reason || report.skipped[0]?.reason || 'unknown'}。原始坐标的物理单位未知，请仅按已知来源指定单位。`;
+}
+
 function loadCapturedTracksIntoGeometryInput() {
   const status = byId('geometry-captured-tracks-status');
   const tracks = capturedGeometryObjects(currentPcbIr);
@@ -4873,6 +4899,7 @@ function loadCapturedTracksIntoGeometryInput() {
     a: a.primitiveId,
     b: b.primitiveId,
   };
+  capturedOutlineAreaSelection = null;
   geometryPreview.render(input);
   status.textContent = `已将当前 PCB-IR ${a.label} 与 ${b.label} 载入 A/B；请手动运行。结果仅为这些捕获几何的关系，不是 DRC、电气间距或制造验证。过孔仅用外径圆盘，不表示钻孔环形铜或跨层连通。`;
 }
@@ -5069,6 +5096,7 @@ function clearCapturedSnapshot(message) {
   renderConstraintRegions(missing, undefined, null);
   pcbPreview.clear(message);
   boardOutlinePreview.render(null);
+  renderOutlineAreaOptions(null);
   clearIrPreview(message);
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
 }
@@ -6722,6 +6750,7 @@ async function submitGeometryTask() {
     return;
   }
   geometryPreview.render(input);
+  const outlineSelection = input.operation === 'area' ? capturedOutlineAreaSelection : null;
   const capturedSelection = input.operation === 'area' ? null : capturedGeometryTrackSelection;
   const previousTask = modelTasks.active;
   let submittedInput;
@@ -6732,6 +6761,19 @@ async function submitGeometryTask() {
       const taskInput = { ...input, context: { ...input.context, board_id: target.board.native_id } };
       submittedInput = taskInput;
       capturedAt = lastSnapshotCapturedAt;
+      if (outlineSelection) {
+        if (outlineSelection.boardId !== target.board.native_id ||
+            outlineSelection.documentId !== fresh.currentDocument?.value?.uuid) {
+          throw new Error('载入轮廓所属 Board 或 PCB 已变化；请重新选择轮廓。');
+        }
+        const report = buildCapturedBoardOutlineAreaInputs(fresh, { unit: outlineSelection.unit });
+        const matches = report.rows.filter(row => row.primitiveId === outlineSelection.primitiveId);
+        if (matches.length !== 1) throw new Error('所选轮廓已不可用或不再唯一；请重新读取。');
+        submittedInput = matches[0].request;
+        byId('geometry-input').value = JSON.stringify(submittedInput, null, 2);
+        geometryPreview.render(submittedInput);
+        return submittedInput;
+      }
       if (!capturedSelection) return taskInput;
       if (capturedSelection.boardId !== target.board.native_id) {
         throw new Error('载入几何对象所属 Board 已变化；请重新生成预览并载入对象。');
@@ -6769,6 +6811,9 @@ async function submitGeometryTask() {
         result: null,
         error: null,
         scope: 'geometry_only_not_drc',
+        ...(outlineSelection ? { input_origin: { kind: 'captured_outline_with_user_supplied_unit',
+          primitive_id: outlineSelection.primitiveId, unit: outlineSelection.unit,
+          physical_unit_verified: false, separate_outlines_combined: false } } : {}),
       };
       renderTaskState({ busy: modelTasks.busy, active: modelTasks.active, error: modelTasks.error });
     }
@@ -6797,6 +6842,7 @@ applyBomCandidateBrandButton.addEventListener('click', applyBomCandidateBrand);
 
 byId('geometry-input').addEventListener('input', () => {
   capturedGeometryTrackSelection = null;
+  capturedOutlineAreaSelection = null;
   try {
     geometryPreview.render(JSON.parse(byId('geometry-input').value));
   } catch {
@@ -6806,6 +6852,28 @@ byId('geometry-input').addEventListener('input', () => {
 geometryTrackASelect.addEventListener('change', updateCapturedGeometryTracksButton);
 geometryTrackBSelect.addEventListener('change', updateCapturedGeometryTracksButton);
 loadCapturedTracksButton.addEventListener('click', loadCapturedTracksIntoGeometryInput);
+outlineAreaUnit.addEventListener('change', () => renderOutlineAreaOptions(lastSnapshot));
+outlineAreaSource.addEventListener('change', () => {
+  loadOutlineAreaButton.disabled = !outlineAreaSource.value;
+});
+loadOutlineAreaButton.addEventListener('click', () => {
+  const report = buildCapturedBoardOutlineAreaInputs(lastSnapshot, { unit: outlineAreaUnit.value });
+  const matches = report.rows.filter(row => row.primitiveId === outlineAreaSource.value);
+  if (matches.length !== 1) {
+    byId('outline-area-status').textContent = '轮廓选择无效；请重新读取并指定单位。';
+    return;
+  }
+  const row = matches[0];
+  byId('geometry-input').value = JSON.stringify(row.request, null, 2);
+  capturedGeometryTrackSelection = null;
+  capturedOutlineAreaSelection = { boardId: row.request.context.board_id,
+    documentId: lastSnapshot.currentDocument.value.uuid, primitiveId: row.primitiveId,
+    unit: outlineAreaUnit.value };
+  geometryPreview.render(row.request);
+  byId('geometry-input-details').open = true;
+  byId('geometry-input').scrollIntoView?.({ block: 'center' });
+  byId('outline-area-status').textContent = `单个轮廓已载入面积试算，单位 ${outlineAreaUnit.value} 由用户指定，未经 EDA 验证。提交前会重新读取；未合并其他轮廓或识别孔洞。`;
+});
 queueMicrotask(() => {
   try { geometryPreview.render(JSON.parse(byId('geometry-input').value)); }
   catch { geometryPreview.clear('JSON 格式错误；请检查几何输入。'); }

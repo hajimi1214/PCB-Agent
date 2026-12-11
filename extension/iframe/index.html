@@ -427,6 +427,14 @@
         <div class="preview-canvas">
           <svg id="board-outline-preview" role="img" aria-label="已捕获板框的独立轮廓示意"></svg>
         </div>
+        <div class="form-grid">
+          <label for="outline-area-unit">试算坐标单位（用户指定）</label>
+          <select id="outline-area-unit"><option value="">未指定</option><option value="mm">mm</option><option value="mil">mil</option><option value="10mil">10mil</option><option value="um">µm</option><option value="inch">inch</option></select>
+          <label for="outline-area-source">单个轮廓图元</label>
+          <select id="outline-area-source"><option value="">先读取 PCB 并指定单位</option></select>
+        </div>
+        <button id="load-outline-area" type="button" class="secondary" disabled>将单个轮廓载入面积试算</button>
+        <p id="outline-area-status" class="message" role="status" aria-live="polite">原始 Polygon 坐标未取得物理单位证明；指定单位只作为用户输入，不会改写工程事实。不合并轮廓或推断孔洞。</p>
         <p class="preview-note">仅使用本次捕获的 Polygon 原始坐标，按官方 SVG 坐标系显示（Y 向下）；与器件位置图独立，不混用坐标。仅支持直线多边形和无旋转、无圆角矩形；曲线或未知输入明确跳过。按 API 的首尾自动闭合语义绘制，不判断外框、孔洞、可用区域、DRC 或制造合格。</p>
       </section>
 
@@ -488,7 +496,7 @@
           <p id="ir-coverage-status" class="message" role="status" aria-live="polite">生成 PCB-IR 后显示捕获覆盖；不代表电气、DRC、制造或功能通过。</p>
           <div id="ir-coverage-report" class="coverage-report" aria-live="polite"></div>
         </details>
-        <details class="task-details">
+        <details id="geometry-input-details" class="task-details">
           <summary>计算几何关系与多边形面积</summary>
           <p class="message">编辑几何 JSON 后提交至本地确定性计算内核。示例坐标以 mm 表示，只是可编辑试算输入，不代表从当前工程提取的图元；提交时 Board ID 会替换为本次捕获目标。结果仅为几何关系，不是 DRC、铜连通或制造验证。</p>
           <label for="geometry-input">几何试算 JSON</label>

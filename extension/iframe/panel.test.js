@@ -4185,6 +4185,8 @@ test('geometry area submits the polygon despite captured A/B and renders squared
   const previousEda = globalThis.eda;
   const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
   const submitted = [];
+  let capturedOutlinePhase = false;
+  let outlineWidth = 30;
   const result = { area: '96', area_unit: 'mm^2', algorithm: 'decimal-basic-geometry/1', scope: 'geometry_only_not_drc' };
   globalThis.document = panelDocument(nodes);
   globalThis.eda = {
@@ -4198,12 +4200,18 @@ test('geometry area submits the polygon despite captured A/B and renders squared
       getState_EndX: () => index * 10 + 5, getState_EndY: () => 5, getState_LineWidth: () => 0.2,
     })); } },
     pcb_PrimitiveArc: { async getAll() { return []; } },
+    pcb_PrimitivePolyline: { async getAll() { return [{
+      getState_PrimitiveId: () => 'area-outline', getState_Layer: () => 11,
+      getState_Polygon: () => ({ getSource: () => ['R', 10, 20, outlineWidth, 40, 0, 0] }),
+    }]; } },
     sys_Storage: { async getExtensionUserConfig() {}, async setExtensionUserConfig() { return true; } },
   };
   ModelValidationTasks.prototype.submitInput = async function (snapshot, taskType, buildInput) {
     // Isolate the panel request builder from the independently tested IPC/authentication transport.
-    const target = { board: { native_id: 'current-area-board' } };
-    const input = await buildInput(snapshot, target);
+    const fresh = capturedOutlinePhase
+      ? await (await import('./capture.js')).captureCurrentScope(globalThis.eda) : snapshot;
+    const target = { board: { native_id: capturedOutlinePhase ? fresh.board.value.identity.value : 'current-area-board' } };
+    const input = await buildInput(fresh, target);
     submitted.push(input);
     this.active = { taskId: `area-task-${submitted.length}`, taskType, target, status: 'succeeded', result,
       lastSequence: 1, events: [], error: null };
@@ -4239,6 +4247,30 @@ test('geometry area submits the polygon despite captured A/B and renders squared
     renderTaskState({ busy: false, active: { taskId: 'area-zero', taskType: 'geometry.evaluate', status: 'succeeded',
       result: { ...result, area: '0' }, lastSequence: 1, events: [] }, error: null });
     assert.equal(nodes.get('task-conclusion').textContent, '区域几何面积：0 mm^2');
+
+    assert.equal(nodes.get('load-outline-area').disabled, true, 'No unit is inferred for native Polygon coordinates.');
+    nodes.get('outline-area-unit').value = 'mil';
+    nodes.get('outline-area-unit').listeners.get('change')();
+    assert.equal(nodes.get('outline-area-source').children.length, 2);
+    nodes.get('outline-area-source').value = 'area-outline';
+    nodes.get('outline-area-source').listeners.get('change')();
+    await nodes.get('load-outline-area').click();
+    const loaded = JSON.parse(nodes.get('geometry-input').value);
+    assert.equal(loaded.operation, 'area');
+    assert.equal(loaded.context.unit, 'mil');
+    assert.deepEqual(loaded.polygon.outer, [['10', '20'], ['40', '20'], ['40', '60'], ['10', '60']]);
+    assert.match(nodes.get('outline-area-status').textContent, /用户指定.*未经 EDA 验证/);
+    capturedOutlinePhase = true;
+    outlineWidth = 60;
+    await nodes.get('submit-geometry').click();
+    assert.deepEqual(submitted.at(-1).polygon.outer, [['10', '20'], ['70', '20'], ['70', '60'], ['10', '60']],
+      'The area request refreshes the selected native outline before submission.');
+    assert.equal(submitted.at(-1).context.unit, 'mil');
+
+    globalThis.eda.dmt_Project.getCurrentProjectInfo = async () => { throw new Error('capture_failed'); };
+    await nodes.get('refresh').click();
+    assert.equal(nodes.get('load-outline-area').disabled, true);
+    assert.equal(nodes.get('outline-area-source').children.length, 1);
   } finally {
     ModelValidationTasks.prototype.submitInput = previousSubmitInput;
     globalThis.document = previousDocument;

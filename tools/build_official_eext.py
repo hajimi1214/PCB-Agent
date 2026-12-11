@@ -31,6 +31,7 @@ PACKAGE_FILES = (
     "iframe/capture.js",
     "iframe/preview.js",
     "iframe/board-outline-preview.js",
+    "iframe/board-outline-area.js",
     "iframe/ipc.js",
     "iframe/pcb-ir.js",
     "iframe/tasks.js",
