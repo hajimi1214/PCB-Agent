@@ -798,6 +798,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let constraintRegionReads = 0;
   let schematicNetReads = 0;
   const schematicBomCalls = [];
+  const libraryBomCandidateCalls = [];
   const boardNavigationCalls = [];
   let boardInventoryReads = 0;
   const netHighlightCalls = [];
@@ -984,6 +985,11 @@ test('panel exposes read-only capture and disables native writes without host at
         return file;
       },
     },
+    lib_Device: { async getByLcscIds(...args) {
+      libraryBomCandidateCalls.push(args);
+      return { uuid: 'device-lcsc-1523', libraryUuid: 'system-library', name: 'Example regulator',
+        footprint: { uuid: 'footprint-qfn-32', libraryUuid: 'system-library', name: 'QFN-32' } };
+    } },
     pcb_PrimitiveComponent: {
       async getAll() { return [component]; },
       async modify() { writeCount += 1; throw new Error('write_must_not_run'); },
@@ -2491,6 +2497,19 @@ test('panel exposes read-only capture and disables native writes without host at
         price: { status: 'unknown', reason: 'price_not_provided' } }],
     });
     assert.match(nodes.get('bom-cost-input-message').textContent, /0 个缺少明确 MPN\/料号/);
+    nodes.get('bom-candidate-reference').value = 'U1';
+    nodes.get('bom-candidate-lcsc-id').value = 'c1523';
+    assert.equal(nodes.get('search-bom-candidate').disabled, false);
+    await nodes.get('search-bom-candidate').click();
+    assert.deepEqual(libraryBomCandidateCalls, [['C1523']],
+      'The native library lookup receives the normalized exact LCSC C identifier.');
+    const libraryCandidateDraft = JSON.parse(bomCostInput.value);
+    assert.deepEqual(libraryCandidateDraft.lines[0].candidates[1], {
+      part_number: 'C1523', package: 'QFN-32', electrical_compatible: null, package_compatible: null,
+      temperature_ok: null, power_ok: null, manufacturing_ok: null,
+      price: { status: 'unknown', reason: 'price_not_provided' },
+    });
+    assert.match(nodes.get('bom-candidate-message').textContent, /价格、库存和交期未知/);
     bomCostInput.value = JSON.stringify({
       order_quantity: 2,
       currency: 'CNY',
