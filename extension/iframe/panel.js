@@ -25,6 +25,7 @@ import { buildPinPadCandidateCsv } from './pin-pad-candidate-csv.js';
 import { comparePcbComponentSnapshots } from './component-snapshot-diff.js';
 import { buildComponentSnapshotDiffCsv } from './component-snapshot-diff-csv.js';
 import { downloadSchematicBom } from './bom-export.js';
+import { buildBomCaptureCoverageCsv } from './bom-capture-coverage.js';
 import { compareFootprintPadDefinitions } from './bom-footprint-compare.js';
 import { buildBomCostCsv } from './bom-cost-csv.js';
 
@@ -94,6 +95,7 @@ const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
 const exportSchematicBomButton = byId('export-schematic-bom');
 const schematicBomFormat = byId('schematic-bom-format');
+const exportBomCaptureCoverageButton = byId('export-bom-capture-coverage');
 const captureBomCostInputButton = byId('capture-bom-cost-input');
 const submitBomCostButton = byId('submit-bom-cost');
 const bomCostInput = byId('bom-cost-input');
@@ -4286,6 +4288,54 @@ function exportPinPadCandidateReportCsv() {
     `已导出 ${rowCount} 条候选对照记录及 ${padReferenceCount} 条 PCB Pad 反向引用状态（含完整报告，不受面板显示上限影响）；候选未确认绑定，不含价格。`;
 }
 
+function renderBomCaptureCoverage(snapshot) {
+  const summary = byId('bom-capture-coverage-summary');
+  const exportButton = byId('export-bom-capture-coverage');
+  const schematicPage = snapshot?.status === 'observed' && snapshot.currentDocument?.status === 'observed' &&
+    snapshot.currentDocument.value?.documentType === 1;
+  const components = Array.isArray(snapshot?.details?.components) ? snapshot.details.components : null;
+  exportButton.disabled = !schematicPage || components === null;
+  if (!schematicPage) {
+    summary.textContent = '仅适用于当前原理图页；请先读取原理图页。';
+    return;
+  }
+  const coverage = snapshot.statistics?.components;
+  const reportedCount = coverage?.status === 'observed' && Number.isSafeInteger(coverage.value?.count) &&
+    coverage.value.count >= 0 ? coverage.value.count : null;
+  if (components === null) {
+    summary.textContent = `当前原理图页器件覆盖 ${coverage?.status || 'unknown'} · API 报告数 ${reportedCount ?? 'unknown'} · 捕获数 unknown · AddIntoBom true / false / unknown 均为 unknown。当前没有可导出的器件捕获。`;
+    return;
+  }
+
+  const counts = { true: 0, false: 0, unknown: 0 };
+  for (const component of components) {
+    const fact = component?.addIntoBom;
+    if (fact?.status === 'observed' && typeof fact.value === 'boolean') counts[String(fact.value)] += 1;
+    else counts.unknown += 1;
+  }
+  const inventoryStatus = typeof coverage?.status === 'string' ? coverage.status : 'unknown';
+  const possiblyIncomplete = inventoryStatus !== 'observed' || reportedCount === null ||
+    reportedCount !== components.length || counts.unknown > 0;
+  summary.textContent = `仅当前原理图页：器件覆盖 ${inventoryStatus} · API 报告数 ${reportedCount ?? 'unknown'} · 捕获数 ${components.length} · AddIntoBom true ${counts.true} / false ${counts.false} / unknown ${counts.unknown}。${possiblyIncomplete ? '捕获或加入 BOM 状态可能不完整；unknown 未计为 false。' : 'API 报告数与捕获数一致，AddIntoBom 状态均已观测。'}`;
+}
+
+function exportBomCaptureCoverageCsv() {
+  const snapshot = lastSnapshot;
+  if (exportBomCaptureCoverageButton.disabled || snapshot?.currentDocument?.status !== 'observed' ||
+    snapshot.currentDocument.value?.documentType !== 1 || !Array.isArray(snapshot.details?.components)) return;
+  const csv = buildBomCaptureCoverageCsv(snapshot, lastSnapshotCapturedAt);
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-bom-capture-coverage.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('bom-capture-coverage-status').textContent =
+    `已导出当前原理图页 ${snapshot.details.components.length} 条器件捕获记录及 AddIntoBom 状态；unknown 保留为 unknown。`;
+}
+
 function renderSnapshot(snapshot) {
   const capturedAt = new Date().toISOString();
   const beforeSnapshot = lastSuccessfulPcbSnapshot;
@@ -4299,6 +4349,7 @@ function renderSnapshot(snapshot) {
   if (invalidatedSchematic) clearStagedSchematicCandidates();
   lastSnapshot = snapshot;
   lastSnapshotCapturedAt = capturedAt;
+  renderBomCaptureCoverage(snapshot);
   lastSnapshotTarget = null;
   const generation = ++snapshotTargetGeneration;
   void targetForSnapshot(snapshot).then(target => {
@@ -7054,6 +7105,7 @@ exportComponentRollupCsvButton.addEventListener('click', exportCapturedComponent
 exportSchematicPinNetCsvButton.addEventListener('click', exportCapturedSchematicPinNetCsv);
 exportSchematicNcCsvButton.addEventListener('click', exportCapturedSchematicNcCsv);
 exportSchematicBomButton.addEventListener('click', exportSchematicPageBom);
+exportBomCaptureCoverageButton.addEventListener('click', exportBomCaptureCoverageCsv);
 exportLayerInventoryCsvButton.addEventListener('click', exportCapturedLayerInventoryCsv);
 exportBoardInventoryCsvButton.addEventListener('click', exportCapturedBoardInventoryCsv);
 exportPhysicalStackupCsvButton.addEventListener('click', exportCapturedPhysicalStackupCsv);

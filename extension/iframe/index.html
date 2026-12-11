@@ -188,6 +188,12 @@
             <button id="submit-bom-cost" type="button" disabled>生成 BOM 成本方案</button>
           </div>
           <p id="bom-cost-input-message" class="message" role="status">可从当前页明确勾选“加入 BOM”的器件生成草稿；未明确的型号和兼容性保持待补/unknown。</p>
+          <div class="component-row" id="bom-capture-coverage">
+            <h4>当前原理图页 AddIntoBom 覆盖</h4>
+            <p id="bom-capture-coverage-summary" class="message" role="status" aria-live="polite">读取当前原理图页后显示 API 报告数、捕获数，以及 true / false / unknown 分布。</p>
+            <button id="export-bom-capture-coverage" type="button" class="secondary" disabled>导出当前页 AddIntoBom 覆盖 CSV</button>
+            <p id="bom-capture-coverage-status" class="message" role="status" aria-live="polite">导出保留每个捕获器件的原始 AddIntoBom 状态和 unknown 原因；不把 unknown 计为 false。</p>
+          </div>
           <div class="component-row">
             <h4>采购预算（可选）</h4>
             <label for="bom-budget-currency">币种（ISO 4217）</label>

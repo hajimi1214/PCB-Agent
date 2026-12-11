@@ -918,6 +918,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let exportedConstraintRegionsCsv;
   let exportedPinPadCandidateCsv;
   let exportedFootprintPadMatchCsv;
+  let exportedBomCaptureCoverageCsv;
   let exportKind = 'drc';
   URL.createObjectURL = blob => {
     if (exportKind === 'drc') exportedDrcJson = blob.text();
@@ -940,6 +941,7 @@ test('panel exposes read-only capture and disables native writes without host at
     else if (exportKind === 'footprint-pad-csv') exportedFootprintPadCsv = blob.arrayBuffer();
     else if (exportKind === 'footprint-pad-match-csv') exportedFootprintPadMatchCsv = blob.arrayBuffer();
     else if (exportKind === 'pin-pad-candidates-csv') exportedPinPadCandidateCsv = blob.arrayBuffer();
+    else if (exportKind === 'bom-capture-coverage-csv') exportedBomCaptureCoverageCsv = blob.arrayBuffer();
     else exportedComponentInventoryCsv = blob.arrayBuffer();
     return `blob:${exportKind}-export`;
   };
@@ -1320,6 +1322,8 @@ test('panel exposes read-only capture and disables native writes without host at
   try {
     const panelModule = await import('./panel.js?readonly-panel');
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    assert.equal(nodes.get('export-bom-capture-coverage').disabled, true,
+      'BOM capture coverage export is unavailable while the focused document is a PCB.');
     const boardRows = nodes.get('board-inventory-list').children.map(row => row.textContent);
     assert.equal(boardRows.length, 3, 'The panel shows all API-returned Board relationship rows.');
     assert.match(boardRows[0], /Panel Board.*页面数 2.*PCB panel-pcb.*当前焦点关联/);
@@ -2372,6 +2376,23 @@ test('panel exposes read-only capture and disables native writes without host at
       'Constraint-region CSV is disabled when the current snapshot is not a PCB.');
     assert.equal(nodes.get('export-component-inventory-csv').disabled, false,
       'A captured schematic component inventory remains exportable.');
+    const bomCoverageExport = nodes.get('export-bom-capture-coverage');
+    assert.equal(bomCoverageExport.disabled, false,
+      'A captured schematic page enables BOM inclusion coverage export.');
+    assert.match(nodes.get('bom-capture-coverage-summary').textContent,
+      /仅当前原理图页：器件覆盖 observed · API 报告数 1 · 捕获数 1 · AddIntoBom true 1 \/ false 0 \/ unknown 0/);
+    exportKind = 'bom-capture-coverage-csv';
+    await bomCoverageExport.click();
+    const coverageDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-bom-capture-coverage.csv');
+    assert.ok(coverageDownload);
+    assert.equal(coverageDownload.clickCount, 1);
+    const coverageCsv = new TextDecoder().decode(await exportedBomCaptureCoverageCsv).replace(/^\uFEFF/, '');
+    assert.match(coverageCsv, /pcb-agent-bom-capture-coverage\/1,component/);
+    assert.match(coverageCsv, /U1,Panel schematic fixture,schematic-component-unique/);
+    assert.match(coverageCsv, /,QFN-32,true,observed,true,/,
+      'The component row retains the captured AddIntoBom boolean and observation state.');
+    assert.match(nodes.get('bom-capture-coverage-status').textContent, /已导出当前原理图页 1 条器件捕获记录/);
     const schematicPinNetExport = nodes.get('export-schematic-pin-net-csv');
     assert.equal(schematicPinNetExport.disabled, false);
     exportKind = 'schematic-pin-net-csv';
