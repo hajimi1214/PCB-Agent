@@ -312,6 +312,7 @@ function componentRow(component) {
     layer: read(component, 'getState_Layer'),
     primitiveLock: read(component, 'getState_PrimitiveLock'),
     componentType: read(component, 'getState_ComponentType'),
+    addIntoBom: read(component, 'getState_AddIntoBom'),
     ...readLibraryIdentity(component, 'getState_Component', 'libraryComponent'),
     ...readLibraryIdentity(component, 'getState_Footprint', 'footprint'),
     manufacturer: read(component, 'getState_Manufacturer'),

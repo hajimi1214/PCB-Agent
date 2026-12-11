@@ -890,6 +890,9 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_Layer: () => 1,
     getState_ComponentType: () => 'IC',
     getState_PrimitiveLock: () => false,
+    getState_AddIntoBom: () => true,
+    getState_Footprint: () => ({ libraryUuid: 'footprint-library', uuid: 'footprint-qfn', name: 'QFN-32' }),
+    getState_OtherProperty: () => ({ 'Manufacturer Part Number': 'MCU-ORIGINAL', Value: 'MCU core' }),
     async getAllPins() { return [schematicPin, schematicOtherNetPin, schematicUnknownNetPin, schematicNullNetPin]; },
   };
   const schematicNetlist = new Blob([JSON.stringify({
@@ -2477,6 +2480,17 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('schematic-bom-export-message').textContent,
       '已下载当前原理图页的 EDA BOM（27 字节）。不代表多页工程完整 BOM，且不提供已验证的价格或库存。');
     const bomCostInput = nodes.get('bom-cost-input');
+    await nodes.get('capture-bom-cost-input').click();
+    const capturedBomDraft = JSON.parse(bomCostInput.value);
+    assert.equal(capturedBomDraft.lines.length, 1,
+      'The cost draft uses only the current-page component explicitly marked Add into BOM.');
+    assert.deepEqual(capturedBomDraft.lines[0], {
+      reference: 'U1', original_part_number: 'MCU-ORIGINAL', quantity_per_board: 1, package: 'QFN-32',
+      candidates: [{ part_number: 'MCU-ORIGINAL', package: 'QFN-32', electrical_compatible: null,
+        package_compatible: null, temperature_ok: null, power_ok: null, manufacturing_ok: null,
+        price: { status: 'unknown', reason: 'price_not_provided' } }],
+    });
+    assert.match(nodes.get('bom-cost-input-message').textContent, /0 个缺少明确 MPN\/料号/);
     bomCostInput.value = JSON.stringify({
       order_quantity: 2,
       currency: 'CNY',

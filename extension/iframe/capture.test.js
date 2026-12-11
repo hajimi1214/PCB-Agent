@@ -97,7 +97,7 @@ function pcbApi(globalRotation) {
   };
 }
 
-function schematicApi(netsApi = null, netlistApi = null, pinNumbers = ['1']) {
+function schematicApi(netsApi = null, netlistApi = null, pinNumbers = ['1'], componentOptions = {}) {
   const api = {
     dmt_Project: { getCurrentProjectInfo: async () => ({ uuid: 'project', name: 'test', friendlyName: 'Test' }) },
     dmt_SelectControl: { getCurrentDocumentInfo: async () => ({ uuid: 'page-1', documentType: 1, parentProjectUuid: 'project' }) },
@@ -105,7 +105,7 @@ function schematicApi(netsApi = null, netlistApi = null, pinNumbers = ['1']) {
     sch_PrimitiveComponent: { getAll: async (kind, allPages) => {
       assert.equal(kind, 'part');
       assert.equal(allPages, false);
-      return [{
+      const component = {
         getState_PrimitiveId: () => 'schematic-component-1',
         getState_Designator: () => 'U1',
         getState_UniqueId: () => 'unique-component-1',
@@ -115,13 +115,30 @@ function schematicApi(netsApi = null, netlistApi = null, pinNumbers = ['1']) {
           getState_PinName: () => number === '1' ? 'VCC' : 'GND',
           getState_NoConnected: () => false,
         })),
-      }];
+      };
+      if (Object.hasOwn(componentOptions, 'addIntoBom')) {
+        component.getState_AddIntoBom = () => componentOptions.addIntoBom;
+      }
+      return [component];
     } },
   };
   if (netsApi) api.sch_Net = netsApi;
   if (netlistApi) api.sch_ManufactureData = netlistApi;
   return api;
 }
+
+test('capture preserves the native Add into BOM flag and unknowns missing getters', async () => {
+  for (const [value, expected] of [[true, true], [false, false]]) {
+    const snapshot = await captureCurrentScope(schematicApi(null, null, ['1'], { addIntoBom: value }));
+    assert.equal(snapshot.status, 'observed');
+    assert.deepEqual(snapshot.details.components[0].addIntoBom, observedFact(expected));
+  }
+  const missing = await captureCurrentScope(schematicApi());
+  assert.equal(missing.status, 'observed');
+  assert.deepEqual(missing.details.components[0].addIntoBom, {
+    status: 'unknown', value: null, reason: 'api_missing:getState_AddIntoBom',
+  });
+});
 
 test('capture preserves all Board relations, marks the unique focus, and leaves missing children unknown', async () => {
   const api = schematicApi();

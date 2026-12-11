@@ -92,6 +92,7 @@ const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
 const exportSchematicBomButton = byId('export-schematic-bom');
 const schematicBomFormat = byId('schematic-bom-format');
+const captureBomCostInputButton = byId('capture-bom-cost-input');
 const submitBomCostButton = byId('submit-bom-cost');
 const bomCostInput = byId('bom-cost-input');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
@@ -4986,6 +4987,67 @@ function renderBomCostTask(active, result) {
   }
 }
 
+function bomPartNumberProperty(properties) {
+  if (!properties || typeof properties !== 'object' || Array.isArray(properties)) return null;
+  const names = new Set(['mpn', 'manufacturerpartnumber', 'lcscpartnumber', 'lcscpart', 'partnumber', '型号', '料号']);
+  for (const [key, value] of Object.entries(properties)) {
+    const normalized = key.toLowerCase().replace(/[\s_#-]/g, '');
+    if (names.has(normalized) && ['string', 'number'].includes(typeof value) && String(value).trim()) {
+      return String(value).trim();
+    }
+  }
+  return null;
+}
+
+function captureBomCostDraft() {
+  const snapshot = lastSnapshot;
+  if (!snapshotIdentityIsObserved(snapshot) || snapshot.currentDocument.value.documentType !== 1) {
+    byId('bom-cost-input-message').textContent = '请先读取当前原理图页。';
+    return;
+  }
+  const components = Array.isArray(snapshot.details?.components) ? snapshot.details.components : [];
+  const bomComponents = components.filter(component => component?.addIntoBom?.status === 'observed' &&
+    component.addIntoBom.value === true);
+  const references = bomComponents.map(component => component?.designator?.status === 'observed'
+    ? component.designator.value : null);
+  if (!bomComponents.length || references.some(reference => typeof reference !== 'string' || !reference.trim()) ||
+    new Set(references).size !== references.length) {
+    byId('bom-cost-input-message').textContent = '当前页没有可确认的“加入 BOM”器件，或存在缺失/重复位号；成本草稿未替换。';
+    return;
+  }
+  let orderQuantity = 1;
+  try {
+    const current = JSON.parse(bomCostInput.value);
+    if (Number.isSafeInteger(current?.order_quantity) && current.order_quantity > 0) orderQuantity = current.order_quantity;
+  } catch { /* Keep the first-board default when the previous editor contents are invalid. */ }
+  const lines = bomComponents.map((component, index) => {
+    const reference = references[index];
+    const partNumber = bomPartNumberProperty(component.otherProperty?.status === 'observed'
+      ? component.otherProperty.value : null) || `UNRESOLVED:${reference}`;
+    const packageName = component.footprintName?.status === 'observed'
+      ? component.footprintName.value : null;
+    return {
+      reference,
+      original_part_number: partNumber,
+      quantity_per_board: 1,
+      ...(packageName ? { package: packageName } : {}),
+      candidates: [{
+        part_number: partNumber,
+        ...(packageName ? { package: packageName } : {}),
+        electrical_compatible: null,
+        package_compatible: null,
+        temperature_ok: null,
+        power_ok: null,
+        manufacturing_ok: null,
+        price: { status: 'unknown', reason: 'price_not_provided' },
+      }],
+    };
+  });
+  bomCostInput.value = JSON.stringify({ order_quantity: orderQuantity, lines }, null, 2);
+  const unresolved = lines.filter(line => line.original_part_number.startsWith('UNRESOLVED:')).length;
+  byId('bom-cost-input-message').textContent = `已从当前页捕获 ${lines.length} 个明确加入 BOM 的器件实例；${unresolved} 个缺少明确 MPN/料号，兼容性与价格均为 unknown。可编辑并补入有来源的候选事实。`;
+}
+
 async function submitBomCostTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true' ||
     lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 1) {
@@ -5094,6 +5156,8 @@ export function renderTaskState(state) {
   submitBomCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 1 || Boolean(active && !isFinishedTask(active.status));
+  captureBomCostInputButton.disabled = state.busy || refreshButton.getAttribute('aria-busy') === 'true' ||
+    !snapshotIdentityIsObserved(lastSnapshot) || lastSnapshot?.currentDocument?.value?.documentType !== 1;
   byId('refresh-task').disabled = state.busy || !kernel?.connected || !active;
   byId('cancel-task').disabled = state.busy || !kernel?.connected || !active || isFinishedTask(active.status) || active.status === 'outcome_unknown' || active.status === 'cancel_requested';
 }
@@ -5258,6 +5322,7 @@ async function submitGeometryTask() {
 }
 
 submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostTask));
+captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
 
 byId('geometry-input').addEventListener('input', () => {
   try {

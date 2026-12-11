@@ -183,8 +183,11 @@
           <p class="message">仅适用于当前原理图页。请提供来源明确的器件候选、兼容性判断和价格事实；兼容性字段缺失或 unknown 会被硬约束排除。价格必须带币种、采购阶梯、来源和更新时间；没有真实报价时保持 unknown。结果只提供建议，不修改原理图器件。</p>
           <label for="bom-cost-input">成本优化 JSON</label>
           <textarea id="bom-cost-input" class="task-result" spellcheck="false">{"order_quantity":1,"lines":[]}</textarea>
-          <p id="bom-cost-input-message" class="message" role="status">输入当前原理图页 BOM 行和候选器件后提交；空的 lines 仅是格式起点，不能产生方案。</p>
-          <button id="submit-bom-cost" type="button" disabled>生成 BOM 成本方案</button>
+          <div class="button-row">
+            <button id="capture-bom-cost-input" type="button" class="secondary" disabled>从当前页 BOM 生成成本草稿</button>
+            <button id="submit-bom-cost" type="button" disabled>生成 BOM 成本方案</button>
+          </div>
+          <p id="bom-cost-input-message" class="message" role="status">可从当前页明确勾选“加入 BOM”的器件生成草稿；未明确的型号和兼容性保持待补/unknown。</p>
           <p id="bom-cost-message" class="message" role="status" aria-live="polite">读取原理图页、连接本地内核并准备任务后可提交。</p>
           <pre id="bom-cost-result" class="task-result" aria-live="polite">尚无成本方案结果。</pre>
         </div>
