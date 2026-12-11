@@ -6,9 +6,11 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 from queue import Empty, Queue
+import shutil
 import sys
 import threading
 
+from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
 from pcb_agent.adapters.lceda.g0_capture import CaptureError, read_json_artifact
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
@@ -64,6 +66,66 @@ def save_offline_report(path: Path, report: dict, *, input_path: Path) -> None:
         raise ValueError("report_must_not_overwrite_input")
     with path.open("x", encoding="utf-8") as stream:
         stream.write(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+
+
+def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
+    """Return a bounded, path-free snapshot of the installed EDA CLI.
+
+    The adapter already limits the command set and strips endpoint/session
+    identities.  The launcher adds the same product boundary to the GUI
+    result: documented capabilities are observations, never write permission.
+    """
+    report = {
+        "schema_version": "pcb-agent-cli-diagnostics/1",
+        "status": "unknown",
+        "detected": None,
+        "doctor": None,
+        "capabilities": None,
+        "errors": [],
+        "design_writes": 0,
+    }
+    try:
+        resolved = str(executable) if executable is not None else (
+            shutil.which("lceda-pro") or shutil.which("easyeda-pro")
+        )
+        if not resolved:
+            report["detected"] = False
+            report["errors"].append("official_executable_required")
+            return report
+        client = OfficialCli(resolved)
+    except CliError as error:
+        report["detected"] = False
+        report["errors"].append(error.code)
+        return report
+    except (OSError, ValueError):
+        report["detected"] = False
+        report["errors"].append("official_executable_unavailable")
+        return report
+
+    report["detected"] = True
+    try:
+        report["doctor"] = client.read_only_status()
+    except CliError as error:
+        report["errors"].append(error.code)
+    except (OSError, ValueError):
+        report["errors"].append("cli_status_unavailable")
+    try:
+        summary = client.read_only_capability_summary()
+        if isinstance(summary, dict) and summary.get("schema_version") == "jlc-eda-cli-capabilities/1":
+            capabilities = summary.get("capabilities")
+            if isinstance(capabilities, dict):
+                report["capabilities"] = capabilities
+            else:
+                report["errors"].append("invalid_capability_summary")
+        else:
+            report["errors"].append("invalid_capability_summary")
+    except CliError as error:
+        report["errors"].append(error.code)
+    except (OSError, ValueError):
+        report["errors"].append("cli_capabilities_unavailable")
+
+    report["status"] = "observed" if report["doctor"] is not None or report["capabilities"] is not None else "unknown"
+    return report
 
 
 class KernelRunner:
@@ -153,6 +215,21 @@ class KernelLauncher:
         ttk.Label(frame, text="没有可信的当前 IFrame 工程绑定；CLI 会话或手填身份不授权写入。"
                         "停止内核不会关闭任何 EDA 窗口。配对码只保存在本次进程内存。",
                   wraplength=520).grid(sticky="w", pady=(12, 0))
+        cli_frame = ttk.LabelFrame(frame, text="嘉立创 EDA CLI 只读诊断", padding=10)
+        cli_frame.grid(sticky="ew", pady=(18, 0))
+        cli_frame.columnconfigure(1, weight=1)
+        self.cli_diagnostics_button = ttk.Button(
+            cli_frame, text="读取 CLI 诊断", command=self.query_cli_diagnostics,
+        )
+        self.cli_diagnostics_button.grid(row=0, column=0, sticky="nw", padx=(0, 10))
+        self.cli_diagnostics_status = tk.StringVar(value="尚未查询；只读检查不会修改 EDA。")
+        ttk.Label(cli_frame, textvariable=self.cli_diagnostics_status, wraplength=480).grid(
+            row=0, column=1, sticky="w",
+        )
+        self.cli_diagnostics_output = tk.StringVar(value="检测状态、Bridge 版本、运行模式和能力目录均未知。")
+        ttk.Label(cli_frame, textvariable=self.cli_diagnostics_output, wraplength=650).grid(
+            row=1, column=0, columnspan=2, sticky="w", pady=(8, 0),
+        )
         root.after(100, self.poll)
 
     def _build_offline_analysis(self, frame):
@@ -238,6 +315,39 @@ class KernelLauncher:
             self.analysis_status.set("无法导出；请选择可写的新文件，且不要选择输入文件。")
         else:
             self.analysis_status.set(f"已导出分析结果：{selected}")
+
+    def query_cli_diagnostics(self):
+        report = read_only_cli_diagnostics()
+        errors = report["errors"]
+        if report["status"] == "unknown":
+            self.cli_diagnostics_status.set(
+                f"CLI 状态未知（{', '.join(errors) or 'unknown'}）；未执行任何设计写入。"
+            )
+        elif errors:
+            self.cli_diagnostics_status.set(
+                f"CLI 只读诊断部分可用；{', '.join(errors)}；未执行任何设计写入。"
+            )
+        else:
+            self.cli_diagnostics_status.set("CLI 只读诊断完成；未执行任何设计写入。")
+        doctor = report["doctor"] or {}
+        capability_rows = report["capabilities"] or {}
+        capability_text = ", ".join(
+            f"{name}({item.get('visibility', 'unknown')})"
+            for name, item in sorted(capability_rows.items())
+            if isinstance(item, dict)
+        ) or "unknown"
+        self.cli_diagnostics_output.set(
+            " · ".join((
+                f"检测到={report['detected'] if report['detected'] is not None else 'unknown'}",
+                f"连接={doctor.get('connected', 'unknown')}",
+                f"版本匹配={doctor.get('version_match', 'unknown')}",
+                f"客户端={doctor.get('client_version', 'unknown')}",
+                f"Bridge={doctor.get('bridge_version', 'unknown')}",
+                f"模式={doctor.get('mode', 'unknown')}",
+                f"文档化能力({len(capability_rows)})={capability_text}",
+                "design_writes=0",
+            ))
+        )
 
     def start(self):
         if self.runner is not None:

@@ -3,7 +3,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from pcb_agent.ipc import launcher
-from pcb_agent.ipc.launcher import KernelRunner
+from pcb_agent.ipc.launcher import KernelRunner, read_only_cli_diagnostics
+from pcb_agent.adapters.lceda.cli import CliError
 
 
 class FakeServer:
@@ -39,6 +40,52 @@ class FakeControl:
 
 
 class KernelLauncherTests(unittest.TestCase):
+    def test_cli_diagnostics_returns_path_free_status_and_capabilities(self):
+        status = {
+            "connected": True,
+            "version_match": True,
+            "client_version": "4.1.126.e878aa07",
+            "bridge_version": "4.1.126.e878aa07",
+            "mode": "online",
+        }
+        capabilities = {
+            "schema_version": "jlc-eda-cli-capabilities/1",
+            "source": "installed_cli_api_reference",
+            "capabilities": {
+                f"capability_{index}": {"documented": True, "visibility": "public"}
+                for index in range(6)
+            },
+        }
+        client = Mock()
+        client.read_only_status.return_value = status
+        client.read_only_capability_summary.return_value = capabilities
+        with patch.object(launcher, "shutil") as shutil_module, \
+                patch.object(launcher, "OfficialCli", return_value=client) as factory:
+            shutil_module.which.return_value = "lceda-pro.exe"
+            report = read_only_cli_diagnostics()
+
+        factory.assert_called_once_with("lceda-pro.exe")
+        self.assertEqual(report["status"], "observed")
+        self.assertTrue(report["detected"])
+        self.assertEqual(report["doctor"], status)
+        self.assertEqual(len(report["capabilities"]), 6)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["design_writes"], 0)
+        self.assertNotIn("executable", report)
+
+    def test_cli_diagnostics_degrades_to_unknown_when_cli_is_unavailable(self):
+        with patch.object(launcher, "shutil") as shutil_module, \
+                patch.object(launcher, "OfficialCli", side_effect=CliError("executable_unavailable")):
+            shutil_module.which.return_value = "lceda-pro.exe"
+            report = read_only_cli_diagnostics()
+
+        self.assertEqual(report["status"], "unknown")
+        self.assertFalse(report["detected"])
+        self.assertEqual(report["doctor"], None)
+        self.assertEqual(report["capabilities"], None)
+        self.assertEqual(report["errors"], ["executable_unavailable"])
+        self.assertEqual(report["design_writes"], 0)
+
     def test_runner_starts_only_the_model_validation_service(self):
         servers = []
 
