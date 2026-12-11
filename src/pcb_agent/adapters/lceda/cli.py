@@ -23,6 +23,7 @@ PCB_AGENT_EXTENSION_UUID = "fc2772281b9343f9ad5a1fdcf366c810"
 MAX_DIAGNOSTIC_SESSIONS = 8
 G1_CAPABILITY_QUERIES = (
     ("pcb_stackup_read", "PCB_Layer", "getStackup"),
+    ("pcb_net_length_read", "PCB_Net", "getNetLength"),
     ("schematic_bom_export", "SCH_ManufactureData", "getBomFile"),
     ("pcb_bom_export", "PCB_ManufactureData", "getBomFile"),
     ("pcb_netlist_export", "PCB_ManufactureData", "getNetlistFile"),

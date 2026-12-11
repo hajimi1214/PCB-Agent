@@ -60,6 +60,7 @@ class CliContractTests(unittest.TestCase):
         client = OfficialCli("synthetic-cli.exe")
         responses = {
             ("PCB_Layer", "getStackup"): {"title": "stack", "visibility": "beta", "remarks": "private"},
+            ("PCB_Net", "getNetLength"): {"title": "net length", "visibility": "public", "remarks": "private"},
             ("SCH_ManufactureData", "getBomFile"): {"title": "bom", "visibility": "beta", "example": "private"},
             ("PCB_ManufactureData", "getBomFile"): {"title": "bom", "visibility": "beta"},
             ("PCB_ManufactureData", "getNetlistFile"): {"title": "netlist", "visibility": "beta"},
@@ -73,12 +74,13 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(summary["source"], "installed_cli_api_reference")
         self.assertEqual(summary["capabilities"], {
             "pcb_stackup_read": {"documented": True, "visibility": "beta"},
+            "pcb_net_length_read": {"documented": True, "visibility": "public"},
             "schematic_bom_export": {"documented": True, "visibility": "beta"},
             "pcb_bom_export": {"documented": True, "visibility": "beta"},
             "pcb_netlist_export": {"documented": True, "visibility": "beta"},
             "schematic_source_component_get": {"documented": True, "visibility": "public"},
         })
-        self.assertEqual(documented.call_count, 5)
+        self.assertEqual(documented.call_count, 6)
         self.assertNotIn("private", str(summary))
 
     def test_read_only_capability_summary_keeps_malformed_docs_unknown_as_failure(self):

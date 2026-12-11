@@ -6663,6 +6663,7 @@ const cliCapabilityLabels = Object.freeze({
   pcb_stackup_read: '读取 PCB 物理叠层',
   schematic_bom_export: '导出原理图 BOM',
   pcb_bom_export: '导出 PCB BOM',
+  pcb_net_length_read: '读取 PCB Net 长度',
   pcb_netlist_export: '导出 PCB 网表',
   schematic_source_component_get: '读取原理图 Source 器件',
 });

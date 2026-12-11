@@ -101,6 +101,7 @@ test('authentication failure state callback immediately disables the real task c
       pcb_stackup_read: { documented: true, visibility: 'beta' },
       schematic_bom_export: { documented: true, visibility: 'beta' },
       pcb_bom_export: { documented: true, visibility: 'beta' },
+      pcb_net_length_read: { documented: true, visibility: 'public' },
       pcb_netlist_export: { documented: true, visibility: 'beta' },
       schematic_source_component_get: { documented: true, visibility: 'public' },
     },
@@ -352,10 +353,13 @@ test('authentication failure state callback immediately disables the real task c
     assert.deepEqual(cliCapabilityRequests[0].payload, {});
     assert.equal(cliCapabilityRequests[0].target, null);
     assert.equal(cliCapabilityRequests[0].task_id, null);
-    assert.equal(nodes.get('cli-capabilities-list').children.length, 5);
+    assert.equal(nodes.get('cli-capabilities-list').children.length, 6);
     assert.match(nodes.get('cli-capabilities-list').children.find(item => item.textContent.includes('读取 PCB 物理叠层')).textContent,
       /读取 PCB 物理叠层 · Beta/);
-    assert.match(nodes.get('cli-capabilities-list').children[4].textContent, /读取原理图 Source 器件 · 公开/);
+    assert.match(nodes.get('cli-capabilities-list').children.find(item => item.textContent.includes('读取 PCB Net 长度')).textContent,
+      /读取 PCB Net 长度 · 公开/);
+    assert.match(nodes.get('cli-capabilities-list').children.find(item => item.textContent.includes('读取原理图 Source 器件')).textContent,
+      /读取原理图 Source 器件 · 公开/);
     assert.match(nodes.get('cli-capabilities-status').textContent,
       /安装端 API 文档记录.*尚未在真实工程调用验证.*不证明当前 IFrame 工程身份或授权 EDA 写入/);
     assert.doesNotMatch(deepText(nodes.get('cli-capabilities-list')), /getStackup|SCH_ManufactureData|private|project\.eprj3/,
@@ -372,6 +376,7 @@ test('authentication failure state callback immediately disables the real task c
         pcb_stackup_read: { documented: true, visibility: 'beta' },
         schematic_bom_export: { documented: true, visibility: 'beta' },
         pcb_bom_export: { documented: true, visibility: 'beta' },
+        pcb_net_length_read: { documented: true, visibility: 'public' },
         pcb_netlist_export: { documented: true, visibility: 'beta' },
         schematic_source_component_get: { documented: true, visibility: 'public' },
       },
