@@ -99,6 +99,15 @@ const searchBomCandidateButton = byId('search-bom-candidate');
 const bomCandidateReferenceInput = byId('bom-candidate-reference');
 const bomCandidateLcscInput = byId('bom-candidate-lcsc-id');
 const bomCandidateResults = byId('bom-candidate-results');
+const bomPriceReferenceInput = byId('bom-price-reference');
+const bomPricePartNumberInput = byId('bom-price-part-number');
+const bomPriceStatusInput = byId('bom-price-status');
+const bomPriceCurrencyInput = byId('bom-price-currency');
+const bomPriceTierInput = byId('bom-price-tier');
+const bomPriceUnitInput = byId('bom-price-unit');
+const bomPriceSourceInput = byId('bom-price-source');
+const bomPriceUpdatedInput = byId('bom-price-updated');
+const applyBomPriceButton = byId('apply-bom-price');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
 const exportBoardInventoryCsvButton = byId('export-board-inventory-csv');
 const exportPhysicalStackupCsvButton = byId('export-physical-stackup-csv');
@@ -5229,6 +5238,43 @@ function addBomLibraryCandidate(reference, partNumber, footprintName) {
   return true;
 }
 
+function applyBomPriceFact() {
+  const message = byId('bom-price-message');
+  const reference = bomPriceReferenceInput.value.trim();
+  const partNumber = bomPricePartNumberInput.value.trim();
+  const currency = bomPriceCurrencyInput.value.trim().toUpperCase();
+  const tier = Number(bomPriceTierInput.value);
+  const unitPrice = bomPriceUnitInput.value.trim();
+  const source = bomPriceSourceInput.value.trim();
+  const updatedAt = bomPriceUpdatedInput.value.trim();
+  const status = bomPriceStatusInput.value;
+  if (!reference || !partNumber || !/^[A-Z]{3}$/.test(currency) || !Number.isSafeInteger(tier) || tier < 1 ||
+    !/^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(unitPrice) || !source || source.length > 512 ||
+    !updatedAt || updatedAt.length > 64 || !['observed', 'estimated'].includes(status)) {
+    message.textContent = '请填写位号、料号、有效币种、采购阶梯、十进制字符串单价、来源和更新时间。';
+    return;
+  }
+  let input;
+  try { input = JSON.parse(bomCostInput.value); }
+  catch {
+    message.textContent = '成本草稿 JSON 无效；报价没有写入。';
+    return;
+  }
+  const lines = Array.isArray(input?.lines) ? input.lines.filter(line => line?.reference === reference) : [];
+  if (lines.length !== 1) {
+    message.textContent = lines.length ? '位号在成本草稿中重复；报价没有写入。' : '成本草稿中没有该位号；报价没有写入。';
+    return;
+  }
+  const candidates = Array.isArray(lines[0].candidates) ? lines[0].candidates.filter(row => row?.part_number === partNumber) : [];
+  if (candidates.length !== 1) {
+    message.textContent = candidates.length ? '候选料号重复；报价没有写入。' : '成本草稿中没有该候选料号；报价没有写入。';
+    return;
+  }
+  candidates[0].price = { status, currency, quantity: tier, unit_price: unitPrice, source, updated_at: updatedAt };
+  bomCostInput.value = JSON.stringify(input, null, 2);
+  message.textContent = `${reference} · ${partNumber} 的 ${status === 'observed' ? '已观测' : '估算'}价格已记录（${currency} · 阶梯 ${tier} · 来源 ${source} · 更新 ${updatedAt}）。系统未验证报价真实性，也未修改原理图。`;
+}
+
 async function submitBomCostTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true' ||
     lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 1) {
@@ -5510,6 +5556,7 @@ async function submitGeometryTask() {
 submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostTask));
 captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
 searchBomCandidateButton.addEventListener('click', () => runTaskAction(searchBomLibraryCandidate));
+applyBomPriceButton.addEventListener('click', applyBomPriceFact);
 
 byId('geometry-input').addEventListener('input', () => {
   try {

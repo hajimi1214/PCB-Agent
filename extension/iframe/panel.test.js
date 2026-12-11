@@ -431,6 +431,21 @@ test('authentication failure state callback immediately disables the real task c
     } });
     assert.match(nodes.get('bom-cost-result').textContent, /经济方案较原始方案节省 7\.5 CNY/);
     assert.match(nodes.get('bom-cost-result').textContent, /稳定供应方案较原始方案节省 5 CNY/);
+    nodes.get('bom-price-reference').value = 'U1';
+    nodes.get('bom-price-part-number').value = 'MCU-2';
+    nodes.get('bom-price-status').value = 'observed';
+    nodes.get('bom-price-currency').value = 'CNY';
+    nodes.get('bom-price-tier').value = '10';
+    nodes.get('bom-price-unit').value = '6.25';
+    nodes.get('bom-price-source').value = 'user_quote';
+    nodes.get('bom-price-updated').value = '2026-12-11';
+    await nodes.get('apply-bom-price').click();
+    const pricedDraft = JSON.parse(bomCostInput.value);
+    assert.deepEqual(pricedDraft.lines[0].candidates[1].price, {
+      status: 'observed', currency: 'CNY', quantity: 10, unit_price: '6.25',
+      source: 'user_quote', updated_at: '2026-12-11',
+    });
+    assert.match(nodes.get('bom-price-message').textContent, /系统未验证报价真实性，也未修改原理图/);
     focusedDocumentType = 3;
     await nodes.get('refresh').click();
 
