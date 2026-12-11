@@ -63,6 +63,19 @@ function shape(value, name) {
     if (radius <= 0) throw new Error(`${name}圆形半径必须大于零。`);
     return { kind: 'circle', center: point(value.center), radius };
   }
+  if (value.kind === 'arc') {
+    if (!exactKeys(value, ['kind', 'center', 'radius', 'start_degrees', 'sweep_degrees', 'width'])) {
+      throw new Error(`${name}圆弧字段无效。`);
+    }
+    const radius = coordinate(value.radius);
+    const startDegrees = coordinate(value.start_degrees);
+    const sweepDegrees = coordinate(value.sweep_degrees);
+    const width = coordinate(value.width);
+    if (radius <= 0 || width < 0 || sweepDegrees === 0 || Math.abs(sweepDegrees) > 360) {
+      throw new Error(`${name}圆弧半径、线宽或扫角无效。`);
+    }
+    return { kind: 'arc', center: point(value.center), radius, startDegrees, sweepDegrees, width };
+  }
   if (value.kind === 'aabb') {
     if (!exactKeys(value, ['kind', 'lower', 'upper'])) throw new Error(`${name}包围盒字段无效。`);
     const lower = point(value.lower);
@@ -93,7 +106,7 @@ function parseInput(input) {
 
 function shapePoints(value) {
   if (value.kind === 'capsule' || value.kind === 'segment') return [value.start, value.end];
-  if (value.kind === 'circle') return [value.center];
+  if (value.kind === 'circle' || value.kind === 'arc') return [value.center];
   if (value.kind === 'aabb') return [value.lower, value.upper];
   return [value.outer, ...value.holes].flat();
 }
@@ -104,7 +117,8 @@ function boundsFor(shapes) {
   let maxX = Math.max(...points.map(point => point.x));
   let minY = Math.min(...points.map(point => point.y));
   let maxY = Math.max(...points.map(point => point.y));
-  const radius = Math.max(...shapes.map(value => ['capsule', 'circle'].includes(value.kind) ? value.radius : 0));
+  const radius = Math.max(...shapes.map(value => value.kind === 'arc' ? value.radius + value.width / 2
+    : ['capsule', 'circle'].includes(value.kind) ? value.radius : 0));
   minX -= radius;
   maxX += radius;
   minY -= radius;
@@ -131,6 +145,35 @@ function polygonPath(polygon, map) {
 }
 
 function drawShape(documentRef, svg, value, map, scale) {
+  if (value.kind === 'arc') {
+    const center = map(value.center);
+    const radius = value.radius * scale;
+    const attributes = {
+      class: 'geometry-track', fill: 'none',
+      // Zero-width arcs are centerlines, so keep a visible one-pixel guide.
+      'stroke-width': coordinateText(value.width > 0 ? value.width * scale : 1),
+    };
+    if (Math.abs(value.sweepDegrees) === 360) {
+      svg.append(svgElement(documentRef, 'circle', {
+        ...attributes, cx: coordinateText(center.x), cy: coordinateText(center.y), r: coordinateText(radius),
+      }));
+      return;
+    }
+    const onCircle = degrees => {
+      const radians = (degrees % 360) * Math.PI / 180;
+      return map({ x: value.center.x + value.radius * Math.cos(radians),
+        y: value.center.y + value.radius * Math.sin(radians) });
+    };
+    const start = onCircle(value.startDegrees);
+    const end = onCircle(value.startDegrees + value.sweepDegrees);
+    const largeArc = Math.abs(value.sweepDegrees) > 180 ? 1 : 0;
+    const sweep = value.sweepDegrees > 0 ? 0 : 1;
+    svg.append(svgElement(documentRef, 'path', {
+      ...attributes,
+      d: `M ${coordinateText(start.x)} ${coordinateText(start.y)} A ${coordinateText(radius)} ${coordinateText(radius)} 0 ${largeArc} ${sweep} ${coordinateText(end.x)} ${coordinateText(end.y)}`,
+    }));
+    return;
+  }
   if (value.kind === 'aabb') {
     const lower = map(value.lower);
     const upper = map(value.upper);

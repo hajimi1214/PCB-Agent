@@ -97,6 +97,41 @@ test('renders ordered AABB bounds on the shared Y-up frame and rejects reversed 
   assert.equal(svg.children.length, 0);
 });
 
+test('previews arc sweep direction, full circles and width without claiming a geometry result', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const preview = createGeometryPreview({ svg, status, documentRef });
+  const arc = { kind: 'arc', center: ['0', '0'], radius: '2', start_degrees: '0', sweep_degrees: '90', width: '0' };
+  const input = { a: arc, b: { ...arc, sweep_degrees: '-270' } };
+  const original = JSON.stringify(input);
+
+  assert.deepEqual(preview.render(input), { ok: true });
+  const paths = svg.children.filter(child => child.name === 'path');
+  assert.deepEqual(paths.map(path => path.getAttribute('d')), [
+    'M 322 180 A 142 142 0 0 0 180 38',
+    'M 322 180 A 142 142 0 1 1 180.000 38',
+  ]);
+  assert.equal(paths[0].getAttribute('fill'), 'none');
+  assert.equal(paths[0].getAttribute('stroke-width'), '1');
+  assert.equal(JSON.stringify(input), original);
+
+  assert.deepEqual(preview.render({
+    a: { ...arc, sweep_degrees: '360', width: '1' },
+    b: { ...arc, sweep_degrees: '-360', width: '1' },
+  }), { ok: true });
+  const circles = svg.children.filter(child => child.name === 'circle');
+  assert.equal(circles.length, 2);
+  assert.equal(svg.children.filter(child => child.name === 'path').length, 0);
+  assert.equal(circles[0].getAttribute('r'), '113.600');
+  assert.equal(circles[0].getAttribute('stroke-width'), '56.800');
+  assert.match(status.textContent, /不代表 DRC 或工程坐标验证/);
+  for (const invalid of [{ radius: '0' }, { width: '-1' }, { sweep_degrees: '0' }, { sweep_degrees: '361' },
+    { start_degrees: 'Infinity' }, { extra: 'unexpected' }]) {
+    assert.equal(preview.render({ a: { ...arc, ...invalid }, b: arc }).ok, false);
+    assert.equal(svg.children.length, 0);
+  }
+});
+
 test('invalid, unsupported and out-of-range input clears old geometry', () => {
   const svg = new Element('svg');
   const status = new Element('status');
