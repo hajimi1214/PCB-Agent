@@ -1410,7 +1410,13 @@ test('panel exposes read-only capture and disables native writes without host at
         { uuid: 'device-c7777', title: 'Regulator C', displayTitle: 'Regulator C 3.3V', description: '',
           attributes: { 'Supplier Part': 'C7777', Value: '3.3V' }, symbol: null, footprint: null },
       ];
-      return [{ wd: query.wd, total: 7, devices: query.offset ? nextPage : firstPage }];
+      if (query.wd === '10 uF 0603') {
+        return [{ wd: '10uF0603', total: 1, devices: [firstPage[0]] }];
+      }
+      if (query.offset >= 5) {
+        return [{ wd: query.wd.replaceAll(' ', ''), total: 7, devices: [] }];
+      }
+      return [{ wd: query.wd.replaceAll(' ', ''), total: 7, devices: query.offset ? nextPage : firstPage }];
     } },
     pcb_PrimitiveComponent: {
       async getAll() { return [component]; },
@@ -3066,6 +3072,11 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.deepEqual(libraryBomCandidateCalls[2], [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5, offset: 2 }] }]);
     assert.equal(batchCandidateRows.length, 3, 'Duplicate UUIDs and supplier part numbers are not rendered twice.');
     assert.match(loadMoreCandidates.textContent, /5\/7/);
+    await loadMoreCandidates.click();
+    assert.deepEqual(libraryBomCandidateCalls[3], [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5, offset: 5 }] }]);
+    assert.equal(batchCandidateRows.length, 3, 'An empty page does not add a phantom candidate row.');
+    assert.equal(loadMoreCandidates.disabled, true,
+      'An empty library page marks the search exhausted and disables pagination.');
     assert.match(batchCandidateRows[0].children[0].textContent, /Value: 3\.3V/,
       'Candidate library attributes remain visible for user review without being treated as compatibility.');
     await batchCandidateRows[0].children[2].click();
@@ -3079,10 +3090,18 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(unresolvedLibraryCandidate.part_number, /^LIBRARY:device-no-part-number$/);
     assert.match(nodes.get('bom-candidate-message').textContent, /没有采购料号/);
     assert.equal(unresolvedLibraryCandidate.electrical_compatible, null);
+    nodes.get('bom-candidate-lcsc-id').value = '10 uF 0603';
+    await nodes.get('search-bom-candidate').click();
+    assert.deepEqual(libraryBomCandidateCalls[4], [{ queries: [{ wd: '10 uF 0603', limit: 5, offset: 0 }] }]);
+    assert.equal(nodes.get('bom-candidate-results').children.length, 1,
+      'A normalized API search group remains usable when its wd differs from the input query.');
+    assert.match(nodes.get('load-more-bom-candidates').textContent, /1\/1/);
     assert.deepEqual(libraryBomCandidateCalls, [
       ['C1523'],
       [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5, offset: 0 }] }],
       [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5, offset: 2 }] }],
+      [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5, offset: 5 }] }],
+      [{ queries: [{ wd: '10 uF 0603', limit: 5, offset: 0 }] }],
     ]);
     bomCostInput.value = JSON.stringify({
       order_quantity: 2,
@@ -3106,6 +3125,13 @@ test('panel exposes read-only capture and disables native writes without host at
     focusedDocumentType = 3;
     await nodes.get('refresh').click();
     assert.equal(submitBomCost.disabled, true, 'BOM optimization is disabled outside a focused schematic page.');
+    assert.equal(nodes.get('bom-candidate-results').children.length, 0,
+      'Refreshing a new capture clears candidates from the previous schematic page.');
+    assert.equal(loadMoreCandidates.disabled, true,
+      'Refreshing a new capture disables pagination until a new search is run.');
+    assert.match(nodes.get('bom-candidate-message').textContent, /候选搜索已清除.*重新检索/);
+    assert.equal(JSON.parse(bomCostInput.value).lines[0].original_part_number, 'MCU-1',
+      'Refreshing a capture keeps the editable BOM cost draft.');
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
     assert.equal(submitBomCost.disabled, true, 'BOM optimization needs kernel connectivity and task storage in addition to a schematic.');

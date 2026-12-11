@@ -4357,6 +4357,13 @@ function exportBomCaptureCoverageCsv() {
     `已导出当前原理图页 ${snapshot.details.components.length} 条器件捕获记录及 AddIntoBom 状态；unknown 保留为 unknown。`;
 }
 
+function clearBomCandidateSearch(message = '工程数据已刷新；候选搜索已清除，请重新检索。') {
+  currentBomCandidateSearch = null;
+  bomCandidateResults.replaceChildren();
+  updateBomCandidatePagination();
+  byId('bom-candidate-message').textContent = message;
+}
+
 function renderSnapshot(snapshot) {
   const capturedAt = new Date().toISOString();
   const beforeSnapshot = lastSuccessfulPcbSnapshot;
@@ -4370,6 +4377,7 @@ function renderSnapshot(snapshot) {
   if (invalidatedSchematic) clearStagedSchematicCandidates();
   lastSnapshot = snapshot;
   lastSnapshotCapturedAt = capturedAt;
+  clearBomCandidateSearch();
   renderBomCaptureCoverage(snapshot);
   lastSnapshotTarget = null;
   const generation = ++snapshotTargetGeneration;
@@ -4984,6 +4992,7 @@ function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   releaseFootprintRenderImages();
   lastSnapshot = null;
+  clearBomCandidateSearch('当前工程数据不可用；候选搜索已清除，请重新读取后检索。');
   byId('component-change-status').textContent = '本次捕获失败；上一次成功的 PCB 捕获仍作为后续比较基线。';
   byId('component-change-list').replaceChildren();
   byId('export-component-change-csv').disabled = true;
@@ -5626,7 +5635,7 @@ async function bomCandidateTargetStillMatches(snapshot, eda) {
 
 function updateBomCandidatePagination() {
   const search = currentBomCandidateSearch;
-  const canLoadMore = search && Number.isSafeInteger(search.total) && search.offset < search.total;
+  const canLoadMore = search && search.hasMore !== false && Number.isSafeInteger(search.total) && search.offset < search.total;
   loadMoreBomCandidateButton.disabled = bomCandidateSearchRunning || !canLoadMore;
   if (search) {
     loadMoreBomCandidateButton.textContent = Number.isSafeInteger(search.total)
@@ -5634,6 +5643,11 @@ function updateBomCandidatePagination() {
   } else {
     loadMoreBomCandidateButton.textContent = '加载下一页候选';
   }
+}
+
+function findBomCandidateSearchGroup(result, query) {
+  if (!Array.isArray(result)) return null;
+  return result.find(item => item?.wd === query) || (result.length === 1 ? result[0] : null);
 }
 
 function appendBomCandidateSearchRows(devices, search) {
@@ -5721,17 +5735,19 @@ async function loadMoreBomLibraryCandidates() {
       message.textContent = '检索期间原理图焦点已变化；请重新读取后检索。';
       return;
     }
-    const group = Array.isArray(result) ? result.find(item => item?.wd === search.query) : null;
+    const group = findBomCandidateSearchGroup(result, search.query);
     const devices = Array.isArray(group?.devices) ? group.devices : [];
     if (!devices.length) {
       if (Number.isSafeInteger(group?.total)) search.total = Math.min(search.total, group.total);
       else search.total = search.offset;
+      search.hasMore = false;
       message.textContent = `嘉立创器件库没有返回更多“${search.query}”候选。`;
       return;
     }
     if (Number.isSafeInteger(group.total) && group.total >= 0) search.total = group.total;
     const added = appendBomCandidateSearchRows(devices, search);
     search.offset += devices.length;
+    search.hasMore = search.offset < search.total;
     message.textContent = `已展示 ${search.seenUuids.size} 个不同器件库候选，共 ${search.total} 个命中；本页新增 ${added} 个。搜索顺序不代表兼容性或推荐结论，价格/库存仍为 unknown。`;
   } catch (error) {
     const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
@@ -5784,7 +5800,8 @@ async function searchBomLibraryCandidate() {
   bomCandidateResults.replaceChildren();
   const exactLcscId = /^C[0-9]{1,12}$/i.test(query);
   const search = exactLcscId ? null : {
-    snapshot, reference, query, offset: 0, total: null, seenUuids: new Set(), seenPartNumbers: new Set(),
+    snapshot, reference, query, offset: 0, total: null, hasMore: true,
+    seenUuids: new Set(), seenPartNumbers: new Set(),
   };
   message.textContent = `正在嘉立创器件库中${exactLcscId ? '精确' : '按关键词'}检索 ${query}…`;
   try {
@@ -5816,7 +5833,7 @@ async function searchBomLibraryCandidate() {
       message.textContent = `已按精确 C 编号加入候选 ${query.toUpperCase()}（${deviceName}${footprintName ? ` · 封装 ${footprintName}` : ''}）。兼容性与价格/库存/交期仍为 unknown。`;
       currentBomCandidateSearch = null;
     } else {
-      const group = Array.isArray(result) ? result.find(item => item?.wd === query) : null;
+      const group = findBomCandidateSearchGroup(result, query);
       const devices = Array.isArray(group?.devices) ? group.devices : null;
       if (!devices?.length) {
         message.textContent = `嘉立创器件库没有返回“${query}”的候选；草稿未修改。`;
@@ -5824,6 +5841,7 @@ async function searchBomLibraryCandidate() {
       }
       search.total = Number.isSafeInteger(group.total) && group.total >= 0 ? group.total : devices.length;
       search.offset = devices.length;
+      search.hasMore = search.offset < search.total;
       currentBomCandidateSearch = search;
       const added = appendBomCandidateSearchRows(devices, search);
       message.textContent = `已展示 ${search.seenUuids.size} 个不同器件库候选，共 ${search.total} 个命中；本页新增 ${added} 个。搜索顺序不代表兼容性或推荐结论，价格/库存仍为 unknown。`;
