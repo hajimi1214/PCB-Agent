@@ -732,6 +732,7 @@ test('panel exposes read-only capture and disables native writes without host at
   const netSelectionCalls = [];
   const netUnselectionCalls = [];
   const schematicCrossProbeCalls = [];
+  const schematicNetCrossProbeCalls = [];
   const schematicComponentSelectCalls = [];
   const padSelectionCalls = [];
   let activeProjectUuid = 'panel-project';
@@ -890,7 +891,11 @@ test('panel exposes read-only capture and disables native writes without host at
           ] : [])] }];
     } },
     sch_SelectControl: {
-      doCrossProbeSelect(...args) { schematicCrossProbeCalls.push(args); return true; },
+      doCrossProbeSelect(...args) {
+        if (Array.isArray(args[2])) schematicNetCrossProbeCalls.push(args);
+        else schematicCrossProbeCalls.push(args);
+        return true;
+      },
       async doSelectPrimitives(ids) { schematicComponentSelectCalls.push(ids); return true; },
       async getAllSelectedPrimitives_PrimitiveId() { return selectedSchematicPrimitiveIds; },
     },
@@ -2124,6 +2129,24 @@ test('panel exposes read-only capture and disables native writes without host at
       'Cross-probe is blocked if the active schematic page changed after capture.');
     assert.match(sdaPinRow.children.find(child => child.className.includes('schematic-pin-cross-probe-status')).textContent,
       /原理图页.*已变化/);
+    activeDocumentUuid = null;
+    const sdaNetCrossProbe = sdaNetRow.children.find(child =>
+      child.className.includes('schematic-net-cross-probe-action'));
+    assert.ok(sdaNetCrossProbe, 'A unique schematic Net row offers native cross-probe navigation.');
+    await sdaNetCrossProbe.click();
+    assert.deepEqual(schematicNetCrossProbeCalls.at(-1), [undefined, undefined, ['SDA'], true, true],
+      'Net cross-probe requests selection and highlight for the exact captured Net name.');
+    assert.match(sdaNetRow.children.find(child =>
+      child.className.includes('schematic-net-cross-probe-status')).textContent,
+    /已接受对 Net “SDA”.*实际画布定位效果尚未通过真实宿主验证/);
+    const netCrossProbeCallsBeforePageDrift = schematicNetCrossProbeCalls.length;
+    activeDocumentUuid = 'changed-schematic-page';
+    await sdaNetCrossProbe.click();
+    assert.equal(schematicNetCrossProbeCalls.length, netCrossProbeCallsBeforePageDrift,
+      'Net cross-probe is blocked after the focused schematic page changes.');
+    assert.match(sdaNetRow.children.find(child =>
+      child.className.includes('schematic-net-cross-probe-status')).textContent,
+    /原理图页.*已变化/);
     activeDocumentUuid = null;
     assert.match(deepText(sclNetRow), /U1.*Pin 5 SCL.*schematic-pin-2/);
     assert.doesNotMatch(deepText(gndNetRow), /schematic-pin-/);

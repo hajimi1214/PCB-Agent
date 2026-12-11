@@ -307,6 +307,71 @@ function appendSchematicPinCrossProbe(container, pin, netName) {
   container.append(button, note, status);
 }
 
+function appendSchematicNetCrossProbe(container, netRow, netName) {
+  const snapshot = lastSnapshot;
+  const capturedDocument = currentNetDocument;
+  const api = globalThis.eda?.sch_SelectControl;
+  const matchingRows = Array.isArray(currentNets) ? currentNets.filter(row =>
+    row?.name?.status === 'observed' && row.name.value === netName) : [];
+  if (typeof netName !== 'string' || !netName || matchingRows.length !== 1 ||
+    matchingRows[0] !== netRow || snapshot?.status !== 'observed' ||
+    snapshot?.project?.status !== 'observed' || capturedDocument !== snapshot.currentDocument ||
+    capturedDocument?.status !== 'observed' || capturedDocument.value?.documentType !== 1 ||
+    typeof api?.doCrossProbeSelect !== 'function') return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary schematic-net-cross-probe-action';
+  button.textContent = '交叉定位此 Net（Beta）';
+  const note = document.createElement('small');
+  note.className = 'message schematic-net-cross-probe-note';
+  note.textContent = '使用 EDA 原生交叉探针选择并高亮此 Net；可能改变当前画布选择，不修改工程。Net 捕获可能不完整，真实宿主定位效果尚未验证。';
+  const status = document.createElement('small');
+  status.className = 'message schematic-net-cross-probe-status';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const eda = globalThis.eda;
+      const [project, current] = await Promise.all([
+        eda?.dmt_Project?.getCurrentProjectInfo?.(),
+        eda?.dmt_SelectControl?.getCurrentDocumentInfo?.(),
+      ]);
+      const currentRows = Array.isArray(currentNets) ? currentNets.filter(row =>
+        row?.name?.status === 'observed' && row.name.value === netName) : [];
+      if (lastSnapshot !== snapshot || currentNetDocument !== capturedDocument ||
+        project?.uuid !== snapshot.project.value.uuid || current?.uuid !== capturedDocument.value.uuid ||
+        current?.documentType !== 1 || currentRows.length !== 1 || currentRows[0] !== netRow ||
+        !Array.isArray(currentNets) || !currentNets.includes(netRow)) {
+        status.textContent = '当前工程、原理图页或 Net 捕获已变化；请重新读取后操作。';
+        return;
+      }
+      if (api.doCrossProbeSelect(undefined, undefined, [netName], true, true) !== true) {
+        status.textContent = 'EDA 原生交叉探针未接受此 Net 定位请求。';
+        return;
+      }
+      const [afterProject, afterCurrent] = await Promise.all([
+        eda?.dmt_Project?.getCurrentProjectInfo?.(),
+        eda?.dmt_SelectControl?.getCurrentDocumentInfo?.(),
+      ]);
+      const afterRows = Array.isArray(currentNets) ? currentNets.filter(row =>
+        row?.name?.status === 'observed' && row.name.value === netName) : [];
+      if (lastSnapshot !== snapshot || currentNetDocument !== capturedDocument ||
+        afterProject?.uuid !== snapshot.project.value.uuid || afterCurrent?.uuid !== capturedDocument.value.uuid ||
+        afterCurrent?.documentType !== 1 || afterRows.length !== 1 || afterRows[0] !== netRow) {
+        status.textContent = 'API 已接受交叉探针请求，但读回期间工程、原理图页或 Net 捕获已变化；结果未确认。';
+        return;
+      }
+      status.textContent = `EDA 已接受对 Net “${netName}”的交叉探针选择和高亮请求；实际画布定位效果尚未通过真实宿主验证。`;
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      status.textContent = `原理图 Net 交叉定位失败${code}。`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  container.append(button, note, status);
+}
+
 function appendSchematicComponentSelection(container, component) {
   const snapshot = lastSnapshot;
   const primitiveId = component?.primitiveId?.status === 'observed' ? component.primitiveId.value : null;
@@ -1769,6 +1834,9 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
       appendNetHighlightControls(article, netNameForHighlight);
       appendNetSelectionControl(article, netNameForHighlight);
       appendNetPadSelectionControl(article, netNameForHighlight);
+    }
+    if (documentType === 1 && netNameForHighlight && netNameCounts.get(netNameForHighlight) === 1) {
+      appendSchematicNetCrossProbe(article, row, netNameForHighlight);
     }
 
     const detail = document.createElement('p');
