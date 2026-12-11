@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from pcb_agent.ipc import launcher
-from pcb_agent.ipc.launcher import KernelRunner, read_only_cli_diagnostics
+from pcb_agent.ipc.launcher import KernelRunner, read_only_cli_diagnostics, save_cli_diagnostics_report
 from pcb_agent.adapters.lceda.cli import CliError
 
 
@@ -40,6 +40,32 @@ class FakeControl:
 
 
 class KernelLauncherTests(unittest.TestCase):
+    def test_cli_diagnostics_export_is_sanitized_and_does_not_overwrite(self):
+        report = {
+            "status": "observed", "detected": True, "design_writes": 0,
+            "doctor": {
+                "connected": True, "version_match": True,
+                "client_version": "4.1.126", "bridge_version": "4.1.126", "mode": "online",
+                "session_id": "private", "project_path": "private",
+            },
+            "capabilities": {"pcb_Document.save": {"documented": True, "visibility": "public"}},
+            "errors": [],
+        }
+        import json
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "diagnostics.json"
+            save_cli_diagnostics_report(target, report)
+            exported = json.loads(target.read_bytes())
+            self.assertEqual(exported["design_writes"], 0)
+            self.assertNotIn("session_id", json.dumps(exported))
+            self.assertNotIn("project_path", json.dumps(exported))
+            self.assertEqual(exported["capabilities"]["pcb_Document.save"], {"visibility": "public"})
+            with self.assertRaises(FileExistsError):
+                save_cli_diagnostics_report(target, report)
+
     def test_cli_diagnostics_returns_path_free_status_and_capabilities(self):
         status = {
             "connected": True,

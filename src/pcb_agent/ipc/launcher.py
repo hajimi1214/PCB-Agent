@@ -128,6 +128,29 @@ def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
     return report
 
 
+def save_cli_diagnostics_report(path: Path, report: dict) -> None:
+    """Write the already-sanitized CLI summary to a new file only."""
+    allowed_doctor = ("connected", "version_match", "client_version", "bridge_version", "mode")
+    doctor = report.get("doctor") if isinstance(report, dict) else None
+    capabilities = report.get("capabilities") if isinstance(report, dict) else None
+    safe = {
+        "schema_version": "pcb-agent-cli-diagnostics-export/1",
+        "status": report.get("status", "unknown") if isinstance(report, dict) else "unknown",
+        "detected": report.get("detected") if isinstance(report, dict) else None,
+        "doctor": {key: doctor.get(key) for key in allowed_doctor} if isinstance(doctor, dict) else None,
+        "capabilities": {
+            str(name): {"visibility": item.get("visibility", "unknown")}
+            for name, item in capabilities.items()
+            if isinstance(name, str) and isinstance(item, dict)
+        } if isinstance(capabilities, dict) else None,
+        "errors": [item for item in report.get("errors", []) if isinstance(item, str)]
+        if isinstance(report, dict) and isinstance(report.get("errors"), list) else [],
+        "design_writes": 0,
+    }
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(safe, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+
+
 class KernelRunner:
     def __init__(self, origin: str = "", *, port: int = 49_621):
         self.origin = origin
@@ -222,13 +245,18 @@ class KernelLauncher:
             cli_frame, text="读取 CLI 诊断", command=self.query_cli_diagnostics,
         )
         self.cli_diagnostics_button.grid(row=0, column=0, sticky="nw", padx=(0, 10))
+        self.cli_diagnostics_export_button = ttk.Button(
+            cli_frame, text="导出诊断摘要 JSON", command=self.export_cli_diagnostics, state="disabled",
+        )
+        self.cli_diagnostics_export_button.grid(row=0, column=1, sticky="nw")
         self.cli_diagnostics_status = tk.StringVar(value="尚未查询；只读检查不会修改 EDA。")
         ttk.Label(cli_frame, textvariable=self.cli_diagnostics_status, wraplength=480).grid(
-            row=0, column=1, sticky="w",
+            row=0, column=2, sticky="w",
         )
         self.cli_diagnostics_output = tk.StringVar(value="检测状态、Bridge 版本、运行模式和能力目录均未知。")
+        self.cli_diagnostics_report = None
         ttk.Label(cli_frame, textvariable=self.cli_diagnostics_output, wraplength=650).grid(
-            row=1, column=0, columnspan=2, sticky="w", pady=(8, 0),
+            row=1, column=0, columnspan=3, sticky="w", pady=(8, 0),
         )
         root.after(100, self.poll)
 
@@ -318,6 +346,8 @@ class KernelLauncher:
 
     def query_cli_diagnostics(self):
         report = read_only_cli_diagnostics()
+        self.cli_diagnostics_report = report
+        self.cli_diagnostics_export_button.configure(state="normal")
         errors = report["errors"]
         if report["status"] == "unknown":
             self.cli_diagnostics_status.set(
@@ -348,6 +378,27 @@ class KernelLauncher:
                 "design_writes=0",
             ))
         )
+
+    def export_cli_diagnostics(self):
+        from tkinter import filedialog
+
+        if self.cli_diagnostics_report is None:
+            self.cli_diagnostics_status.set("请先读取 CLI 诊断，再导出摘要。")
+            return
+        selected = filedialog.asksaveasfilename(
+            parent=self.root, title="导出 CLI 诊断摘要（新文件）", defaultextension=".json",
+            initialfile="pcb-agent-cli-diagnostics.json", filetypes=[("JSON 文件", "*.json")],
+        )
+        if not selected:
+            return
+        try:
+            save_cli_diagnostics_report(Path(selected), self.cli_diagnostics_report)
+        except FileExistsError:
+            self.cli_diagnostics_status.set("导出文件已存在；请选择新文件名，原文件未覆盖。")
+        except OSError:
+            self.cli_diagnostics_status.set("无法导出诊断摘要；请选择可写的新文件。")
+        else:
+            self.cli_diagnostics_status.set(f"已导出脱敏 CLI 诊断摘要：{selected}")
 
     def start(self):
         if self.runner is not None:
