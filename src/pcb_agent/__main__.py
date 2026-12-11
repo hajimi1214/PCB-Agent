@@ -73,6 +73,11 @@ def main(argv=None) -> int:
     sessions = sub.add_parser("sessions", help="List existing EDA sessions without opening or closing them")
     sessions.add_argument("--executable", type=Path)
     sessions.add_argument("--receipt", type=Path, required=True)
+    capabilities = sub.add_parser(
+        "capabilities", help="Query the fixed read-only API capabilities documented by the installed EDA CLI"
+    )
+    capabilities.add_argument("--executable", type=Path)
+    capabilities.add_argument("--receipt", type=Path, required=True)
     docs = sub.add_parser("doc", help="Capture one exact installed API/format reference")
     docs.add_argument("kind", choices=("api", "format"))
     docs.add_argument("--class-name", required=True)
@@ -100,7 +105,8 @@ def main(argv=None) -> int:
     started_at = datetime.now(timezone.utc).isoformat()
     response, client, input_artifact, validation_receipt_path = None, None, None, None
     query = ({"kind": args.kind, "class_name": args.class_name, "method_name": args.method_name}
-             if args.command == "doc" else {})
+             if args.command == "doc" else
+             {"scope": "fixed_read_only_api_capabilities"} if args.command == "capabilities" else {})
     try:
         if args.command == "compare":
             input_artifact = read_json_artifact(args.input)
@@ -194,6 +200,8 @@ def main(argv=None) -> int:
         client = OfficialCli(args.executable)
         response = (client.doctor() if args.command == "doctor" else client.help() if args.command == "help" else
                     client.sessions() if args.command == "sessions" else
+                    {"ok": True, "value": client.read_only_capability_summary()}
+                    if args.command == "capabilities" else
                     client.documentation(args.kind, args.class_name, args.method_name))
         summary = {"status": "observed", "cli_ok": True, "design_writes": 0}
         if args.command == "doctor":
@@ -209,6 +217,17 @@ def main(argv=None) -> int:
                 raise CliError("invalid_session_business_value")
             summary["session_count"] = len(value)
             summary["sessions_left_unchanged"] = True
+        elif args.command == "capabilities":
+            value = response["value"]
+            if not isinstance(value, dict) or value.get("schema_version") != "jlc-eda-cli-capabilities/1":
+                raise CliError("invalid_capability_business_value")
+            capabilities = value.get("capabilities")
+            if not isinstance(capabilities, dict) or any(
+                    not isinstance(item, dict) or item.get("documented") is not True
+                    for item in capabilities.values()):
+                raise CliError("invalid_capability_business_value")
+            summary.update({"capability_count": len(capabilities), "capabilities": capabilities,
+                            "source": value.get("source")})
         audit = cli_audit_receipt(operation=args.command, query=query, executable=client.executable,
                                   started_at=started_at, response=response, exit_code=0)
         summary["receipt_sha256"] = _write_new_local(args.receipt, audit)

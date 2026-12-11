@@ -280,6 +280,31 @@ class CliContractTests(unittest.TestCase):
             audit = json.loads((root / "local/doc.json").read_bytes())
             self.assertEqual(audit["query"], {"kind": "api", "class_name": "PCB_Document", "method_name": "save"})
 
+    def test_capabilities_command_reports_fixed_read_only_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            capability_summary = {
+                "schema_version": "jlc-eda-cli-capabilities/1",
+                "source": "installed_cli_api_reference",
+                "capabilities": {
+                    "pcb_stackup_read": {"documented": True, "visibility": "beta"},
+                    "pcb_net_length_read": {"documented": True, "visibility": "public"},
+                },
+            }
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch.object(OfficialCli, "read_only_capability_summary", return_value=capability_summary), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["capabilities", "--executable", "synthetic-cli.exe",
+                               "--receipt", "local/capabilities.json"])
+            self.assertEqual(status, 0)
+            printed = json.loads(output.getvalue())
+            self.assertEqual(printed["capability_count"], 2)
+            self.assertEqual(printed["design_writes"], 0)
+            audit = json.loads((root / "local/capabilities.json").read_bytes())
+            self.assertEqual(audit["query"], {"scope": "fixed_read_only_api_capabilities"})
+            self.assertEqual(audit["envelope"]["value"], capability_summary)
+            self.assertEqual(audit["design_writes"], 0)
+
     def test_evidence_writer_rejects_overwrite_and_nonlocal_destination(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
