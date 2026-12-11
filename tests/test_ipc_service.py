@@ -207,7 +207,8 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
                 "mode": "online",
             }
 
-        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_status", side_effect=status):
+        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.__init__", return_value=None), \
+                patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_status", side_effect=status):
             response = await self.send(client, envelope("eda.status.get", task_id=None, target=None))
         self.assertEqual(response["status"], "succeeded")
         self.assertEqual(response["result"], {
@@ -238,7 +239,8 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(threading.get_ident(), caller_thread)
             return summary
 
-        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_extension_status", side_effect=status):
+        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.__init__", return_value=None), \
+                patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_extension_status", side_effect=status):
             response = await self.send(client, envelope("eda.extension.status.get", task_id=None, target=None))
         self.assertEqual(response["status"], "succeeded")
         self.assertEqual(response["result"], summary)
@@ -253,8 +255,9 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             rejected = await self.send(client, request)
             self.assertEqual(rejected["error"]["code"], "invalid_request")
 
-        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_extension_status",
-                   side_effect=CliError("cli_timeout")):
+        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.__init__", return_value=None), \
+                patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_extension_status",
+                      side_effect=CliError("cli_timeout")):
             failed = await self.send(client, envelope("eda.extension.status.get", task_id=None, target=None))
         self.assertEqual(failed["error"], {"code": "eda_cli_timeout", "retryable": True})
 
@@ -268,7 +271,8 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             "source": "installed_cli_api_reference",
             "capabilities": {"pcb_stackup_read": {"documented": True, "visibility": "beta"}},
         }
-        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_capability_summary", return_value=summary):
+        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.__init__", return_value=None), \
+                patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_capability_summary", return_value=summary):
             response = await self.send(client, envelope("eda.capabilities.get", task_id=None, target=None))
         self.assertEqual(response["status"], "succeeded")
         self.assertEqual(response["result"], summary)
@@ -283,8 +287,9 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             rejected = await self.send(client, request)
             self.assertEqual(rejected["error"]["code"], "invalid_request")
 
-        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_capability_summary",
-                   side_effect=CliError("cli_timeout")):
+        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.__init__", return_value=None), \
+                patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_capability_summary",
+                      side_effect=CliError("cli_timeout")):
             failed = await self.send(client, envelope("eda.capabilities.get", task_id=None, target=None))
         self.assertEqual(failed["error"], {"code": "eda_cli_timeout", "retryable": True})
 
@@ -296,6 +301,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         for failure, expected in ((CliError("cli_timeout"), "eda_cli_timeout"),
                                   (RuntimeError("private path should not escape"), "eda_status_unavailable")):
             with self.subTest(expected=expected), patch(
+                    "pcb_agent.adapters.lceda.cli.OfficialCli.__init__", return_value=None), patch(
                     "pcb_agent.adapters.lceda.cli.OfficialCli.read_only_status", side_effect=failure):
                 response = await self.send(client, envelope("eda.status.get", task_id=None, target=None))
                 self.assertEqual(response["error"], {"code": expected, "retryable": True})
