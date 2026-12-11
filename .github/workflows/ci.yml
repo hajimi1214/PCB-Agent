@@ -280,11 +280,37 @@ jobs:
         working-directory: local/easyeda-api-sdk
         run: npm ci
       - name: Build reproducible official SDK package
-        run: >-
-          python tools/build_official_eext.py
-          --sdk-root local/easyeda-api-sdk
-          --expected-sdk-commit 53b8e442452a064418e84ed0abf91f789e3160e2
-          --output-dir local/ci/official-eext
+        run: |
+          python - <<'PY'
+          import re
+          import subprocess
+          import sys
+
+          command = [
+              sys.executable, "tools/build_official_eext.py",
+              "--sdk-root", "local/easyeda-api-sdk",
+              "--expected-sdk-commit", "53b8e442452a064418e84ed0abf91f789e3160e2",
+              "--output-dir", "local/ci/official-eext",
+          ]
+          result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, errors="replace")
+          if result.returncode:
+              lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+              errors = [line for line in lines if re.search(
+                  r"error|failed|exception|cannot find|cannot resolve|enoent|err_[a-z0-9_]+|typeerror|syntaxerror|unexpected token",
+                  line, re.IGNORECASE,
+              )]
+              detail = " | ".join((errors or lines[-3:])[-3:])
+              detail = re.sub(
+                  r"(?i)\b(token|password|secret|api[_-]?key)\b\s*[:=]\s*[^\s,;]+",
+                  r"\1=[redacted]", detail,
+              )[:500]
+              detail = (detail.replace("%", "%25").replace("\r", "%0D")
+                        .replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C"))
+              print(f"::error title=Official SDK package build failed::exit={result.returncode}; {detail}")
+              raise SystemExit(result.returncode)
+          print(result.stdout, end="")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: pcb-agent-official-eext-${{ github.sha }}
