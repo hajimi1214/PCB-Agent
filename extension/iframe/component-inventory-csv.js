@@ -2,7 +2,7 @@ const COMPONENT_FIELDS = [
   ['component_primitive_id', 'primitiveId'], ['component_designator', 'designator'],
   ['component_name', 'name'], ['component_unique_id', 'uniqueId'], ['x', 'x'], ['y', 'y'],
   ['rotation', 'rotation'], ['mirror', 'mirror'], ['layer', 'layer'],
-  ['primitive_lock', 'primitiveLock'], ['component_type', 'componentType'],
+  ['primitive_lock', 'primitiveLock'], ['component_type', 'componentType'], ['add_into_bom', 'addIntoBom'],
   ['library_component_library_uuid', 'libraryComponentLibraryUuid'],
   ['library_component_uuid', 'libraryComponentUuid'], ['library_component_name', 'libraryComponentName'],
   ['footprint_library_uuid', 'footprintLibraryUuid'], ['footprint_uuid', 'footprintUuid'],
@@ -64,7 +64,7 @@ function inventoryMetadata(snapshot, capturedAt) {
   const time = typeof capturedAt === 'string' && capturedAt.length > 0
     ? capturedAt : unknown('capture_time_unavailable');
   return [
-    'pcb-agent-component-inventory/2',
+    'pcb-agent-component-inventory/3',
     null,
     objectField(snapshot?.project, 'uuid', 'project_identity_unavailable'),
     objectField(document, 'uuid', 'document_identity_unavailable'),

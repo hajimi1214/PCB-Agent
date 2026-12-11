@@ -42,6 +42,7 @@ test('component inventory CSV contains identities, observed facts, escaping, and
   const csv = buildComponentInventoryCsv(baseSnapshot([component({
     designator: observed('=U1'),
     name: observed('MCU,\"quoted\"'),
+    addIntoBom: observed(true),
     libraryComponentLibraryUuid: observed('device-library'),
     libraryComponentUuid: observed('device-123'),
     libraryComponentName: observed('MCU device'),
@@ -56,11 +57,11 @@ test('component inventory CSV contains identities, observed facts, escaping, and
   })]), '2026-12-09T12:00:00.000Z');
   assert.deepEqual([...Buffer.from(csv).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
   assert.match(csv, /schema_id,row_type,project_uuid,document_uuid,document_type/);
-  assert.match(csv, /pcb-agent-component-inventory\/2,component,project-1,pcb-1,3/);
+  assert.match(csv, /pcb-agent-component-inventory\/3,component,project-1,pcb-1,3/);
   assert.match(csv, /,'=U1,"MCU,\""quoted\"""/);
   assert.match(csv, /Main, Board/);
   assert.match(csv, /2026-12-09T12:00:00\.000Z,observed,,1/);
-  assert.match(csv, /,12\.5,-4,90,false,1,true,IC,device-library,device-123,MCU device,footprint-library,fp-456,LQFP-48,Example Semi,EX-123,JLC,JLC-456,"\{""Value"":""STM32"",""Voltage"":""3\.3V""\}"\r\n$/);
+  assert.match(csv, /,12\.5,-4,90,false,1,true,IC,true,device-library,device-123,MCU device,footprint-library,fp-456,LQFP-48,Example Semi,EX-123,JLC,JLC-456,"\{""Value"":""STM32"",""Voltage"":""3\.3V""\}"\r\n$/);
   assert.ok(csv.endsWith('\r\n'));
 });
 
@@ -74,6 +75,7 @@ test('unknown fields and incomplete coverage are preserved without inventing BOM
   assert.match(csv, /UNKNOWN:capture_time_unavailable/);
   assert.match(csv, /UNKNOWN:component_libraryComponentUuid_unavailable/);
   assert.match(csv, /UNKNOWN:component_manufacturer_unavailable/);
+  assert.match(csv, /UNKNOWN:component_addIntoBom_unavailable/);
   assert.match(csv, /UNKNOWN:component_otherProperty_unavailable/);
   assert.doesNotMatch(csv, /unit_price|stock_quantity|price_per_unit/);
 });
@@ -82,6 +84,6 @@ test('empty component details emit a summary row and retain observed zero covera
   const csv = buildComponentInventoryCsv(baseSnapshot([], observed({ count: 0, scope: 'current_pcb_document' })), 'captured');
   const rows = csv.replace(/^\uFEFF/, '').trimEnd().split('\r\n');
   assert.equal(rows.length, 2);
-  assert.match(rows[1], /^pcb-agent-component-inventory\/2,summary,project-1,pcb-1,3/);
+  assert.match(rows[1], /^pcb-agent-component-inventory\/3,summary,project-1,pcb-1,3/);
   assert.match(rows[1], /captured,observed,,0,/);
 });
