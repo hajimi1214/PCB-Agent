@@ -48,6 +48,7 @@ class BomCostTests(unittest.TestCase):
         self.assertEqual(result.economic.total_cost.total, Decimal("10.00"))
         self.assertEqual(result.stable_supply.items[0].selected_part_number, "R-ECON")
         self.assertNotEqual(result.economic.items[0].selected_part_number, "R-UNSAFE")
+        self.assertIsNone(result.budget_assessment)
 
     def test_unknown_hard_constraint_or_price_never_becomes_a_costed_substitute(self):
         original = candidate("U-ORIGINAL", quote("0.80", status=PriceStatus.UNKNOWN))
@@ -83,6 +84,27 @@ class BomCostTests(unittest.TestCase):
 
         self.assertEqual(result.original.items[0].cost.total, expected)
         self.assertEqual(result.original.total_cost.total, expected)
+
+    def test_budget_assessment_is_currency_scoped_and_does_not_change_scenarios(self):
+        original = candidate("R-ORIGINAL", quote("12.00"), stock=100, lead=10)
+        economic = candidate("R-ECON", quote("8.00"), stock=50, lead=5)
+        supply_only = candidate("R-STABLE", quote("0.00", status=PriceStatus.UNKNOWN), stock=1000, lead=1)
+        line = BomLine("R1", "R-ORIGINAL", 1, "0603", (original, economic, supply_only))
+
+        result = optimize_bom([line], 1, budget={"currency": "CNY", "amount": Decimal("10.00")})
+
+        self.assertEqual(result.original.total_cost.total, Decimal("12.00"))
+        self.assertEqual(result.economic.total_cost.total, Decimal("8.00"))
+        self.assertEqual(result.stable_supply.total_cost.status, PriceStatus.UNKNOWN)
+        self.assertEqual(result.budget_assessment.scenarios["original"].status, "over_budget")
+        self.assertIsNone(result.budget_assessment.scenarios["original"].reason)
+        self.assertEqual(result.budget_assessment.scenarios["economic"].status, "within_budget")
+        self.assertEqual(result.budget_assessment.scenarios["stable_supply"].status, "unknown")
+        self.assertEqual(result.budget_assessment.scenarios["stable_supply"].reason, "total_cost_unknown")
+
+        other_currency = optimize_bom([line], 1, budget={"currency": "USD", "amount": Decimal("10.00")})
+        self.assertEqual(other_currency.budget_assessment.scenarios["original"].status, "unknown")
+        self.assertEqual(other_currency.budget_assessment.scenarios["original"].reason, "currency_mismatch")
 
 
 if __name__ == "__main__":

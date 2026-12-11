@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
 from enum import Enum
-from typing import Sequence
+from typing import Mapping, Sequence
 
 
 class PriceStatus(str, Enum):
@@ -140,11 +140,25 @@ class CostScenario:
 
 
 @dataclass(frozen=True)
+class BudgetScenarioAssessment:
+    status: str
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class BudgetAssessment:
+    currency: str
+    amount: Decimal
+    scenarios: Mapping[str, BudgetScenarioAssessment]
+
+
+@dataclass(frozen=True)
 class BomCostResult:
     order_quantity: int
     original: CostScenario
     economic: CostScenario
     stable_supply: CostScenario
+    budget_assessment: BudgetAssessment | None = None
 
 
 _HARD_CONSTRAINTS = (
@@ -162,6 +176,7 @@ def optimize_bom(
     order_quantity: int,
     *,
     currency: str | None = None,
+    budget: Mapping[str, object] | None = None,
 ) -> BomCostResult:
     """Build original, lowest-cost, and stable-supply scenarios.
 
@@ -180,6 +195,7 @@ def optimize_bom(
         raise ValueError("duplicate_bom_reference")
     if currency is not None and (len(currency) != 3 or not currency.isalpha() or currency != currency.upper()):
         raise ValueError("currency_must_be_iso_4217_code")
+    budget_currency, budget_amount = _validate_budget(budget)
 
     comparable_currency = _comparison_currency(lines, order_quantity, currency)
     original = tuple(_scenario_item(line, _original_candidate(line), order_quantity,
@@ -201,7 +217,41 @@ def optimize_bom(
     original_scenario = _scenario("original", original)
     economic_scenario = _scenario("economic", tuple(economic_items))
     stable_scenario = _scenario("stable_supply", tuple(stable_items))
-    return BomCostResult(order_quantity, original_scenario, economic_scenario, stable_scenario)
+    budget_assessment = None if budget is None else _assess_budget(
+        budget_currency, budget_amount,
+        original_scenario, economic_scenario, stable_scenario,
+    )
+    return BomCostResult(order_quantity, original_scenario, economic_scenario, stable_scenario, budget_assessment)
+
+
+def _validate_budget(budget: Mapping[str, object] | None) -> tuple[str | None, Decimal | None]:
+    if budget is None:
+        return None, None
+    if not isinstance(budget, Mapping) or set(budget) != {"currency", "amount"}:
+        raise ValueError("budget_requires_currency_and_amount")
+    currency = budget["currency"]
+    amount = budget["amount"]
+    if not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha() or currency != currency.upper():
+        raise ValueError("budget_currency_must_be_iso_4217_code")
+    if not isinstance(amount, Decimal) or not amount.is_finite() or amount < 0:
+        raise ValueError("budget_amount_must_be_finite_nonnegative_decimal")
+    return currency, amount
+
+
+def _assess_budget(currency: str, amount: Decimal, *scenarios: CostScenario) -> BudgetAssessment:
+    assessments = {}
+    for scenario in scenarios:
+        total = scenario.total_cost
+        if total.total is None:
+            assessment = BudgetScenarioAssessment("unknown", "total_cost_unknown")
+        elif total.currency != currency:
+            assessment = BudgetScenarioAssessment("unknown", "currency_mismatch")
+        else:
+            assessment = BudgetScenarioAssessment(
+                "within_budget" if total.total <= amount else "over_budget"
+            )
+        assessments[scenario.name] = assessment
+    return BudgetAssessment(currency, amount, assessments)
 
 
 def _original_candidate(line: BomLine) -> PartCandidate | None:

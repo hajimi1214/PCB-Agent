@@ -88,13 +88,27 @@ def _price(value: Any) -> PriceFact:
     )
 
 
-def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None]:
+def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None, dict[str, Any] | None]:
     """Decode an exact, bounded JSON shape to the deterministic cost model."""
-    root = _object(value, {"order_quantity", "lines"}, {"currency"})
+    root = _object(value, {"order_quantity", "lines"}, {"currency", "budget"})
     order_quantity = _positive_int(root["order_quantity"], maximum=1_000_000)
     currency = root.get("currency")
     if currency is not None and (not isinstance(currency, str) or not _CURRENCY.fullmatch(currency)):
         raise ValueError("invalid_currency")
+    budget = None
+    if "budget" in root:
+        budget_row = _object(root["budget"], {"currency", "amount"})
+        budget_currency = budget_row["currency"]
+        if not isinstance(budget_currency, str) or not _CURRENCY.fullmatch(budget_currency):
+            raise ValueError("invalid_budget_currency")
+        raw_amount = budget_row["amount"]
+        if not isinstance(raw_amount, str) or len(raw_amount) > 27 or not _DECIMAL.fullmatch(raw_amount):
+            raise ValueError("invalid_budget_amount")
+        try:
+            budget_amount = Decimal(raw_amount)
+        except InvalidOperation as exc:
+            raise ValueError("invalid_budget_amount") from exc
+        budget = {"currency": budget_currency, "amount": budget_amount}
     rows = root["lines"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 1_000:
         raise ValueError("invalid_bom_lines")
@@ -134,12 +148,12 @@ def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None]:
                 manufacturing_difficulty=_optional_nonnegative_int(candidate_data.get("manufacturing_difficulty")),
             ))
         lines.append(BomLine(reference, original_part_number, quantity_per_board, package, tuple(candidates)))
-    return lines, order_quantity, currency
+    return lines, order_quantity, currency, budget
 
 
 def run_bom_cost_task(value: Any) -> dict[str, Any]:
-    lines, order_quantity, currency = parse_bom_cost_input(value)
-    return to_json_value(optimize_bom(lines, order_quantity, currency=currency))
+    lines, order_quantity, currency, budget = parse_bom_cost_input(value)
+    return to_json_value(optimize_bom(lines, order_quantity, currency=currency, budget=budget))
 
 
 def to_json_value(value: Any) -> Any:

@@ -489,6 +489,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         value = {
             "order_quantity": 10,
             "currency": "CNY",
+            "budget": {"currency": "CNY", "amount": "6.00"},
             "lines": [{
                 "reference": "R1",
                 "original_part_number": "R-ORIG",
@@ -513,6 +514,11 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
                      "price": {"status": "observed", "currency": "CNY", "quantity": 1,
                                "unit_price": "0.01", "source": "fixture", "updated_at": "2026-12-11"},
                      "stock_quantity": 1000, "lead_time_days": 1, "manufacturing_difficulty": 1},
+                    {"part_number": "R-SUPPLY", "package": "0603",
+                     "electrical_compatible": True, "package_compatible": True,
+                     "temperature_ok": True, "power_ok": True, "manufacturing_ok": True,
+                     "price": {"status": "unknown", "reason": "not_quoted"},
+                     "stock_quantity": 5000, "lead_time_days": 2, "manufacturing_difficulty": 1},
                 ],
             }],
         }
@@ -521,11 +527,25 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(result["economic"]["items"][0]["selected_part_number"], "R-UNSAFE")
         self.assertEqual(result["economic"]["total_cost"]["total"], "5.00")
         self.assertEqual(result["original"]["items"][0]["cost"]["unit_price"], "1.20")
+        self.assertEqual(result["budget_assessment"], {
+            "currency": "CNY", "amount": "6.00",
+            "scenarios": {
+                "original": {"status": "over_budget", "reason": None},
+                "economic": {"status": "within_budget", "reason": None},
+                "stable_supply": {"status": "unknown", "reason": "total_cost_unknown"},
+            },
+        })
 
         invalid_number = deepcopy(value)
         invalid_number["lines"][0]["candidates"][0]["price"]["unit_price"] = 1.2
         with self.assertRaises(KernelTaskError) as caught:
             await registry.run("bom.cost.optimize", invalid_number, target)
+        self.assertEqual(caught.exception.code, "bom_cost_input_invalid")
+
+        invalid_budget = deepcopy(value)
+        invalid_budget["budget"]["amount"] = 6.0
+        with self.assertRaises(KernelTaskError) as caught:
+            await registry.run("bom.cost.optimize", invalid_budget, target)
         self.assertEqual(caught.exception.code, "bom_cost_input_invalid")
 
         wrong_target = dict(target)
