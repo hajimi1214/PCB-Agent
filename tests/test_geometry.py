@@ -8,7 +8,7 @@ from pcb_agent.core.geometry import (
     AABB, Arc, Capsule, Circle, Frame, FrameGraph, GeometryError, LayerShape,
     Point, Polygon, PrecisionProfile, Segment, Transform, bounds, convert,
     evaluate_geometry, geometry_relation, number, point_in_polygon,
-    rotated_rectangle, sin_cos,
+    polygon_area, rotated_rectangle, sin_cos,
 )
 
 
@@ -150,6 +150,19 @@ class GeometryTests(unittest.TestCase):
         polygon = Polygon(outer,(hole,))
         for point, expected in ((p(1,1),"contains"),(p(5,5),"disjoint"),(p(4,5),"touching"),(p(-1,5),"disjoint")):
             self.assertEqual(point_in_polygon(point,polygon,EXACT).relation,expected)
+
+    def test_polygon_area_subtracts_holes_and_ignores_ring_winding(self):
+        outer = (p(0,0),p(10,0),p(10,10),p(0,10))
+        hole = (p(4,4),p(6,4),p(6,6),p(4,6))
+        self.assertEqual(polygon_area(Polygon(outer,(hole,))),D(96))
+        self.assertEqual(polygon_area(Polygon(tuple(reversed(outer)),(tuple(reversed(hole)),))),D(96))
+
+    def test_polygon_area_keeps_decimal_precision_and_rejects_uncertain_points(self):
+        exact = Polygon((p("0.1","0.2"),p("0.4","0.2"),p("0.4","0.6"),p("0.1","0.6")))
+        self.assertEqual(polygon_area(exact),D("0.12"))
+        uncertain = Polygon((p(0,0,error="0.001"),p(1,0),p(1,1),p(0,1)))
+        with self.assertRaisesRegex(GeometryError,"coordinate_uncertainty_unresolved"):
+            polygon_area(uncertain)
 
     def test_circle_polygon_containment_overlap_and_hole(self):
         region = Polygon((p(0,0),p(10,0),p(10,10),p(0,10)),((p(4,4),p(6,4),p(6,6),p(4,6)),))
@@ -298,6 +311,31 @@ class GeometryTests(unittest.TestCase):
         request["a"]["radius"] = 1.0
         with self.assertRaises(GeometryError):
             evaluate_geometry(request)
+
+    def test_kernel_polygon_area_request(self):
+        request = {
+            "operation": "area",
+            "context": {"board_id": "example", "frame_id": "board", "unit": "mm"},
+            "polygon": {
+                "kind": "polygon",
+                "outer": [["0", "0"], ["10", "0"], ["10", "10"], ["0", "10"]],
+                "holes": [[["4", "4"], ["6", "4"], ["6", "6"], ["4", "6"]]],
+            },
+        }
+        result = evaluate_geometry(request)
+        self.assertEqual(result, {
+            "area": "96", "area_unit": "mm^2", "algorithm": "decimal-basic-geometry/1",
+            "scope": "geometry_only_not_drc",
+        })
+        mil_request = {**request, "context": {**request["context"], "unit": "mil"}}
+        self.assertEqual(evaluate_geometry(mil_request)["area_unit"], "mil^2")
+
+        invalid = {**request, "polygon": {**request["polygon"], "kind": "circle"}}
+        with self.assertRaisesRegex(GeometryError, "polygon_kind_required"):
+            evaluate_geometry(invalid)
+        invalid_hole = {**request, "polygon": {**request["polygon"], "holes": [[["12", "12"], ["13", "12"], ["13", "13"]]]}}
+        with self.assertRaisesRegex(GeometryError, "polygon_hole_invalid"):
+            evaluate_geometry(invalid_hole)
 
     def test_kernel_json_shape_coverage_for_arc_capsule_and_layers(self):
         base = {"operation":"relation","context":{"board_id":"example","frame_id":"board","unit":"mm"},

@@ -183,6 +183,27 @@ class Polygon:
                     raise GeometryError("polygon_hole_invalid")
 
 
+@_fixed_precision
+def polygon_area(polygon: Polygon) -> Decimal:
+    """Return the exact nominal filled area in the polygon's squared unit.
+
+    The validated rings are already simple and non-overlapping. Nonzero point
+    error bounds are rejected because this scalar result has no uncertainty field.
+    """
+    if not isinstance(polygon, Polygon):
+        raise GeometryError("polygon_required")
+    rings = (polygon.outer, *polygon.holes)
+    if any(point.error != 0 for ring in rings for point in ring):
+        raise GeometryError("coordinate_uncertainty_unresolved")
+
+    def twice_signed_area(ring: tuple[Point, ...]) -> Decimal:
+        return sum(a.x * b.y - b.x * a.y for a, b in zip(ring, ring[1:] + ring[:1]))
+
+    outer_area_twice = abs(twice_signed_area(polygon.outer))
+    holes_area_twice = sum(abs(twice_signed_area(ring)) for ring in polygon.holes)
+    return (outer_area_twice - holes_area_twice) / D(2)
+
+
 @dataclass(frozen=True)
 class Capsule:
     centerline: Segment
@@ -756,23 +777,48 @@ def evaluate_geometry(payload: dict) -> dict:
 
     Decimal strings are mandatory. This API never reads files or EDA state.
     """
-    if not isinstance(payload, dict) or set(payload) != {"operation", "context", "precision", "a", "b"}:
+    if not isinstance(payload, dict):
         raise GeometryError("geometry_request_invalid")
-    if payload["operation"] != "relation":
+    operation = payload.get("operation")
+    if not isinstance(operation, str):
         raise GeometryError("geometry_operation_unsupported")
-    context, precision = payload["context"], payload["precision"]
+    request_fields = {
+        "relation": {"operation", "context", "precision", "a", "b"},
+        "area": {"operation", "context", "polygon"},
+    }.get(operation)
+    if request_fields is None:
+        raise GeometryError("geometry_operation_unsupported")
+    if set(payload) != request_fields:
+        raise GeometryError("geometry_request_invalid")
+    context = payload["context"]
     if not isinstance(context, dict) or set(context) != {"board_id", "frame_id", "unit"}:
         raise GeometryError("geometry_context_invalid")
     if any(not isinstance(v, str) or not 0 < len(v) <= 128 for v in context.values()):
         raise GeometryError("geometry_context_invalid")
-    if not isinstance(precision, dict) or set(precision) != {"quantum", "tolerance", "uncertainty"}:
-        raise GeometryError("precision_profile_invalid")
-    profile = PrecisionProfile(*(number(precision[k]) for k in ("quantum", "tolerance", "uncertainty")))
 
     def point(value):
         if not isinstance(value, list) or len(value) != 2:
             raise GeometryError("point_invalid")
         return Point(number(value[0]),number(value[1]),context["frame_id"],context["board_id"],context["unit"])
+
+    if operation == "area":
+        value = payload["polygon"]
+        if not isinstance(value, dict) or set(value) != {"kind", "outer", "holes"} or value.get("kind") != "polygon":
+            raise GeometryError("polygon_kind_required")
+        if not isinstance(value["outer"], list) or not isinstance(value["holes"], list) or len(value["holes"]) > 32:
+            raise GeometryError("polygon_size_invalid")
+        if len(value["outer"]) > 1024 or any(not isinstance(hole, list) or len(hole) > 1024 for hole in value["holes"]):
+            raise GeometryError("polygon_size_invalid")
+        polygon = Polygon(tuple(map(point, value["outer"])),
+                          tuple(tuple(map(point, hole)) for hole in value["holes"]))
+        area = polygon_area(polygon)
+        return {"area": format(area, "f"), "area_unit": f"{context['unit']}^2",
+                "algorithm": ALGORITHM, "scope": "geometry_only_not_drc"}
+
+    precision = payload["precision"]
+    if not isinstance(precision, dict) or set(precision) != {"quantum", "tolerance", "uncertainty"}:
+        raise GeometryError("precision_profile_invalid")
+    profile = PrecisionProfile(*(number(precision[k]) for k in ("quantum", "tolerance", "uncertainty")))
 
     def shape(value, *, allow_layer_shape=True):
         if not isinstance(value, dict):

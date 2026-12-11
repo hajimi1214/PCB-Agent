@@ -4,6 +4,7 @@ const HEIGHT = 360;
 const MARGIN = 38;
 const MAX_ABS_VALUE = 1e12;
 const NOTE = '几何示意，仅用于试算预览，不代表 DRC 或工程坐标验证。';
+const AREA_NOTE = '用户输入的多边形面积示意，不代表工程事实，不验证 DRC 或制造规则。';
 
 function svgElement(documentRef, name, attributes = {}) {
   const element = documentRef.createElementNS(SVG_NS, name);
@@ -96,12 +97,17 @@ function shape(value, name) {
 }
 
 function parseInput(input) {
+  if (input?.operation === 'area') {
+    const polygon = shape(input.polygon, 'polygon');
+    if (polygon.kind !== 'polygon') throw new Error('面积预览必须使用多边形。');
+    return [polygon];
+  }
   if (!input || typeof input !== 'object' || Array.isArray(input) || !('a' in input) || !('b' in input)) {
     throw new Error('几何输入必须包含 a 和 b 两个形状。');
   }
   const a = shape(input.a, 'a');
   const b = shape(input.b, 'b');
-  return { a, b };
+  return [a, b];
 }
 
 function shapePoints(value) {
@@ -231,17 +237,18 @@ export function createGeometryPreview({ svg, status, documentRef = globalThis.do
   function render(input) {
     clear('正在解析用户输入几何…');
     try {
-      const parsed = parseInput(input);
-      const { map, scale } = boundsFor([parsed.a, parsed.b]);
+      const shapes = parseInput(input);
+      const note = input.operation === 'area' ? AREA_NOTE : NOTE;
+      const { map, scale } = boundsFor(shapes);
       svg.setAttribute('viewBox', `0 0 ${WIDTH} ${HEIGHT}`);
-      svg.setAttribute('aria-label', NOTE);
-      for (const value of [parsed.a, parsed.b].sort((left, right) => left.kind === 'polygon' ? -1 : right.kind === 'polygon' ? 1 : 0)) {
+      svg.setAttribute('aria-label', note);
+      for (const value of shapes.sort((left, right) => left.kind === 'polygon' ? -1 : right.kind === 'polygon' ? 1 : 0)) {
         drawShape(documentRef, svg, value, map, scale);
       }
       const label = svgElement(documentRef, 'text', { x: 12, y: 22, class: 'geometry-label' });
-      label.textContent = NOTE;
+      label.textContent = note;
       svg.append(label);
-      status.textContent = `${NOTE} 已绘制用户输入的图形。`;
+      status.textContent = `${note} 已绘制用户输入的图形。`;
       return { ok: true };
     } catch (error) {
       const message = error instanceof Error ? error.message : '几何输入无法预览。';

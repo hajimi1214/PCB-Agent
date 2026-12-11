@@ -9,10 +9,10 @@ from pcb_agent.core.geometry import GeometryError, number
 def geometry_canvas_scene(payload: dict, width: int = 640, height: int = 260) -> dict:
     """Fit supported input shapes into a Tk canvas with one common scale."""
     try:
-        if not isinstance(payload, dict) or payload.get("operation") != "relation":
+        if not isinstance(payload, dict) or payload.get("operation") not in ("relation", "area"):
             raise ValueError("geometry_input_unavailable")
         shapes = []
-        for label in ("a", "b"):
+        for label in (("polygon",) if payload["operation"] == "area" else ("a", "b")):
             shape = payload.get(label)
             if not isinstance(shape, dict):
                 raise ValueError("shape_unknown")
@@ -23,7 +23,18 @@ def geometry_canvas_scene(payload: dict, width: int = 640, height: int = 260) ->
                     raise ValueError("point_invalid")
                 return number(value[0]), number(value[1])
 
-            if kind == "circle":
+            if kind == "polygon":
+                outer, holes = shape.get("outer"), shape.get("holes")
+                if not isinstance(outer, list) or not isinstance(holes, list) or len(holes) > 32:
+                    raise ValueError("polygon_size_invalid")
+                rings = [outer, *holes]
+                if any(not isinstance(ring, list) or not 3 <= len(ring) <= 1024 for ring in rings):
+                    raise ValueError("polygon_size_invalid")
+                coordinates = tuple(tuple(point(value) for value in ring) for ring in rings)
+                points = [value for ring in coordinates for value in ring]
+                xs, ys = zip(*points)
+                bounds = (min(xs), min(ys), max(xs), max(ys))
+            elif kind == "circle":
                 x, y = point(shape.get("center"))
                 radius = number(shape.get("radius"))
                 if radius <= 0:
@@ -62,6 +73,11 @@ def geometry_canvas_scene(payload: dict, width: int = 640, height: int = 260) ->
 
             items = []
             for shape in shapes:
+                if shape["kind"] == "polygon":
+                    items.append({"label": shape["label"], "kind": "polygon",
+                                  "rings": [tuple(value for point in ring for value in project(*point))
+                                            for ring in shape["coordinates"]]})
+                    continue
                 x1, y1, x2, y2 = shape["coordinates"]
                 start, end = project(x1, y1), project(x2, y2)
                 coordinates = (*start, *end) if shape["kind"] == "segment" else (

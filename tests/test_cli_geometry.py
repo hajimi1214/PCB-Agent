@@ -15,6 +15,22 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples/geometry-touching.json
 
 
 class GeometryCliTests(unittest.TestCase):
+    def test_offline_polygon_area_reports_value_and_writes_receipt(self):
+        example = EXAMPLE.with_name("geometry-area.json")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["geometry", "--input", str(example), "--receipt", "local/area.json"])
+            self.assertEqual(status, 0)
+            summary = json.loads(output.getvalue())
+            self.assertEqual((summary["area"], summary["area_unit"]), ("96", "mm^2"))
+            self.assertNotIn("relation", summary)
+            receipt = json.loads((root / "local/area.json").read_bytes())
+            self.assertEqual(receipt["result"]["area"], "96")
+            self.assertEqual(receipt["input"], json.loads(example.read_bytes()))
+            self.assertEqual(receipt["design_writes"], 0)
+
     def test_offline_geometry_writes_result_only_under_local(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

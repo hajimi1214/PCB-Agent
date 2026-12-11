@@ -23,6 +23,7 @@ from .ir_canvas import pcb_ir_pose_scene
 
 OFFLINE_EXAMPLES = {
     "geometry-touching.json",
+    "geometry-area.json",
     "pcb-ir-valid.json",
 }
 
@@ -154,8 +155,8 @@ def analyze_offline_file(path: Path) -> dict:
                     **({"entity_id": item.entity_id} if item.entity_id is not None else {}),
                 } for item in diagnostics],
             )
-        elif isinstance(payload, dict) and payload.get("operation") == "relation":
-            report["analysis"] = "geometry_relation"
+        elif isinstance(payload, dict) and payload.get("operation") in ("relation", "area"):
+            report["analysis"] = f"geometry_{payload['operation']}"
             report.update(result=evaluate_geometry(payload), status="complete", input=payload)
         else:
             report["reason_code"] = "unsupported_analysis_input"
@@ -458,7 +459,7 @@ class KernelLauncher:
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(4, weight=1)
         ttk.Label(frame, text="打开文件 → 运行分析 → 导出结果", font=("Microsoft YaHei UI", 14, "bold")).grid(sticky="w")
-        ttk.Label(frame, text="支持 PCB-IR V1 JSON 和几何关系请求 JSON；无需 EDA、Origin 或网络连接。",
+        ttk.Label(frame, text="支持 PCB-IR V1 JSON、几何关系与多边形面积 JSON；无需 EDA、Origin 或网络连接。",
                   wraplength=650).grid(sticky="w", pady=(8, 12))
         self.analysis_file = tk.StringVar(value="尚未选择输入文件")
         ttk.Label(frame, textvariable=self.analysis_file, wraplength=650).grid(sticky="w")
@@ -474,6 +475,9 @@ class KernelLauncher:
         )
         ttk.Button(controls, text="运行 PCB-IR 示例", command=lambda: self.run_builtin_example("pcb-ir-valid.json")).grid(
             row=0, column=4, padx=(8, 0),
+        )
+        ttk.Button(controls, text="运行带孔面积示例", command=lambda: self.run_builtin_example("geometry-area.json")).grid(
+            row=1, column=3, columnspan=2, sticky="w", padx=(8, 0), pady=(8, 0),
         )
         self.analysis_results = ttk.Notebook(frame)
         self.analysis_results.grid(sticky="nsew")
@@ -504,7 +508,7 @@ class KernelLauncher:
         self.geometry_canvas = tk.Canvas(self.geometry_tab, width=640, height=260,
                                          background="#f8fafc", highlightthickness=0)
         self.geometry_canvas.grid(sticky="nsew")
-        self.geometry_preview_status = tk.StringVar(value="运行几何分析后显示 A/B 图形；支持圆、矩形包围盒和线段。")
+        self.geometry_preview_status = tk.StringVar(value="运行几何分析后显示输入图形；支持圆、矩形包围盒、线段与多边形环。")
         ttk.Label(self.geometry_tab, textvariable=self.geometry_preview_status,
                   wraplength=650).grid(sticky="w", pady=(8, 0))
         self.geometry_canvas.bind("<Configure>", lambda _event: self._display_geometry_preview())
@@ -596,7 +600,7 @@ class KernelLauncher:
         self.geometry_canvas.delete("all")
         payload = (self.analysis_report or {}).get("input")
         if payload is None:
-            self.geometry_preview_status.set("尚无可预览的几何输入；支持圆、矩形包围盒和线段。")
+            self.geometry_preview_status.set("尚无可预览的几何输入；支持圆、矩形包围盒、线段与多边形环。")
             return
         scene = geometry_canvas_scene(payload, max(160, self.geometry_canvas.winfo_width()),
                                       max(160, self.geometry_canvas.winfo_height()))
@@ -604,15 +608,20 @@ class KernelLauncher:
             self.geometry_preview_status.set(f"几何示意未知：{scene['reason']}。计算结果仍以“结果 JSON”为准。")
             return
         for item, color in zip(scene["items"], ("#2563eb", "#b45309")):
-            if item["kind"] == "segment":
+            if item["kind"] == "polygon":
+                for index, ring in enumerate(item["rings"]):
+                    self.geometry_canvas.create_line(*ring, *ring[:2], fill=color, width=2,
+                                                     dash=(4, 3) if index else ())
+            elif item["kind"] == "segment":
                 self.geometry_canvas.create_line(*item["coordinates"], fill=color, width=3)
             elif item["kind"] == "circle":
                 self.geometry_canvas.create_oval(*item["coordinates"], outline=color, width=2)
             else:
                 self.geometry_canvas.create_rectangle(*item["coordinates"], outline=color, width=2)
         unit = payload.get("context", {}).get("unit", "unknown")
+        legend = "蓝色外环 · 虚线洞区" if payload.get("operation") == "area" else "A 蓝色 · B 棕色"
         self.geometry_preview_status.set(
-            f"A 蓝色 · B 棕色；输入单位 {unit}，Y 轴向上，统一缩放。仅为输入示意，不代表 DRC 或工程来源验证。"
+            f"{legend}；输入单位 {unit}，Y 轴向上，统一缩放。仅为输入示意，不代表 DRC 或工程来源验证。"
         )
 
     def _display_ir_pose_preview(self):
@@ -659,7 +668,11 @@ class KernelLauncher:
             state = "结构/语义校验通过" if report["status"] == "valid" else "结构/语义校验不通过"
             self.analysis_status.set(f"{state}：{report['error_count']} 个错误，{report['warning_count']} 个警告。")
         elif report["status"] == "complete":
-            self.analysis_status.set(f"几何计算完成：关系 {report['result']['relation']}。")
+            result = report["result"]
+            if "area" in result:
+                self.analysis_status.set(f"单多边形面积：{result['area']} {result['area_unit']}（外环减孔），不是制造报价。")
+            else:
+                self.analysis_status.set(f"几何计算完成：关系 {result['relation']}。")
         else:
             self.analysis_status.set(f"无法判定：{report.get('reason_code', 'unknown')}。输入文件未修改。")
 
@@ -911,8 +924,18 @@ def main(argv=None):
             "a": {"kind": "circle", "center": ["0", "0"], "radius": "1"},
             "b": {"kind": "circle", "center": ["2", "0"], "radius": "1"},
         })
-        report = {"status": "ok" if result["relation"] == "touching" else "failed",
-                  "geometry_relation": result["relation"], "eda_access": False, "design_writes": 0}
+        area_result = evaluate_geometry({
+            "operation": "area",
+            "context": {"board_id": "self-check", "frame_id": "board", "unit": "mm"},
+            "polygon": {"kind": "polygon",
+                        "outer": [["0", "0"], ["10", "0"], ["10", "10"], ["0", "10"]],
+                        "holes": [[["4", "4"], ["6", "4"], ["6", "6"], ["4", "6"]]]},
+        })
+        passed = result["relation"] == "touching" and area_result["area"] == "96"
+        report = {"status": "ok" if passed else "failed",
+                  "geometry_relation": result["relation"],
+                  "geometry_area": area_result["area"], "area_unit": area_result["area_unit"],
+                  "eda_access": False, "design_writes": 0}
         if args.self_check_output is not None:
             with args.self_check_output.open("x", encoding="utf-8") as stream:
                 stream.write(json.dumps(report) + "\n")

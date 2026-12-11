@@ -7,6 +7,23 @@ from pcb_agent.ipc.launcher import analyze_offline_file
 
 
 class LauncherGeometryPreviewTests(unittest.TestCase):
+    def test_area_input_runs_analysis_and_projects_outer_ring_and_hole(self):
+        source = Path(__file__).resolve().parents[1] / "examples/geometry-area.json"
+        report = analyze_offline_file(source)
+        self.assertEqual(report["analysis"], "geometry_area")
+        self.assertEqual(report["result"]["area"], "96")
+        self.assertFalse(report["eda_access"])
+        scene = geometry_canvas_scene(report["input"], 640, 240)
+        self.assertEqual(scene["status"], "preview")
+        self.assertEqual(len(scene["items"]), 1)
+        item = scene["items"][0]
+        self.assertEqual(item["kind"], "polygon")
+        self.assertEqual([len(ring) for ring in item["rings"]], [8, 8])
+        outer, hole = item["rings"]
+        self.assertLess(outer[0], hole[0])
+        self.assertGreater(outer[1], hole[1])
+        self.assertLess(hole[2], outer[2])
+
     def test_screen_preview_uses_actual_input_common_scale_and_explicit_unknown(self):
         source = Path(__file__).resolve().parents[1] / "examples/geometry-touching.json"
         report = analyze_offline_file(source)

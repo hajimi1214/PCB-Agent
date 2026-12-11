@@ -1,0 +1,9 @@
+{
+  "operation": "area",
+  "context": { "board_id": "example-board", "frame_id": "board", "unit": "mm" },
+  "polygon": {
+    "kind": "polygon",
+    "outer": [["0", "0"], ["10", "0"], ["10", "10"], ["0", "10"]],
+    "holes": [[["4", "4"], ["6", "4"], ["6", "6"], ["4", "6"]]]
+  }
+}

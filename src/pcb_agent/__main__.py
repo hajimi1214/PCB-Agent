@@ -182,8 +182,9 @@ def main(argv=None) -> int:
                 "design_writes": 0,
             }
             digest = _write_new_local(args.receipt, receipt)
-            print(json.dumps({"status": "complete", "relation": result["relation"],
-                              "reason": result["reason"], "algorithm": result["algorithm"],
+            print(json.dumps({"status": "complete",
+                              **{key: result[key] for key in ("relation", "reason", "area", "area_unit") if key in result},
+                              "algorithm": result["algorithm"],
                               "input_sha256": input_artifact.sha256, "receipt_sha256": digest,
                               "eda_access": False, "design_writes": 0}, ensure_ascii=False, sort_keys=True))
             return 0

@@ -43,6 +43,33 @@ test('renders a uniformly scaled capsule and evenodd polygon holes with a geomet
   assert.match(svg.textContent, /几何示意，仅用于试算预览，不代表 DRC 或工程坐标验证/);
 });
 
+test('previews area input as one polygon with holes without claiming engineering or manufacturing facts', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const preview = createGeometryPreview({ svg, status, documentRef });
+  const input = {
+    operation: 'area',
+    context: { board_id: 'user-board', frame_id: 'user-frame', unit: 'mm' },
+    polygon: validInput.b,
+  };
+  const original = JSON.stringify(input);
+
+  assert.deepEqual(preview.render(input), { ok: true });
+  assert.equal(svg.getAttribute('viewBox'), '0 0 640 360');
+  assert.equal(svg.children.length, 2);
+  const polygon = svg.children.find(child => child.name === 'path');
+  assert.equal(polygon.getAttribute('fill-rule'), 'evenodd');
+  assert.equal(polygon.getAttribute('d').match(/M /g).length, 2, 'Both the outer ring and the hole are drawn.');
+  assert.equal(svg.children.filter(child => child.name === 'line').length, 0);
+  assert.match(status.textContent, /用户输入.*不代表工程事实.*不验证 DRC 或制造规则/);
+  assert.match(svg.getAttribute('aria-label'), /不代表工程事实/);
+  assert.equal(JSON.stringify(input), original);
+
+  assert.equal(preview.render({ ...input, polygon: validInput.a }).ok, false);
+  assert.match(status.textContent, /面积预览必须使用多边形/);
+  assert.equal(svg.children.length, 0);
+});
+
 test('renders a captured via circle beside a track capsule', () => {
   const svg = new Element('svg');
   const status = new Element('status');

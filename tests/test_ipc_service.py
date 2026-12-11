@@ -477,6 +477,18 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status["result"]["result"]["relation"], "contains")
         self.assertEqual(status["result"]["result"]["scope"], "geometry_only_not_drc")
 
+    async def test_geometry_task_returns_polygon_area_through_existing_handler(self) -> None:
+        registry = default_task_registry()
+        value = {
+            "operation": "area",
+            "context": {"board_id": self.target["board"]["native_id"], "frame_id": "board", "unit": "mm"},
+            "polygon": {"kind": "polygon", "outer": [["0", "0"], ["10", "0"], ["10", "10"], ["0", "10"]],
+                        "holes": [[["4", "4"], ["6", "4"], ["6", "6"], ["4", "6"]]]},
+        }
+        result = await registry.run("geometry.evaluate", value, self.target)
+        self.assertEqual((result["area"], result["area_unit"]), ("96", "mm^2"))
+        self.assertEqual(result["scope"], "geometry_only_not_drc")
+
     async def test_geometry_task_rejects_board_mismatch_and_hides_input(self) -> None:
         registry = default_task_registry()
         with self.assertRaises(KernelTaskError) as caught:

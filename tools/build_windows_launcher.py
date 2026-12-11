@@ -24,6 +24,7 @@ EXAMPLES = (
     "wrong-pad-net.json",
     "missing-explicit-nc.json",
     "geometry-touching.json",
+    "geometry-area.json",
     "pcb-ir-valid.json",
 )
 

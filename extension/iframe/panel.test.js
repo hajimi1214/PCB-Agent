@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { canonicalJson, deriveSessionKey, hmacSha256Hex, responseAuthMac, sha256Hex } from './ipc.js';
+import { ModelValidationTasks } from './tasks.js';
 
 class Element {
   constructor() {
@@ -4174,6 +4175,74 @@ test('constraint region inventory keeps API rule values raw and clears for non-P
     assert.match(panelNodes.get('constraint-region-note').textContent, /只适用于当前 PCB/);
   } finally {
     globalThis.document = previousDocument;
+  }
+});
+
+test('geometry area submits the polygon despite captured A/B and renders squared units', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
+  const submitted = [];
+  const result = { area: '96', area_unit: 'mm^2', algorithm: 'decimal-basic-geometry/1', scope: 'geometry_only_not_drc' };
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = {
+    dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'area-project', name: 'area-project', friendlyName: 'Area Fixture' }; } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() { return { uuid: 'area-pcb', documentType: 3, parentProjectUuid: 'area-project' }; } },
+    dmt_Board: { async getAllBoardsInfo() { return [{ name: 'Area Board', parentProjectUuid: 'area-project',
+      schematic: { uuid: 'area-sch', page: [] }, pcb: { uuid: 'area-pcb' } }]; } },
+    pcb_PrimitiveLine: { async getAll() { return ['a', 'b'].map((suffix, index) => ({
+      getState_PrimitiveId: () => `area-track-${suffix}`, getState_Net: () => 'GND', getState_Layer: () => 1,
+      getState_StartX: () => index * 10, getState_StartY: () => 0,
+      getState_EndX: () => index * 10 + 5, getState_EndY: () => 5, getState_LineWidth: () => 0.2,
+    })); } },
+    pcb_PrimitiveArc: { async getAll() { return []; } },
+    sys_Storage: { async getExtensionUserConfig() {}, async setExtensionUserConfig() { return true; } },
+  };
+  ModelValidationTasks.prototype.submitInput = async function (snapshot, taskType, buildInput) {
+    // Isolate the panel request builder from the independently tested IPC/authentication transport.
+    const target = { board: { native_id: 'current-area-board' } };
+    const input = await buildInput(snapshot, target);
+    submitted.push(input);
+    this.active = { taskId: `area-task-${submitted.length}`, taskType, target, status: 'succeeded', result,
+      lastSequence: 1, events: [], error: null };
+    return this.active;
+  };
+  try {
+    const { renderTaskState } = await import('./panel.js?geometry-area');
+    await waitFor(() => nodes.get('runtime-state').textContent === '已读取' &&
+      nodes.get('refresh').getAttribute('aria-busy') === null);
+    assert.match(nodes.get('geometry-result').textContent, /operation:"area".*无需 precision 或 A\/B/);
+    nodes.get('geometry-input').value = JSON.stringify({ operation: 'relation', context: { board_id: 'example', frame_id: 'board', unit: 'mm' } });
+    await nodes.get('preview-ir').click();
+    nodes.get('geometry-track-a').value = 'area-track-a';
+    nodes.get('geometry-track-b').value = 'area-track-b';
+    await nodes.get('load-captured-tracks').click();
+    assert.match(nodes.get('geometry-captured-tracks-status').textContent, /已将当前 PCB-IR/);
+
+    const input = { operation: 'area', context: { board_id: 'example', frame_id: 'manual-frame', unit: 'mm' },
+      polygon: { kind: 'polygon', outer: [['0', '0'], ['10', '0'], ['10', '10'], ['0', '10']],
+        holes: [[['4', '4'], ['6', '4'], ['6', '6'], ['4', '6']]] } };
+    nodes.get('geometry-input').value = JSON.stringify(input);
+    await nodes.get('submit-geometry').click();
+    assert.deepEqual(submitted[0], { ...input, context: { ...input.context, board_id: 'current-area-board' } },
+      'Area uses the polygon and declared frame/unit, ignoring the previously captured A/B selection.');
+    assert.match(nodes.get('geometry-preview-status').textContent, /多边形面积示意.*已绘制用户输入的图形/);
+    assert.equal(nodes.get('task-conclusion').textContent, '区域几何面积：96 mm^2');
+    assert.deepEqual(JSON.parse(nodes.get('geometry-result').textContent), result);
+    assert.match(nodes.get('task-conclusion-note').textContent, /单个 polygon 外环扣除洞区.*不是可制造板面积或多个轮廓的并集面积/);
+
+    nodes.get('geometry-input').listeners.get('input')();
+    await nodes.get('submit-geometry').click();
+    assert.deepEqual(submitted[1], submitted[0], 'Area also submits normally without a captured selection.');
+    renderTaskState({ busy: false, active: { taskId: 'area-zero', taskType: 'geometry.evaluate', status: 'succeeded',
+      result: { ...result, area: '0' }, lastSequence: 1, events: [] }, error: null });
+    assert.equal(nodes.get('task-conclusion').textContent, '区域几何面积：0 mm^2');
+  } finally {
+    ModelValidationTasks.prototype.submitInput = previousSubmitInput;
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
   }
 });
 

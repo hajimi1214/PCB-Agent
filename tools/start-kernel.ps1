@@ -71,7 +71,8 @@ if ($OfflineDemo) {
     $steps = @(
         @{ Label = 'PCB declaration comparison'; Args = @('compare', '--input', 'examples/valid-duplicate-pads.json', '--receipt', "$receiptPrefix/declaration.json") },
         @{ Label = 'PCB-IR validation'; Args = @('validate-ir', '--input', 'examples/pcb-ir-valid.json', '--receipt', "$receiptPrefix/pcb-ir.json") },
-        @{ Label = 'Deterministic geometry'; Args = @('geometry', '--input', 'examples/geometry-touching.json', '--receipt', "$receiptPrefix/geometry.json") }
+        @{ Label = 'Deterministic geometry'; Args = @('geometry', '--input', 'examples/geometry-touching.json', '--receipt', "$receiptPrefix/geometry.json") },
+        @{ Label = 'Polygon area with hole'; Args = @('geometry', '--input', 'examples/geometry-area.json', '--receipt', "$receiptPrefix/geometry-area.json") }
     )
     Write-Host 'PCB-Agent offline examples (EDA access: none; design writes: none)'
     foreach ($step in $steps) {

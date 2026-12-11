@@ -163,6 +163,10 @@ const geometryTrackASelect = byId('geometry-track-a');
 const geometryTrackBSelect = byId('geometry-track-b');
 const loadCapturedTracksButton = byId('load-captured-tracks');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
+const geometryAreaHelp = '面积试算使用 operation:"area"、context 和 polygon:{kind:"polygon",outer:[["0","0"],["10","0"],["10","10"],["0","10"]],holes:[]}；坐标使用十进制字符串，无需 precision 或 A/B。';
+byId('geometry-input').setAttribute('title', geometryAreaHelp);
+byId('geometry-result').textContent = `编辑输入并连接内核后运行。${geometryAreaHelp}`;
+
 const pcbPreview = createPcbPreview({
   svg: byId('pcb-preview'),
   status: byId('pcb-preview-status'),
@@ -4855,6 +4859,10 @@ function loadCapturedTracksIntoGeometryInput() {
     status.textContent = '几何试算上下文无效；没有修改输入。';
     return;
   }
+  if (input.operation === 'area') {
+    status.textContent = '面积试算使用 JSON 中的 polygon，不载入捕获对象 A/B；输入保持不变。';
+    return;
+  }
   input.context.frame_id = a.frameId;
   input.context.unit = a.unit;
   input.a = a.shape;
@@ -6438,6 +6446,7 @@ export function renderTaskState(state) {
     ? active.result : null;
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
+  const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';
   const bomCostTask = active?.taskType === 'bom.cost.optimize';
   if (geometryTask && currentGeometryRun?.task_id === active.taskId) {
     currentGeometryRun.status = active.status;
@@ -6447,7 +6456,11 @@ export function renderTaskState(state) {
   byId('export-geometry-result').disabled = state.busy ||
     !(currentGeometryRun?.result || currentGeometryRun?.error);
   currentBomCostResult = bomCostTask ? result : null;
-  if (geometryTask && result && typeof result.relation === 'string') {
+  if (geometryAreaResult) {
+    conclusion.textContent = `区域几何面积：${result.area} ${result.area_unit}`;
+    conclusion.className = 'pill neutral';
+    byId('geometry-result').textContent = JSON.stringify(result, null, 2);
+  } else if (geometryTask && result && typeof result.relation === 'string') {
     conclusion.textContent = `几何关系：${result.relation}`;
     conclusion.className = 'pill neutral';
     byId('geometry-result').textContent = JSON.stringify(result, null, 2);
@@ -6471,7 +6484,9 @@ export function renderTaskState(state) {
     conclusion.className = 'pill neutral';
   }
   byId('task-conclusion-note').textContent = geometryTask
-    ? '几何关系只描述提交形状之间的确定性关系，不表示形状来自当前工程，也不代表 DRC、铜连通、制造或功能通过。'
+    ? geometryAreaResult
+      ? '面积仅为所提交单个 polygon 外环扣除洞区的几何面积，不是可制造板面积或多个轮廓的并集面积；不表示来自当前工程，也不代表 DRC、电气或制造验证。'
+      : '几何关系只描述提交形状之间的确定性关系，不表示形状来自当前工程，也不代表 DRC、铜连通、制造或功能通过。'
     : bomCostTask
       ? '成本方案仅按提交的 BOM、兼容性与价格事实计算；unknown 硬约束不通过。它不会修改原理图，所有替换都须用户确认。'
       : '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
@@ -6707,7 +6722,7 @@ async function submitGeometryTask() {
     return;
   }
   geometryPreview.render(input);
-  const capturedSelection = capturedGeometryTrackSelection;
+  const capturedSelection = input.operation === 'area' ? null : capturedGeometryTrackSelection;
   const previousTask = modelTasks.active;
   let submittedInput;
   let capturedAt;
