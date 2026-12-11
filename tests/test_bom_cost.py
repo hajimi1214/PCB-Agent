@@ -49,8 +49,10 @@ class BomCostTests(unittest.TestCase):
         result = optimize_bom([line], 1, preferred_brands=["ACME"])
 
         self.assertEqual(result.economic.items[0].selected_part_number, "Z-PREFERRED")
+        self.assertEqual(result.economic.items[0].brand, "  acme  ")
         self.assertEqual(result.economic.items[0].reason, "preferred_brand_tiebreak_lowest_cost")
         self.assertEqual(result.stable_supply.items[0].selected_part_number, "Z-PREFERRED")
+        self.assertEqual(result.stable_supply.items[0].brand, "  acme  ")
         self.assertEqual(result.stable_supply.items[0].reason, "preferred_brand_tiebreak_best_supply")
         self.assertNotEqual(result.economic.items[0].selected_part_number, "0-UNSAFE")
         self.assertNotEqual(result.stable_supply.items[0].selected_part_number, "0-UNSAFE")
@@ -63,6 +65,7 @@ class BomCostTests(unittest.TestCase):
         result = optimize_bom([BomLine("R1", "R-ORIGINAL", 1, "0603", (original, economic))], 12)
 
         self.assertEqual(result.original.items[0].cost.price_break_quantity, 10)
+        self.assertIsNone(result.original.items[0].brand)
         self.assertEqual(result.original.items[0].cost.total, Decimal("3.60"))
         self.assertEqual(result.economic.items[0].selected_part_number, "R-ECON")
         self.assertEqual(result.economic.items[0].cost.price_break_quantity, 12)

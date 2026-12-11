@@ -5026,10 +5026,19 @@ function bomCostScenarioText(name, scenario) {
       cost.updated_at && `更新 ${cost.updated_at}`,
       cost.price_break_quantity !== null && cost.price_break_quantity !== undefined && `阶梯 ${cost.price_break_quantity}`,
     ].filter(Boolean).join(' · ');
-    lines.push(`  ${item.reference || '位号未知'}：${item.original_part_number || '原型号未知'} → ${item.selected_part_number || '型号未知'} · 数量 ${item.quantity ?? '未知'} · ${costText}${unitPrice}${supply ? ` · ${supply}` : ''}`);
-    lines.push(`    理由：${item.reason || '未提供'}${item.requires_user_confirmation ? ' · 替换前需要用户确认' : ''}`);
+    const brand = typeof item?.brand === 'string' && item.brand.trim()
+      ? ` · 品牌（用户录入）${item.brand.trim()}` : '';
+    lines.push(`  ${item.reference || '位号未知'}：${item.original_part_number || '原型号未知'} → ${item.selected_part_number || '型号未知'}${brand} · 数量 ${item.quantity ?? '未知'} · ${costText}${unitPrice}${supply ? ` · ${supply}` : ''}`);
+    lines.push(`    理由：${bomCostReasonText(item.reason)}${item.requires_user_confirmation ? ' · 替换前需要用户确认' : ''}`);
   }
   return lines.join('\n');
+}
+
+function bomCostReasonText(reason) {
+  return ({
+    preferred_brand_tiebreak_lowest_cost: '品牌偏好在同价候选中优先',
+    preferred_brand_tiebreak_best_supply: '品牌偏好在库存与交期相同的候选中优先',
+  })[reason] || reason || '未提供';
 }
 
 function bomScenarioDifference(name, scenario, original) {

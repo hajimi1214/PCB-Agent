@@ -118,12 +118,15 @@ test('authentication failure state callback immediately disables the real task c
     economic: {
       name: 'economic', replacement_count: 1, requires_user_confirmation: true,
       total_cost: { status: 'observed', currency: 'CNY', total: '12.50' },
-      items: [{ reference: 'U1', original_part_number: 'MCU-1', selected_part_number: 'MCU-2', package: 'QFN', quantity: 2,
+      items: [{ reference: 'U1', original_part_number: 'MCU-1', selected_part_number: 'MCU-2', brand: 'NXP', package: 'QFN', quantity: 2,
         cost: { status: 'observed', currency: 'CNY', total: '12.50', unit_price: '6.25', source: 'user_quote', updated_at: '2026-12-11', price_break_quantity: 10 },
-        reason: 'lowest_cost_hard_compatible_candidate', requires_user_confirmation: true }],
+        reason: 'preferred_brand_tiebreak_lowest_cost', requires_user_confirmation: true }],
     },
     stable_supply: { name: 'stable_supply', replacement_count: 0, requires_user_confirmation: false,
-      total_cost: { status: 'unknown', currency: null, total: null, reason: 'price_unknown' }, items: [] },
+      total_cost: { status: 'unknown', currency: null, total: null, reason: 'price_unknown' },
+      items: [{ reference: 'U2', original_part_number: 'REG-1', selected_part_number: 'REG-1', brand: 'TI', package: 'SOT-23', quantity: 2,
+        cost: { status: 'unknown', currency: null, total: null, unit_price: null, reason: 'price_unknown', source: null, updated_at: null, price_break_quantity: null },
+        reason: 'preferred_brand_tiebreak_best_supply', requires_user_confirmation: false }] },
     budget_assessment: { currency: 'CNY', amount: '20.00', scenarios: {
       original: { status: 'unknown', reason: 'total_cost_unknown' },
       economic: { status: 'within_budget', reason: null },
@@ -477,7 +480,11 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('bom-cost-result').textContent, /原始方案：总计 UNKNOWN/);
     assert.match(nodes.get('bom-cost-result').textContent, /经济方案：总计 12\.50 CNY · observed/);
     assert.match(nodes.get('bom-cost-result').textContent, /单价 6\.25 CNY/);
+    assert.match(nodes.get('bom-cost-result').textContent, /品牌（用户录入）NXP/);
     assert.match(nodes.get('bom-cost-result').textContent, /来源 user_quote · 更新 2026-12-11 · 阶梯 10/);
+    assert.match(nodes.get('bom-cost-result').textContent, /理由：品牌偏好在同价候选中优先/);
+    assert.match(nodes.get('bom-cost-result').textContent, /品牌（用户录入）TI/);
+    assert.match(nodes.get('bom-cost-result').textContent, /理由：品牌偏好在库存与交期相同的候选中优先/);
     assert.match(nodes.get('bom-cost-result').textContent, /替换前需要用户确认/);
     assert.equal(nodes.get('task-diagnostics').children.length, 0,
       'BOM scenario results are shown as costs, not PCB-IR diagnostics.');
@@ -489,7 +496,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.ok(costCsvDownload);
     assert.equal(costCsvDownload.clickCount, 1);
     const costCsv = new TextDecoder().decode(await exportedBomCostCsv).replace(/^\uFEFF/, '');
-    assert.match(costCsv, /pcb-agent-bom-cost\/2,item,economic/);
+    assert.match(costCsv, /pcb-agent-bom-cost\/3,item,economic/);
+    assert.match(costCsv, /MCU-2,NXP,QFN,2/);
     assert.match(costCsv, /observed,CNY,6\.25,user_quote,2026-12-11,10,12\.50/,
       'BOM CSV carries the selected price tier returned in the kernel result.');
     assert.match(nodes.get('bom-cost-export-message').textContent, /已导出 CSV/);

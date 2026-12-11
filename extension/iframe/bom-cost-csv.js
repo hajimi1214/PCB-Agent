@@ -1,7 +1,7 @@
 const SCENARIOS = ['original', 'economic', 'stable_supply'];
 const COLUMNS = [
   'schema_id', 'row_type', 'scenario', 'order_quantity', 'reference', 'original_part_number',
-  'selected_part_number', 'package', 'quantity', 'price_status', 'currency', 'unit_price',
+  'selected_part_number', 'brand', 'package', 'quantity', 'price_status', 'currency', 'unit_price',
   'price_source', 'price_updated_at', 'price_break_quantity', 'line_total',
   'scenario_total_status', 'scenario_total_currency', 'scenario_total', 'replacement_count',
   'requires_user_confirmation', 'reason',
@@ -28,8 +28,8 @@ export function buildBomCostCsv(result) {
     const total = scenario?.total_cost || {};
     const assessment = budget?.scenarios?.[scenarioName];
     rows.push(row([
-      'pcb-agent-bom-cost/2', 'scenario', scenarioName, result?.order_quantity,
-      null, null, null, null, null, null, null, null, null, null, null, null,
+      'pcb-agent-bom-cost/3', 'scenario', scenarioName, result?.order_quantity,
+      null, null, null, null, null, null, null, null, null, null, null, null, null,
       total.status || 'unknown', total.currency, total.total, scenario?.replacement_count,
       scenario?.requires_user_confirmation, total.reason,
       budget?.currency, budget?.amount, assessment?.status, assessment?.reason,
@@ -37,8 +37,8 @@ export function buildBomCostCsv(result) {
     for (const item of Array.isArray(scenario?.items) ? scenario.items : []) {
       const cost = item?.cost || {};
       rows.push(row([
-        'pcb-agent-bom-cost/2', 'item', scenarioName, result?.order_quantity,
-        item?.reference, item?.original_part_number, item?.selected_part_number, item?.package,
+        'pcb-agent-bom-cost/3', 'item', scenarioName, result?.order_quantity,
+        item?.reference, item?.original_part_number, item?.selected_part_number, item?.brand, item?.package,
         item?.quantity, cost.status || 'unknown', cost.currency, cost.unit_price, cost.source,
         cost.updated_at, cost.price_break_quantity, cost.total, null, null, null, null,
         item?.requires_user_confirmation, item?.reason,

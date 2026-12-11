@@ -156,6 +156,7 @@ class ScenarioItem:
     cost: CostEvidence
     reason: str
     requires_user_confirmation: bool
+    brand: str | None = None
 
 
 @dataclass(frozen=True)
@@ -445,6 +446,7 @@ def _scenario_item(line: BomLine, candidate: PartCandidate | None, order_quantit
         reference=line.reference,
         original_part_number=line.original_part_number,
         selected_part_number=selected_part_number,
+        brand=candidate.brand if candidate is not None else None,
         package=candidate.package if candidate is not None else line.package,
         quantity=line.quantity_per_board * order_quantity,
         cost=_cost(candidate, line.quantity_per_board * order_quantity),
