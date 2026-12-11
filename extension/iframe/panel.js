@@ -30,6 +30,8 @@ const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
 const inventory = byId('inventory');
 const inventoryFilterInput = byId('inventory-filter');
+const boardInventoryFilter = byId('board-inventory-filter');
+const boardInventoryFilterStatus = byId('board-inventory-filter-status');
 const inventoryFilter = createInventoryFilter({
   input: inventoryFilterInput, container: inventory, status: byId('inventory-filter-status'),
 });
@@ -4075,8 +4077,11 @@ function renderBoardInventory(fact, currentProjectUuid) {
   if (fact?.status !== 'observed' || !Array.isArray(fact.value)) {
     note.textContent = fact?.reason || 'Board 文档关系清单未知。';
     countsNode.textContent = 'Board 关系分类计数未知。';
+    boardInventoryFilter.disabled = true;
+    boardInventoryFilterStatus.textContent = '当前没有可筛选的 Board 关系捕获。';
     return;
   }
+  boardInventoryFilter.disabled = false;
   const displayFact = (field, label) => field?.status === 'observed'
     ? String(field.value) : `未知（${field?.reason || `${label}_not_observed`}）`;
   const counts = { current: 0, otherBoard: 0, otherProject: 0, unknown: 0 };
@@ -4095,8 +4100,30 @@ function renderBoardInventory(fact, currentProjectUuid) {
     }
   }
   countsNode.textContent = `当前焦点关联 ${counts.current} · 同工程其他 Board ${counts.otherBoard} · 其他工程记录 ${counts.otherProject} · 关联未知 ${counts.unknown}（仅统计 API 返回的关系行）`;
+  const query = String(boardInventoryFilter.value || '').trim().toLowerCase();
+  const searchableValues = board => {
+    const values = [board?.ordinal];
+    for (const key of ['name', 'parentProjectUuid', 'schematicUuid', 'pcbUuid']) {
+      const field = board?.[key];
+      if (field?.status === 'observed' && typeof field.value === 'string') values.push(field.value);
+    }
+    for (const key of ['schematicPageUuids', 'schematicPageNames']) {
+      const field = board?.[key];
+      if (field?.status === 'observed' && Array.isArray(field.value)) {
+        for (const item of field.value) {
+          if (typeof item === 'string') values.push(item);
+          else if (item?.status === 'observed' && typeof item.value === 'string') values.push(item.value);
+        }
+      }
+    }
+    return values.map(value => String(value ?? '')).join(' ').toLowerCase();
+  };
+  const visibleBoards = fact.value.filter(board => !query || searchableValues(board).includes(query));
   note.textContent = `API 返回 ${fact.value.length} 条 Board 关系元数据；器件、Pin、Pad、Net、图层及铜对象仅按当前焦点读取，其他 Board 的对象数据未读取。`;
-  for (const board of fact.value) {
+  boardInventoryFilterStatus.textContent = query
+    ? `搜索“${boardInventoryFilter.value.trim()}”：显示 ${visibleBoards.length} / ${fact.value.length} 条；不重新读取 EDA。`
+    : `显示 ${visibleBoards.length} / ${fact.value.length} 条已捕获 Board 关系；不重新读取 EDA。`;
+  for (const board of visibleBoards) {
     const row = document.createElement('li');
     const parentProjectUuid = board?.parentProjectUuid;
     const belongsToOtherProject = parentProjectUuid?.status === 'observed' &&
@@ -4150,9 +4177,9 @@ function renderBoardInventory(fact, currentProjectUuid) {
     }
     list.append(row);
   }
-  if (fact.value.length === 0) {
+  if (visibleBoards.length === 0) {
     const empty = document.createElement('li');
-    empty.textContent = 'API 未返回 Board 关系行。';
+    empty.textContent = fact.value.length === 0 ? 'API 未返回 Board 关系行。' : '没有匹配的 Board 或原理图页。';
     list.append(empty);
   }
 }
@@ -5909,4 +5936,6 @@ netPadFilter.addEventListener('change', () => {
     currentPhysicalPadCoverage);
 });
 renderTaskState({ busy: false, active: null, error: null });
+boardInventoryFilter.addEventListener('input', () =>
+  renderBoardInventory(lastSnapshot?.details?.boardInventory, lastSnapshot?.project?.value?.uuid));
 readCurrentDocument();

@@ -37,6 +37,9 @@
           <strong>工程 Board 文档关系清单</strong>
           <p id="board-inventory-note" class="message">尚未读取 Board 文档关系。</p>
           <p id="board-inventory-counts" class="message">Board 关系分类计数未知。</p>
+          <label for="board-inventory-filter">搜索 Board、原理图页或文档 UUID</label>
+          <input id="board-inventory-filter" type="search" autocomplete="off" spellcheck="false" placeholder="Board 名称、页名或 UUID">
+          <p id="board-inventory-filter-status" class="message" role="status" aria-live="polite">尚未读取 Board 关系。</p>
           <ul id="board-inventory-list" class="object-list" aria-live="polite"></ul>
           <button id="export-board-inventory-csv" type="button" class="secondary" disabled>导出 Board 关系 CSV</button>
           <p id="board-inventory-export-message" class="message" role="status" aria-live="polite">仅导出已捕获的 Board 关系元数据；其他 Board 的器件、Pin、Pad、Net、图层和铜对象未读取。</p>

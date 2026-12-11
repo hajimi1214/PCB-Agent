@@ -1043,6 +1043,21 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(boardRows[0], /Panel Board.*页面数 2.*PCB panel-pcb.*当前焦点关联/);
     assert.match(boardRows[1], /Second Board.*页面数 2.*PCB panel-pcb-2.*非当前焦点关联/);
     assert.match(boardRows[2], /Other Project Board.*原理图 other-schematic.*PCB 未知.*其他工程记录/);
+    const boardFilter = nodes.get('board-inventory-filter');
+    boardFilter.value = '电源页';
+    boardFilter.listeners.get('input')();
+    assert.equal(nodes.get('board-inventory-list').children.length, 1,
+      'Board search matches an observed schematic page name without another EDA read.');
+    assert.match(nodes.get('board-inventory-list').children[0].textContent, /Second Board/);
+    assert.match(nodes.get('board-inventory-filter-status').textContent, /显示 1 \/ 3 条；不重新读取 EDA/);
+    boardFilter.value = 'panel-pcb-2';
+    boardFilter.listeners.get('input')();
+    assert.equal(nodes.get('board-inventory-list').children.length, 1,
+      'Board search also matches a captured PCB document UUID.');
+    assert.match(nodes.get('board-inventory-list').children[0].textContent, /Second Board/);
+    boardFilter.value = '';
+    boardFilter.listeners.get('input')();
+    assert.equal(nodes.get('board-inventory-list').children.length, 3);
     assert.equal(nodes.get('board-inventory-list').children[2].children.some(
       child => child.textContent === '打开此 Board 的 PCB'), false,
     'A relation from another project never gets an open action.');
