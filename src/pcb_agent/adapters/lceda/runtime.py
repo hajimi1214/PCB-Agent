@@ -1224,7 +1224,8 @@ class FixedRuntime:
         return value
 
     def invoke(self, name: str, session: str, arguments: dict, *, allow_save: bool = False,
-               allow_write: bool = False, allow_drc: bool = False):
+               allow_write: bool = False, allow_drc: bool = False,
+               allow_read_only_failure: bool = False):
         if isinstance(session, str) and session in self.cleanup_only_sessions:
             raise CliError("owned_session_cleanup_only")
         if not isinstance(name, str) or not isinstance(session, str) or not SESSION.fullmatch(session):
@@ -1316,7 +1317,9 @@ class FixedRuntime:
                                            "native_save_requested": name in {"verify_imported_board", "save_native_project"},
                                            **({"before_save_receipt": before_save} if before_save else {})})
         value = envelope["value"]
-        if not isinstance(value, dict) or value.get("ok") is not True:
+        if (not isinstance(value, dict) or value.get("ok") is not True) and not (
+                allow_read_only_failure and name in {"inspect_environment", "inspect_project"}
+                and isinstance(value, dict)):
             raise CliError("runtime_business_result_not_confirmed", response=envelope)
         after_save = None
         if name == "save_native_project":

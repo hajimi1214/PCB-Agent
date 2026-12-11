@@ -10,6 +10,7 @@ from pathlib import Path
 import stat
 
 from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
+from pcb_agent.adapters.lceda.runtime import FixedRuntime
 from pcb_agent.adapters.lceda.g0_capture import (
     CaptureError, cli_audit_receipt, compare_capture, read_json_artifact,
     read_replay_reference, validate_comparison_input,
@@ -61,6 +62,36 @@ def _read_reference_receipt(path: Path) -> dict:
     return read_replay_reference(path).value
 
 
+def _sanitize_observation(action: str, value: object) -> dict:
+    """Keep CLI observation useful while excluding native identities and paths."""
+    if not isinstance(value, dict):
+        return {"status": "unknown", "reason": "observation_value_invalid", "design_writes": 0}
+    if value.get("ok") is not True:
+        return {"status": value.get("status", "unknown"), "read_only": value.get("read_only", True),
+                "reason": value.get("reason", "observation_unavailable"), "design_writes": 0}
+    if action == "inspect_environment":
+        mode = value.get("runtime_mode") if isinstance(value.get("runtime_mode"), dict) else {}
+        caps = value.get("capabilities") if isinstance(value.get("capabilities"), dict) else {}
+        return {
+            "status": value.get("status", "observed"), "read_only": True,
+            "version": value.get("version"), "is_client": value.get("is_client"),
+            "is_jlceda_pro": value.get("is_jlceda_pro"),
+            "runtime_mode": {key: mode.get(key) for key in ("online", "half_offline", "offline", "status")},
+            "current_document_selected": isinstance(value.get("current_document"), dict),
+            "capability_count": len(caps), "design_writes": 0,
+        }
+    boards = value.get("boards") if isinstance(value.get("boards"), list) else []
+    pcbs = value.get("pcbs") if isinstance(value.get("pcbs"), list) else []
+    schematics = value.get("schematics") if isinstance(value.get("schematics"), list) else []
+    return {
+        "status": value.get("status", "observed"), "read_only": True,
+        "project_selected": isinstance(value.get("project"), dict),
+        "current_document_selected": isinstance(value.get("current_document"), dict),
+        "board_count": len(boards), "pcb_count": len(pcbs), "schematic_count": len(schematics),
+        "design_writes": 0,
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -73,6 +104,11 @@ def main(argv=None) -> int:
     sessions = sub.add_parser("sessions", help="List existing EDA sessions without opening or closing them")
     sessions.add_argument("--executable", type=Path)
     sessions.add_argument("--receipt", type=Path, required=True)
+    observe = sub.add_parser("observe", help="Run one fixed read-only observation action for an existing EDA session")
+    observe.add_argument("action", choices=("inspect_environment", "inspect_project"))
+    observe.add_argument("--session", required=True)
+    observe.add_argument("--executable", type=Path)
+    observe.add_argument("--receipt", type=Path, required=True)
     capabilities = sub.add_parser(
         "capabilities", help="Query the fixed read-only API capabilities documented by the installed EDA CLI"
     )
@@ -197,6 +233,18 @@ def main(argv=None) -> int:
                               "receipt_sha256": digest, "eda_access": False, "design_writes": 0},
                              ensure_ascii=False, sort_keys=True))
             return 1 if errors else 0
+        if args.command == "observe":
+            started = datetime.now(timezone.utc).isoformat()
+            evidence = Path("local/cli-observe") / f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')}"
+            runtime = FixedRuntime(args.executable or ("lceda-pro"), evidence)
+            value = runtime.invoke(args.action, args.session, {}, allow_read_only_failure=True)
+            summary = _sanitize_observation(args.action, value)
+            receipt = {"schema_version": "pcb-agent-cli-observation/1", "operation": args.action,
+                       "recorded_at": started, "summary": summary, "observation": value,
+                       "design_writes": 0}
+            digest = _write_new_local(args.receipt, receipt)
+            print(json.dumps({**summary, "receipt_sha256": digest}, ensure_ascii=False, sort_keys=True))
+            return 0 if summary.get("status") in {"observed", "unavailable", "unsupported"} else 2
         client = OfficialCli(args.executable)
         response = (client.doctor() if args.command == "doctor" else client.help() if args.command == "help" else
                     client.sessions() if args.command == "sessions" else
