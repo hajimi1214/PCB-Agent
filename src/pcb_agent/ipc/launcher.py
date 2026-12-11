@@ -186,6 +186,12 @@ def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
         "detected": None,
         "doctor": None,
         "capabilities": None,
+        "extension_status": {
+            "recognized": None,
+            "session_count": None,
+            "inspected_sessions": None,
+            "complete": None,
+        },
         "errors": [],
         "design_writes": 0,
     }
@@ -228,6 +234,31 @@ def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
         report["errors"].append(error.code)
     except (OSError, ValueError):
         report["errors"].append("cli_capabilities_unavailable")
+    try:
+        extension_status = client.read_only_extension_status()
+        if isinstance(extension_status, dict) and {
+            "recognized", "session_count", "inspected_sessions", "complete",
+        }.issubset(extension_status):
+            recognized = extension_status["recognized"]
+            complete = extension_status["complete"]
+            report["extension_status"] = {
+                "recognized": recognized if type(recognized) is bool or recognized is None else None,
+                "session_count": extension_status["session_count"]
+                if isinstance(extension_status["session_count"], int)
+                and not isinstance(extension_status["session_count"], bool)
+                and extension_status["session_count"] >= 0 else None,
+                "inspected_sessions": extension_status["inspected_sessions"]
+                if isinstance(extension_status["inspected_sessions"], int)
+                and not isinstance(extension_status["inspected_sessions"], bool)
+                and extension_status["inspected_sessions"] >= 0 else None,
+                "complete": complete if type(complete) is bool or complete is None else None,
+            }
+        elif isinstance(extension_status, dict):
+            report["errors"].append("invalid_extension_status")
+    except CliError as error:
+        report["errors"].append(error.code)
+    except (OSError, ValueError):
+        report["errors"].append("cli_extension_status_unavailable")
 
     report["status"] = "observed" if report["doctor"] is not None or report["capabilities"] is not None else "unknown"
     return report
@@ -273,6 +304,7 @@ def save_cli_diagnostics_report(path: Path, report: dict) -> None:
     allowed_doctor = ("connected", "version_match", "client_version", "bridge_version", "mode")
     doctor = report.get("doctor") if isinstance(report, dict) else None
     capabilities = report.get("capabilities") if isinstance(report, dict) else None
+    extension_status = report.get("extension_status") if isinstance(report, dict) else None
     safe = {
         "schema_version": "pcb-agent-cli-diagnostics-export/1",
         "status": report.get("status", "unknown") if isinstance(report, dict) else "unknown",
@@ -283,6 +315,12 @@ def save_cli_diagnostics_report(path: Path, report: dict) -> None:
             for name, item in capabilities.items()
             if isinstance(name, str) and isinstance(item, dict)
         } if isinstance(capabilities, dict) else None,
+        "extension_status": {
+            "recognized": extension_status.get("recognized"),
+            "session_count": extension_status.get("session_count"),
+            "inspected_sessions": extension_status.get("inspected_sessions"),
+            "complete": extension_status.get("complete"),
+        } if isinstance(extension_status, dict) else None,
         "errors": [item for item in report.get("errors", []) if isinstance(item, str)]
         if isinstance(report, dict) and isinstance(report.get("errors"), list) else [],
         "design_writes": 0,
@@ -708,6 +746,9 @@ class KernelLauncher:
             self.cli_diagnostics_status.set("CLI 只读诊断完成；未执行任何设计写入。")
         doctor = report["doctor"] or {}
         capability_rows = report["capabilities"] or {}
+        extension_status = report.get("extension_status") or {}
+        recognized = extension_status.get("recognized")
+        recognized_text = "已识别" if recognized is True else "未识别" if recognized is False else "未知"
         capability_text = ", ".join(
             f"{name}({item.get('visibility', 'unknown')})"
             for name, item in sorted(capability_rows.items())
@@ -721,6 +762,7 @@ class KernelLauncher:
                 f"客户端={doctor.get('client_version', 'unknown')}",
                 f"Bridge={doctor.get('bridge_version', 'unknown')}",
                 f"模式={doctor.get('mode', 'unknown')}",
+                f"PCB-Agent 扩展={recognized_text}",
                 f"文档化能力({len(capability_rows)})={capability_text}",
                 "design_writes=0",
             ))
