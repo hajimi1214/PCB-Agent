@@ -568,6 +568,7 @@ function padRow(pad, componentPrimitiveId = null) {
     holeOffsetY: read(pad, 'getState_HoleOffsetY'),
     holeRotation: read(pad, 'getState_HoleRotation'),
     metallization: read(pad, 'getState_Metallization'),
+    primitiveLock: read(pad, 'getState_PrimitiveLock'),
   };
 }
 
@@ -575,6 +576,7 @@ function copperPrimitiveRow(kind, primitive, fields, polygonSourceField = null) 
   const row = {
     kind,
     primitiveId: read(primitive, 'getState_PrimitiveId'),
+    primitiveLock: read(primitive, 'getState_PrimitiveLock'),
     ...Object.fromEntries(fields.map(([key, getter]) => [
       key, getter ? read(primitive, getter) : unknown(`${key}_not_exposed_by_current_api`),
     ])),

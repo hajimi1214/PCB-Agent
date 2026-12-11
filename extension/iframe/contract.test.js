@@ -63,6 +63,7 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     layer: observed(1), x: observed(10), y: observed(20), rotation: observed(0),
     shape: observed(['RECT', 10, 8, 50]), hole: unknown('hole_not_decoded'),
     padType: observed(1), holeOffsetX: observed('1.25'), holeOffsetY: observed('-0.5'),
+    primitiveLock: observed(true),
     holeRotation: observed(90), metallization: observed(true),
   };
   const statistics = isSchematic ? {
@@ -112,7 +113,8 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
       ],
       copperPrimitives: isSchematic ? [] : [
         { kind: 'line', primitiveId: observed('line-1'), net: observed('GND'), layer: observed(1),
-          startX: observed(10), startY: observed(20), endX: observed(30), endY: observed(40), lineWidth: observed(6) },
+          startX: observed(10), startY: observed(20), endX: observed(30), endY: observed(40),
+          lineWidth: observed(6), primitiveLock: observed(false) },
         { kind: 'arc', primitiveId: observed('arc-1'), net: observed('CLK'), layer: observed(2),
           startX: observed(50), startY: observed(60), endX: observed(70), endY: observed(80), lineWidth: observed(8), arcAngle: observed(45) },
         { kind: 'via', primitiveId: observed('via-1'), net: observed('GND'), layer: unknown('via_layer_span_not_exposed_by_current_api'),
@@ -351,12 +353,13 @@ test('capture projection retains unknown engineering facts and passes the Python
           endX: { status: 'observed', valueType: 'number', value: 30 },
           endY: { status: 'observed', valueType: 'number', value: 40 },
           lineWidth: { status: 'observed', valueType: 'number', value: 6 },
+          primitiveLock: { status: 'observed', valueType: 'boolean', value: false },
         },
       });
       assert.deepEqual(board.primitives[0].native_geometry_json.evidence_refs.map(item => item.field_path), [
         '/details/copperPrimitives/0/startX', '/details/copperPrimitives/0/startY',
         '/details/copperPrimitives/0/endX', '/details/copperPrimitives/0/endY',
-        '/details/copperPrimitives/0/lineWidth',
+        '/details/copperPrimitives/0/lineWidth', '/details/copperPrimitives/0/primitiveLock',
       ]);
       const rawViaGeometry = JSON.parse(board.primitives[2].native_geometry_json.value);
       assert.equal(rawViaGeometry.fields.x.value, 90);
@@ -426,6 +429,11 @@ test('capture projection retains unknown engineering facts and passes the Python
       });
       assert.equal(board.components[0].pads[0].plated.status, 'observed');
       assert.equal(board.components[0].pads[0].plated.value, true);
+      assert.deepEqual(board.components[0].pads[0].locked, {
+        status: 'observed', value: true,
+        evidence_refs: [expectedEvidenceReference(target, '/details/pads/0/primitiveLock')],
+        limitation_codes: [],
+      });
       assert.deepEqual(board.components[0].pads[0].layer_ids, {
         status: 'observed', value: ['1'], evidence_refs: [
           expectedEvidenceReference(target, '/details/pads/0/layer'),
@@ -508,6 +516,41 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.deepEqual(JSON.parse(noHoleValidation.stdout), []);
     }
   }
+});
+
+test('PCB-IR retains boolean Pad lock evidence and accepts older records without it', async () => {
+  for (const lock of [true, false, null]) {
+    const snapshot = captureSnapshot('pcb');
+    snapshot.details.pads[0].primitiveLock = lock === null ? unknown('api_missing:getState_PrimitiveLock') : observed(lock);
+    const target = await targetForSnapshot(snapshot);
+    const ir = await buildCapturePcbIrV1(snapshot, target);
+    const fact = ir.project.boards[0].components[0].pads[0].locked;
+    assert.equal(fact.status, lock === null ? 'unknown' : 'observed');
+    if (lock !== null) assert.equal(fact.value, lock);
+    const validation = runPythonIrValidator(ir);
+    assert.ifError(validation.error);
+    assert.equal(validation.status, 0, validation.stderr);
+    assert.deepEqual(JSON.parse(validation.stdout).filter(item => item.level === 'error'), []);
+  }
+
+  const snapshot = captureSnapshot('pcb');
+  const target = await targetForSnapshot(snapshot);
+  const legacyIr = await buildCapturePcbIrV1(snapshot, target);
+  delete legacyIr.project.boards[0].components[0].pads[0].locked;
+  const legacyValidation = spawnSync(pythonExecutable(), ['-c', [
+    'import json,sys',
+    'from pcb_agent.core.pcb_ir_v1 import decode_ir, payload_sha256, validate_ir',
+    'raw=json.load(sys.stdin)',
+    'raw["project"]["boards"][0]["components"][0]["pads"][0].pop("locked",None)',
+    'decoded=decode_ir(json.dumps(raw),validate=False)',
+    'raw["payload_sha256"]=payload_sha256(decoded.project)',
+    'model=decode_ir(json.dumps(raw))',
+    'errors=[d.code for d in validate_ir(model) if d.level.value=="error"]',
+    'print(json.dumps({"locked":model.project.boards[0].components[0].pads[0].locked,"errors":errors}))',
+  ].join(';')], { cwd: projectRoot, input: JSON.stringify(legacyIr), encoding: 'utf8', timeout: 30_000 });
+  assert.ifError(legacyValidation.error);
+  assert.equal(legacyValidation.status, 0, legacyValidation.stderr);
+  assert.deepEqual(JSON.parse(legacyValidation.stdout), { locked: null, errors: [] });
 });
 
 test('PCB-IR preserves observed poured copper fills without treating them as pour geometry or net facts', async () => {

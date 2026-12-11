@@ -445,11 +445,11 @@ function constraintRegionRows(snapshot) {
 }
 
 const nativeGeometryFieldsByKind = {
-  line: ['startX', 'startY', 'endX', 'endY', 'lineWidth'],
-  arc: ['startX', 'startY', 'endX', 'endY', 'lineWidth', 'arcAngle'],
-  via: ['x', 'y', 'holeDiameter', 'diameter', 'viaType', 'blindViaRule'],
-  board_outline: ['lineWidth', 'polygonSource'],
-  copper_pour: ['lineWidth', 'pourFillMethod', 'pourName', 'complexPolygonSource'],
+  line: ['startX', 'startY', 'endX', 'endY', 'lineWidth', 'primitiveLock'],
+  arc: ['startX', 'startY', 'endX', 'endY', 'lineWidth', 'arcAngle', 'primitiveLock'],
+  via: ['x', 'y', 'holeDiameter', 'diameter', 'viaType', 'blindViaRule', 'primitiveLock'],
+  board_outline: ['lineWidth', 'polygonSource', 'primitiveLock'],
+  copper_pour: ['lineWidth', 'pourFillMethod', 'pourName', 'complexPolygonSource', 'primitiveLock'],
   poured_copper: ['primitiveId', 'pourPrimitiveId', 'layer', 'fills'],
 };
 
@@ -525,6 +525,7 @@ function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, k
   const holeOffsetX = rawDecimalFact(pad.holeOffsetX, fieldEvidence('holeOffsetX'));
   const holeOffsetY = rawDecimalFact(pad.holeOffsetY, fieldEvidence('holeOffsetY'));
   const holeRotation = rawDecimalFact(pad.holeRotation, fieldEvidence('holeRotation'));
+  const locked = observedBoolean(pad.primitiveLock, fieldEvidence('primitiveLock'));
   const nativeLayerId = pad.layer?.status === 'observed' && Number.isSafeInteger(pad.layer.value)
     ? String(pad.layer.value) : null;
   const matchingLayerIndices = nativeLayerId === null ? [] : nativeLayerRows.flatMap((row, index) =>
@@ -567,6 +568,7 @@ function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, k
     raw_hole_offset_y: holeOffsetY,
     raw_hole_rotation: holeRotation,
     native_pose_json: nativePose,
+    locked,
     evidence_refs: [padEvidence],
   };
 }

@@ -552,6 +552,12 @@ function padRawJson(fact) {
   return `${preview}… [TRUNCATED:>${8192} bytes]`;
 }
 
+function padPrimitiveLockText(fact) {
+  if (fact?.status !== 'observed') return `锁定状态：UNKNOWN:${fact?.reason || 'not_observed'}`;
+  if (typeof fact.value !== 'boolean') return '锁定状态：UNKNOWN:primitive_lock_not_boolean';
+  return `锁定状态：${fact.value ? '已锁定' : '未锁定'}`;
+}
+
 function appendPadRawGeometry(row, pad) {
   const details = document.createElement('details');
   details.className = 'pad-raw-geometry';
@@ -572,7 +578,10 @@ function appendPadRawGeometry(row, pad) {
   const position = document.createElement('p');
   position.className = 'message pad-native-position';
   position.textContent = `API 原始 X ${padRawJson(pad?.x)} / Y ${padRawJson(pad?.y)}（资料单位 mil；坐标框架与锚点未验证，不表示空间位置或 Pad 中心）`;
-  details.append(summary, identity, shape, hole, shapeType, position);
+  const lock = document.createElement('p');
+  lock.className = 'message pad-lock-status';
+  lock.textContent = padPrimitiveLockText(pad?.primitiveLock);
+  details.append(summary, identity, shape, hole, shapeType, position, lock);
   appendPadSelectionControl(details, pad);
   appendPadNetHighlightControls(details, pad);
   row.append(details);
@@ -6214,10 +6223,10 @@ function exportCapturedPadNetCsv() {
     'pad_primitive_id', 'component_primitive_id', 'parent_component_primitive_id', 'owner_resolution_status',
     'owner_resolution_reason', 'component_designator',
     'pad_number', 'net_name', 'layer', 'x', 'y', 'rotation', 'pad_type_raw', 'hole_offset_x_raw',
-    'hole_offset_y_raw', 'hole_rotation_raw', 'metallization', 'shape_json', 'hole_json',
+    'hole_offset_y_raw', 'hole_rotation_raw', 'metallization', 'shape_json', 'hole_json', 'primitive_lock',
   ];
   const metadata = [
-    'pcb-agent-pad-net-capture/2', null, snapshot.project.value.uuid, snapshot.currentDocument.value.uuid,
+    'pcb-agent-pad-net-capture/3', null, snapshot.project.value.uuid, snapshot.currentDocument.value.uuid,
     csvFact(snapshot.board.value.pcbUuid), lastSnapshotCapturedAt || 'UNKNOWN:capture_time_unavailable',
     padCoverage?.status || 'unknown', padCoverage?.reason || '', csvCount(padCoverage),
     netCoverage?.status || 'unknown', netCoverage?.reason || '', csvCount(netCoverage),
@@ -6236,7 +6245,7 @@ function exportCapturedPadNetCsv() {
       designator ? csvFact(designator) : 'UNKNOWN:component_designator_unavailable',
       csvFact(pad.number), csvFact(pad.net), csvFact(pad.layer), csvFact(pad.x), csvFact(pad.y), csvFact(pad.rotation),
       csvFact(pad.padType), csvFact(pad.holeOffsetX), csvFact(pad.holeOffsetY), csvFact(pad.holeRotation),
-      csvFact(pad.metallization), csvJsonFact(pad.shape), csvJsonFact(pad.hole),
+      csvFact(pad.metallization), csvJsonFact(pad.shape), csvJsonFact(pad.hole), csvFact(pad.primitiveLock),
     ];
   });
   const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;

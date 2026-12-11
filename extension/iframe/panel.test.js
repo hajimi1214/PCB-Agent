@@ -924,6 +924,7 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_HoleOffsetY: () => -0.5,
     getState_HoleRotation: () => 45,
     getState_Metallization: () => true,
+    getState_PrimitiveLock: () => true,
   };
   const component = {
     getState_PrimitiveId: () => 'component-1',
@@ -1431,13 +1432,17 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.deepEqual([...csvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf], 'CSV includes a UTF-8 BOM for spreadsheet apps.');
     const downloadedPadNetCsv = new TextDecoder().decode(csvBytes);
     assert.match(downloadedPadNetCsv, /^schema_id,row_type,/);
-    assert.deepEqual(downloadedPadNetCsv.split('\r\n')[0].split(',').slice(-2), ['shape_json', 'hole_json']);
+    assert.deepEqual(downloadedPadNetCsv.split('\r\n')[0].split(',').slice(-3),
+      ['shape_json', 'hole_json', 'primitive_lock']);
     assert.ok(downloadedPadNetCsv.includes(",6.25,'-4.5,90,2,1.25,'-0.5,45,true,\"{"),
       'CSV includes the captured native pad type, formula-safe raw hole placement, and metallization values.');
     assert.ok(downloadedPadNetCsv.includes(',"{""shape"":""圆, <script>alert(1)</script>"",""width"":1.25}",null'),
       'CSV preserves the raw Pad shape JSON and a null hole value.');
     assert.ok(downloadedPadNetCsv.includes(',UNKNOWN:api_missing:getState_Pad,UNKNOWN:api_missing:getState_Hole\r\n'),
       'Missing shape and hole getters remain explicit unknown values.');
+    assert.ok(downloadedPadNetCsv.includes(',true\r\n'), 'Captured Pad lock state is exported.');
+    assert.ok(downloadedPadNetCsv.includes(',UNKNOWN:api_missing:getState_PrimitiveLock\r\n'),
+      'An unavailable Pad lock getter remains explicit unknown.');
     assert.match(downloadedPadNetCsv, /"1,""A"/);
     assert.match(downloadedPadNetCsv, /,GND,/,
       'Export retains the captured GND pad even when the UI filter hides its Net.');
@@ -1446,7 +1451,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(downloadedPadNetCsv, /UNKNOWN:api_missing:getState_Net/);
     assert.match(downloadedPadNetCsv,
       /UNKNOWN:component_owner_unresolved,component-1,unknown,parent_component_not_present_in_component_inventory/);
-    assert.match(downloadedPadNetCsv, /pcb-agent-pad-net-capture\/2/);
+    assert.match(downloadedPadNetCsv, /pcb-agent-pad-net-capture\/3/);
     assert.equal(downloadedPadNetCsv.match(/\r\n/g)?.length, 5, 'CSV contains all captured Pad rows plus a header.');
     assert.match(nodes.get('pad-net-export-message').textContent, /不受搜索筛选影响/);
     const netInventoryExport = nodes.get('export-net-inventory-csv');
@@ -2827,17 +2832,28 @@ test('panel labels documented Pad shape enum while leaving dimensions and coordi
     const observed = value => ({ status: 'observed', value });
     const unknown = { status: 'unknown', value: null, reason: 'not_observed' };
     importedPanel.renderNetInventory(observed({ count: 1 }), [{ name: observed('N1') }],
-      observed({ documentType: 3 }), [{
-        primitiveId: observed('pad-shape-1'), number: observed('1'), net: observed('N1'),
-        shape: observed(['RECT', 1.2, 0.8, 0.1]), hole: unknown,
-      }]);
+      observed({ documentType: 3 }), [
+        { primitiveId: observed('pad-shape-1'), number: observed('1'), net: observed('N1'),
+          shape: observed(['RECT', 1.2, 0.8, 0.1]), hole: unknown, primitiveLock: observed(true) },
+        { primitiveId: observed('pad-lock-2'), number: observed('2'), net: observed('N1'),
+          shape: unknown, hole: unknown, primitiveLock: observed(false) },
+        { primitiveId: observed('pad-lock-3'), number: observed('3'), net: observed('N1'),
+          shape: unknown, hole: unknown, primitiveLock: { status: 'unknown', reason: 'lock_api_missing' } },
+      ]);
     const find = (node, className) => node?.className === className ? node
       : (node?.children || []).map(child => find(child, className)).find(Boolean);
+    const findAll = (node, className) => [
+      ...(node?.className === className ? [node] : []),
+      ...(node?.children || []).flatMap(child => findAll(child, className)),
+    ];
     const rawGeometry = find(panelNodes.get('net-inventory'), 'pad-raw-geometry');
     assert.ok(rawGeometry);
     assert.match(deepText(rawGeometry), /官方 API 枚举：矩形（原值 RECT）/);
     assert.match(deepText(rawGeometry), /尺寸与轮廓保留为原始 payload，单位和坐标参考未验证/);
     assert.match(deepText(rawGeometry), /shape：\["RECT",1\.2,0\.8,0\.1\]/);
+    assert.deepEqual(findAll(panelNodes.get('net-inventory'), 'message pad-lock-status').map(item => item.textContent), [
+      '锁定状态：已锁定', '锁定状态：未锁定', '锁定状态：UNKNOWN:lock_api_missing',
+    ]);
   } finally {
     globalThis.document = previousDocument;
   }
