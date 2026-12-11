@@ -14,6 +14,8 @@
 
 在“EDA 插件内核连接”页点击 **读取 CLI 诊断**，可查看本机嘉立创 EDA CLI 的连接、版本匹配、运行模式和文档化能力；点击 **导出诊断摘要 JSON** 可保存脱敏摘要。摘要不含会话 ID、工程 UUID 或路径，并标记 `design_writes=0`。该诊断只证明 CLI/文档状态，不证明插件已安装或当前工程已读取。
 
+点击 **只读读取唯一活动工程** 会在 CLI 会话清单中寻找唯一存活的用户会话，并执行固定 `inspect_project` 只读动作；只显示 Board/PCB/原理图数量，不显示工程标识。没有活动用户窗口、多窗口歧义或没有选中工程时分别显示 unavailable、ambiguous 或真实业务状态；不会切换/关闭会话，也不会写工程。
+
 源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。
 
 停止内核或关闭其窗口不会关闭 EDA。

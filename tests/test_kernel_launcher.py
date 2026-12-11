@@ -1,9 +1,11 @@
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from pcb_agent.ipc import launcher
-from pcb_agent.ipc.launcher import KernelRunner, read_only_cli_diagnostics, save_cli_diagnostics_report
+from pcb_agent.ipc.launcher import (KernelRunner, observe_unique_user_project, read_only_cli_diagnostics,
+                                   save_cli_diagnostics_report)
 from pcb_agent.adapters.lceda.cli import CliError
 
 
@@ -40,6 +42,62 @@ class FakeControl:
 
 
 class KernelLauncherTests(unittest.TestCase):
+    def test_unique_user_session_project_observation_is_read_only_and_sanitized(self):
+        client = Mock()
+        client.executable = "lceda-pro.exe"
+        client.read_only_sessions_value.return_value = [
+            {"origin": "cli", "status": "alive", "sessionId": "owned-cli-session"},
+            {"origin": "user", "status": "alive", "sessionId": "active-user-session", "path": "private"},
+        ]
+        value = {"ok": True, "status": "observed", "read_only": True,
+                 "project": {"uuid": "private", "name": "private"},
+                 "current_document": {"uuid": "private"}, "boards": [{"name": "private"}],
+                 "pcbs": [{"uuid": "private"}], "schematics": [{"uuid": "private"}]}
+        runtime = Mock()
+        runtime.invoke.return_value = value
+        with patch.object(launcher, "OfficialCli", return_value=client), \
+                patch.object(launcher, "FixedRuntime", return_value=runtime):
+            report = observe_unique_user_project("lceda-pro.exe")
+
+        self.assertEqual(report["status"], "observed")
+        self.assertEqual((report["board_count"], report["pcb_count"], report["schematic_count"]), (1, 1, 1))
+        self.assertEqual(report["design_writes"], 0)
+        self.assertNotIn("private", json.dumps(report))
+        runtime.invoke.assert_called_once_with("inspect_project", "active-user-session", {},
+                                               allow_read_only_failure=True)
+
+    def test_project_observation_refuses_no_or_multiple_user_sessions(self):
+        for sessions, expected in (
+            ([{"origin": "cli", "status": "alive", "sessionId": "cli-session"}], "unavailable"),
+            ([{"origin": "user", "status": "alive", "sessionId": "one-session"},
+              {"origin": "user", "status": "alive", "sessionId": "two-session"}], "ambiguous"),
+        ):
+            with self.subTest(status=expected):
+                client = Mock()
+                client.executable = "lceda-pro.exe"
+                client.read_only_sessions_value.return_value = sessions
+                with patch.object(launcher, "OfficialCli", return_value=client), \
+                        patch.object(launcher, "FixedRuntime") as runtime:
+                    report = observe_unique_user_project("lceda-pro.exe")
+                self.assertEqual(report["status"], expected)
+                self.assertEqual(report["design_writes"], 0)
+                runtime.assert_not_called()
+
+    def test_project_observation_preserves_no_project_business_status(self):
+        client = Mock()
+        client.executable = "lceda-pro.exe"
+        client.read_only_sessions_value.return_value = [
+            {"origin": "user", "status": "alive", "sessionId": "active-user-session"},
+        ]
+        runtime = Mock()
+        runtime.invoke.return_value = {"ok": False, "status": "unavailable", "reason": "No current project"}
+        with patch.object(launcher, "OfficialCli", return_value=client), \
+                patch.object(launcher, "FixedRuntime", return_value=runtime):
+            report = observe_unique_user_project("lceda-pro.exe")
+        self.assertEqual(report["status"], "unavailable")
+        self.assertEqual(report["reason"], "No current project")
+        self.assertEqual(report["design_writes"], 0)
+
     def test_cli_diagnostics_export_is_sanitized_and_does_not_overwrite(self):
         report = {
             "status": "observed", "detected": True, "design_writes": 0,
@@ -135,7 +193,7 @@ class KernelLauncherTests(unittest.TestCase):
         self.assertEqual(token, "p" * 43)
         self.assertEqual(servers[0].arguments, {"allowed_origins": ["https://eda.example"], "port": 0})
         self.assertFalse(hasattr(servers[0], "native_copy_provider"))
-        self.assertFalse(hasattr(launcher, "FixedRuntime"))
+        self.assertTrue(hasattr(launcher, "FixedRuntime"))
 
     def make_launcher(self, origin):
         instance = launcher.KernelLauncher.__new__(launcher.KernelLauncher)

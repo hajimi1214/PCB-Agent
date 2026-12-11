@@ -11,6 +11,7 @@ import sys
 import threading
 
 from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
+from pcb_agent.adapters.lceda.runtime import FixedRuntime
 from pcb_agent.adapters.lceda.g0_capture import CaptureError, read_json_artifact
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
@@ -126,6 +127,41 @@ def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
 
     report["status"] = "observed" if report["doctor"] is not None or report["capabilities"] is not None else "unknown"
     return report
+
+
+def observe_unique_user_project(executable: str | Path | None = None) -> dict:
+    """Read the project tree only when the CLI sees one active user session."""
+    report = {"status": "unknown", "read_only": True, "design_writes": 0}
+    try:
+        client = OfficialCli(executable)
+        sessions = client.read_only_sessions_value()
+    except CliError as error:
+        return {**report, "reason": error.code}
+    candidates = [row for row in sessions if row.get("origin") == "user" and row.get("status") == "alive"]
+    if not candidates:
+        return {**report, "status": "unavailable", "reason": "no_active_user_session"}
+    if len(candidates) != 1:
+        return {**report, "status": "ambiguous", "reason": "multiple_active_user_sessions"}
+    session = candidates[0].get("sessionId")
+    try:
+        evidence = Path("local/launcher-observe") / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        runtime = FixedRuntime(executable or client.executable, evidence)
+        value = runtime.invoke("inspect_project", session, {}, allow_read_only_failure=True)
+    except CliError as error:
+        return {**report, "reason": error.code}
+    if not isinstance(value, dict):
+        return {**report, "reason": "observation_value_invalid"}
+    if value.get("ok") is not True:
+        return {**report, "status": value.get("status", "unknown"),
+                "reason": value.get("reason", "observation_unavailable")}
+    boards = value.get("boards") if isinstance(value.get("boards"), list) else []
+    pcbs = value.get("pcbs") if isinstance(value.get("pcbs"), list) else []
+    schematics = value.get("schematics") if isinstance(value.get("schematics"), list) else []
+    return {"status": value.get("status", "observed"), "read_only": True,
+            "project_selected": isinstance(value.get("project"), dict),
+            "current_document_selected": isinstance(value.get("current_document"), dict),
+            "board_count": len(boards), "pcb_count": len(pcbs),
+            "schematic_count": len(schematics), "design_writes": 0}
 
 
 def save_cli_diagnostics_report(path: Path, report: dict) -> None:
@@ -257,6 +293,14 @@ class KernelLauncher:
         self.cli_diagnostics_report = None
         ttk.Label(cli_frame, textvariable=self.cli_diagnostics_output, wraplength=650).grid(
             row=1, column=0, columnspan=3, sticky="w", pady=(8, 0),
+        )
+        self.project_observation_button = ttk.Button(
+            cli_frame, text="只读读取唯一活动工程", command=self.observe_current_project,
+        )
+        self.project_observation_button.grid(row=2, column=0, sticky="nw", pady=(10, 0))
+        self.project_observation_status = tk.StringVar(value="工程信息尚未读取；仅唯一用户会话可执行固定只读检查。")
+        ttk.Label(cli_frame, textvariable=self.project_observation_status, wraplength=650).grid(
+            row=2, column=1, columnspan=2, sticky="w", pady=(10, 0),
         )
         root.after(100, self.poll)
 
@@ -399,6 +443,19 @@ class KernelLauncher:
             self.cli_diagnostics_status.set("无法导出诊断摘要；请选择可写的新文件。")
         else:
             self.cli_diagnostics_status.set(f"已导出脱敏 CLI 诊断摘要：{selected}")
+
+    def observe_current_project(self):
+        report = observe_unique_user_project()
+        if report.get("status") == "observed":
+            self.project_observation_status.set(
+                f"已只读读取当前工程：Board {report['board_count']}，PCB {report['pcb_count']}，"
+                f"原理图 {report['schematic_count']}；design_writes=0。"
+            )
+        else:
+            self.project_observation_status.set(
+                f"工程状态 {report.get('status', 'unknown')}（{report.get('reason', 'unknown')}）；"
+                "没有切换会话或修改工程。"
+            )
 
     def start(self):
         if self.runner is not None:
