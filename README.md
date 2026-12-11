@@ -136,9 +136,13 @@ PCB 图层区显示 API 原始 Layer ID、名称、类型与状态；缺失 ID �
   --class-name PCB_Document --method-name getRatlines `
   --executable "D:\嘉立创EDA\lceda-pro\lceda-pro.exe" `
   --receipt local/research/get-ratlines.json
+
+.\.venv\Scripts\pcb-agent.exe capabilities `
+  --executable "D:\嘉立创EDA\lceda-pro\lceda-pro.exe" `
+  --receipt local/research/cli-capabilities.json
 ```
 
-查询文档只说明安装端能够返回对应参考条目。必须继续检查 API 的业务返回、异步终态、工程文件和独立会话读回，才能判断实际设计操作是否成功。当前用户界面会话和 CLI 新建 headless 会话在运行模式上有差异；运行细节和能力状态见 [CLI/API 研究](docs/research/lceda-cli-research.md) 与[能力矩阵](docs/api-capability-matrix.md)。
+`capabilities` 只查询安装端 CLI 文档中固定的 API 能力目录，并将 `design_writes=0` 写入回执；文档声明不证明 API 在具体工程中调用成功，也不证明插件已安装。其它文档查询同样只说明安装端能够返回对应参考条目。必须继续检查 API 的业务返回、异步终态、工程文件和独立会话读回，才能判断实际设计操作是否成功。当前用户界面会话和 CLI 新建 headless 会话在运行模式上有差异；运行细节和能力状态见 [CLI/API 研究](docs/research/lceda-cli-research.md) 与[能力矩阵](docs/api-capability-matrix.md)。
 
 真实工程操作经内部 `FixedRuntime` 的固定动作、精确目标、副本登记、任务会话和持久化围栏执行；当前 G0 成功仅适用于本次核验的目标与参数，不承诺任意工程兼容。不要将私有工程、网表、真实 UUID、会话标识、账号信息或原始回执放入 tracked 文件；现场证据保存在 Git 忽略的 `local/`。
 
