@@ -1119,6 +1119,7 @@ test('panel exposes read-only capture and disables native writes without host at
       return [{ schematicName: 'Panel schematic', schematicUuid: 'panel-schematic', boardName: 'Panel Board',
         nets: [{ net: 'GND', wires: focusedDocumentType === 1 ? [{ pageUuid: 'panel-page' }] : [] },
           { net: 'VCC', wires: focusedDocumentType === 1 ? [{ pageUuid: 'panel-page' }] : [] },
+          { net: 'AUX', wires: [] },
           ...(focusedDocumentType === 1 ? [
             { net: 'SDA', wires: [{ pageUuid: 'panel-page' }] },
             { net: 'SCL', wires: [{ pageUuid: 'panel-page' }] },
@@ -1178,7 +1179,7 @@ test('panel exposes read-only capture and disables native writes without host at
     pcb_Net: { async getAllNets() {
       netReads += 1;
       return [
-        { net: 'GND' }, { net: 'VCC', length: '=1+1' },
+        { net: 'GND', length: 127 }, { net: 'VCC', length: '=1+1' }, { net: 'AUX' },
       ];
     }, async highlightNet(net) { netHighlightCalls.push(['highlightNet', net]); return true; },
     async unhighlightNet(net) { netHighlightCalls.push(['unhighlightNet', net]); return true; },
@@ -1526,12 +1527,15 @@ test('panel exposes read-only capture and disables native writes without host at
     exportKind = 'net-inventory-csv';
     await netInventoryExport.click();
     const netInventoryCsv = new TextDecoder().decode(await exportedNetInventoryCsv).replace(/^\uFEFF/, '');
-    assert.match(netInventoryCsv, /pcb-agent-net-inventory-capture\/1,net,panel-project/);
-    assert.ok(netInventoryCsv.includes('GND,UNKNOWN:property_missing:length,UNKNOWN:unit_not_verified'),
-      'Unobserved API length remains explicit unknown.');
-    assert.ok(netInventoryCsv.includes("VCC,'=1+1,UNKNOWN:unit_not_verified"),
-      'Formula-like API values are escaped and length units remain unknown.');
-    assert.equal(netInventoryCsv.split('\r\n').filter(Boolean).length, 3,
+    assert.match(netInventoryCsv, /schema_id,row_type,project_uuid.*net_name,net_length_json,net_length_unit/);
+    assert.match(netInventoryCsv, /pcb-agent-net-inventory-capture\/2,net,panel-project/);
+    assert.ok(netInventoryCsv.includes('GND,127,UNKNOWN:unit_not_verified'),
+      'A numeric API length remains a JSON number.');
+    assert.ok(netInventoryCsv.includes('VCC,"""=1+1""",UNKNOWN:unit_not_verified'),
+      'A formula-like string remains a JSON string and cannot become a spreadsheet formula.');
+    assert.ok(netInventoryCsv.includes('AUX,UNKNOWN:property_missing:length,UNKNOWN:unit_not_verified'),
+      'Unobserved API length remains explicitly unknown.');
+    assert.equal(netInventoryCsv.split('\r\n').filter(Boolean).length, 4,
       'Net export contains all captured rows regardless of the active search filter.');
     assert.equal(netReads, capturedNetReadCount, 'Net CSV export reuses the snapshot without rereading EDA.');
     assert.match(nodes.get('net-inventory-export-message').textContent, /API 原值、单位未知.*不表示物理连通/);

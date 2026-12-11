@@ -6424,17 +6424,17 @@ function exportCapturedNetInventoryCsv() {
   const columns = [
     'schema_id', 'row_type', 'project_uuid', 'board_identity', 'schematic_uuid', 'pcb_uuid', 'captured_at',
     'net_inventory_status', 'net_inventory_reason', 'net_count_reported', 'net_rows_captured',
-    'net_name', 'net_length_raw', 'net_length_unit',
+    'net_name', 'net_length_json', 'net_length_unit',
   ];
   const metadata = [
-    'pcb-agent-net-inventory-capture/1', null, snapshot.project.value.uuid,
+    'pcb-agent-net-inventory-capture/2', null, snapshot.project.value.uuid,
     csvFact(snapshot.board.value.identity), csvFact(snapshot.board.value.schematicUuid),
     csvFact(snapshot.board.value.pcbUuid), lastSnapshotCapturedAt || 'UNKNOWN:capture_time_unavailable',
     coverage?.status || 'unknown', coverage?.reason || '', csvCount(coverage), nets.length,
   ];
   const rows = nets.length ? nets.map(net => [
     ...metadata.slice(0, 1), 'net', ...metadata.slice(2),
-    csvFact(net?.name), csvFact(net?.length), 'UNKNOWN:unit_not_verified',
+    csvFact(net?.name), csvJsonFact(net?.length), 'UNKNOWN:unit_not_verified',
   ]) : [[...metadata.slice(0, 1), 'summary', ...metadata.slice(2), ...Array(3).fill('')]];
   const csv = `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
