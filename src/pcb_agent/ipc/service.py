@@ -46,7 +46,7 @@ _LOGGER = logging.getLogger("pcb_agent.ipc")
 _TRANSPORT_LOGGER = logging.getLogger("pcb_agent.ipc.transport")
 _TRANSPORT_LOGGER.addHandler(logging.NullHandler())
 _TRANSPORT_LOGGER.propagate = False
-_ALLOWED_TASKS = frozenset({"model.validate", "geometry.evaluate"})
+_ALLOWED_TASKS = frozenset({"model.validate", "geometry.evaluate", "bom.cost.optimize"})
 _MAX_EVENT_COUNT = 256
 _MAX_TASK_COUNT = 128
 _CHALLENGE_SECONDS = 60.0
@@ -170,6 +170,24 @@ def default_task_registry() -> TaskRegistry:
         return await asyncio.to_thread(evaluate)
 
     registry.register("geometry.evaluate", geometry_evaluate, cancellation_safe=False)
+
+    async def bom_cost_optimize(value: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
+        documents = target.get("documents")
+        if not isinstance(documents, list) or len(documents) != 1 or documents[0].get("kind") != "schematic":
+            raise KernelTaskError("target_mismatch")
+
+        def optimize() -> dict[str, Any]:
+            from .bom_cost_task import run_bom_cost_task
+
+            try:
+                return run_bom_cost_task(value)
+            except (ValueError, TypeError, ArithmeticError):
+                # BOM input may contain private design/part details; expose a stable code only.
+                raise KernelTaskError("bom_cost_input_invalid") from None
+
+        return await asyncio.to_thread(optimize)
+
+    registry.register("bom.cost.optimize", bom_cost_optimize, cancellation_safe=False)
     return registry
 
 

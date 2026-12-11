@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from datetime import datetime, timezone
 from dataclasses import replace
 import hashlib
@@ -478,6 +479,63 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(KernelTaskError) as caught:
             await registry.run("geometry.evaluate", {"context": {"board_id": "opaque-board"}, "private": "secret"}, self.target)
         self.assertEqual(caught.exception.code, "geometry_invalid")
+
+    async def test_bom_cost_task_requires_one_schematic_and_decimal_price_strings(self) -> None:
+        registry = default_task_registry()
+        target = dict(self.target)
+        target["documents"] = [{"kind": "schematic", "native_id": "opaque-schematic",
+                                "source_sha256": None, "capture_sha256": "d" * 64}]
+        target = rehash_target(target)
+        value = {
+            "order_quantity": 10,
+            "currency": "CNY",
+            "lines": [{
+                "reference": "R1",
+                "original_part_number": "R-ORIG",
+                "quantity_per_board": 1,
+                "package": "0603",
+                "candidates": [
+                    {"part_number": "R-ORIG", "package": "0603",
+                     "electrical_compatible": True, "package_compatible": True,
+                     "temperature_ok": True, "power_ok": True, "manufacturing_ok": True,
+                     "price": {"status": "observed", "currency": "CNY", "quantity": 1,
+                               "unit_price": "1.20", "source": "fixture", "updated_at": "2026-12-11"},
+                     "stock_quantity": 100, "lead_time_days": 5, "manufacturing_difficulty": 2},
+                    {"part_number": "R-CHEAP", "package": "0603",
+                     "electrical_compatible": True, "package_compatible": True,
+                     "temperature_ok": True, "power_ok": True, "manufacturing_ok": True,
+                     "price": {"status": "observed", "currency": "CNY", "quantity": 1,
+                               "unit_price": "0.50", "source": "fixture", "updated_at": "2026-12-11"},
+                     "stock_quantity": 1000, "lead_time_days": 2, "manufacturing_difficulty": 1},
+                    {"part_number": "R-UNSAFE", "package": "0603",
+                     "electrical_compatible": False, "package_compatible": True,
+                     "temperature_ok": True, "power_ok": True, "manufacturing_ok": True,
+                     "price": {"status": "observed", "currency": "CNY", "quantity": 1,
+                               "unit_price": "0.01", "source": "fixture", "updated_at": "2026-12-11"},
+                     "stock_quantity": 1000, "lead_time_days": 1, "manufacturing_difficulty": 1},
+                ],
+            }],
+        }
+        result = await registry.run("bom.cost.optimize", value, target)
+        self.assertEqual(result["economic"]["items"][0]["selected_part_number"], "R-CHEAP")
+        self.assertNotEqual(result["economic"]["items"][0]["selected_part_number"], "R-UNSAFE")
+        self.assertEqual(result["economic"]["total_cost"]["total"], "5.00")
+        self.assertEqual(result["original"]["items"][0]["cost"]["unit_price"], "1.20")
+
+        invalid_number = deepcopy(value)
+        invalid_number["lines"][0]["candidates"][0]["price"]["unit_price"] = 1.2
+        with self.assertRaises(KernelTaskError) as caught:
+            await registry.run("bom.cost.optimize", invalid_number, target)
+        self.assertEqual(caught.exception.code, "bom_cost_input_invalid")
+
+        wrong_target = dict(target)
+        wrong_target["documents"] = [{"kind": "schematic", "native_id": "one",
+                                      "source_sha256": None, "capture_sha256": "e" * 64},
+                                     {"kind": "schematic", "native_id": "two",
+                                      "source_sha256": None, "capture_sha256": "f" * 64}]
+        with self.assertRaises(KernelTaskError) as caught:
+            await registry.run("bom.cost.optimize", value, rehash_target(wrong_target))
+        self.assertEqual(caught.exception.code, "target_mismatch")
 
     async def test_deadline_and_cancel_are_terminal_and_replayable(self) -> None:
         client = await self.open()
