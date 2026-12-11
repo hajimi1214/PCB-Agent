@@ -889,7 +889,7 @@ test('panel exposes read-only capture and disables native writes without host at
       async getBomFile(...args) {
         schematicBomCalls.push(args);
         const file = new Blob(['Designator,Quantity\r\nR1,2\r\n'], { type: 'text/csv' });
-        file.name = 'current-page-bom.csv';
+        file.name = `${args[0]}.csv`;
         return file;
       },
     },
@@ -2276,12 +2276,13 @@ test('panel exposes read-only capture and disables native writes without host at
     exportKind = 'schematic-bom';
     await schematicBomButton.click();
     assert.deepEqual(schematicBomCalls, [[
-      'pcb-agent-schematic-page-bom', 'csv', undefined, [{ property: 'Add into BOM', includeValue: 'yes' }],
+      'pcb-agent-schematic-page-panel-page-2', 'csv', undefined, [{ property: 'Add into BOM', includeValue: 'yes' }],
     ]]);
     assert.equal(await exportedSchematicBom, 'Designator,Quantity\r\nR1,2\r\n');
     assert.equal(nodes.get('schematic-bom-export-message').textContent,
       '已下载当前原理图页的 EDA BOM（27 字节）。不代表多页工程完整 BOM，且不提供已验证的价格或库存。');
-    const bomDownload = globalThis.document.createdElements.find(element => element.download === 'current-page-bom.csv');
+    const bomDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-schematic-page-panel-page-2.csv');
     assert.ok(bomDownload);
     assert.equal(bomDownload.clickCount, 1, 'The native BOM file downloads only after explicit user action.');
     focusedDocumentType = 3;
