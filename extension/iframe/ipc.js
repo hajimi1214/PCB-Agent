@@ -419,7 +419,7 @@ export class KernelConnection {
         core_version: identity.coreVersion,
         client_nonce: clientNonce,
         protocol_versions: [PROTOCOL],
-        capabilities: ['session.hello', 'session.prove', 'health.get', 'eda.status.get'],
+        capabilities: ['session.hello', 'session.prove', 'health.get', 'eda.status.get', 'eda.capabilities.get'],
       });
       const challenge = hello.result;
       if (hello.status !== 'challenge' || challenge.protocol !== PROTOCOL ||
@@ -497,6 +497,11 @@ export class KernelConnection {
   async getEdaExtensionStatus() {
     if (!this.connected || !this.sessionKey) throw new Error('请先连接并认证本地计算内核。');
     return this.sendRequest('eda.extension.status.get', {}, EDA_STATUS_TIMEOUT_MS);
+  }
+
+  async getEdaCapabilities() {
+    if (!this.connected || !this.sessionKey) throw new Error('请先连接并认证本地计算内核。');
+    return this.sendRequest('eda.capabilities.get', {}, EDA_STATUS_TIMEOUT_MS);
   }
 
   async cancelTask(taskId, target) {

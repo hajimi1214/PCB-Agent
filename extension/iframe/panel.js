@@ -161,10 +161,12 @@ function setKernelState(state, message) {
   byId('kernel-message').textContent = message;
   byId('query-eda-cli-status').disabled = state !== 'connected';
   byId('query-cli-extension-status').disabled = state !== 'connected';
+  byId('query-cli-capabilities').disabled = state !== 'connected';
   if (state !== 'connected') {
     clearEdaCliStatus();
     byId('eda-cli-status-message').textContent = '连接本地内核后可查询；CLI 状态未知，且不证明当前 IFrame 与工程身份绑定。';
     clearCliExtensionStatus();
+    clearCliCapabilities();
   }
 }
 
@@ -5477,6 +5479,79 @@ function clearCliExtensionStatus() {
     '只表示 CLI 会话注册表是否列出 PCB-Agent 扩展；不证明面板正在运行、当前 IFrame 工程绑定或写入授权。';
 }
 
+const cliCapabilityLabels = Object.freeze({
+  pcb_stackup_read: '读取 PCB 物理叠层',
+  schematic_bom_export: '导出原理图 BOM',
+  pcb_bom_export: '导出 PCB BOM',
+  pcb_netlist_export: '导出 PCB 网表',
+  schematic_source_component_get: '读取原理图 Source 器件',
+});
+
+function validateCliCapabilitySummary(response) {
+  const summary = response?.result;
+  const expectedIds = Object.keys(cliCapabilityLabels).sort();
+  if (response?.status !== 'succeeded' || !summary || typeof summary !== 'object' || Array.isArray(summary) ||
+    Object.keys(summary).sort().join(',') !== 'capabilities,schema_version,source' ||
+    summary.schema_version !== 'jlc-eda-cli-capabilities/1' ||
+    summary.source !== 'installed_cli_api_reference' || !summary.capabilities ||
+    typeof summary.capabilities !== 'object' || Array.isArray(summary.capabilities) ||
+    Object.keys(summary.capabilities).sort().join(',') !== expectedIds.join(',')) {
+    throw new Error('cli_capabilities_response_invalid');
+  }
+  return expectedIds.map(id => {
+    const entry = summary.capabilities[id];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+      Object.keys(entry).sort().join(',') !== 'documented,visibility' || entry.documented !== true ||
+      !['public', 'beta'].includes(entry.visibility)) {
+      throw new Error('cli_capabilities_response_invalid');
+    }
+    return { id, visibility: entry.visibility };
+  });
+}
+
+function clearCliCapabilities() {
+  byId('cli-capabilities-list').replaceChildren();
+  byId('cli-capabilities-status').textContent =
+    '连接本地内核后可查询安装端 CLI 文档中的固定接口目录；文档记录不代表真实工程调用通过，也不授权 EDA 写入。';
+}
+
+function renderCliCapabilities(capabilities) {
+  const list = byId('cli-capabilities-list');
+  list.replaceChildren();
+  for (const capability of capabilities) {
+    const item = document.createElement('li');
+    item.textContent = `${cliCapabilityLabels[capability.id]} · ${capability.visibility === 'beta' ? 'Beta' : '公开'}`;
+    list.append(item);
+  }
+  byId('cli-capabilities-status').textContent =
+    '以下为当前安装端 API 文档记录；尚未在真实工程调用验证，不表示功能运行通过，也不证明当前 IFrame 工程身份或授权 EDA 写入。';
+}
+
+async function queryCliCapabilities() {
+  const button = byId('query-cli-capabilities');
+  const status = byId('cli-capabilities-status');
+  if (!kernel?.connected) {
+    status.textContent = '请先连接并认证本地计算内核。';
+    return;
+  }
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  status.textContent = '正在只读查询安装端 CLI 文档中的固定能力目录…';
+  try {
+    renderCliCapabilities(validateCliCapabilitySummary(await kernel.getEdaCapabilities()));
+  } catch (error) {
+    byId('cli-capabilities-list').replaceChildren();
+    const messageCode = error instanceof Error && /^内核请求失败：([a-z0-9_-]{1,64})$/i.exec(error.message)?.[1];
+    const directCode = error instanceof Error && /^[a-z0-9_-]{1,64}$/i.test(error.message) ? error.message : null;
+    const code = typeof error?.code === 'string' && /^[a-z0-9_-]{1,64}$/i.test(error.code)
+      ? error.code : directCode || messageCode || 'unknown_error';
+    status.textContent = `CLI 能力目录查询失败（${code}）；状态未知。`;
+  } finally {
+    button.removeAttribute('aria-busy');
+    button.disabled = !kernel?.connected;
+  }
+}
+
 async function queryEdaCliStatus() {
   const button = byId('query-eda-cli-status');
   const message = byId('eda-cli-status-message');
@@ -5579,6 +5654,7 @@ function snapshotIdentityIsObserved(snapshot) {
 byId('connect-kernel').addEventListener('click', connectKernel);
 byId('query-eda-cli-status').addEventListener('click', queryEdaCliStatus);
 byId('query-cli-extension-status').addEventListener('click', queryCliExtensionStatus);
+byId('query-cli-capabilities').addEventListener('click', queryCliCapabilities);
 byId('copy-kernel-origin').addEventListener('click', copyKernelOrigin);
 byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
 byId('disconnect-kernel').addEventListener('click', () => {

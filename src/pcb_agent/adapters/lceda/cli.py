@@ -21,6 +21,13 @@ IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 PCB_AGENT_EXTENSION_UUID = "fc2772281b9343f9ad5a1fdcf366c810"
 MAX_DIAGNOSTIC_SESSIONS = 8
+G1_CAPABILITY_QUERIES = (
+    ("pcb_stackup_read", "PCB_Layer", "getStackup"),
+    ("schematic_bom_export", "SCH_ManufactureData", "getBomFile"),
+    ("pcb_bom_export", "PCB_ManufactureData", "getBomFile"),
+    ("pcb_netlist_export", "PCB_ManufactureData", "getNetlistFile"),
+    ("schematic_source_component_get", "SCH_SourcePrimitiveComponent", "get"),
+)
 
 
 class CliError(RuntimeError):
@@ -270,6 +277,32 @@ class OfficialCli:
             "session_count": len(sessions),
             "inspected_sessions": len(requests),
             "complete": complete and not failed,
+        }
+
+    def read_only_capability_summary(self) -> dict[str, Any]:
+        """Summarize a fixed set of G1 APIs documented by the installed CLI.
+
+        A positive result means only that this CLI's API reference documents
+        the method; it is not a runtime call test or write authorization.
+        """
+        capabilities: dict[str, dict[str, Any]] = {}
+        for capability_id, class_name, method_name in G1_CAPABILITY_QUERIES:
+            response = self.documentation("api", class_name, method_name)
+            value = response.get("value")
+            if not isinstance(value, dict) or not isinstance(value.get("title"), str) or \
+                    not value["title"].strip():
+                raise CliError("invalid_capability_documentation", response=response)
+            visibility = value.get("visibility")
+            if not isinstance(visibility, str) or not re.fullmatch(r"[a-z_]{1,32}", visibility):
+                raise CliError("invalid_capability_documentation", response=response)
+            capabilities[capability_id] = {
+                "documented": True,
+                "visibility": visibility,
+            }
+        return {
+            "schema_version": "jlc-eda-cli-capabilities/1",
+            "source": "installed_cli_api_reference",
+            "capabilities": capabilities,
         }
 
     def documentation(self, kind: str, class_name: str, method_name: str | None = None) -> dict[str, Any]:

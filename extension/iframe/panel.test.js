@@ -90,6 +90,18 @@ test('authentication failure state callback immediately disables the real task c
     bridge_version: '4.1.126.e878aa07', mode: 'online' };
   let cliStatusError = null;
   let cliExtensionStatusResult = { recognized: true, session_count: 2, inspected_sessions: 2, complete: true };
+  const cliCapabilityRequests = [];
+  let cliCapabilityResult = {
+    schema_version: 'jlc-eda-cli-capabilities/1',
+    source: 'installed_cli_api_reference',
+    capabilities: {
+      pcb_stackup_read: { documented: true, visibility: 'beta' },
+      schematic_bom_export: { documented: true, visibility: 'beta' },
+      pcb_bom_export: { documented: true, visibility: 'beta' },
+      pcb_netlist_export: { documented: true, visibility: 'beta' },
+      schematic_source_component_get: { documented: true, visibility: 'public' },
+    },
+  };
   const storageValues = new Map();
   const emitResponse = async (request, status, result) => {
     const response = {
@@ -164,6 +176,9 @@ test('authentication failure state callback immediately disables the real task c
           } else if (request.operation === 'eda.extension.status.get') {
             cliExtensionStatusRequests.push(request);
             await emitResponse(request, 'succeeded', cliExtensionStatusResult);
+          } else if (request.operation === 'eda.capabilities.get') {
+            cliCapabilityRequests.push(request);
+            await emitResponse(request, 'succeeded', cliCapabilityResult);
           } else if (request.operation === 'task.submit') {
             submittedTasks.push(request);
             await emitResponse(request, 'accepted', { task_id: request.task_id, status: 'accepted', request_sha256: 'a'.repeat(64) });
@@ -208,6 +223,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('submit-ir').disabled, true);
     assert.equal(nodes.get('query-cli-extension-status').disabled, true,
       'CLI extension diagnostics require an authenticated kernel connection.');
+    assert.equal(nodes.get('query-cli-capabilities').disabled, true,
+      'CLI capability documentation requires an authenticated kernel connection.');
     nodes.get('pairing-token').value = 'short';
     await nodes.get('connect-kernel').click();
     assert.match(nodes.get('kernel-message').textContent, /至少需要 32 个字符/);
@@ -234,6 +251,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('submit-geometry').disabled, false);
     assert.equal(nodes.get('refresh-task').disabled, true);
     assert.equal(nodes.get('query-cli-extension-status').disabled, false);
+    assert.equal(nodes.get('query-cli-capabilities').disabled, false);
 
     await nodes.get('query-eda-cli-status').click();
     assert.equal(nodes.get('eda-cli-connected').textContent, '已连接');
@@ -283,6 +301,37 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('cli-extension-status-message').textContent, /cli_extension_status_response_invalid/);
     assert.doesNotMatch(nodes.get('cli-extension-status-message').textContent, /private|project\.eprj3/,
       'Unexpected private fields are rejected and never displayed.');
+
+    const queryCliCapabilities = nodes.get('query-cli-capabilities');
+    await queryCliCapabilities.click();
+    assert.equal(cliCapabilityRequests[0].operation, 'eda.capabilities.get');
+    assert.deepEqual(cliCapabilityRequests[0].payload, {});
+    assert.equal(cliCapabilityRequests[0].target, null);
+    assert.equal(cliCapabilityRequests[0].task_id, null);
+    assert.equal(nodes.get('cli-capabilities-list').children.length, 5);
+    assert.match(nodes.get('cli-capabilities-list').children.find(item => item.textContent.includes('读取 PCB 物理叠层')).textContent,
+      /读取 PCB 物理叠层 · Beta/);
+    assert.match(nodes.get('cli-capabilities-list').children[4].textContent, /读取原理图 Source 器件 · 公开/);
+    assert.match(nodes.get('cli-capabilities-status').textContent,
+      /安装端 API 文档记录.*尚未在真实工程调用验证.*不证明当前 IFrame 工程身份或授权 EDA 写入/);
+    assert.doesNotMatch(deepText(nodes.get('cli-capabilities-list')), /getStackup|SCH_ManufactureData|private|project\.eprj3/,
+      'The panel exposes only fixed capability labels and visibility, not raw documentation or project identities.');
+    cliCapabilityResult = { ...cliCapabilityResult, private_path: 'C:/private/project.eprj3' };
+    await queryCliCapabilities.click();
+    assert.equal(nodes.get('cli-capabilities-list').children.length, 0);
+    assert.match(nodes.get('cli-capabilities-status').textContent, /cli_capabilities_response_invalid/);
+    assert.doesNotMatch(nodes.get('cli-capabilities-status').textContent, /private|project\.eprj3/);
+    cliCapabilityResult = {
+      schema_version: 'jlc-eda-cli-capabilities/1',
+      source: 'installed_cli_api_reference',
+      capabilities: {
+        pcb_stackup_read: { documented: true, visibility: 'beta' },
+        schematic_bom_export: { documented: true, visibility: 'beta' },
+        pcb_bom_export: { documented: true, visibility: 'beta' },
+        pcb_netlist_export: { documented: true, visibility: 'beta' },
+        schematic_source_component_get: { documented: true, visibility: 'public' },
+      },
+    };
 
     nodes.get('geometry-input').value = JSON.stringify({
       operation: 'relation', context: { board_id: 'sample', frame_id: 'board', unit: 'mm' },

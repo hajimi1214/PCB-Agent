@@ -56,6 +56,38 @@ class CliContractTests(unittest.TestCase):
         })
         self.assertNotIn("endpoint", status)
 
+    def test_read_only_capability_summary_queries_only_fixed_methods_and_discards_docs(self):
+        client = OfficialCli("synthetic-cli.exe")
+        responses = {
+            ("PCB_Layer", "getStackup"): {"title": "stack", "visibility": "beta", "remarks": "private"},
+            ("SCH_ManufactureData", "getBomFile"): {"title": "bom", "visibility": "beta", "example": "private"},
+            ("PCB_ManufactureData", "getBomFile"): {"title": "bom", "visibility": "beta"},
+            ("PCB_ManufactureData", "getNetlistFile"): {"title": "netlist", "visibility": "beta"},
+            ("SCH_SourcePrimitiveComponent", "get"): {"title": "component", "visibility": "public"},
+        }
+        with patch.object(client, "documentation", side_effect=lambda _kind, cls, method:
+                          {"ok": True, "value": responses[(cls, method)]}) as documented:
+            summary = client.read_only_capability_summary()
+
+        self.assertEqual(summary["schema_version"], "jlc-eda-cli-capabilities/1")
+        self.assertEqual(summary["source"], "installed_cli_api_reference")
+        self.assertEqual(summary["capabilities"], {
+            "pcb_stackup_read": {"documented": True, "visibility": "beta"},
+            "schematic_bom_export": {"documented": True, "visibility": "beta"},
+            "pcb_bom_export": {"documented": True, "visibility": "beta"},
+            "pcb_netlist_export": {"documented": True, "visibility": "beta"},
+            "schematic_source_component_get": {"documented": True, "visibility": "public"},
+        })
+        self.assertEqual(documented.call_count, 5)
+        self.assertNotIn("private", str(summary))
+
+    def test_read_only_capability_summary_keeps_malformed_docs_unknown_as_failure(self):
+        client = OfficialCli("synthetic-cli.exe")
+        with patch.object(client, "documentation", return_value={"ok": True, "value": {"title": "", "visibility": "public"}}):
+            with self.assertRaises(CliError) as raised:
+                client.read_only_capability_summary()
+        self.assertEqual(raised.exception.code, "invalid_capability_documentation")
+
     def test_read_only_extension_status_detects_registration_without_returning_session_data(self):
         client = OfficialCli("synthetic-cli.exe")
         sessions = [

@@ -338,6 +338,11 @@
         </div>
         <div class="status-row"><span>CLI 扩展注册表</span><span id="cli-extension-recognition" class="pill neutral">未知</span></div>
         <p id="cli-extension-status-message" class="message" role="status" aria-live="polite">只表示 CLI 会话注册表是否列出 PCB-Agent 扩展；不证明面板正在运行、当前 IFrame 工程绑定或写入授权。</p>
+        <div class="task-controls">
+          <button id="query-cli-capabilities" type="button" class="secondary" disabled>查询 CLI 已文档化能力</button>
+        </div>
+        <p id="cli-capabilities-status" class="message" role="status" aria-live="polite">连接本地内核后可查询安装端 CLI 文档中的固定接口目录；文档记录不代表真实工程调用通过，也不授权 EDA 写入。</p>
+        <ul id="cli-capabilities-list" class="object-list" aria-live="polite"></ul>
       </section>
 
       <section class="card task-card" aria-labelledby="task-heading">

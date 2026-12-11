@@ -257,6 +257,36 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             failed = await self.send(client, envelope("eda.extension.status.get", task_id=None, target=None))
         self.assertEqual(failed["error"], {"code": "eda_cli_timeout", "retryable": True})
 
+    async def test_eda_capability_summary_is_authenticated_fixed_and_redacted(self) -> None:
+        from pcb_agent.adapters.lceda.cli import CliError
+
+        client = await self.open()
+        await self.authenticate(client)
+        summary = {
+            "schema_version": "jlc-eda-cli-capabilities/1",
+            "source": "installed_cli_api_reference",
+            "capabilities": {"pcb_stackup_read": {"documented": True, "visibility": "beta"}},
+        }
+        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_capability_summary", return_value=summary):
+            response = await self.send(client, envelope("eda.capabilities.get", task_id=None, target=None))
+        self.assertEqual(response["status"], "succeeded")
+        self.assertEqual(response["result"], summary)
+        self.assertNotIn("remarks", str(response["result"]))
+        self.assertNotIn("sessionId", response["result"])
+
+        for request in (
+            envelope("eda.capabilities.get", task_id=str(uuid.uuid4()), target=None),
+            envelope("eda.capabilities.get", task_id=None, target=self.target),
+            envelope("eda.capabilities.get", task_id=None, target=None, payload={"method": "invoke"}),
+        ):
+            rejected = await self.send(client, request)
+            self.assertEqual(rejected["error"]["code"], "invalid_request")
+
+        with patch("pcb_agent.adapters.lceda.cli.OfficialCli.read_only_capability_summary",
+                   side_effect=CliError("cli_timeout")):
+            failed = await self.send(client, envelope("eda.capabilities.get", task_id=None, target=None))
+        self.assertEqual(failed["error"], {"code": "eda_cli_timeout", "retryable": True})
+
     async def test_eda_status_cli_errors_are_stable_and_redacted(self) -> None:
         from pcb_agent.adapters.lceda.cli import CliError
 
