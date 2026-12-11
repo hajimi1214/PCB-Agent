@@ -399,16 +399,15 @@ def _stable_choice(
             options.append(candidate)
     if not options:
         return original, "supply_facts_incomplete_or_insufficient_kept_original"
-    best_supply_facts = min((-candidate.stock_quantity, candidate.lead_time_days) for candidate in options)
-    best_supply_options = [candidate for candidate in options
-                           if (-candidate.stock_quantity, candidate.lead_time_days) == best_supply_facts]
-    best_supply_default = min(best_supply_options, key=lambda candidate: (
-        candidate.manufacturing_difficulty if candidate.manufacturing_difficulty is not None else 2**31 - 1,
-        candidate.part_number,
-    ))
+    def supply_key(candidate: PartCandidate) -> tuple[int, int, int]:
+        return (-candidate.stock_quantity, candidate.lead_time_days,
+                candidate.manufacturing_difficulty if candidate.manufacturing_difficulty is not None else 2**31 - 1)
+
+    best_supply_facts = min(supply_key(candidate) for candidate in options)
+    best_supply_options = [candidate for candidate in options if supply_key(candidate) == best_supply_facts]
+    best_supply_default = min(best_supply_options, key=lambda candidate: candidate.part_number)
     selected = min(best_supply_options, key=lambda candidate: (
         not _matches_preferred_brand(candidate, preferred_brands),
-        candidate.manufacturing_difficulty if candidate.manufacturing_difficulty is not None else 2**31 - 1,
         candidate.part_number,
     ))
     preferred_brand_won_tie = (

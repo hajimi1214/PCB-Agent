@@ -39,7 +39,7 @@ def candidate(part_number, price, *, electrical=True, package=True, temperature=
 class BomCostTests(unittest.TestCase):
     def test_preferred_brand_breaks_only_equal_cost_and_supply_ties_after_hard_constraints(self):
         original = candidate("A-ORIGINAL", quote("0.50"), stock=100, lead=5,
-                             difficulty=1, brand="Other")
+                             difficulty=3, brand="Other")
         preferred = candidate("Z-PREFERRED", quote("0.50"), stock=100, lead=5,
                               difficulty=3, brand="  acme  ")
         unsafe_preferred = candidate("0-UNSAFE", quote("0.01"), electrical=None,
@@ -56,6 +56,19 @@ class BomCostTests(unittest.TestCase):
         self.assertEqual(result.stable_supply.items[0].reason, "preferred_brand_tiebreak_best_supply")
         self.assertNotEqual(result.economic.items[0].selected_part_number, "0-UNSAFE")
         self.assertNotEqual(result.stable_supply.items[0].selected_part_number, "0-UNSAFE")
+
+        easier = candidate("E-EASIER", quote("0.50"), stock=100, lead=5,
+                           difficulty=1, brand="Other")
+        harder_preferred = candidate("P-HARDER", quote("0.50"), stock=100, lead=5,
+                                     difficulty=3, brand="Acme")
+        difficulty_result = optimize_bom(
+            [BomLine("R2", "E-EASIER", 1, "0603", (easier, harder_preferred))],
+            1, preferred_brands=["Acme"],
+        )
+        self.assertEqual(difficulty_result.economic.items[0].selected_part_number, "P-HARDER",
+                         "Economic brand preference can break equal-price ties.")
+        self.assertEqual(difficulty_result.stable_supply.items[0].selected_part_number, "E-EASIER",
+                         "Brand preference cannot override better manufacturing difficulty.")
 
     def test_price_tiers_select_highest_break_reached_and_preserve_legacy_fallback(self):
         original = candidate("R-ORIGINAL", quote("0.00", status=PriceStatus.UNKNOWN),
