@@ -123,6 +123,7 @@ const bomSupplyStockInput = byId('bom-supply-stock');
 const bomSupplyLeadTimeInput = byId('bom-supply-lead-time');
 const bomManufacturingDifficultyInput = byId('bom-manufacturing-difficulty');
 const applyBomPriceButton = byId('apply-bom-price');
+const removeBomPriceTierButton = byId('remove-bom-price-tier');
 const bomCompatibilityControls = {
   electrical_compatible: byId('bom-compat-electrical'),
   package_compatible: byId('bom-compat-package'),
@@ -5781,6 +5782,62 @@ function updateBomPriceTiersStatus() {
     : '当前候选没有已记录的价格阶梯。';
 }
 
+function removeBomPriceTier() {
+  const message = byId('bom-price-message');
+  const reference = bomPriceReferenceInput.value.trim();
+  const partNumber = bomPricePartNumberInput.value.trim();
+  const tierText = bomPriceTierInput.value;
+  const tier = Number(tierText);
+  if (!/^\d{1,10}$/.test(tierText) || !Number.isSafeInteger(tier) || tier < 1 || tier > 2_000_000_000) {
+    message.textContent = '请输入有效的正整数采购阶梯；未删除报价。';
+    return;
+  }
+
+  let input;
+  try { input = JSON.parse(bomCostInput.value); }
+  catch {
+    message.textContent = '成本草稿 JSON 无效；价格阶梯未删除。';
+    return;
+  }
+  const lines = Array.isArray(input?.lines) ? input.lines.filter(line => line?.reference === reference) : [];
+  if (lines.length !== 1) {
+    message.textContent = lines.length ? '位号在成本草稿中重复；价格阶梯未删除。' : '成本草稿中没有此位号；价格阶梯未删除。';
+    return;
+  }
+  const candidates = Array.isArray(lines[0].candidates)
+    ? lines[0].candidates.filter(candidate => candidate?.part_number === partNumber) : [];
+  if (candidates.length !== 1) {
+    message.textContent = candidates.length ? '候选料号重复；价格阶梯未删除。' : '成本草稿中没有此候选料号；价格阶梯未删除。';
+    return;
+  }
+
+  const candidate = candidates[0];
+  const tiers = Array.isArray(candidate.price_tiers) ? candidate.price_tiers.slice()
+    : candidate.price?.status !== 'unknown' && candidate.price ? [candidate.price] : [];
+  const matchingIndexes = tiers.flatMap((item, index) => item?.quantity === tier ? [index] : []);
+  if (matchingIndexes.length !== 1) {
+    message.textContent = matchingIndexes.length
+      ? '此候选的相同采购阶梯重复，无法安全删除。'
+      : `此候选没有 ${tier} 件起的价格阶梯；未修改成本草稿。`;
+    return;
+  }
+
+  const remaining = tiers.filter((_item, index) => index !== matchingIndexes[0]);
+  if (remaining.length === 0) {
+    delete candidate.price_tiers;
+    candidate.price = { status: 'unknown', reason: 'price_tier_removed' };
+  } else {
+    candidate.price_tiers = remaining;
+    if (candidate.price?.quantity === tier) candidate.price = remaining[0];
+  }
+  bomCostInput.value = JSON.stringify(input, null, 2);
+  updateBomCostInputCsvAvailability();
+  updateBomPriceTiersStatus();
+  message.textContent = remaining.length
+    ? `已删除 ${reference} · ${partNumber} 的 ${tier} 件起价格阶梯；其余阶梯与供货事实已保留，未修改原理图。`
+    : `已删除最后一条 ${tier} 件起价格阶梯；候选价格已设为 unknown，未修改原理图。`;
+}
+
 function currentBomCostDraftForCsv() {
   try {
     const input = JSON.parse(bomCostInput.value);
@@ -6219,6 +6276,7 @@ captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
 exportBomCostInputCsvButton.addEventListener('click', exportBomCostInputCsv);
 searchBomCandidateButton.addEventListener('click', () => runTaskAction(searchBomLibraryCandidate));
 applyBomPriceButton.addEventListener('click', applyBomPriceFact);
+removeBomPriceTierButton.addEventListener('click', removeBomPriceTier);
 bomPriceReferenceInput.addEventListener('input', updateBomPriceTiersStatus);
 bomPricePartNumberInput.addEventListener('input', updateBomPriceTiersStatus);
 bomCostInput.addEventListener('input', () => {

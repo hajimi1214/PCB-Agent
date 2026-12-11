@@ -463,6 +463,45 @@ test('authentication failure state callback immediately disables the real task c
       [10, '6.10'], [100, '5.50'],
     ], 'Adding the same quantity threshold updates that tier without dropping others.');
     assert.match(nodes.get('bom-price-tiers-status').textContent, /已记录 2 个价格阶梯.*10 件起 6\.10 CNY.*100 件起 5\.50 CNY/);
+    const removeBomPriceTier = nodes.get('remove-bom-price-tier');
+    nodes.get('bom-price-tier').value = '10';
+    await removeBomPriceTier.click();
+    let tierDeleteDraft = JSON.parse(bomCostInput.value).lines[0].candidates[1];
+    assert.deepEqual(tierDeleteDraft.price_tiers.map(({ quantity, unit_price }) => [quantity, unit_price]), [[100, '5.50']]);
+    assert.equal(tierDeleteDraft.price.quantity, 100,
+      'Removing the legacy price tier switches the legacy price to a remaining tier.');
+    assert.equal(tierDeleteDraft.stock_quantity, 100);
+    assert.equal(tierDeleteDraft.lead_time_days, 3);
+    assert.equal(tierDeleteDraft.manufacturing_difficulty, 3);
+    assert.equal(exportBomCostInputCsv.disabled, false,
+      'Removing one tier refreshes CSV availability for the still-valid draft.');
+    assert.match(nodes.get('bom-price-tiers-status').textContent, /已记录 1 个价格阶梯.*100 件起 5\.50 CNY/);
+    assert.match(nodes.get('bom-price-message').textContent, /已删除 U1 · MCU-2 的 10 件起价格阶梯/);
+    nodes.get('bom-price-tier').value = '100';
+    await removeBomPriceTier.click();
+    tierDeleteDraft = JSON.parse(bomCostInput.value).lines[0].candidates[1];
+    assert.deepEqual(tierDeleteDraft.price, { status: 'unknown', reason: 'price_tier_removed' });
+    assert.equal(Object.hasOwn(tierDeleteDraft, 'price_tiers'), false,
+      'Removing the last tier cannot leave its quote available to the optimizer.');
+    assert.equal(tierDeleteDraft.stock_quantity, 100);
+    assert.equal(tierDeleteDraft.lead_time_days, 3);
+    assert.equal(tierDeleteDraft.manufacturing_difficulty, 3);
+    assert.equal(exportBomCostInputCsv.disabled, false,
+      'Removing the last tier refreshes CSV availability for the still-valid draft.');
+    assert.match(nodes.get('bom-price-tiers-status').textContent, /没有已记录的价格阶梯/);
+    assert.match(nodes.get('bom-price-message').textContent, /已删除最后一条 100 件起价格阶梯.*unknown/);
+    for (const [tier, unitPrice, source] of [
+      ['100', '5.50', 'user_quote_100'], ['10', '6.10', 'user_quote_10_updated'],
+    ]) {
+      nodes.get('bom-price-tier').value = tier;
+      nodes.get('bom-price-unit').value = unitPrice;
+      nodes.get('bom-price-source').value = source;
+      await nodes.get('apply-bom-price').click();
+    }
+    enteredTiers = JSON.parse(bomCostInput.value).lines[0].candidates[1].price_tiers;
+    assert.deepEqual(enteredTiers.map(({ quantity, unit_price }) => [quantity, unit_price]), [
+      [10, '6.10'], [100, '5.50'],
+    ], 'Re-entering intended tiers leaves the existing optimizer assertions unchanged.');
     for (const [id, value] of Object.entries({
       'bom-candidate-brand-reference': 'U1', 'bom-candidate-brand-part-number': 'MCU-2',
       'bom-candidate-brand': ' NXP ',
