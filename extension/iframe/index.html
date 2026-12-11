@@ -192,10 +192,11 @@
             <h4>嘉立创器件库候选</h4>
             <label for="bom-candidate-reference">成本草稿位号</label>
             <input id="bom-candidate-reference" type="text" maxlength="128" autocomplete="off" placeholder="例如 U1">
-            <label for="bom-candidate-lcsc-id">立创 C 编号</label>
-            <input id="bom-candidate-lcsc-id" type="text" maxlength="32" autocomplete="off" placeholder="例如 C1523">
-            <button id="search-bom-candidate" type="button" class="secondary" disabled>从嘉立创器件库检索并加入候选</button>
+            <label for="bom-candidate-lcsc-id">立创 C 编号或器件搜索词</label>
+            <input id="bom-candidate-lcsc-id" type="text" maxlength="256" autocomplete="off" placeholder="C1523 或 LM1117 3.3V SOT-223">
+            <button id="search-bom-candidate" type="button" class="secondary" disabled>从嘉立创器件库查找候选</button>
             <p id="bom-candidate-message" class="message" role="status" aria-live="polite">仅按 C 编号检索器件库和关联封装；兼容性、价格、库存与交期不会由搜索结果推断。</p>
+            <div id="bom-candidate-results" class="inventory-list" aria-live="polite"></div>
           </div>
           <p id="bom-cost-message" class="message" role="status" aria-live="polite">读取原理图页、连接本地内核并准备任务后可提交。</p>
           <pre id="bom-cost-result" class="task-result" aria-live="polite">尚无成本方案结果。</pre>

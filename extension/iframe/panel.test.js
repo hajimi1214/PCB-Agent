@@ -1004,6 +1004,15 @@ test('panel exposes read-only capture and disables native writes without host at
       libraryBomCandidateCalls.push(args);
       return { uuid: 'device-lcsc-1523', libraryUuid: 'system-library', name: 'Example regulator',
         footprint: { uuid: 'footprint-qfn-32', libraryUuid: 'system-library', name: 'QFN-32' } };
+    }, async batchSearchDevices(...args) {
+      libraryBomCandidateCalls.push(args);
+      return [{ wd: 'LM1117 3.3V SOT-223', total: 2, devices: [
+        { uuid: 'device-c9999', title: 'Regulator A', displayTitle: 'Regulator A 3.3V', description: '',
+          attributes: { 'Supplier Part': 'C9999', Value: '3.3V' }, symbol: null,
+          footprint: { displayTitle: 'SOT-223' } },
+        { uuid: 'device-no-part-number', title: 'Regulator B', displayTitle: 'Regulator B 3.3V', description: '',
+          attributes: { Value: '3.3V' }, symbol: null, footprint: null },
+      ] }];
     } },
     pcb_PrimitiveComponent: {
       async getAll() { return [component]; },
@@ -2524,7 +2533,24 @@ test('panel exposes read-only capture and disables native writes without host at
       temperature_ok: null, power_ok: null, manufacturing_ok: null,
       price: { status: 'unknown', reason: 'price_not_provided' },
     });
-    assert.match(nodes.get('bom-candidate-message').textContent, /价格、库存和交期未知/);
+    assert.match(nodes.get('bom-candidate-message').textContent, /兼容性与价格\/库存\/交期仍为 unknown/);
+    nodes.get('bom-candidate-lcsc-id').value = 'LM1117 3.3V SOT-223';
+    await nodes.get('search-bom-candidate').click();
+    assert.deepEqual(libraryBomCandidateCalls[1], [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5 }] }]);
+    const batchCandidateRows = nodes.get('bom-candidate-results').children;
+    assert.equal(batchCandidateRows.length, 2,
+      'Keyword search exposes multiple library choices instead of treating the top hit as compatible.');
+    await batchCandidateRows[0].children[1].click();
+    assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates[2].part_number, 'C9999');
+    assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates[2].package, 'SOT-223');
+    await batchCandidateRows[1].children[1].click();
+    const unresolvedLibraryCandidate = JSON.parse(bomCostInput.value).lines[0].candidates[3];
+    assert.match(unresolvedLibraryCandidate.part_number, /^LIBRARY:device-no-part-number$/);
+    assert.match(nodes.get('bom-candidate-message').textContent, /没有采购料号/);
+    assert.equal(unresolvedLibraryCandidate.electrical_compatible, null);
+    assert.deepEqual(libraryBomCandidateCalls, [
+      ['C1523'], [{ queries: [{ wd: 'LM1117 3.3V SOT-223', limit: 5 }] }],
+    ]);
     bomCostInput.value = JSON.stringify({
       order_quantity: 2,
       currency: 'CNY',

@@ -98,6 +98,7 @@ const bomCostInput = byId('bom-cost-input');
 const searchBomCandidateButton = byId('search-bom-candidate');
 const bomCandidateReferenceInput = byId('bom-candidate-reference');
 const bomCandidateLcscInput = byId('bom-candidate-lcsc-id');
+const bomCandidateResults = byId('bom-candidate-results');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
 const exportBoardInventoryCsvButton = byId('export-board-inventory-csv');
 const exportPhysicalStackupCsvButton = byId('export-physical-stackup-csv');
@@ -5083,15 +5084,16 @@ function captureBomCostDraft() {
 async function searchBomLibraryCandidate() {
   const snapshot = lastSnapshot;
   const reference = bomCandidateReferenceInput.value.trim();
-  const lcscId = bomCandidateLcscInput.value.trim().toUpperCase();
+  const query = bomCandidateLcscInput.value.trim();
   const message = byId('bom-candidate-message');
   if (!snapshotIdentityIsObserved(snapshot) || snapshot.currentDocument.value.documentType !== 1 ||
-    typeof globalThis.eda?.lib_Device?.getByLcscIds !== 'function') {
+    (typeof globalThis.eda?.lib_Device?.getByLcscIds !== 'function' &&
+      typeof globalThis.eda?.lib_Device?.batchSearchDevices !== 'function')) {
     message.textContent = '需要已读取的当前原理图页和可用的嘉立创器件库 API。';
     return;
   }
-  if (!reference || !/^C[0-9]{1,12}$/.test(lcscId)) {
-    message.textContent = '请输入成本草稿中的位号和格式正确的立创 C 编号。';
+  if (!reference || query.length < 2 || query.length > 256) {
+    message.textContent = '请输入成本草稿中的位号和立创 C 编号或不超过 256 字符的搜索词。';
     return;
   }
   let input;
@@ -5112,7 +5114,9 @@ async function searchBomLibraryCandidate() {
   if (bomCandidateSearchRunning) return;
   bomCandidateSearchRunning = true;
   searchBomCandidateButton.disabled = true;
-  message.textContent = `正在嘉立创器件库中精确检索 ${lcscId}…`;
+  bomCandidateResults.replaceChildren();
+  const exactLcscId = /^C[0-9]{1,12}$/i.test(query);
+  message.textContent = `正在嘉立创器件库中${exactLcscId ? '精确' : '按关键词'}检索 ${query}…`;
   const targetStillMatches = async eda => {
     const [project, current] = await Promise.all([
       eda?.dmt_Project?.getCurrentProjectInfo?.(),
@@ -5128,38 +5132,67 @@ async function searchBomLibraryCandidate() {
       message.textContent = '工程或原理图页已变化；请重新读取后再检索。';
       return;
     }
-    const result = await eda.lib_Device.getByLcscIds(lcscId);
+    const result = exactLcscId
+      ? await eda.lib_Device.getByLcscIds(query.toUpperCase())
+      : await eda.lib_Device.batchSearchDevices({ queries: [{ wd: query, limit: 5 }] });
     if (lastSnapshot !== snapshot || !await targetStillMatches(eda)) {
       message.textContent = '检索期间原理图焦点已变化；候选未加入草稿。';
       return;
     }
-    if (!result || typeof result !== 'object' || typeof result.uuid !== 'string' || !result.uuid ||
-      typeof result.libraryUuid !== 'string' || !result.libraryUuid) {
-      message.textContent = `嘉立创器件库未找到 ${lcscId}；未修改成本草稿。`;
-      return;
+    if (exactLcscId) {
+      if (!result || typeof result !== 'object' || typeof result.uuid !== 'string' || !result.uuid ||
+        typeof result.libraryUuid !== 'string' || !result.libraryUuid) {
+        message.textContent = `嘉立创器件库未找到 ${query.toUpperCase()}；未修改成本草稿。`;
+        return;
+      }
+      const footprintName = typeof result.footprint?.name === 'string' ? result.footprint.name
+        : typeof result.footprintName === 'string' ? result.footprintName : null;
+      const deviceName = typeof result.name === 'string' && result.name.trim() ? result.name.trim() : '器件名未提供';
+      if (!addBomLibraryCandidate(reference, query.toUpperCase(), footprintName)) {
+        message.textContent = `${query.toUpperCase()} 已在此位号候选中，或成本草稿已变化；没有重复添加。`;
+        return;
+      }
+      message.textContent = `已按精确 C 编号加入候选 ${query.toUpperCase()}（${deviceName}${footprintName ? ` · 封装 ${footprintName}` : ''}）。兼容性与价格/库存/交期仍为 unknown。`;
+    } else {
+      const devices = Array.isArray(result) ? result.find(group => group && Array.isArray(group.devices))?.devices : null;
+      if (!devices?.length) {
+        message.textContent = `嘉立创器件库没有返回“${query}”的候选；草稿未修改。`;
+        return;
+      }
+      for (const device of devices.slice(0, 5)) {
+        if (typeof device?.uuid !== 'string' || !device.uuid) continue;
+        const attributes = device.attributes && typeof device.attributes === 'object' ? device.attributes : {};
+        const supplierPart = typeof attributes['Supplier Part'] === 'string' && attributes['Supplier Part'].trim()
+          ? attributes['Supplier Part'].trim() : null;
+        const partNumber = supplierPart || `LIBRARY:${device.uuid}`;
+        const footprintName = typeof device.footprint?.displayTitle === 'string' && device.footprint.displayTitle
+          ? device.footprint.displayTitle : null;
+        const row = document.createElement('div');
+        row.className = 'bom-library-candidate';
+        const label = document.createElement('span');
+        label.textContent = `${device.displayTitle || device.title || '器件标题未知'} · ${supplierPart || `采购料号未知 · ${device.uuid}`}${footprintName ? ` · 封装 ${footprintName}` : ''}`;
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'secondary';
+        add.textContent = '加入候选';
+        add.addEventListener('click', async () => {
+          if (lastSnapshot !== snapshot || !await targetStillMatches(globalThis.eda)) {
+            message.textContent = '工程或原理图页已变化；请重新捕获后添加候选。';
+            return;
+          }
+          if (!addBomLibraryCandidate(reference, partNumber, footprintName)) {
+            message.textContent = `${partNumber} 已在此位号候选中，或成本草稿已变化；没有重复添加。`;
+            return;
+          }
+          message.textContent = supplierPart
+            ? `已加入 ${device.displayTitle || device.title || supplierPart}（料号 ${supplierPart}）；硬兼容事实与价格/库存/交期仍为 unknown。`
+            : `已加入库器件 ${device.displayTitle || device.title || device.uuid}；该结果没有采购料号，成本 JSON 中的 LIBRARY ID 只是库身份，提交前请补充真实型号。兼容性和价格仍为 unknown。`;
+        });
+        row.append(label, add);
+        bomCandidateResults.append(row);
+      }
+      message.textContent = `找到 ${devices.length} 个按相关度排序的器件库摘要。选中某项后可加入草稿；搜索顺序不代表兼容性或推荐结论。`;
     }
-    const line = matchingLines[0];
-    const candidates = Array.isArray(line.candidates) ? line.candidates : [];
-    if (candidates.some(candidate => candidate?.part_number === lcscId)) {
-      message.textContent = `${lcscId} 已存在于 ${reference} 候选中；草稿未重复添加。`;
-      return;
-    }
-    const footprintName = typeof result.footprint?.name === 'string' ? result.footprint.name
-      : typeof result.footprintName === 'string' ? result.footprintName : null;
-    candidates.push({
-      part_number: lcscId,
-      ...(footprintName ? { package: footprintName } : {}),
-      electrical_compatible: null,
-      package_compatible: null,
-      temperature_ok: null,
-      power_ok: null,
-      manufacturing_ok: null,
-      price: { status: 'unknown', reason: 'price_not_provided' },
-    });
-    line.candidates = candidates;
-    bomCostInput.value = JSON.stringify(input, null, 2);
-    const deviceName = typeof result.name === 'string' && result.name.trim() ? result.name.trim() : '器件名未提供';
-    message.textContent = `已按精确 C 编号从嘉立创器件库加入候选 ${lcscId}（${deviceName}${footprintName ? ` · 封装 ${footprintName}` : ''}）。电气/封装/温度/功耗/制造兼容性仍为 unknown，价格、库存和交期未知。`;
   } catch (error) {
     const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
     message.textContent = `嘉立创器件库检索失败${code}；成本草稿未修改。`;
@@ -5167,8 +5200,33 @@ async function searchBomLibraryCandidate() {
     bomCandidateSearchRunning = false;
     searchBomCandidateButton.disabled = !snapshotIdentityIsObserved(lastSnapshot) ||
       lastSnapshot?.currentDocument?.value?.documentType !== 1 ||
-      typeof globalThis.eda?.lib_Device?.getByLcscIds !== 'function';
+      (typeof globalThis.eda?.lib_Device?.getByLcscIds !== 'function' &&
+        typeof globalThis.eda?.lib_Device?.batchSearchDevices !== 'function');
   }
+}
+
+function addBomLibraryCandidate(reference, partNumber, footprintName) {
+  let input;
+  try { input = JSON.parse(bomCostInput.value); }
+  catch { return false; }
+  const rows = Array.isArray(input?.lines) ? input.lines.filter(line => line?.reference === reference) : [];
+  if (rows.length !== 1) return false;
+  const line = rows[0];
+  const candidates = Array.isArray(line.candidates) ? line.candidates : [];
+  if (candidates.some(candidate => candidate?.part_number === partNumber)) return false;
+  candidates.push({
+    part_number: partNumber,
+    ...(footprintName ? { package: footprintName } : {}),
+    electrical_compatible: null,
+    package_compatible: null,
+    temperature_ok: null,
+    power_ok: null,
+    manufacturing_ok: null,
+    price: { status: 'unknown', reason: 'price_not_provided' },
+  });
+  line.candidates = candidates;
+  bomCostInput.value = JSON.stringify(input, null, 2);
+  return true;
 }
 
 async function submitBomCostTask() {
@@ -5284,7 +5342,8 @@ export function renderTaskState(state) {
   searchBomCandidateButton.disabled = bomCandidateSearchRunning || state.busy ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 1 ||
-    typeof globalThis.eda?.lib_Device?.getByLcscIds !== 'function';
+    (typeof globalThis.eda?.lib_Device?.getByLcscIds !== 'function' &&
+      typeof globalThis.eda?.lib_Device?.batchSearchDevices !== 'function');
   byId('refresh-task').disabled = state.busy || !kernel?.connected || !active;
   byId('cancel-task').disabled = state.busy || !kernel?.connected || !active || isFinishedTask(active.status) || active.status === 'outcome_unknown' || active.status === 'cancel_requested';
 }
