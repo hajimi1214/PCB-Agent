@@ -33,7 +33,7 @@
 | 8 | 修改后保存并独立会话重新打开验证 | 未完成 | G0 原项目保存/重开证据不能证明本次 G1 修改闭环；需对 G1 写后隔离工程重新保存、重开和比较 |
 | 9 | G0 回归核心门槛保持通过 | **PASS（冻结证据 + 本地软件回归）** | 精确基线 CI run 47910697464 两平台成功；G1 分支当前 Windows Python 268 通过、1 合理 skip 和 Node 固定动作 235/235。G0 真实工程 14/84/96/19/8、原生保存、独立重开和 19 文件完整性仍见[G0 报告](g0-acceptance-report.md)，本轮未写原板。G1 双平台 CI run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 已 SUCCESS（Windows、Ubuntu）；G0 真实工程门槛仍按冻结报告证据 |
 | 10 | 至少两个新增、特征不同的真实工程读取与范围验收 | 未完成（样本已准备） | 已取得 Adafruit MacroPad RP2040 rev D（CC BY-SA 3.0）和 SparkFun Thing Plus RP2040（硬件 CC BY-SA 4.0）的 EAGLE `.sch/.brd` 文件，固定来源提交、许可副本、文件 SHA-256 和 `known-development` 盲测排除状态记录在本机忽略目录 `local/g1-samples/`。Python 标准库 XML 静态解析分别得到 board element/signal 99/79 与 134/62；这只证明输入 XML 可解析，不是 Pro 导入、插件读取或适用范围验收。尚缺 Pro 4.1.126 隔离工程导入、插件读取回执及字段范围核对，因此门槛未通过；CAD 不进入 Git、扩展包或盲测集。 |
-| 11 | Windows 和 Ubuntu G1 软件 CI 通过 | **未通过（当前版本 CI 失败）** | 早期 run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 两平台成功，保留其历史结果；当前提交 `3a5a95e` 的 run [48802002114](https://github.com/hajimi1214/PCB-Agent/actions/runs/48802002114) 两平台单测及官方 SDK 构建 job 均失败。公开页无法读取内部日志，根因尚未确认；本地定向检查和 SDK 包成功不能替代当前双平台 CI |
+| 11 | Windows 和 Ubuntu G1 软件 CI 通过 | **未通过（当前版本 CI 失败）** | 早期 run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 两平台成功，保留其历史结果；当前提交 `7abb776` 的 run [48805846613](https://github.com/hajimi1214/PCB-Agent/actions/runs/48805846613) 两平台单测及官方 SDK 构建 job 均失败。公开页无法读取内部日志，根因尚未确认；本地定向检查和 SDK 包成功不能替代当前双平台 CI |
 | 12 | 真实插件演示、安装包和工程证据 | 未完成 | 尚无真实插件运行截图/视频、可下载验收 `.eext` 或完整可复现工程验证证据 |
 
 ## 当前 G1 开发状态
