@@ -300,7 +300,7 @@ jobs:
           git -C local/easyeda-api-sdk checkout --detach 53b8e442452a064418e84ed0abf91f789e3160e2
       - uses: actions/setup-node@v4
         with:
-          node-version: "20.17.0"
+          node-version: "24.14.1"
       - name: Install pinned official SDK dependencies
         working-directory: local/easyeda-api-sdk
         run: npm ci
