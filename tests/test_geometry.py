@@ -201,6 +201,22 @@ class GeometryTests(unittest.TestCase):
         relation = geometry_relation(first, near, PrecisionProfile(D("0.001"), D("0.02")))
         self.assertEqual((relation.relation, relation.reason), ("unknown", "tolerance_unresolved"))
 
+    def test_segment_capsule_clearance(self):
+        capsule = Capsule(Segment(p(0, 0), p(4, 0)), D("0.5"))
+        cases = (
+            (Segment(p(0, 2), p(4, 2)), EXACT, "disjoint", None),
+            (Segment(p(2, -1), p(2, 1)), EXACT, "intersects", None),
+            (Segment(p(0, "0.5"), p(4, "0.5")), EXACT, "touching", None),
+            (Segment(p(0, "0.51"), p(4, "0.51")), PrecisionProfile(D("0.001"), D("0.02")),
+             "unknown", "tolerance_unresolved"),
+        )
+        for segment, profile, expected, reason in cases:
+            with self.subTest(expected=expected):
+                forward = geometry_relation(segment, capsule, profile)
+                reverse = geometry_relation(capsule, segment, profile)
+                self.assertEqual((forward.relation, forward.reason), (expected, reason))
+                self.assertEqual((reverse.relation, reverse.reason), (expected, reason))
+
     def test_polygon_polygon_relation(self):
         a = Polygon((p(0,0),p(4,0),p(4,4),p(0,4)))
         nested = Polygon((p(1,1),p(2,1),p(2,2),p(1,2)))

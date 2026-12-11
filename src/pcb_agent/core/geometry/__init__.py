@@ -715,6 +715,11 @@ def geometry_relation(a, b, profile: PrecisionProfile) -> Relation:
             distance = min(_point_segment_distance(p, edge) for p, edge in (
                 (a.start,b),(a.end,b),(b.start,a),(b.end,a)))
             return _gap_relation(distance, band)
+        if isinstance(a, Segment) and isinstance(b, Capsule):
+            distance = _segment_distance(a, b.centerline)
+            return _gap_relation(distance-b.radius, band)
+        if isinstance(b, Segment) and isinstance(a, Capsule):
+            return geometry_relation(b, a, profile)
         if isinstance(a, Capsule) and isinstance(b, Capsule):
             distance = _segment_distance(a.centerline, b.centerline)
             return _gap_relation(distance-a.radius-b.radius, band)
