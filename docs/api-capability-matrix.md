@@ -101,3 +101,5 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 2026-12-11：同版安装端文档将 `SCH_ManufactureData.getBomFile`、`PCB_ManufactureData.getBomFile` 和 `LIB_Device.getByLcscIds` 标为 Beta；`SCH_ManufactureData` 的说明指向当前原理图图页，单页导出不能直接代表多页工程的完整采购 BOM。BOM 文档列出器件属性及 Supplier 字段，但没有声明其提供实时单价、币种、库存、采购阶梯或更新时间。下单 API 生成下单资料或下单页，不等于报价查询。本次只查了安装端方法文档，未导出工程 BOM 或调用器件/下单 API；成本优化器接入真实价格前仍需找到并验证可用的官方价格/库存来源。
 
 同日 G1 BOM 成本功能跟进：本机 Pro `4.1.126.e878aa07` 的 CLI/API schema 另声明 `LIB_Device.batchSearchDevices` 为 Beta，可批量按关键词搜索器件标题、属性及关联封装；当前面板每个关键词请求前五条候选，按已知立创 C 编号时使用 `getByLcscIds`。扩展已实现候选参数展示、库封装 Pad 定义对照、手工价格/供货事实录入和成本方案 CSV；这些是代码与软件层验证，真实插件宿主尚未验证。当前版本文档搜索未发现价格、库存或交期查询 API，故成本输入明确来自用户提供的来源/时间，未知价格不作为零价或真实报价处理。本次没有对工程执行 BOM 导出或器件搜索。
+
+2026-12-11：固定依赖 `@jlceda/pro-api-types` 0.4.29 的本机类型声明包含 `IPCB_PrimitivePad`、`IPCB_PrimitiveLine`、`IPCB_PrimitiveArc`、`IPCB_PrimitiveVia`、`IPCB_PrimitivePolyline` 与 `IPCB_PrimitivePour` 的 `getState_PrimitiveLock(): boolean`（声明位置分别见 `extension/node_modules/@jlceda/pro-api-types/index.d.ts` 第 17531、13930、14672、13303、20741、19408 行）。`IPCB_PrimitivePoured` 的类型声明未见该 getter。此项仅是安装依赖的类型证据，不表示接口在当前 EDA 宿主实际返回成功；相关真实插件运行和字段采集仍未验证。
