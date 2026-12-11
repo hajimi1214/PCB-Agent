@@ -1,0 +1,72 @@
+import unittest
+from decimal import Decimal
+
+from pcb_agent.core.bom_cost import BomLine, PartCandidate, PriceFact, PriceStatus, optimize_bom
+
+
+def quote(unit_price, *, status=PriceStatus.OBSERVED, quantity=1, source="JLC official quote"):
+    if status == PriceStatus.UNKNOWN:
+        return PriceFact(status=status, reason="price_not_returned")
+    return PriceFact(status=status, currency="CNY", quantity=quantity, unit_price=Decimal(unit_price),
+                     source=source, updated_at="2026-12-11T00:00:00Z")
+
+
+def candidate(part_number, price, *, electrical=True, package=True, temperature=True,
+              power=True, manufacturing=True, stock=None, lead=None, difficulty=None):
+    return PartCandidate(
+        part_number=part_number,
+        package="0603",
+        electrical_compatible=electrical,
+        package_compatible=package,
+        temperature_ok=temperature,
+        power_ok=power,
+        manufacturing_ok=manufacturing,
+        price=price,
+        stock_quantity=stock,
+        lead_time_days=lead,
+        manufacturing_difficulty=difficulty,
+    )
+
+
+class BomCostTests(unittest.TestCase):
+    def test_generates_cost_and_stable_supply_scenarios_without_applying_replacements(self):
+        original = candidate("R-ORIGINAL", quote("1.00"), stock=100, lead=10, difficulty=1)
+        economic = candidate("R-ECON", quote("0.50"), stock=1000, lead=2, difficulty=1)
+        electrically_unsafe = candidate("R-UNSAFE", quote("0.01"), electrical=None, stock=5000, lead=1)
+        line = BomLine("R1", "R-ORIGINAL", 2, "0603", (original, economic, electrically_unsafe))
+
+        result = optimize_bom([line], order_quantity=10)
+
+        self.assertEqual(result.original.items[0].selected_part_number, "R-ORIGINAL")
+        self.assertEqual(result.original.total_cost.total, Decimal("20.00"))
+        self.assertEqual(result.economic.items[0].selected_part_number, "R-ECON")
+        self.assertEqual(result.economic.items[0].quantity, 20)
+        self.assertEqual(result.economic.items[0].cost.source, "JLC official quote")
+        self.assertEqual(result.economic.items[0].cost.total, Decimal("10.00"))
+        self.assertTrue(result.economic.items[0].requires_user_confirmation)
+        self.assertEqual(result.economic.total_cost.currency, "CNY")
+        self.assertEqual(result.economic.total_cost.total, Decimal("10.00"))
+        self.assertEqual(result.stable_supply.items[0].selected_part_number, "R-ECON")
+        self.assertNotEqual(result.economic.items[0].selected_part_number, "R-UNSAFE")
+
+    def test_unknown_hard_constraint_or_price_never_becomes_a_costed_substitute(self):
+        original = candidate("U-ORIGINAL", quote("0.80", status=PriceStatus.UNKNOWN))
+        unknown_electrical = candidate("U-UNKNOWN-ELEC", quote("0.01"), electrical=None,
+                                       stock=100, lead=1)
+        unknown_price = candidate("U-UNKNOWN-PRICE", quote("0.01", status=PriceStatus.UNKNOWN),
+                                  stock=100, lead=1)
+        line = BomLine("U1", "U-ORIGINAL", 1, "QFN", (original, unknown_electrical, unknown_price))
+
+        result = optimize_bom([line], order_quantity=5)
+
+        self.assertEqual(result.economic.items[0].selected_part_number, "U-ORIGINAL")
+        self.assertEqual(result.economic.items[0].cost.status, PriceStatus.UNKNOWN)
+        self.assertIsNone(result.economic.items[0].cost.total)
+        self.assertEqual(result.economic.total_cost.status, PriceStatus.UNKNOWN)
+        self.assertEqual(result.stable_supply.items[0].selected_part_number, "U-UNKNOWN-PRICE")
+        self.assertEqual(result.stable_supply.items[0].cost.status, PriceStatus.UNKNOWN)
+        self.assertIsNone(result.stable_supply.total_cost.total)
+
+
+if __name__ == "__main__":
+    unittest.main()
