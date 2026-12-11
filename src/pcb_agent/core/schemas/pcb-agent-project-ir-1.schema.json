@@ -404,6 +404,16 @@
               "type": "null"
             }
           ]
+        },
+        "native_attributes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NativeComponentAttributes"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -4173,6 +4183,42 @@
         "enabled",
         "frame_id",
         "evidence_refs"
+      ]
+    },
+    "NativeComponentAttributes": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "manufacturer": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "manufacturer_id": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "model": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "supplier": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "supplier_id": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "other_properties_json": {
+          "$ref": "#/$defs/Fact_str"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "manufacturer",
+        "manufacturer_id",
+        "model",
+        "supplier",
+        "supplier_id",
+        "other_properties_json"
       ]
     },
     "NativeIdentity": {

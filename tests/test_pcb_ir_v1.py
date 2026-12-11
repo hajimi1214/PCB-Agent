@@ -39,6 +39,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     NetMember,
     NetMemberKind,
     NativeIdentity,
+    NativeComponentAttributes,
     NetReference,
     PadShape,
     PhysicalStackup,
@@ -434,6 +435,57 @@ class PcbIrV1Tests(unittest.TestCase):
         missing_evidence = replace(with_pose, native_pose_json=Fact(EvidenceStatus.OBSERVED, raw_json, (), ()))
         invalid_project = replace(self.project, boards=(replace(board, components=(missing_evidence,)),))
         self.assertIn("fact_evidence_missing", [item.code for item in self._diagnostics_for(invalid_project)])
+
+    def test_native_component_attributes_keep_independent_field_evidence_and_unknown_model(self):
+        board = self.project.boards[0]
+        component = board.components[0]
+        source = lambda path: evidence("PCB_COMPONENT", "PCB-COMP-1", path)
+        attributes = NativeComponentAttributes(
+            name=observed("MCU device", source("components/PCB-COMP-1/name")),
+            manufacturer=observed("Example Semi", source("components/PCB-COMP-1/manufacturer")),
+            manufacturer_id=observed("EX-123", source("components/PCB-COMP-1/manufacturer_id")),
+            model=unknown("native_model_field_not_exposed"),
+            supplier=observed("JLC", source("components/PCB-COMP-1/supplier")),
+            supplier_id=observed("JLC-456", source("components/PCB-COMP-1/supplier_id")),
+            other_properties_json=observed(
+                '{"Value":"STM32","Voltage":"3.3V"}',
+                source("components/PCB-COMP-1/other_property")),
+        )
+        updated_component = replace(component, native_attributes=attributes)
+        project = replace(self.project, boards=(replace(board, components=(updated_component,)),))
+        ir = build_ir(project, self.ir.adapter)
+        errors = [item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR]
+        self.assertEqual(errors, [])
+
+        component_data = to_dict(ir)["project"]["boards"][0]["components"][0]
+        self.assertEqual(component_data["reference"]["value"], "U1")
+        self.assertEqual(component_data["native_attributes"]["model"]["status"], "unknown")
+        self.assertNotIn("value", component_data["native_attributes"]["model"])
+        restored = decode_ir(json.dumps(to_dict(ir))).project.boards[0].components[0]
+        self.assertEqual(restored.native_attributes, attributes)
+        self.assertEqual(restored.reference, component.reference)
+
+        legacy = to_dict(self.ir)
+        legacy_component = legacy["project"]["boards"][0]["components"][0]
+        self.assertNotIn("native_attributes", legacy_component)
+        self.assertIsNone(decode_ir(json.dumps(legacy)).project.boards[0].components[0].native_attributes)
+
+        schema = load_schema()["$defs"]["Component"]
+        self.assertNotIn("native_attributes", schema["required"])
+        self.assertEqual(schema["properties"]["native_attributes"], {
+            "anyOf": [{"$ref": "#/$defs/NativeComponentAttributes"}, {"type": "null"}],
+        })
+        missing_evidence = replace(attributes, manufacturer=Fact(EvidenceStatus.OBSERVED, "Example Semi", (), ()))
+        invalid_project = replace(self.project, boards=(replace(board, components=(
+            replace(component, native_attributes=missing_evidence),)),))
+        self.assertIn("fact_evidence_missing", [item.code for item in self._diagnostics_for(invalid_project)])
+
+        invalid_json = replace(attributes,
+            other_properties_json=observed("not-json", source("components/PCB-COMP-1/other_property")))
+        invalid_project = replace(self.project, boards=(replace(board, components=(
+            replace(component, native_attributes=invalid_json),)),))
+        self.assertIn("component_other_properties_json_invalid",
+                      [item.code for item in self._diagnostics_for(invalid_project)])
 
     def test_legacy_payload_without_physical_stackup_keeps_its_digest(self):
         legacy_digest = "af6ddead7e1f03ee3facfc0997e4713f796167c958294d5e2cd48c5375369800"

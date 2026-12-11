@@ -259,6 +259,19 @@ class UnassignedPad:
 
 
 @dataclass(frozen=True)
+class NativeComponentAttributes:
+    """Observed native part metadata; designator is stored in Component.reference."""
+
+    name: Fact[str]
+    manufacturer: Fact[str]
+    manufacturer_id: Fact[str]
+    model: Fact[str]
+    supplier: Fact[str]
+    supplier_id: Fact[str]
+    other_properties_json: Fact[str]
+
+
+@dataclass(frozen=True)
 class Component:
     component_id: str
     identity: NativeIdentity
@@ -276,6 +289,8 @@ class Component:
     evidence_refs: tuple[EvidenceRef, ...]
     # Optional raw source pose retained by newer PCB-IR V1 producers.
     native_pose_json: Fact[str] | None = field(default=None, metadata={"omit_none": True})
+    # Optional native part metadata. Each field remains independently observed or unknown.
+    native_attributes: NativeComponentAttributes | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1546,6 +1561,21 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 _fact(out, getattr(component, field_name), "component", component.component_id, field_name)
             if component.native_pose_json is not None:
                 _fact(out, component.native_pose_json, "component", component.component_id, "native_pose_json")
+            if component.native_attributes is not None:
+                for field_name in ("name", "manufacturer", "manufacturer_id", "model", "supplier", "supplier_id",
+                                   "other_properties_json"):
+                    fact = getattr(component.native_attributes, field_name)
+                    _fact(out, fact, "component", component.component_id, f"native_attributes.{field_name}")
+                raw_properties = component.native_attributes.other_properties_json
+                if raw_properties.value is not None:
+                    try:
+                        decoded_properties = json.loads(raw_properties.value)
+                    except (TypeError, json.JSONDecodeError):
+                        decoded_properties = None
+                    if not isinstance(decoded_properties, dict):
+                        _add(out, DiagnosticLevel.ERROR, "component_other_properties_json_invalid",
+                             "Observed native other properties must be a JSON object string.",
+                             "component", component.component_id)
             if component.symbol_identity.value is not None and _identity_key(component.symbol_identity.value) not in known_symbol_ids:
                 _add(out, DiagnosticLevel.ERROR, "board_symbol_reference_missing", "Board component references an unknown symbol definition.", "component", component.component_id)
             if component.device_identity.value is not None and _identity_key(component.device_identity.value) not in known_device_ids:
