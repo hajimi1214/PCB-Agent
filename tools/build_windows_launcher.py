@@ -124,6 +124,7 @@ def build(python: Path, output_dir: Path, eext: Path) -> Path:
         shutil.rmtree(target)
     shutil.copytree(app, target)
     _copy_file(ROOT / "docs/preview-quickstart.md", target / "README.md")
+    _copy_file(ROOT / "Start-PCB-Agent.cmd", target / "Start-PCB-Agent.cmd")
     _copy_file(eext, target / eext.name)
     for name in EXAMPLES:
         _copy_file(ROOT / "examples" / name, target / "examples" / name)
