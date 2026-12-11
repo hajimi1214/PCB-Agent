@@ -43,6 +43,21 @@ test('renders a uniformly scaled capsule and evenodd polygon holes with a user-i
   assert.match(svg.textContent, /示意，仅用户输入形状，不代表工程数据/);
 });
 
+test('renders user-entered segment and capsule pairs', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const preview = createGeometryPreview({ svg, status, documentRef });
+  const capsule = { kind: 'capsule', start: ['0', '0'], end: ['4', '0'], radius: '0.5' };
+  const segment = { kind: 'segment', start: ['0', '1'], end: ['4', '1'] };
+
+  assert.deepEqual(preview.render({ a: capsule, b: segment }), { ok: true });
+  assert.equal(svg.children.filter(child => child.name === 'line').length, 2);
+  assert.equal(svg.children.find(child => child.name === 'line').getAttribute('stroke-linecap'), 'round');
+  assert.match(status.textContent, /已绘制用户输入的图形/);
+  assert.deepEqual(preview.render({ a: capsule, b: { ...capsule, start: ['0', '2'], end: ['4', '2'] } }), { ok: true });
+  assert.equal(svg.children.filter(child => child.name === 'line').length, 2);
+});
+
 test('invalid, unsupported and out-of-range input clears old geometry', () => {
   const svg = new Element('svg');
   const status = new Element('status');

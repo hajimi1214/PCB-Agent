@@ -53,6 +53,10 @@ function shape(value, name) {
     if (radius <= 0) throw new Error(`${name}胶囊体半径必须大于零。`);
     return { kind: 'capsule', start: point(value.start), end: point(value.end), radius };
   }
+  if (value.kind === 'segment') {
+    if (!exactKeys(value, ['kind', 'start', 'end'])) throw new Error(`${name}线段字段无效。`);
+    return { kind: 'segment', start: point(value.start), end: point(value.end) };
+  }
   if (value.kind === 'polygon') {
     if (!exactKeys(value, ['kind', 'outer', 'holes'])) throw new Error(`${name}多边形字段无效。`);
     if (!Array.isArray(value.holes) || value.holes.length > 32) throw new Error(`${name}洞区数量超出范围。`);
@@ -71,14 +75,11 @@ function parseInput(input) {
   }
   const a = shape(input.a, 'a');
   const b = shape(input.b, 'b');
-  if (!((a.kind === 'capsule' && b.kind === 'polygon') || (a.kind === 'polygon' && b.kind === 'capsule'))) {
-    throw new Error('预览目前只支持一个胶囊体和一个多边形。');
-  }
   return { a, b };
 }
 
 function shapePoints(value) {
-  if (value.kind === 'capsule') return [value.start, value.end];
+  if (value.kind === 'capsule' || value.kind === 'segment') return [value.start, value.end];
   return [value.outer, ...value.holes].flat();
 }
 
@@ -131,8 +132,10 @@ function drawShape(documentRef, svg, value, map, scale) {
     x1: coordinateText(start.x), y1: coordinateText(start.y),
     x2: coordinateText(end.x), y2: coordinateText(end.y),
     class: 'geometry-track',
-    'stroke-width': coordinateText(value.radius * 2 * scale),
-    'stroke-linecap': 'round',
+    ...(value.kind === 'capsule' ? {
+      'stroke-width': coordinateText(value.radius * 2 * scale),
+      'stroke-linecap': 'round',
+    } : {}),
   });
   svg.append(line);
 }
@@ -162,7 +165,7 @@ export function createGeometryPreview({ svg, status, documentRef = globalThis.do
       const label = svgElement(documentRef, 'text', { x: 12, y: 22, class: 'geometry-label' });
       label.textContent = NOTE;
       svg.append(label);
-      status.textContent = `${NOTE} 已绘制胶囊体与多边形。`;
+      status.textContent = `${NOTE} 已绘制用户输入的图形。`;
       return { ok: true };
     } catch (error) {
       const message = error instanceof Error ? error.message : '几何输入无法预览。';
