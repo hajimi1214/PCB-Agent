@@ -14,7 +14,7 @@ from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
 from pcb_agent.adapters.lceda.runtime import FixedRuntime
 from pcb_agent.adapters.lceda.g0_capture import CaptureError, read_json_artifact
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
-from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
+from pcb_agent.core.pcb_ir_v1 import CoverageStatus, DiagnosticLevel, decode_ir, validate_ir
 
 from .geometry_canvas import geometry_canvas_scene
 from .service import KernelServer, KernelTaskError
@@ -25,6 +25,85 @@ OFFLINE_EXAMPLES = {
     "geometry-touching.json",
     "pcb-ir-valid.json",
 }
+
+PCB_IR_INVENTORY_LABELS = (
+    ("boards", "Board"),
+    ("components", "器件"),
+    ("logical_pins", "逻辑 Pin"),
+    ("physical_pads", "物理 Pad"),
+    ("nets", "Net"),
+    ("explicit_nc", "显式 NC"),
+)
+
+
+def pcb_ir_inventory(model) -> dict[str, dict[str, int | str | None]]:
+    """Summarize retained records while preserving PCB-IR collection coverage."""
+    project = model.project
+    boards = project.boards
+    project_board_coverage = project.coverage.get("boards")
+
+    def summarize(observed, coverage_rows, expected_rows):
+        if not coverage_rows or any(row is None for row in coverage_rows):
+            status = "unknown"
+        else:
+            statuses = [row.status for row in coverage_rows]
+            if all(item == CoverageStatus.COMPLETE for item in statuses):
+                status = "complete"
+            elif all(item == CoverageStatus.NOT_APPLICABLE for item in statuses):
+                status = "not_applicable"
+            elif any(item == CoverageStatus.UNKNOWN for item in statuses):
+                status = "unknown"
+            elif any(item == CoverageStatus.UNSUPPORTED for item in statuses):
+                status = "unsupported"
+            else:
+                status = "partial"
+        expected = (
+            sum(row.expected for row in expected_rows)
+            if expected_rows and all(row.expected is not None for row in expected_rows)
+            else 0 if observed == 0 and status in ("complete", "not_applicable")
+            else None
+        )
+        return {"observed": observed, "expected": expected, "status": status}
+
+    board_coverages = [board.coverage for board in boards]
+    schematic_rows = project.schematics
+    schematic_pages = [page for document in schematic_rows for page in document.pages]
+    schematic_page_coverage = [page.coverage.get("components") for page in schematic_pages]
+    schematic_components = [component for page in schematic_pages for component in page.components]
+    pin_coverage = [component.coverage.get("pins") for component in schematic_components]
+
+    return {
+        "boards": summarize(
+            len(boards), [project_board_coverage], [project_board_coverage] if project_board_coverage else [],
+        ),
+        "components": summarize(
+            sum(len(board.components) for board in boards),
+            [project_board_coverage, *(row.get("components") for row in board_coverages)],
+            [row.get("components") for row in board_coverages],
+        ),
+        "logical_pins": summarize(
+            sum(len(component.pins) for component in schematic_components),
+            [project.coverage.get("schematics"), *(document.coverage.get("pages") for document in schematic_rows),
+             *schematic_page_coverage, *pin_coverage],
+            pin_coverage,
+        ),
+        "physical_pads": summarize(
+            sum(sum(len(component.pads) for component in board.components) +
+                len(board.unassigned_pads or ()) for board in boards),
+            [project_board_coverage, *(row.get("pads") for row in board_coverages)],
+            [row.get("pads") for row in board_coverages],
+        ),
+        "nets": summarize(
+            sum(len(board.nets) for board in boards),
+            [project_board_coverage, *(row.get("nets") for row in board_coverages)],
+            [row.get("nets") for row in board_coverages],
+        ),
+        "explicit_nc": summarize(
+            sum(len(board.no_connects) for board in boards),
+            [project_board_coverage, *(row.get("no_connects") for row in board_coverages)],
+            [row.get("no_connects") for row in board_coverages],
+        ),
+    }
 
 
 def offline_example_path(filename: str) -> Path | None:
@@ -60,12 +139,14 @@ def analyze_offline_file(path: Path) -> dict:
             diagnostics = validate_ir(model)
             errors = sum(item.level == DiagnosticLevel.ERROR for item in diagnostics)
             warnings = sum(item.level == DiagnosticLevel.WARNING for item in diagnostics)
+            inventory = pcb_ir_inventory(model) if errors == 0 else None
             pose_preview = pcb_ir_pose_scene(payload) if errors == 0 else {
                 "status": "unknown", "items": [], "skipped_count": 0,
                 "reason": "pcb_ir_validation_failed",
             }
             report.update(
                 status="invalid" if errors else "valid", error_count=errors, warning_count=warnings,
+                inventory=inventory,
                 pose_preview=pose_preview,
                 diagnostics=[{
                     "level": item.level.value, "code": item.code, "message": item.message,
@@ -358,6 +439,26 @@ class KernelLauncher:
         )
         self.analysis_results = ttk.Notebook(frame)
         self.analysis_results.grid(sticky="nsew")
+        self.inventory_tab = ttk.Frame(self.analysis_results, padding=12)
+        self.inventory_tab.rowconfigure(0, weight=1)
+        self.inventory_tab.columnconfigure(0, weight=1)
+        self.analysis_results.add(self.inventory_tab, text="工程清单")
+        self.inventory_tree = ttk.Treeview(
+            self.inventory_tab, columns=("observed", "expected", "coverage"), show="tree headings", height=7,
+        )
+        self.inventory_tree.heading("#0", text="对象")
+        self.inventory_tree.heading("observed", text="已捕获")
+        self.inventory_tree.heading("expected", text="预期总数")
+        self.inventory_tree.heading("coverage", text="完整性")
+        self.inventory_tree.column("#0", width=160, stretch=True)
+        self.inventory_tree.column("observed", width=100, anchor="center", stretch=False)
+        self.inventory_tree.column("expected", width=100, anchor="center", stretch=False)
+        self.inventory_tree.column("coverage", width=120, anchor="center", stretch=False)
+        self.inventory_tree.grid(sticky="nsew")
+        self.inventory_status = tk.StringVar(value="运行并通过 PCB-IR 校验后显示。")
+        ttk.Label(self.inventory_tab, textvariable=self.inventory_status, wraplength=650).grid(
+            sticky="w", pady=(8, 0),
+        )
         self.geometry_tab = ttk.Frame(self.analysis_results, padding=8)
         self.geometry_tab.rowconfigure(0, weight=1)
         self.geometry_tab.columnconfigure(0, weight=1)
@@ -405,6 +506,7 @@ class KernelLauncher:
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
         self._display_analysis("")
+        self._display_inventory(None)
         self._display_geometry_preview()
         self._display_ir_pose_preview()
         self.analysis_status.set("已选择文件。点击“运行分析”调用确定性计算核心。")
@@ -426,6 +528,31 @@ class KernelLauncher:
         self.analysis_output.delete("1.0", "end")
         self.analysis_output.insert("1.0", text)
         self.analysis_output.configure(state="disabled")
+
+    def _display_inventory(self, inventory):
+        for row in self.inventory_tree.get_children():
+            self.inventory_tree.delete(row)
+        if not isinstance(inventory, dict):
+            self.inventory_status.set("未通过 PCB-IR 校验，不显示工程统计。")
+            return
+        coverage_labels = {
+            "complete": "完整", "partial": "部分", "unknown": "未知",
+            "unsupported": "不支持", "not_applicable": "不适用",
+        }
+        for key, label in PCB_IR_INVENTORY_LABELS:
+            metric = inventory.get(key)
+            if not isinstance(metric, dict):
+                continue
+            observed = metric.get("observed")
+            expected = metric.get("expected")
+            coverage = metric.get("status", "unknown")
+            self.inventory_tree.insert(
+                "", "end", text=label,
+                values=(observed if isinstance(observed, int) else "未知",
+                        expected if isinstance(expected, int) else "未知",
+                        coverage_labels.get(coverage, "未知")),
+            )
+        self.inventory_status.set("数量基于 PCB-IR 保留记录；只有 coverage 完整时，已捕获数才等于工程总数。")
 
     def _display_geometry_preview(self):
         self.geometry_canvas.delete("all")
@@ -478,10 +605,13 @@ class KernelLauncher:
         self.analysis_report = analyze_offline_file(self.analysis_path)
         report = self.analysis_report
         self._display_analysis(json.dumps(report, ensure_ascii=False, indent=2))
+        self._display_inventory(report.get("inventory"))
         self._display_geometry_preview()
         self._display_ir_pose_preview()
         if report.get("input"):
             self.analysis_results.select(self.geometry_tab)
+        elif report.get("inventory"):
+            self.analysis_results.select(self.inventory_tab)
         elif report.get("pose_preview", {}).get("status") == "preview":
             self.analysis_results.select(self.ir_pose_tab)
         else:

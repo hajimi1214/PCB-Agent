@@ -1,19 +1,60 @@
 from __future__ import annotations
 
 import contextlib
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
-from pcb_agent.ipc.launcher import analyze_offline_file, main, save_offline_report
+from pcb_agent.core.pcb_ir_v1 import CoverageStatus, decode_ir
+from pcb_agent.ipc.launcher import analyze_offline_file, main, pcb_ir_inventory, save_offline_report
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
 class LauncherAnalysisTests(unittest.TestCase):
+    def test_valid_pcb_ir_shows_inventory_and_keeps_unknown_coverage(self):
+        path = EXAMPLES / "pcb-ir-valid.json"
+        report = analyze_offline_file(path)
+        self.assertEqual(report["status"], "valid")
+        self.assertEqual(
+            {key: (row["observed"], row["expected"], row["status"])
+             for key, row in report["inventory"].items()},
+            {
+                "boards": (1, 1, "complete"),
+                "components": (1, 1, "complete"),
+                "logical_pins": (2, 2, "complete"),
+                "physical_pads": (2, 2, "complete"),
+                "nets": (1, 1, "complete"),
+                "explicit_nc": (1, 1, "complete"),
+            },
+        )
+
+        model = decode_ir(path.read_bytes())
+        coverage = dict(model.project.coverage)
+        coverage["boards"] = replace(
+            coverage["boards"], status=CoverageStatus.UNKNOWN,
+            expected=None, observed=None, omitted_reason="board_inventory_unavailable",
+        )
+        incomplete = replace(model, project=replace(model.project, coverage=coverage))
+        self.assertEqual(pcb_ir_inventory(incomplete)["boards"], {
+            "observed": 1, "expected": None, "status": "unknown",
+        })
+        board = model.project.boards[0]
+        board_coverage = dict(board.coverage)
+        board_coverage["nets"] = replace(
+            board_coverage["nets"], status=CoverageStatus.PARTIAL,
+            expected=3, observed=1, omitted_reason="net_inventory_partial",
+        )
+        partial_board = replace(board, coverage=board_coverage)
+        partial = replace(model, project=replace(model.project, boards=(partial_board,)))
+        self.assertEqual(pcb_ir_inventory(partial)["nets"], {
+            "observed": 1, "expected": 3, "status": "partial",
+        })
+
     def test_offline_files_produce_real_results_and_preserve_inputs(self):
         geometry = analyze_offline_file(EXAMPLES / "geometry-touching.json")
         self.assertEqual(geometry["result"]["relation"], "touching")
@@ -35,6 +76,7 @@ class LauncherAnalysisTests(unittest.TestCase):
             before = source.read_bytes()
             invalid = analyze_offline_file(source)
             self.assertEqual(invalid["status"], "invalid")
+            self.assertIsNone(invalid["inventory"])
             self.assertIn("adapter_identity_mismatch", {row["code"] for row in invalid["diagnostics"]})
             with self.assertRaises(ValueError):
                 save_offline_report(source, invalid, input_path=source)
