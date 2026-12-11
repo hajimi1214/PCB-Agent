@@ -404,6 +404,15 @@ test('authentication failure state callback immediately disables the real task c
     });
     nodes.get('bom-budget-currency').value = 'CNY';
     nodes.get('bom-budget-amount').value = '15.00';
+    for (const [id, value] of Object.entries({
+      'bom-price-reference': 'U1', 'bom-price-part-number': 'MCU-2', 'bom-price-status': 'observed',
+      'bom-price-currency': 'CNY', 'bom-price-tier': '10', 'bom-price-unit': '6.25',
+      'bom-price-source': 'user_quote', 'bom-price-updated': '2026-12-11',
+      'bom-manufacturing-difficulty': '3',
+    })) nodes.get(id).value = value;
+    await nodes.get('apply-bom-price').click();
+    assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates[1].manufacturing_difficulty, 3);
+    assert.match(nodes.get('bom-price-message').textContent, /制造难度（用户评估）3/);
     const submitBomCost = nodes.get('submit-bom-cost');
     assert.equal(submitBomCost.disabled, false,
       'BOM cost submission requires a captured schematic, connected kernel, and ready persistent task storage.');
@@ -413,6 +422,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(bomRequest.payload.input.order_quantity, 2);
     assert.deepEqual(bomRequest.payload.input.budget, { currency: 'CNY', amount: '15.00' });
     assert.equal(bomRequest.payload.input.lines[0].candidates[1].price.source, 'user_quote');
+    assert.equal(bomRequest.payload.input.lines[0].candidates[1].manufacturing_difficulty, 3);
     assert.match(nodes.get('bom-cost-message').textContent, /未修改原理图器件/);
     await nodes.get('refresh-task').click();
     assert.equal(nodes.get('task-conclusion').textContent, 'BOM 成本方案已生成');
@@ -474,12 +484,19 @@ test('authentication failure state callback immediately disables the real task c
     nodes.get('bom-price-updated').value = '';
     nodes.get('bom-supply-stock').value = '80';
     nodes.get('bom-supply-lead-time').value = '5';
+    nodes.get('bom-manufacturing-difficulty').value = '';
     await nodes.get('apply-bom-price').click();
     const supplyOnlyDraft = JSON.parse(bomCostInput.value);
     assert.deepEqual(supplyOnlyDraft.lines[0].candidates[1].price,
       { status: 'unknown', reason: 'price_not_provided' });
     assert.equal(supplyOnlyDraft.lines[0].candidates[1].stock_quantity, 80);
     assert.equal(supplyOnlyDraft.lines[0].candidates[1].lead_time_days, 5);
+    assert.equal(supplyOnlyDraft.lines[0].candidates[1].manufacturing_difficulty, null);
+    const draftBeforeInvalidDifficulty = bomCostInput.value;
+    nodes.get('bom-manufacturing-difficulty').value = '6';
+    await nodes.get('apply-bom-price').click();
+    assert.equal(bomCostInput.value, draftBeforeInvalidDifficulty);
+    assert.match(nodes.get('bom-price-message').textContent, /1–5 或 unknown 的制造难度/);
     nodes.get('bom-compat-reference').value = 'U1';
     nodes.get('bom-compat-part-number').value = 'MCU-2';
     for (const id of ['bom-compat-electrical', 'bom-compat-package', 'bom-compat-temperature',

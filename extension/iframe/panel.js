@@ -113,6 +113,7 @@ const bomPriceSourceInput = byId('bom-price-source');
 const bomPriceUpdatedInput = byId('bom-price-updated');
 const bomSupplyStockInput = byId('bom-supply-stock');
 const bomSupplyLeadTimeInput = byId('bom-supply-lead-time');
+const bomManufacturingDifficultyInput = byId('bom-manufacturing-difficulty');
 const applyBomPriceButton = byId('apply-bom-price');
 const bomCompatibilityControls = {
   electrical_compatible: byId('bom-compat-electrical'),
@@ -5371,12 +5372,14 @@ function applyBomPriceFact() {
     ? Number(value) : NaN;
   const stock = optionalQuantity(bomSupplyStockInput.value);
   const leadTime = optionalQuantity(bomSupplyLeadTimeInput.value);
+  const difficultyValue = bomManufacturingDifficultyInput.value;
+  const difficulty = difficultyValue === '' ? null : /^[1-5]$/.test(difficultyValue) ? Number(difficultyValue) : NaN;
   const validPrice = status === 'unknown' || (/^[A-Z]{3}$/.test(currency) && Number.isSafeInteger(tier) && tier > 0 &&
     /^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(unitPrice) && Boolean(source) && source.length <= 512 &&
     Boolean(updatedAt) && updatedAt.length <= 64);
-  if (!reference || !partNumber || !validPrice || Number.isNaN(stock) || Number.isNaN(leadTime) ||
+  if (!reference || !partNumber || !validPrice || Number.isNaN(stock) || Number.isNaN(leadTime) || Number.isNaN(difficulty) ||
     !['observed', 'estimated', 'unknown'].includes(status)) {
-    message.textContent = '请核对位号、料号、报价字段及非负整数库存/交期。已观测或估算价格必须带币种、阶梯、单价、来源和更新时间。';
+    message.textContent = '请核对位号、料号、报价字段、非负整数库存/交期及 1–5 或 unknown 的制造难度。已观测或估算价格必须带币种、阶梯、单价、来源和更新时间。';
     return;
   }
   let input;
@@ -5400,10 +5403,11 @@ function applyBomPriceFact() {
     : { status, currency, quantity: tier, unit_price: unitPrice, source, updated_at: updatedAt };
   if (stock !== null) candidates[0].stock_quantity = stock;
   if (leadTime !== null) candidates[0].lead_time_days = leadTime;
+  candidates[0].manufacturing_difficulty = difficulty;
   bomCostInput.value = JSON.stringify(input, null, 2);
   const priceText = status === 'unknown' ? '价格保持 unknown' :
     `${status === 'observed' ? '已观测' : '估算'}价格 ${unitPrice} ${currency} · 阶梯 ${tier} · 来源 ${source} · 更新 ${updatedAt}`;
-  message.textContent = `${reference} · ${partNumber}：${priceText}${stock !== null ? ` · 库存 ${stock}` : ''}${leadTime !== null ? ` · 交期 ${leadTime} 天` : ''}。系统未验证来源真实性，也未修改原理图。`;
+  message.textContent = `${reference} · ${partNumber}：${priceText}${stock !== null ? ` · 库存 ${stock}` : ''}${leadTime !== null ? ` · 交期 ${leadTime} 天` : ''} · 制造难度（用户评估）${difficulty ?? 'unknown'}。系统未验证来源真实性，也未修改原理图。`;
 }
 
 function applyBomCompatibilityFacts() {
