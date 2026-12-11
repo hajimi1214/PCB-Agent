@@ -154,6 +154,9 @@ const exportConstraintRegionsCsvButton = byId('export-constraint-regions-csv');
 const compareNetNamesButton = byId('compare-net-names');
 const exportNetNameComparisonCsvButton = byId('export-net-name-comparison-csv');
 const submitGeometryButton = byId('submit-geometry');
+const geometryTrackASelect = byId('geometry-track-a');
+const geometryTrackBSelect = byId('geometry-track-b');
+const loadCapturedTracksButton = byId('load-captured-tracks');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
 const pcbPreview = createPcbPreview({
   svg: byId('pcb-preview'),
@@ -203,6 +206,7 @@ let selectedDrcRule = null;
 let kernel = null;
 let modelTasks = null;
 let currentPcbIr = null;
+let capturedGeometryTrackSelection = null;
 let candidateSchematicSnapshot = null;
 let candidateSchematicTarget = null;
 let candidateSchematicCapturedAt = null;
@@ -4694,6 +4698,7 @@ async function openBoardDocument(board, button, documentUuid, documentType, labe
 
 function clearIrPreview(message) {
   currentPcbIr = null;
+  renderCapturedGeometryTrackOptions(null);
   exportIrButton.disabled = true;
   byId('ir-preview-json').textContent = '尚未生成预览。';
   byId('ir-preview-details').open = false;
@@ -4701,6 +4706,132 @@ function clearIrPreview(message) {
   byId('ir-coverage-status').textContent = '生成 PCB-IR 后显示捕获覆盖；不代表电气、DRC、制造或功能通过。';
   byId('ir-coverage-report').replaceChildren();
   byId('ir-coverage-details').open = false;
+}
+
+function capturedGeometryDecimalIsPositive(value) {
+  return typeof value === 'string' && value.length <= 96 &&
+    /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(value) && /[1-9]/.test(value);
+}
+
+function halvePositiveDecimal(value) {
+  if (!capturedGeometryDecimalIsPositive(value)) return null;
+  const [whole, fraction = ''] = value.split('.');
+  let numerator = BigInt(`${whole}${fraction}`);
+  let scale = fraction.length;
+  if (numerator % 2n) {
+    numerator *= 5n;
+    scale += 1;
+  } else {
+    numerator /= 2n;
+  }
+  const digits = numerator.toString().padStart(scale + 1, '0');
+  if (!scale) return digits;
+  return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`.replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function capturedGeometryTracks(model) {
+  const snapshot = lastSnapshot;
+  const board = model?.project?.boards?.length === 1 ? model.project.boards[0] : null;
+  const currentDocument = snapshot?.currentDocument;
+  if (!board || !snapshotIdentityIsObserved(snapshot) || currentDocument.value.documentType !== 3 ||
+    board.identity?.native_id?.replace(/^board:/, '') !== snapshot.board?.value?.identity?.value ||
+    board.pcb_document?.status !== 'observed' || board.pcb_document.value.native_id !== currentDocument.value.uuid) return [];
+  const primitives = Array.isArray(board.primitives) ? board.primitives : [];
+  const idCounts = new Map();
+  for (const primitive of primitives) {
+    if (typeof primitive?.primitive_id === 'string' && primitive.primitive_id) {
+      idCounts.set(primitive.primitive_id, (idCounts.get(primitive.primitive_id) || 0) + 1);
+    }
+  }
+  return primitives.flatMap(primitive => {
+    const geometry = primitive?.geometry;
+    const value = geometry?.value;
+    if (primitive?.kind !== 'track' || idCounts.get(primitive.primitive_id) !== 1 ||
+      !['observed', 'derived'].includes(geometry?.status) || value?.kind !== 'segment' ||
+      typeof value.frame_id !== 'string' || !value.frame_id || !Array.isArray(value.points) || value.points.length !== 2 ||
+      !['observed', 'derived'].includes(value.width?.status) ||
+      !capturedGeometryDecimalIsPositive(value.width.value?.value)) return [];
+    const unit = value.width.value.unit;
+    if (!['mm', 'mil', 'um', 'inch'].includes(unit)) return [];
+    const points = value.points;
+    if (!points.every(point => point?.frame_id === value.frame_id && point.x?.unit === unit && point.y?.unit === unit &&
+      typeof point.x?.value === 'string' && typeof point.y?.value === 'string' &&
+      /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(point.x.value) &&
+      /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(point.y.value))) return [];
+    const radius = halvePositiveDecimal(value.width.value.value);
+    if (!radius) return [];
+    return [{
+      primitiveId: primitive.primitive_id,
+      frameId: value.frame_id,
+      unit,
+      capsule: { kind: 'capsule', start: [points[0].x.value, points[0].y.value],
+        end: [points[1].x.value, points[1].y.value], radius },
+    }];
+  });
+}
+
+function updateCapturedGeometryTracksButton() {
+  const a = geometryTrackASelect.value;
+  const b = geometryTrackBSelect.value;
+  loadCapturedTracksButton.disabled = !a || !b || a === b;
+}
+
+function renderCapturedGeometryTrackOptions(model) {
+  const tracks = capturedGeometryTracks(model);
+  for (const select of [geometryTrackASelect, geometryTrackBSelect]) {
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = tracks.length ? '选择一条有效捕获走线' : '当前没有可用的已捕获直线';
+    select.replaceChildren(placeholder);
+    for (const track of tracks) {
+      const option = document.createElement('option');
+      option.value = track.primitiveId;
+      option.textContent = track.primitiveId;
+      select.append(option);
+    }
+    select.value = '';
+  }
+  byId('geometry-captured-tracks-status').textContent = tracks.length >= 2
+    ? `当前 PCB-IR 有 ${tracks.length} 条端点、宽度及坐标框架明确的走线；未知、弧线和过孔已排除。比较仍只表示几何关系，不代表 DRC。`
+    : `当前 PCB-IR 中可用的已捕获直线为 ${tracks.length} 条；需要至少两条完整、同坐标框架的走线。未知、弧线和过孔已排除。`;
+  updateCapturedGeometryTracksButton();
+}
+
+function loadCapturedTracksIntoGeometryInput() {
+  const status = byId('geometry-captured-tracks-status');
+  const tracks = capturedGeometryTracks(currentPcbIr);
+  const selected = [geometryTrackASelect.value, geometryTrackBSelect.value].map(id =>
+    tracks.filter(track => track.primitiveId === id));
+  if (selected.some(matches => matches.length !== 1) || selected[0][0].primitiveId === selected[1][0].primitiveId) {
+    status.textContent = '所选走线已失效、重复或当前 PCB-IR 已变化；请重新生成预览并选择两条不同走线。';
+    renderCapturedGeometryTrackOptions(currentPcbIr);
+    return;
+  }
+  const [a, b] = selected.map(matches => matches[0]);
+  if (a.frameId !== b.frameId || a.unit !== b.unit) {
+    status.textContent = '两条走线的坐标框架或单位不同，不能直接比较；请重新选择兼容图元。';
+    return;
+  }
+  let input;
+  try { input = JSON.parse(byId('geometry-input').value); }
+  catch { status.textContent = '几何试算 JSON 无效；没有修改输入。'; return; }
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !input.context ||
+    typeof input.context !== 'object' || Array.isArray(input.context)) {
+    status.textContent = '几何试算上下文无效；没有修改输入。';
+    return;
+  }
+  input.context.frame_id = a.frameId;
+  input.context.unit = a.unit;
+  input.a = a.capsule;
+  input.b = b.capsule;
+  byId('geometry-input').value = JSON.stringify(input, null, 2);
+  capturedGeometryTrackSelection = {
+    boardId: currentPcbIr.project.boards[0].identity.native_id,
+    a: a.primitiveId,
+    b: b.primitiveId,
+  };
+  geometryPreview.render(input);
+  status.textContent = `已将当前 PCB-IR 走线 ${a.primitiveId} 与 ${b.primitiveId} 载入 A/B；请手动运行。结果仅为这些捕获几何的关系，不是 DRC、电气间距或制造验证。`;
 }
 
 const coverageLabels = {
@@ -6329,6 +6460,7 @@ async function previewLocalPcbIr() {
     const target = await targetForSnapshot(snapshot);
     const model = await buildCapturePcbIrV1(snapshot, target);
     currentPcbIr = model;
+    renderCapturedGeometryTrackOptions(model);
     renderPcbIrCoverage(model);
     exportIrButton.disabled = false;
     byId('ir-preview-json').textContent = JSON.stringify(model, null, 2);
@@ -6367,12 +6499,32 @@ async function submitGeometryTask() {
     return;
   }
   geometryPreview.render(input);
+  const capturedSelection = capturedGeometryTrackSelection;
   byId('geometry-result').textContent = '正在重新捕获当前 PCB 身份并提交几何试算…';
   try {
-    const task = await modelTasks.submitInput(lastSnapshot, 'geometry.evaluate', async (_fresh, target) => ({
-      ...input,
-      context: { ...input.context, board_id: target.board.native_id },
-    }));
+    const task = await modelTasks.submitInput(lastSnapshot, 'geometry.evaluate', async (fresh, target) => {
+      const taskInput = { ...input, context: { ...input.context, board_id: target.board.native_id } };
+      if (!capturedSelection) return taskInput;
+      if (capturedSelection.boardId !== target.board.native_id) {
+        throw new Error('载入走线所属 Board 已变化；请重新生成预览并载入走线。');
+      }
+      const freshIr = await buildCapturePcbIrV1(fresh, target);
+      const tracks = capturedGeometryTracks(freshIr);
+      const selected = [capturedSelection.a, capturedSelection.b].map(id =>
+        tracks.filter(track => track.primitiveId === id));
+      if (selected.some(matches => matches.length !== 1) || selected[0][0].primitiveId === selected[1][0].primitiveId) {
+        throw new Error('载入的 PCB 走线已变化或不再唯一；请重新生成预览并选择走线。');
+      }
+      const [a, b] = selected.map(matches => matches[0]);
+      if (a.frameId !== b.frameId || a.unit !== b.unit) {
+        throw new Error('最新 PCB 走线的坐标框架或单位不同，无法比较。');
+      }
+      taskInput.context.frame_id = a.frameId;
+      taskInput.context.unit = a.unit;
+      taskInput.a = a.capsule;
+      taskInput.b = b.capsule;
+      return taskInput;
+    });
     byId('geometry-result').textContent = `几何试算任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；点击“读取任务状态”查看结果。`;
   } catch (error) {
     byId('geometry-result').textContent = error instanceof Error ? error.message : '几何试算提交失败。';
@@ -6399,12 +6551,16 @@ applyBomCompatibilityButton.addEventListener('click', applyBomCompatibilityFacts
 applyBomCandidateBrandButton.addEventListener('click', applyBomCandidateBrand);
 
 byId('geometry-input').addEventListener('input', () => {
+  capturedGeometryTrackSelection = null;
   try {
     geometryPreview.render(JSON.parse(byId('geometry-input').value));
   } catch {
     geometryPreview.clear('JSON 格式错误；请检查几何输入。');
   }
 });
+geometryTrackASelect.addEventListener('change', updateCapturedGeometryTracksButton);
+geometryTrackBSelect.addEventListener('change', updateCapturedGeometryTracksButton);
+loadCapturedTracksButton.addEventListener('click', loadCapturedTracksIntoGeometryInput);
 queueMicrotask(() => {
   try { geometryPreview.render(JSON.parse(byId('geometry-input').value)); }
   catch { geometryPreview.clear('JSON 格式错误；请检查几何输入。'); }

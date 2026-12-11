@@ -146,13 +146,14 @@ function pythonExecutable() {
 
 function runPythonIrValidator(ir) {
   const python = pythonExecutable();
-  return spawnSync(python, ['-c', [
+  const script = [
     'import json,sys',
     'from pcb_agent.core.pcb_ir_v1 import decode_ir, validate_ir',
     'model=decode_ir(sys.stdin.read())',
     'diagnostics=validate_ir(model)',
     'print(json.dumps([{"level":d.level.value,"code":d.code} for d in diagnostics]))',
-  ].join(';')], { cwd: projectRoot, input: JSON.stringify(ir), encoding: 'utf8', timeout: 30_000 });
+  ].join('\n');
+  return spawnSync(python, ['-c', script], { cwd: projectRoot, input: JSON.stringify(ir), encoding: 'utf8', timeout: 30_000 });
 }
 
 test('browser WebCrypto matches the Python pairing, request and response fixed vectors', async () => {
@@ -322,7 +323,7 @@ test('capture projection retains unknown engineering facts and passes the Python
     assert.match(target.documents[0].capture_sha256, /^[0-9a-f]{64}$/);
     const board = ir.project.boards[0];
     assert.equal(board.coverage.layers.status, kind === 'pcb' ? 'complete' : 'unknown');
-    assert.equal(board.coverage.frames.status, 'unknown');
+    assert.equal(board.coverage.frames.status, kind === 'pcb' ? 'partial' : 'unknown');
     assert.equal(board.coverage.constraints.status, kind === 'pcb' ? 'complete' : 'unknown');
     assert.equal(board.coverage.bindings.status, 'unknown');
     assert.equal(board.coverage.primitives.status, kind === 'pcb' ? 'partial' : 'unknown');
@@ -352,7 +353,60 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.equal(board.layers[1].enabled.value, true);
       assert.equal(board.layers[2].enabled.value, false);
       assert.deepEqual(board.primitives.map(item => item.kind), ['track', 'arc', 'via', 'board_outline', 'copper_region']);
-      assert.equal(board.primitives[0].geometry.status, 'unknown');
+      assert.equal(board.coverage.frames.observed, 1);
+      assert.equal(board.frames[0].frame_id, board.primitives[0].geometry.value.frame_id);
+      assert.equal(board.frames[0].unit, 'mil');
+      assert.equal(board.frames[0].handedness.status, 'unknown');
+      assert.deepEqual(board.primitives[0].geometry, {
+        status: 'derived', value: {
+          kind: 'segment', frame_id: board.frames[0].frame_id,
+          center: null,
+          points: [
+            { x: { value: '10', unit: 'mil' }, y: { value: '20', unit: 'mil' }, frame_id: board.frames[0].frame_id },
+            { x: { value: '30', unit: 'mil' }, y: { value: '40', unit: 'mil' }, frame_id: board.frames[0].frame_id },
+          ],
+          width: {
+            status: 'derived', value: { value: '6', unit: 'mil' },
+            evidence_refs: [expectedEvidenceReference(target, '/details/copperPrimitives/0/lineWidth')],
+            limitation_codes: ['pcb_native_unit_from_installed_api_docs', 'host_runtime_geometry_unverified'],
+          },
+          height: null,
+          radius: null,
+          opaque_payload: null,
+        },
+        evidence_refs: [
+          expectedEvidenceReference(target, '/details/copperPrimitives/0/startX'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/0/startY'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/0/endX'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/0/endY'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/0/lineWidth'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/0/primitiveLock'),
+        ],
+        limitation_codes: [
+          'pcb_native_unit_from_installed_api_docs', 'native_board_origin_not_documented',
+          'host_runtime_geometry_unverified',
+        ],
+      });
+      assert.equal(board.primitives[1].geometry.status, 'derived');
+      assert.equal(board.primitives[1].geometry.value.kind, 'arc');
+      assert.deepEqual(board.primitives[1].geometry.value.center, {
+        status: 'unknown', evidence_refs: [
+          expectedEvidenceReference(target, '/details/copperPrimitives/1/startX'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/1/startY'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/1/endX'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/1/endY'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/1/lineWidth'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/1/arcAngle'),
+          expectedEvidenceReference(target, '/details/copperPrimitives/1/primitiveLock'),
+        ], limitation_codes: ['native_arc_center_not_mapped'],
+      });
+      assert.equal(board.primitives[1].geometry.value.radius.status, 'unknown');
+      assert.equal(board.primitives[2].geometry.status, 'derived');
+      assert.equal(board.primitives[2].geometry.value.kind, 'via');
+      assert.equal(board.primitives[2].geometry.value.radius.value.value, '20');
+      assert.equal(board.primitives[2].geometry.value.radius.value.unit, 'mil');
+      assert.equal(board.primitives[2].geometry.value.center.value.x.value, '90');
+      assert.ok(board.primitives[2].geometry.limitation_codes.includes('via_drill_and_layer_span_remain_raw_only'));
       const rawTrackGeometry = JSON.parse(board.primitives[0].native_geometry_json.value);
       assert.deepEqual(rawTrackGeometry, {
         schema_id: 'pcb-agent-native-geometry/1', source_kind: 'line',

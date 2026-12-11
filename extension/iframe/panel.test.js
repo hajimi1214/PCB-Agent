@@ -138,6 +138,8 @@ test('authentication failure state callback immediately disables the real task c
   };
   const storageValues = new Map();
   let focusedDocumentType = 3;
+  let geometryTrackOrigin = 0;
+  let geometryTracks = [];
   const emitResponse = async (request, status, result) => {
     const response = {
       protocol: 'pcb-agent-ipc/1', kind: 'response',
@@ -164,6 +166,8 @@ test('authentication failure state callback immediately disables the real task c
     pcb_PrimitiveComponent: { async getAll() { return []; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 1 }]; } },
+    pcb_PrimitiveLine: { async getAll() { return geometryTracks; } },
+    pcb_PrimitiveArc: { async getAll() { return []; } },
     pcb_Layer: { async getStackup() { return {
       totalThickness: '1.6', unit: 'mm', layers: [{ layerId: 1, layerName: 'Top', layerType: 'SIGNAL',
         kind: 'copper', material: 'Copper', thickness: '0.035', permittivity: '4.2',
@@ -388,16 +392,36 @@ test('authentication failure state callback immediately disables the real task c
       },
     };
 
+    geometryTracks = ['a', 'b'].map((suffix, index) => ({
+      getState_PrimitiveId: () => `panel-track-${suffix}`,
+      getState_Net: () => 'GND',
+      getState_Layer: () => 1,
+      getState_StartX: () => geometryTrackOrigin + index * 10 + 1,
+      getState_StartY: () => 2,
+      getState_EndX: () => geometryTrackOrigin + index * 10 + 3,
+      getState_EndY: () => 4,
+      getState_LineWidth: () => 0.2,
+    }));
     nodes.get('geometry-input').value = JSON.stringify({
       operation: 'relation', context: { board_id: 'sample', frame_id: 'board', unit: 'mm' },
       precision: { quantum: '0.001', tolerance: '0', uncertainty: '0' },
       a: { kind: 'capsule', start: ['2', '5'], end: ['8', '5'], radius: '1' },
       b: { kind: 'polygon', outer: [['0', '0'], ['10', '0'], ['10', '10'], ['0', '10']], holes: [] },
     });
+    await nodes.get('preview-ir').click();
+    nodes.get('geometry-track-a').value = 'panel-track-a';
+    nodes.get('geometry-track-b').value = 'panel-track-b';
+    nodes.get('geometry-track-a').listeners.get('change')();
+    nodes.get('geometry-track-b').listeners.get('change')();
+    await nodes.get('load-captured-tracks').click();
+    geometryTrackOrigin = 100;
     await nodes.get('submit-geometry').click();
-    assert.equal(submittedTasks.length, 1);
+    assert.equal(submittedTasks.length, 1, nodes.get('geometry-result').textContent);
     assert.equal(submittedTasks[0].payload.task_type, 'geometry.evaluate');
     assert.equal(submittedTasks[0].payload.input.context.board_id, 'panel-project/panel-schematic/panel-pcb');
+    assert.deepEqual(submittedTasks[0].payload.input.a.start, ['101', '2'],
+      'Captured geometry is reread from the current PCB before the task is submitted.');
+    assert.deepEqual(submittedTasks[0].payload.input.b.start, ['111', '2']);
     await nodes.get('refresh-task').click();
     assert.equal(nodes.get('task-conclusion').textContent, '几何关系：contains');
     assert.equal(JSON.parse(nodes.get('geometry-result').textContent).scope, 'geometry_only_not_drc');
@@ -776,12 +800,28 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
           lossTangent: 0.02, isKeepIsland: false, zIndex: 0 }],
       }; },
     },
-    pcb_PrimitiveLine: { async getAll() { return [{
-      getState_PrimitiveId: () => 'preview-track', getState_Net: () => 'GND', getState_Layer: () => 1,
-      getState_StartX: () => 1, getState_StartY: () => 2, getState_EndX: () => 3,
-      getState_EndY: () => 4, getState_LineWidth: () => 0.2,
+    pcb_PrimitiveLine: { async getAll() { return [
+      {
+        getState_PrimitiveId: () => 'preview-track-a', getState_Net: () => 'GND', getState_Layer: () => 1,
+        getState_StartX: () => 1, getState_StartY: () => 2, getState_EndX: () => 3,
+        getState_EndY: () => 4, getState_LineWidth: () => 0.2,
+      },
+      {
+        getState_PrimitiveId: () => 'preview-track-b', getState_Net: () => 'GND', getState_Layer: () => 1,
+        getState_StartX: () => 5, getState_StartY: () => 6, getState_EndX: () => 7,
+        getState_EndY: () => 8, getState_LineWidth: () => 0.4,
+      },
+      {
+        getState_PrimitiveId: () => 'preview-track-unknown', getState_Net: () => 'GND', getState_Layer: () => 1,
+        getState_StartX: () => 9, getState_StartY: () => 10, getState_EndX: () => 11,
+        getState_EndY: () => 12, getState_LineWidth: () => null,
+      },
+    ]; } },
+    pcb_PrimitiveArc: { async getAll() { return [{
+      getState_PrimitiveId: () => 'preview-arc', getState_Net: () => 'GND', getState_Layer: () => 1,
+      getState_StartX: () => 1, getState_StartY: () => 1, getState_EndX: () => 2,
+      getState_EndY: () => 2, getState_LineWidth: () => 0.2, getState_ArcAngle: () => 90,
     }]; } },
-    pcb_PrimitiveArc: { async getAll() { return []; } },
     pcb_PrimitiveVia: { async getAll() { return []; } },
     pcb_PrimitivePolyline: { async getAll() { return []; } },
     pcb_PrimitivePour: { async getAll() { return []; } },
@@ -802,9 +842,32 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.deepEqual(model.project.boards[0].unassigned_pads[0].owner_resolution.limitation_codes,
       ['parent_component_not_present_in_component_inventory']);
     assert.equal(model.project.boards[0].physical_stackup.value.layers[0].raw_permittivity_type.value, 'number');
+    const geometryTrackA = panelNodes.get('geometry-track-a');
+    const geometryTrackB = panelNodes.get('geometry-track-b');
+    const capturedTrackOptions = geometryTrackA.children.filter(option => option.value);
+    assert.deepEqual(capturedTrackOptions.map(option => option.value), ['preview-track-a', 'preview-track-b'],
+      'Only unique line geometry with observed endpoints and width is selectable; arcs and unknown widths stay excluded.');
+    geometryTrackA.value = 'preview-track-a';
+    geometryTrackB.value = 'preview-track-b';
+    geometryTrackA.listeners.get('change')();
+    geometryTrackB.listeners.get('change')();
+    assert.equal(panelNodes.get('load-captured-tracks').disabled, false);
+    await panelNodes.get('load-captured-tracks').click();
+    const capturedGeometryInput = JSON.parse(panelNodes.get('geometry-input').value);
+    assert.equal(capturedGeometryInput.context.frame_id, model.project.boards[0].frames[0].frame_id);
+    assert.equal(capturedGeometryInput.context.unit, 'mil');
+    assert.deepEqual(capturedGeometryInput.a, {
+      kind: 'capsule', start: ['1', '2'], end: ['3', '4'], radius: '0.1',
+    });
+    assert.deepEqual(capturedGeometryInput.b, {
+      kind: 'capsule', start: ['5', '6'], end: ['7', '8'], radius: '0.2',
+    });
+    assert.match(panelNodes.get('geometry-captured-tracks-status').textContent,
+      /preview-track-a.*preview-track-b.*仅为这些捕获几何的关系，不是 DRC/);
+    assert.match(panelNodes.get('geometry-preview-status').textContent, /示意，仅用户输入形状，不代表工程数据/);
     assert.match(deepText(panelNodes.get('ir-coverage-report')), /Beta API 物理叠层：complete/);
     const coverageReport = deepText(panelNodes.get('ir-coverage-report'));
-    assert.match(coverageReport, /coordinate_frames_not_read/);
+    assert.match(coverageReport, /native_board_frame_origin_and_footprint_transform_unverified/);
     assert.match(coverageReport, /physical_stackup_not_read/);
     assert.match(coverageReport, /logical_pin_to_physical_pad_binding_not_provided_by_current_capture/);
     assert.match(coverageReport, /component_coordinate_units_frame_and_mirror_convention_not_verified/);
@@ -882,18 +945,18 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.equal(componentScrolls, 1, 'Pad navigation scrolls its owning component row into view.');
 
     importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
-      active: diagnosticTask('preview-track', 'primitive'), error: null });
+      active: diagnosticTask('preview-track-a', 'primitive'), error: null });
     const primitiveNavigation = panelNodes.get('task-diagnostics').children[0].children.find(
       child => child.textContent === '筛选铜图元');
     assert.ok(primitiveNavigation, 'A unique copper primitive in the matching PCB capture offers filtering.');
     await primitiveNavigation.click();
     assert.equal(panelNodes.get('copper-primitives').children.length, 1);
-    assert.match(deepText(panelNodes.get('copper-primitives').children[0]), /preview-track/);
-    assert.match(panelNodes.get('copper-primitive-count').textContent, /对象 preview-track 铜图元匹配 1 \/ 1 条/);
+    assert.match(deepText(panelNodes.get('copper-primitives').children[0]), /preview-track-a/);
+    assert.match(panelNodes.get('copper-primitive-count').textContent, /对象 preview-track-a 铜图元匹配 1 \/ 1 条/);
 
     const wrongTarget = { ...previewTarget, documents: [{ kind: 'pcb', native_id: 'other-pcb' }] };
     for (const [entityId, entityType] of [['preview-component', 'component'], ['preview-pad', 'physical_pad'],
-      ['preview-track', 'primitive'], ['net:GND', 'net']]) {
+      ['preview-track-a', 'primitive'], ['net:GND', 'net']]) {
       importedPanel.renderTaskState({ ready: true, storageAvailable: true, busy: false,
         active: diagnosticTask(entityId, entityType, wrongTarget), error: null });
       assert.equal(panelNodes.get('task-diagnostics').children[0].children.length, 0,

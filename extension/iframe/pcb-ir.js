@@ -15,6 +15,10 @@ function factObserved(value, evidence) {
   return { status: 'observed', value, evidence_refs: [evidence], limitation_codes: [] };
 }
 
+function factDerived(value, evidenceRefs, limitationCodes) {
+  return { status: 'derived', value, evidence_refs: evidenceRefs, limitation_codes: limitationCodes };
+}
+
 function factCandidate(value, evidenceRefs) {
   return {
     status: 'candidate', value, evidence_refs: evidenceRefs,
@@ -144,6 +148,111 @@ function rawDecimalFact(fact, evidence, { positive = false } = {}) {
     return factUnknown('native_decimal_format_or_range_unsupported', evidence);
   }
   return factObserved(value, evidence);
+}
+
+const NATIVE_GEOMETRY_LIMITATIONS = [
+  'pcb_native_unit_from_installed_api_docs',
+  'native_board_origin_not_documented',
+  'host_runtime_geometry_unverified',
+];
+
+function nativeCoordinatePoint(row, xName, yName, frameId, fieldEvidence) {
+  const xEvidence = fieldEvidence(xName);
+  const yEvidence = fieldEvidence(yName);
+  const x = rawDecimalFact(row[xName], xEvidence);
+  const y = rawDecimalFact(row[yName], yEvidence);
+  if (x.status !== 'observed' || y.status !== 'observed') return null;
+  return {
+    x: { value: x.value, unit: 'mil' },
+    y: { value: y.value, unit: 'mil' },
+    frame_id: frameId,
+  };
+}
+
+function nativeLengthFact(row, fieldName, fieldEvidence, reason) {
+  const source = fieldEvidence(fieldName);
+  const value = rawDecimalFact(row[fieldName], source, { positive: true });
+  return value.status === 'observed'
+    ? factDerived({ value: value.value, unit: 'mil' }, [source], [
+      'pcb_native_unit_from_installed_api_docs', 'host_runtime_geometry_unverified',
+    ])
+    : factUnknown(value.limitation_codes?.[0] || reason, source);
+}
+
+function halfPositiveDecimal(value) {
+  const [whole, fraction = ''] = value.split('.');
+  let numerator = BigInt(`${whole}${fraction}` || '0');
+  let scale = fraction.length;
+  if (numerator % 2n) {
+    numerator *= 5n;
+    scale += 1;
+  } else {
+    numerator /= 2n;
+  }
+  const digits = numerator.toString().padStart(scale + 1, '0');
+  if (!scale) return digits;
+  return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`.replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function nativePrimitiveGeometry(row, source, index, documentType, documentInfo, frameId, evidence) {
+  const fieldEvidence = field => evidence(documentType, documentInfo.uuid, apiFieldPath(source, index, field));
+  const geometryFields = nativeGeometryFieldsByKind[row.kind] || [];
+  const evidenceRefs = geometryFields.map(fieldEvidence);
+  const unknown = reason => factUnknown(reason, evidenceRefs);
+  const point = (xName, yName) => nativeCoordinatePoint(row, xName, yName, frameId, fieldEvidence);
+  const typedPoint = (value, refs, reason) => value
+    ? factDerived(value, refs, NATIVE_GEOMETRY_LIMITATIONS)
+    : factUnknown(reason, evidenceRefs);
+
+  if (row.kind === 'line' || row.kind === 'arc') {
+    const start = point('startX', 'startY');
+    const end = point('endX', 'endY');
+    if (!start || !end) return unknown('native_track_endpoints_not_observed_or_invalid');
+    const width = nativeLengthFact(row, 'lineWidth', fieldEvidence, 'native_track_width_not_observed_or_invalid');
+    const geometry = {
+      kind: row.kind === 'line' ? 'segment' : 'arc',
+      frame_id: frameId,
+      points: [start, end],
+      center: null,
+      width,
+      height: null,
+      radius: null,
+      opaque_payload: null,
+    };
+    if (row.kind === 'arc') {
+      geometry.center = factUnknown('native_arc_center_not_mapped', evidenceRefs);
+      geometry.radius = factUnknown('native_arc_radius_not_mapped', evidenceRefs);
+    }
+    return factDerived(geometry, evidenceRefs, [
+      ...NATIVE_GEOMETRY_LIMITATIONS,
+      ...(row.kind === 'arc' ? ['arc_angle_and_direction_remain_in_raw_payload'] : []),
+    ]);
+  }
+
+  if (row.kind === 'via') {
+    const center = point('x', 'y');
+    if (!center) return unknown('native_via_center_not_observed_or_invalid');
+    const diameterEvidence = fieldEvidence('diameter');
+    const diameter = rawDecimalFact(row.diameter, diameterEvidence, { positive: true });
+    const radius = diameter.status === 'observed'
+      ? factDerived({ value: halfPositiveDecimal(diameter.value), unit: 'mil' }, [diameterEvidence], [
+        'via_radius_derived_from_documented_outer_diameter', 'host_runtime_geometry_unverified',
+      ])
+      : factUnknown(diameter.limitation_codes?.[0] || 'native_via_outer_diameter_not_observed_or_invalid', diameterEvidence);
+    return factDerived({
+      kind: 'via', frame_id: frameId, points: [],
+      center: typedPoint(center, [fieldEvidence('x'), fieldEvidence('y')], 'native_via_center_not_observed_or_invalid'),
+      width: null,
+      height: null,
+      radius,
+      opaque_payload: null,
+    }, evidenceRefs, [
+      ...NATIVE_GEOMETRY_LIMITATIONS,
+      'via_drill_and_layer_span_remain_raw_only',
+    ]);
+  }
+
+  return unknown('native_geometry_frame_and_unit_unverified_payload_preserved');
 }
 
 function rawStringFact(fact, evidence, missingReason) {
@@ -1254,6 +1363,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         'layer_inventory_or_layer_identity_incomplete');
   const mappedBoardPrimitives = [];
   const primitiveIds = new Set();
+  const nativeBoardFrameId = `board:${boardId}:pcb-native`;
   const primitiveKindByCaptureKind = {
     line: 'track', arc: 'arc', via: 'via', board_outline: 'board_outline', copper_pour: 'copper_region',
     poured_copper: 'copper_region',
@@ -1289,7 +1399,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     mappedBoardPrimitives.push({
       primitive_id: primitiveId,
       kind,
-      geometry: factUnknown('native_geometry_frame_and_unit_unverified_payload_preserved'),
+      geometry: nativePrimitiveGeometry(row, source, index, documentType, documentInfo,
+        nativeBoardFrameId, evidence),
       native_geometry_json: rawGeometryJson === null
         ? { status: 'unknown', evidence_refs: geometryEvidence, limitation_codes: ['native_geometry_payload_exceeds_65536_bytes'] }
         : { status: 'observed', value: rawGeometryJson, evidence_refs: geometryEvidence,
@@ -1448,13 +1559,25 @@ export async function buildCapturePcbIrV1(snapshot, target) {
 
   const mappedFootprintDefinitions = [...footprintDefinitions.values()].map(captured =>
     footprintDefinition(captured, Math.max(0, captured.footprintIndex), documentType, documentInfo, evidence));
+  const boardFrames = [
+    ...(isPcb ? [{
+      frame_id: nativeBoardFrameId,
+      kind: 'board',
+      unit: 'mil',
+      handedness: factUnknown('native_board_frame_handedness_and_origin_not_runtime_verified', boardEvidence),
+      parent_id: null,
+      to_parent: null,
+      evidence_refs: [boardEvidence],
+    }] : []),
+    ...mappedFootprintDefinitions.flatMap(footprint => footprint.frame ? [footprint.frame] : []),
+  ];
 
   const board = {
     board_id: boardId,
     identity: nativeIdentity('board_relationship', boardNativeId),
     pcb_document: factObserved(nativeIdentity('pcb', pcbNativeId), boardEvidence),
     schematic_document_ids: [schematicDocumentId],
-    frames: mappedFootprintDefinitions.flatMap(footprint => footprint.frame ? [footprint.frame] : []),
+    frames: boardFrames,
     components: mappedBoardComponents,
     nets,
     layers: mappedLayers,
@@ -1465,9 +1588,10 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     no_connects: schematicNoConnects,
     constraints: uniqueRegionRows,
     coverage: {
-      frames: mappedFootprintDefinitions.some(footprint => footprint.frame)
-        ? partialCoverage(null, mappedFootprintDefinitions.filter(footprint => footprint.frame).length,
-          'only_referenced_footprint_local_frames_are_retained')
+      frames: boardFrames.length
+        ? partialCoverage(null, boardFrames.length,
+          isPcb ? 'native_board_frame_origin_and_footprint_transform_unverified'
+            : 'only_referenced_footprint_local_frames_are_retained')
         : unknownCoverage('coordinate_frames_not_read'),
       components: boardComponentsCoverage,
       nets: boardNetCoverage,
