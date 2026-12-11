@@ -848,9 +848,9 @@ test('panel exposes read-only capture and disables native writes without host at
     dmt_Board: { async getAllBoardsInfo() {
       boardInventoryReads += 1;
       return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
-        schematic: { uuid: 'panel-schematic', page: [{ uuid: 'panel-page' }] }, pcb: { uuid: 'panel-pcb' } },
+        schematic: { uuid: 'panel-schematic', page: [{ uuid: 'panel-page', name: '主控制页' }] }, pcb: { uuid: 'panel-pcb' } },
       { name: 'Second Board', parentProjectUuid: 'panel-project',
-        schematic: { uuid: 'panel-schematic-2', page: [{ uuid: 'page-2a' }, { uuid: 'page-2b' }] },
+        schematic: { uuid: 'panel-schematic-2', page: [{ uuid: 'page-2a', name: '接口页' }, { uuid: 'page-2b', name: '电源页' }] },
         pcb: { uuid: 'panel-pcb-2' } },
       { name: 'Other Project Board', parentProjectUuid: 'other-project',
         schematic: { uuid: 'other-schematic', page: [] } }];
@@ -1053,10 +1053,11 @@ test('panel exposes read-only capture and disables native writes without host at
     exportKind = 'board-inventory-csv';
     await boardExport.click();
     const boardCsv = new TextDecoder().decode(await exportedBoardInventoryCsv).replace(/^\uFEFF/, '');
-    assert.match(boardCsv, /pcb-agent-board-inventory\/1,board,panel-project,panel-pcb,3,/);
+    assert.match(boardCsv, /pcb-agent-board-inventory\/2,board,panel-project,panel-pcb,3,/);
     assert.match(boardCsv, /Panel Board/);
     assert.match(boardCsv, /Second Board/);
     assert.match(boardCsv, /Other Project Board/);
+    assert.match(boardCsv, /主控制页/);
     assert.match(boardCsv, /board_relationship_metadata_only;other_board_objects_not_captured/);
     assert.match(nodes.get('board-inventory-export-message').textContent, /其他 Board 的器件、Pin、Pad、Net、图层和铜对象未读取/);
     assert.match(deepText(nodes.get('inventory')),
@@ -2253,7 +2254,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(deepText(rollup), /U3：device_library_uuid_device_library_missing/);
     assert.match(deepText(rollup), /真实价格、库存和兼容性尚未接入/);
     let boardRow = nodes.get('board-inventory-list').children[0];
-    const openSchematicPage = boardRow.children.find(child => child.textContent === '打开原理图页 1');
+    const openSchematicPage = boardRow.children.find(child => child.textContent === '打开 主控制页（原理图页 1）');
     assert.ok(openSchematicPage && !openSchematicPage.disabled,
       'A confirmed current-project schematic page offers document navigation.');
     const readsBeforeNavigation = boardInventoryReads;

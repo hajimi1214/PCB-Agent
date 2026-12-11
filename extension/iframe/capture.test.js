@@ -130,7 +130,7 @@ test('capture preserves all Board relations, marks the unique focus, and leaves 
     inventoryReads += 1;
     return [
       { name: 'Current', parentProjectUuid: 'project',
-        schematic: { uuid: 'sch-current', page: [{ uuid: 'page-1' }, { uuid: 'page-2' }] },
+        schematic: { uuid: 'sch-current', page: [{ uuid: 'page-1', name: '主控' }, { uuid: 'page-2', name: '电源' }] },
         pcb: { uuid: 'pcb-current' } },
       { name: 'Second', parentProjectUuid: 'project',
         schematic: { uuid: 'sch-second', page: [{ uuid: 'page-3' }] }, pcb: { uuid: 'pcb-second' } },
@@ -148,6 +148,9 @@ test('capture preserves all Board relations, marks the unique focus, and leaves 
   assert.deepEqual(inventory.value.map(row => row.name.value), ['Current', 'Second', 'Incomplete', 'Other project']);
   assert.deepEqual(inventory.value.slice(0, 2).map(row => row.current), [observedFact(true), observedFact(false)]);
   assert.deepEqual(inventory.value[0].schematicPageUuids, observedFact(['page-1', 'page-2']));
+  assert.deepEqual(inventory.value[0].schematicPageNames, observedFact([
+    observedFact('主控'), observedFact('电源'),
+  ]));
   assert.deepEqual(inventory.value[2].pcbUuid, { status: 'unknown', value: null, reason: 'board_pcb_identity_not_observed' });
   assert.deepEqual(inventory.value[2].current, observedFact(false));
   assert.equal(inventory.value[3].parentProjectUuid.value, 'other-project');

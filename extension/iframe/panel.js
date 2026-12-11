@@ -4117,7 +4117,11 @@ function renderBoardInventory(fact, currentProjectUuid) {
         const openPage = document.createElement('button');
         openPage.type = 'button';
         openPage.className = 'secondary';
-        openPage.textContent = `打开原理图页 ${pageIndex + 1}`;
+        const pageName = board?.schematicPageNames?.status === 'observed' &&
+          board.schematicPageNames.value?.[pageIndex]?.status === 'observed'
+          ? board.schematicPageNames.value[pageIndex].value : null;
+        openPage.textContent = pageName
+          ? `打开 ${pageName}（原理图页 ${pageIndex + 1}）` : `打开原理图页 ${pageIndex + 1}`;
         openPage.disabled = !navigationAvailable;
         if (openPage.disabled) openPage.title = '当前客户端未提供完整的打开、就绪等待和标签激活 API。';
         openPage.addEventListener('click', () => {

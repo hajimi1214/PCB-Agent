@@ -4,6 +4,7 @@ const BOARD_FIELDS = [
   ['schematic_uuid', 'schematicUuid'],
   ['schematic_page_count', 'schematicPageCount'],
   ['schematic_page_uuids', 'schematicPageUuids'],
+  ['schematic_page_names', 'schematicPageNames'],
   ['pcb_uuid', 'pcbUuid'],
   ['current_focus_association', 'current'],
 ];
@@ -42,7 +43,7 @@ export function buildBoardInventoryCsv(snapshot, capturedAt) {
   const boards = inventory?.status === 'observed' && Array.isArray(inventory.value) ? inventory.value : null;
   const rowsCaptured = boards?.length ?? 0;
   const metadata = [
-    'pcb-agent-board-inventory/1', null,
+    'pcb-agent-board-inventory/2', null,
     nestedIdentity(snapshot, 'project', 'uuid', 'project_identity_unavailable'),
     nestedIdentity(snapshot, 'currentDocument', 'uuid', 'document_identity_unavailable'),
     snapshot?.currentDocument?.status === 'observed' && Number.isSafeInteger(snapshot.currentDocument.value?.documentType)

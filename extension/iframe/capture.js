@@ -220,21 +220,27 @@ function capturedBoardRows(projectUuid, currentDocument, boards) {
       parentProjectUuid: unknown('board_item_invalid'),
       schematicUuid: unknown('board_item_invalid'),
       schematicPageCount: unknown('board_item_invalid'),
+      schematicPageUuids: unknown('board_item_invalid'),
+      schematicPageNames: unknown('board_item_invalid'),
       pcbUuid: unknown('board_item_invalid'),
       current: unknown('board_item_invalid'),
     };
     const schematic = isRecord(source.schematic) ? source.schematic : null;
     const pages = schematic && Array.isArray(schematic.page) ? schematic.page : null;
+    const pageIdentitiesComplete = pages && pages.every(page => isRecord(page) &&
+      typeof page.uuid === 'string' && page.uuid.length > 0) &&
+      new Set(pages.map(page => page.uuid)).size === pages.length;
     return {
       ordinal: index + 1,
       name: nativeStringFact(source.name, 'board_name_not_observed'),
       parentProjectUuid: nativeStringFact(source.parentProjectUuid, 'board_project_identity_not_observed'),
       schematicUuid: nativeStringFact(schematic?.uuid, 'board_schematic_identity_not_observed'),
       schematicPageCount: pages ? observed(pages.length) : unknown('schematic_page_inventory_not_observed'),
-      schematicPageUuids: pages && pages.every(page => isRecord(page) &&
-        typeof page.uuid === 'string' && page.uuid.length > 0) &&
-        new Set(pages.map(page => page.uuid)).size === pages.length
+      schematicPageUuids: pageIdentitiesComplete
         ? observed(pages.map(page => page.uuid)) : unknown('schematic_page_identity_inventory_incomplete'),
+      schematicPageNames: pageIdentitiesComplete
+        ? observed(pages.map(page => nativeStringFact(page.name, 'schematic_page_name_not_observed')))
+        : unknown('schematic_page_identity_inventory_incomplete'),
       pcbUuid: nativeStringFact(isRecord(source.pcb) ? source.pcb.uuid : undefined,
         'board_pcb_identity_not_observed'),
       current: unknown('current_board_association_pending'),
