@@ -2685,7 +2685,7 @@ test('panel exposes read-only capture and disables native writes without host at
         price: { status: 'unknown', reason: 'price_not_provided' } }],
     });
     assert.match(nodes.get('bom-cost-input-message').textContent,
-      /排除 0 个明确不计入、0 个计入状态未知.*0 个缺少明确 MPN\/料号/);
+      /当前原理图页：器件覆盖 observed，API 报告数 1，捕获明细 1 行.*成本只按已捕获.*已捕获 1 个明确加入 BOM.*排除 0 个明确不计入、0 个计入状态未知.*0 个缺少明确 MPN\/料号/);
     nodes.get('bom-candidate-reference').value = 'U1';
     nodes.get('bom-candidate-lcsc-id').value = 'c1523';
     assert.equal(nodes.get('search-bom-candidate').disabled, false);
