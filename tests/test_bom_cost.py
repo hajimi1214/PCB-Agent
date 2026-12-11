@@ -67,6 +67,23 @@ class BomCostTests(unittest.TestCase):
         self.assertEqual(result.stable_supply.items[0].cost.status, PriceStatus.UNKNOWN)
         self.assertIsNone(result.stable_supply.total_cost.total)
 
+    def test_large_procurement_total_keeps_all_decimal_digits_exact(self):
+        unit_price = "999999999999999999.99999999"
+        quantity_per_board = 2_000_000_000
+        order_quantity = 1_000_000
+        scale = 100_000_000
+        unit_price_scaled = 999_999_999_999_999_999 * scale + 99_999_999
+        scaled_total = unit_price_scaled * quantity_per_board * order_quantity
+        whole, fraction = divmod(scaled_total, scale)
+        expected = Decimal(f"{whole}.{fraction:08d}")
+
+        line = BomLine("R1", "R-LARGE", quantity_per_board, "0603",
+                       (candidate("R-LARGE", quote(unit_price)),))
+        result = optimize_bom([line], order_quantity)
+
+        self.assertEqual(result.original.items[0].cost.total, expected)
+        self.assertEqual(result.original.total_cost.total, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

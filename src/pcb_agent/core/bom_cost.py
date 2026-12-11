@@ -7,7 +7,7 @@ claims compatibility, price, stock, or supply facts that were not provided.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from enum import Enum
 from typing import Sequence
 
@@ -154,6 +154,7 @@ _HARD_CONSTRAINTS = (
     "power_ok",
     "manufacturing_ok",
 )
+_MONEY_PRECISION = 64
 
 
 def optimize_bom(
@@ -283,8 +284,11 @@ def _cost(candidate: PartCandidate | None, quantity: int) -> CostEvidence:
         return CostEvidence(PriceStatus.UNKNOWN, price.currency, quantity, price.unit_price,
                             price.source, price.updated_at, None, price.quantity,
                             "price_break_quantity_not_met")
+    with localcontext() as context:
+        context.prec = _MONEY_PRECISION
+        amount = price.unit_price * quantity
     return CostEvidence(price.status, price.currency, quantity, price.unit_price, price.source,
-                        price.updated_at, price.unit_price * quantity, price.quantity, price.reason)
+                        price.updated_at, amount, price.quantity, price.reason)
 
 
 def _scenario_item(line: BomLine, candidate: PartCandidate | None, order_quantity: int, reason: str) -> ScenarioItem:
@@ -310,7 +314,10 @@ def _scenario(name: str, items: tuple[ScenarioItem, ...]) -> CostScenario:
     else:
         statuses = {cost.status for cost in priced}
         status = PriceStatus.ESTIMATED if PriceStatus.ESTIMATED in statuses else PriceStatus.OBSERVED
-        total = ScenarioTotal(status, next(iter(currencies)), sum((cost.total for cost in priced), Decimal(0)))
+        with localcontext() as context:
+            context.prec = _MONEY_PRECISION
+            amount = sum((cost.total for cost in priced), Decimal(0))
+        total = ScenarioTotal(status, next(iter(currencies)), amount)
     replacements = sum(item.requires_user_confirmation for item in items)
     return CostScenario(name, items, total, replacements, replacements > 0)
 
