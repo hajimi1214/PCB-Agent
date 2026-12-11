@@ -18,7 +18,7 @@ def tier(unit_price, quantity):
 
 
 def candidate(part_number, price, *, electrical=True, package=True, temperature=True,
-              power=True, manufacturing=True, stock=None, lead=None, difficulty=None, price_tiers=()):
+              power=True, manufacturing=True, stock=None, lead=None, difficulty=None, price_tiers=(), brand=None):
     return PartCandidate(
         part_number=part_number,
         package="0603",
@@ -32,10 +32,29 @@ def candidate(part_number, price, *, electrical=True, package=True, temperature=
         stock_quantity=stock,
         lead_time_days=lead,
         manufacturing_difficulty=difficulty,
+        brand=brand,
     )
 
 
 class BomCostTests(unittest.TestCase):
+    def test_preferred_brand_breaks_only_equal_cost_and_supply_ties_after_hard_constraints(self):
+        original = candidate("A-ORIGINAL", quote("0.50"), stock=100, lead=5,
+                             difficulty=1, brand="Other")
+        preferred = candidate("Z-PREFERRED", quote("0.50"), stock=100, lead=5,
+                              difficulty=3, brand="  acme  ")
+        unsafe_preferred = candidate("0-UNSAFE", quote("0.01"), electrical=None,
+                                     stock=1000, lead=1, brand="Acme")
+        line = BomLine("R1", "A-ORIGINAL", 1, "0603", (original, preferred, unsafe_preferred))
+
+        result = optimize_bom([line], 1, preferred_brands=["ACME"])
+
+        self.assertEqual(result.economic.items[0].selected_part_number, "Z-PREFERRED")
+        self.assertEqual(result.economic.items[0].reason, "preferred_brand_tiebreak_lowest_cost")
+        self.assertEqual(result.stable_supply.items[0].selected_part_number, "Z-PREFERRED")
+        self.assertEqual(result.stable_supply.items[0].reason, "preferred_brand_tiebreak_best_supply")
+        self.assertNotEqual(result.economic.items[0].selected_part_number, "0-UNSAFE")
+        self.assertNotEqual(result.stable_supply.items[0].selected_part_number, "0-UNSAFE")
+
     def test_price_tiers_select_highest_break_reached_and_preserve_legacy_fallback(self):
         original = candidate("R-ORIGINAL", quote("0.00", status=PriceStatus.UNKNOWN),
                              price_tiers=(tier("0.50", 1), tier("0.30", 10), tier("0.10", 13)))

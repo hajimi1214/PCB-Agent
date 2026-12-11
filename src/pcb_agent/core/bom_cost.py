@@ -85,6 +85,7 @@ class PartCandidate:
     lead_time_days: int | None = None
     manufacturing_difficulty: int | None = None
     price_tiers: tuple[PriceTier, ...] = ()
+    brand: str | None = None
 
     def __post_init__(self) -> None:
         if not self.part_number or not self.part_number.strip():
@@ -93,6 +94,8 @@ class PartCandidate:
             value = getattr(self, field_name)
             if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
                 raise ValueError(f"{field_name}_must_be_nonnegative_integer_or_unknown")
+        if self.brand is not None and (not isinstance(self.brand, str) or not self.brand.strip()):
+            raise ValueError("candidate_brand_must_be_nonempty_text_or_unknown")
         if not isinstance(self.price_tiers, tuple) or any(not isinstance(tier, PriceTier) for tier in self.price_tiers):
             raise ValueError("price_tiers_must_be_a_tuple_of_price_tiers")
         thresholds = [tier.quantity for tier in self.price_tiers if tier.quantity is not None]
@@ -210,6 +213,7 @@ def optimize_bom(
     *,
     currency: str | None = None,
     budget: Mapping[str, object] | None = None,
+    preferred_brands: Sequence[str] | None = None,
 ) -> BomCostResult:
     """Build original, lowest-cost, and stable-supply scenarios.
 
@@ -229,6 +233,7 @@ def optimize_bom(
     if currency is not None and (len(currency) != 3 or not currency.isalpha() or currency != currency.upper()):
         raise ValueError("currency_must_be_iso_4217_code")
     budget_currency, budget_amount = _validate_budget(budget)
+    preferred_brand_keys = _brand_preference_keys(preferred_brands)
 
     comparable_currency = _comparison_currency(lines, order_quantity, currency)
     original = tuple(_scenario_item(line, _original_candidate(line), order_quantity,
@@ -240,11 +245,13 @@ def optimize_bom(
         need = line.quantity_per_board * order_quantity
         original_candidate = _original_candidate(line)
         economic_candidate, economic_reason = _economic_choice(
-            line, original_candidate, need, comparable_currency
+            line, original_candidate, need, comparable_currency, preferred_brand_keys
         )
         economic_items.append(_scenario_item(line, economic_candidate, order_quantity, economic_reason))
 
-        stable_candidate, stable_reason = _stable_choice(line, original_candidate, need)
+        stable_candidate, stable_reason = _stable_choice(
+            line, original_candidate, need, preferred_brand_keys
+        )
         stable_items.append(_scenario_item(line, stable_candidate, order_quantity, stable_reason))
 
     original_scenario = _scenario("original", original)
@@ -255,6 +262,23 @@ def optimize_bom(
         original_scenario, economic_scenario, stable_scenario,
     )
     return BomCostResult(order_quantity, original_scenario, economic_scenario, stable_scenario, budget_assessment)
+
+
+def _brand_preference_keys(preferred_brands: Sequence[str] | None) -> frozenset[str]:
+    if preferred_brands is None:
+        return frozenset()
+    if isinstance(preferred_brands, (str, bytes)) or not isinstance(preferred_brands, Sequence):
+        raise ValueError("preferred_brands_must_be_a_sequence_of_text")
+    brands = set()
+    for brand in preferred_brands:
+        if not isinstance(brand, str) or not brand.strip():
+            raise ValueError("preferred_brand_must_be_nonempty_text")
+        brands.add(brand.strip().casefold())
+    return frozenset(brands)
+
+
+def _matches_preferred_brand(candidate: PartCandidate, preferred_brands: frozenset[str]) -> bool:
+    return bool(preferred_brands and candidate.brand and candidate.brand.strip().casefold() in preferred_brands)
 
 
 def _validate_budget(budget: Mapping[str, object] | None) -> tuple[str | None, Decimal | None]:
@@ -327,6 +351,7 @@ def _economic_choice(
     original: PartCandidate | None,
     quantity: int,
     currency: str | None,
+    preferred_brands: frozenset[str],
 ) -> tuple[PartCandidate | None, str]:
     options = []
     if original is not None:
@@ -341,8 +366,19 @@ def _economic_choice(
             options.append((candidate, price))
     if not options:
         return original, "no_comparable_price_candidate_kept_original"
-    selected, _ = min(options, key=lambda item: (item[1].unit_price, item[0].part_number))
-    reason = "lowest_cost_hard_compatible_candidate" if selected is not original else "lowest_cost_current_selection"
+    lowest_price = min(price.unit_price for _, price in options)
+    lowest_cost_options = [(candidate, price) for candidate, price in options if price.unit_price == lowest_price]
+    lowest_cost_default = min(lowest_cost_options, key=lambda item: item[0].part_number)[0]
+    selected, _ = min(lowest_cost_options, key=lambda item: (
+        not _matches_preferred_brand(item[0], preferred_brands), item[0].part_number,
+    ))
+    preferred_brand_won_tie = (
+        selected is not lowest_cost_default and _matches_preferred_brand(selected, preferred_brands)
+    )
+    if preferred_brand_won_tie:
+        reason = "preferred_brand_tiebreak_lowest_cost"
+    else:
+        reason = "lowest_cost_hard_compatible_candidate" if selected is not original else "lowest_cost_current_selection"
     return selected, reason
 
 
@@ -350,6 +386,7 @@ def _stable_choice(
     line: BomLine,
     original: PartCandidate | None,
     quantity: int,
+    preferred_brands: frozenset[str],
 ) -> tuple[PartCandidate | None, str]:
     options = []
     if original is not None and original.stock_quantity is not None and original.stock_quantity >= quantity and original.lead_time_days is not None:
@@ -361,13 +398,25 @@ def _stable_choice(
             options.append(candidate)
     if not options:
         return original, "supply_facts_incomplete_or_insufficient_kept_original"
-    selected = min(options, key=lambda candidate: (
-        -candidate.stock_quantity,
-        candidate.lead_time_days,
+    best_supply_facts = min((-candidate.stock_quantity, candidate.lead_time_days) for candidate in options)
+    best_supply_options = [candidate for candidate in options
+                           if (-candidate.stock_quantity, candidate.lead_time_days) == best_supply_facts]
+    best_supply_default = min(best_supply_options, key=lambda candidate: (
         candidate.manufacturing_difficulty if candidate.manufacturing_difficulty is not None else 2**31 - 1,
         candidate.part_number,
     ))
-    reason = "best_observed_stock_lead_time_and_manufacturing_facts" if selected is not original else "current_selection_has_sufficient_supply"
+    selected = min(best_supply_options, key=lambda candidate: (
+        not _matches_preferred_brand(candidate, preferred_brands),
+        candidate.manufacturing_difficulty if candidate.manufacturing_difficulty is not None else 2**31 - 1,
+        candidate.part_number,
+    ))
+    preferred_brand_won_tie = (
+        selected is not best_supply_default and _matches_preferred_brand(selected, preferred_brands)
+    )
+    if preferred_brand_won_tie:
+        reason = "preferred_brand_tiebreak_best_supply"
+    else:
+        reason = "best_observed_stock_lead_time_and_manufacturing_facts" if selected is not original else "current_selection_has_sufficient_supply"
     return selected, reason
 
 

@@ -73,6 +73,7 @@
       "properties": {
         "part_number": { "type": "string", "minLength": 1, "maxLength": 256 },
         "package": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 256 }, { "type": "null" }] },
+        "brand": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 256 }, { "type": "null" }] },
         "electrical_compatible": { "type": ["boolean", "null"] },
         "package_compatible": { "type": ["boolean", "null"] },
         "temperature_ok": { "type": ["boolean", "null"] },
@@ -101,6 +102,8 @@
       "properties": {
         "order_quantity": { "type": "integer", "minimum": 1, "maximum": 1000000 },
         "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "preferred_brands": { "type": "array", "maxItems": 32, "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "\\S" } },
         "budget": {
           "type": "object", "additionalProperties": false, "required": ["currency", "amount"],
           "properties": {

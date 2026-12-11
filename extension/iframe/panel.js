@@ -99,6 +99,7 @@ const submitBomCostButton = byId('submit-bom-cost');
 const bomCostInput = byId('bom-cost-input');
 const bomBudgetCurrencyInput = byId('bom-budget-currency');
 const bomBudgetAmountInput = byId('bom-budget-amount');
+const bomPreferredBrandsInput = byId('bom-preferred-brands');
 const searchBomCandidateButton = byId('search-bom-candidate');
 const bomCandidateReferenceInput = byId('bom-candidate-reference');
 const bomCandidateLcscInput = byId('bom-candidate-lcsc-id');
@@ -125,6 +126,10 @@ const bomCompatibilityControls = {
 const bomCompatibilityReferenceInput = byId('bom-compat-reference');
 const bomCompatibilityPartNumberInput = byId('bom-compat-part-number');
 const applyBomCompatibilityButton = byId('apply-bom-compatibility');
+const bomCandidateBrandReferenceInput = byId('bom-candidate-brand-reference');
+const bomCandidateBrandPartNumberInput = byId('bom-candidate-brand-part-number');
+const bomCandidateBrandInput = byId('bom-candidate-brand');
+const applyBomCandidateBrandButton = byId('apply-bom-candidate-brand');
 const exportBomCostCsvButton = byId('export-bom-cost-csv');
 const bomCostExportMessage = byId('bom-cost-export-message');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
@@ -143,6 +148,7 @@ const pcbPreview = createPcbPreview({
   details: byId('pcb-preview-details'),
 });
 let lastSnapshot = null;
+let preferredBrandsEdited = false;
 let lastSuccessfulPcbSnapshot = null;
 let lastSuccessfulPcbCapturedAt = null;
 let lastSnapshotCapturedAt = null;
@@ -5103,6 +5109,20 @@ function bomCandidateAttributeSummary(attributes) {
   return entries.length ? ` · 属性 ${entries.join(' · ')}${Object.keys(attributes).length > entries.length ? ' · …' : ''}` : '';
 }
 
+function parsePreferredBrands(value) {
+  const brands = [];
+  const seen = new Set();
+  for (const brand of String(value || '').split(',').map(item => item.trim()).filter(Boolean)) {
+    if (brand.length > 128) return null;
+    const key = brand.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      brands.push(brand);
+    }
+  }
+  return brands.length <= 32 ? brands : null;
+}
+
 function captureBomCostDraft() {
   const snapshot = lastSnapshot;
   if (!snapshotIdentityIsObserved(snapshot) || snapshot.currentDocument.value.documentType !== 1) {
@@ -5125,10 +5145,22 @@ function captureBomCostDraft() {
     return;
   }
   let orderQuantity = 1;
+  let storedPreferredBrands = null;
   try {
     const current = JSON.parse(bomCostInput.value);
     if (Number.isSafeInteger(current?.order_quantity) && current.order_quantity > 0) orderQuantity = current.order_quantity;
+    if (Array.isArray(current?.preferred_brands) && current.preferred_brands.every(brand => typeof brand === 'string')) {
+      storedPreferredBrands = parsePreferredBrands(current.preferred_brands.join(','));
+      if (!bomPreferredBrandsInput.value.trim() && !preferredBrandsEdited && storedPreferredBrands) {
+        bomPreferredBrandsInput.value = storedPreferredBrands.join(', ');
+      }
+    }
   } catch { /* Keep the first-board default when the previous editor contents are invalid. */ }
+  const preferredBrands = parsePreferredBrands(bomPreferredBrandsInput.value);
+  if (preferredBrands === null) {
+    byId('bom-cost-input-message').textContent = '优先品牌最多 32 项，每项不超过 128 个字符；成本草稿未替换。';
+    return;
+  }
   const lines = bomComponents.map((component, index) => {
     const reference = references[index];
     const partNumber = bomPartNumberProperty(component.otherProperty?.status === 'observed'
@@ -5154,11 +5186,13 @@ function captureBomCostDraft() {
   });
   const budgetAmount = bomBudgetAmountInput.value.trim();
   const input = { order_quantity: orderQuantity, lines };
+  if (preferredBrands.length) input.preferred_brands = preferredBrands;
   if (/^[A-Z]{3}$/.test(bomBudgetCurrencyInput.value.trim().toUpperCase()) &&
     /^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,8})?$/.test(budgetAmount)) {
     input.budget = { currency: bomBudgetCurrencyInput.value.trim().toUpperCase(), amount: budgetAmount };
   }
   bomCostInput.value = JSON.stringify(input, null, 2);
+  preferredBrandsEdited = false;
   const unresolved = lines.filter(line => line.original_part_number.startsWith('UNRESOLVED:')).length;
   byId('bom-cost-input-message').textContent = `已从当前页捕获 ${lines.length} 个明确加入 BOM 的器件实例；排除 ${excludedFromBom} 个明确不计入、${bomInclusionUnknown} 个计入状态未知的器件。${unresolved} 个缺少明确 MPN/料号，兼容性与价格均为 unknown。可编辑并补入有来源的候选事实。`;
 }
@@ -5521,6 +5555,40 @@ function applyBomCompatibilityFacts() {
   message.textContent = `已记录 ${reference} · ${partNumber}：已核实通过 ${passed} 项、不通过 ${failed} 项、unknown ${unknown} 项。只有五项均为 true 时才可参与替换排序；未自动替换原理图。`;
 }
 
+function applyBomCandidateBrand() {
+  const message = byId('bom-candidate-brand-message');
+  const reference = bomCandidateBrandReferenceInput.value.trim();
+  const partNumber = bomCandidateBrandPartNumberInput.value.trim();
+  const brand = bomCandidateBrandInput.value.trim();
+  if (!reference || !partNumber || brand.length > 128) {
+    message.textContent = '请输入位号、候选料号和不超过 128 个字符的已核实品牌；没有修改草稿。';
+    return;
+  }
+  let input;
+  try { input = JSON.parse(bomCostInput.value); }
+  catch {
+    message.textContent = '成本草稿 JSON 无效；品牌没有写入。';
+    return;
+  }
+  const lines = Array.isArray(input?.lines) ? input.lines.filter(line => line?.reference === reference) : [];
+  if (lines.length !== 1) {
+    message.textContent = lines.length ? '成本草稿中位号重复；品牌没有写入。' : '成本草稿中没有该位号。';
+    return;
+  }
+  const candidates = Array.isArray(lines[0].candidates)
+    ? lines[0].candidates.filter(candidate => candidate?.part_number === partNumber) : [];
+  if (candidates.length !== 1) {
+    message.textContent = candidates.length ? '成本草稿中候选料号重复；品牌没有写入。' : '成本草稿中没有该候选料号。';
+    return;
+  }
+  if (brand) candidates[0].brand = brand;
+  else delete candidates[0].brand;
+  bomCostInput.value = JSON.stringify(input, null, 2);
+  message.textContent = brand
+    ? `已为 ${reference} · ${partNumber} 记录品牌“${brand}”；该值来自用户录入，不自动证明品牌身份。`
+    : `已清除 ${reference} · ${partNumber} 的品牌记录。`;
+}
+
 async function submitBomCostTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true' ||
     lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 1) {
@@ -5551,6 +5619,13 @@ async function submitBomCostTask() {
   } else {
     delete input.budget;
   }
+  const preferredBrands = parsePreferredBrands(bomPreferredBrandsInput.value);
+  if (preferredBrands === null) {
+    byId('bom-cost-message').textContent = '优先品牌最多 32 项，每项不超过 128 个字符；请修正后再提交。';
+    return;
+  }
+  if (preferredBrands.length) input.preferred_brands = preferredBrands;
+  else delete input.preferred_brands;
   byId('bom-cost-message').textContent = '正在重新捕获当前原理图身份并提交 BOM 成本方案…';
   try {
     const task = await modelTasks.submitInput(lastSnapshot, 'bom.cost.optimize', async () => input);
@@ -5839,7 +5914,9 @@ applyBomPriceButton.addEventListener('click', applyBomPriceFact);
 bomPriceReferenceInput.addEventListener('input', updateBomPriceTiersStatus);
 bomPricePartNumberInput.addEventListener('input', updateBomPriceTiersStatus);
 bomCostInput.addEventListener('input', updateBomPriceTiersStatus);
+bomPreferredBrandsInput.addEventListener('input', () => { preferredBrandsEdited = true; });
 applyBomCompatibilityButton.addEventListener('click', applyBomCompatibilityFacts);
+applyBomCandidateBrandButton.addEventListener('click', applyBomCandidateBrand);
 
 byId('geometry-input').addEventListener('input', () => {
   try {

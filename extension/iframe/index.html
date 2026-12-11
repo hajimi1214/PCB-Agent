@@ -195,6 +195,9 @@
             <label for="bom-budget-amount">本次采购总预算</label>
             <input id="bom-budget-amount" type="text" inputmode="decimal" maxlength="27" placeholder="例如 1000.00">
             <p class="message">预算只做方案评估，不改变候选选择；未知总价或币种不同显示 unknown，不做汇率换算。</p>
+            <label for="bom-preferred-brands">优先品牌（逗号分隔，最多 32 项）</label>
+            <input id="bom-preferred-brands" type="text" maxlength="4200" autocomplete="off" placeholder="例如 NXP, TI, STMicroelectronics">
+            <p class="message">品牌偏好只在成本或供应指标相同的候选之间打破平局；不覆盖电气、封装、温度、功耗或制造硬约束。</p>
           </div>
           <div class="component-row">
             <h4>嘉立创器件库候选</h4>
@@ -231,6 +234,11 @@
             <p class="message">五项约束任一为 unknown/不通过时，候选不会进入替换排序。只有独立核对器件手册、引脚定义和制造要求后才选“已核实通过”；Pad 定义相同不自动证明器件兼容。</p>
             <label for="bom-compat-reference">位号</label><input id="bom-compat-reference" type="text" maxlength="128" autocomplete="off">
             <label for="bom-compat-part-number">候选料号</label><input id="bom-compat-part-number" type="text" maxlength="256" autocomplete="off">
+            <label for="bom-candidate-brand-reference">品牌事实位号</label><input id="bom-candidate-brand-reference" type="text" maxlength="128" autocomplete="off">
+            <label for="bom-candidate-brand-part-number">候选料号</label><input id="bom-candidate-brand-part-number" type="text" maxlength="256" autocomplete="off">
+            <label for="bom-candidate-brand">品牌/制造商</label><input id="bom-candidate-brand" type="text" maxlength="128" autocomplete="off" placeholder="仅填写已核实的品牌">
+            <button id="apply-bom-candidate-brand" type="button" class="secondary">记录候选品牌</button>
+            <p id="bom-candidate-brand-message" class="message" role="status" aria-live="polite">仅记录用户明确提供的品牌；留空并保存会清除该品牌，不从型号推断。</p>
             <div class="form-grid">
               <label for="bom-compat-electrical">电气参数</label><select id="bom-compat-electrical"><option value="null">unknown</option><option value="true">已核实通过</option><option value="false">不通过</option></select>
               <label for="bom-compat-package">封装/引脚</label><select id="bom-compat-package"><option value="null">unknown</option><option value="true">已核实通过</option><option value="false">不通过</option></select>

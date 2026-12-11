@@ -597,6 +597,55 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             await registry.run("bom.cost.optimize", malformed, target)
         self.assertEqual(caught.exception.code, "bom_cost_input_invalid")
 
+    async def test_bom_cost_task_applies_preferred_brands_only_as_tiebreakers(self) -> None:
+        registry = default_task_registry()
+        target = dict(self.target)
+        target["documents"] = [{"kind": "schematic", "native_id": "opaque-schematic",
+                                "source_sha256": None, "capture_sha256": "d" * 64}]
+        target = rehash_target(target)
+        price = {"status": "observed", "currency": "CNY", "quantity": 1,
+                 "unit_price": "1.00", "source": "fixture", "updated_at": "2026-12-11"}
+        value = {
+            "order_quantity": 1,
+            "preferred_brands": [" Preferred Co "],
+            "lines": [{
+                "reference": "U1", "original_part_number": "U-ORIG", "quantity_per_board": 1,
+                "candidates": [
+                    {"part_number": "U-ORIG", "brand": "Other Co", "electrical_compatible": True,
+                     "package_compatible": True, "temperature_ok": True, "power_ok": True,
+                     "manufacturing_ok": True, "price": price, "stock_quantity": 100,
+                     "lead_time_days": 2, "manufacturing_difficulty": 1},
+                    {"part_number": "U-PREFERRED", "brand": " preferred co ", "electrical_compatible": True,
+                     "package_compatible": True, "temperature_ok": True, "power_ok": True,
+                     "manufacturing_ok": True, "price": price, "stock_quantity": 100,
+                     "lead_time_days": 2, "manufacturing_difficulty": 1},
+                    {"part_number": "U-UNSAFE", "brand": "Preferred Co", "electrical_compatible": False,
+                     "package_compatible": True, "temperature_ok": True, "power_ok": True,
+                     "manufacturing_ok": True, "price": {**price, "unit_price": "0.01"},
+                     "stock_quantity": 1000, "lead_time_days": 1, "manufacturing_difficulty": 1},
+                ],
+            }],
+        }
+        result = await registry.run("bom.cost.optimize", value, target)
+        self.assertEqual(result["economic"]["items"][0]["selected_part_number"], "U-PREFERRED")
+        self.assertEqual(result["stable_supply"]["items"][0]["selected_part_number"], "U-PREFERRED")
+
+        invalid_preference_lists = (
+            ["Preferred Co", " preferred co "], [" "], ["x" * 129], [str(index) for index in range(33)],
+        )
+        for invalid in invalid_preference_lists:
+            malformed = deepcopy(value)
+            malformed["preferred_brands"] = invalid
+            with self.subTest(invalid=invalid[:2]), self.assertRaises(KernelTaskError) as caught:
+                await registry.run("bom.cost.optimize", malformed, target)
+            self.assertEqual(caught.exception.code, "bom_cost_input_invalid")
+
+        malformed_candidate = deepcopy(value)
+        malformed_candidate["lines"][0]["candidates"][0]["brand"] = "x" * 129
+        with self.assertRaises(KernelTaskError) as caught:
+            await registry.run("bom.cost.optimize", malformed_candidate, target)
+        self.assertEqual(caught.exception.code, "bom_cost_input_invalid")
+
     async def test_deadline_and_cancel_are_terminal_and_replayable(self) -> None:
         client = await self.open()
         await self.authenticate(client)

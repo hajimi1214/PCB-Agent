@@ -445,6 +445,14 @@ test('authentication failure state callback immediately disables the real task c
       [10, '6.10'], [100, '5.50'],
     ], 'Adding the same quantity threshold updates that tier without dropping others.');
     assert.match(nodes.get('bom-price-tiers-status').textContent, /已记录 2 个价格阶梯.*10 件起 6\.10 CNY.*100 件起 5\.50 CNY/);
+    for (const [id, value] of Object.entries({
+      'bom-candidate-brand-reference': 'U1', 'bom-candidate-brand-part-number': 'MCU-2',
+      'bom-candidate-brand': ' NXP ',
+    })) nodes.get(id).value = value;
+    await nodes.get('apply-bom-candidate-brand').click();
+    assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates[1].brand, 'NXP');
+    assert.match(nodes.get('bom-candidate-brand-message').textContent, /来自用户录入/);
+    nodes.get('bom-preferred-brands').value = ' NXP, TI,,nxp ';
     const submitBomCost = nodes.get('submit-bom-cost');
     assert.equal(submitBomCost.disabled, false,
       'BOM cost submission requires a captured schematic, connected kernel, and ready persistent task storage.');
@@ -453,6 +461,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(bomRequest.payload.task_type, 'bom.cost.optimize');
     assert.equal(bomRequest.payload.input.order_quantity, 2);
     assert.deepEqual(bomRequest.payload.input.budget, { currency: 'CNY', amount: '15.00' });
+    assert.deepEqual(bomRequest.payload.input.preferred_brands, ['NXP', 'TI']);
+    assert.equal(bomRequest.payload.input.lines[0].candidates[1].brand, 'NXP');
     assert.equal(bomRequest.payload.input.lines[0].candidates[1].price.source, 'user_quote_10_updated');
     assert.deepEqual(bomRequest.payload.input.lines[0].candidates[1].price_tiers.map(({ quantity, unit_price }) => [quantity, unit_price]), [
       [10, '6.10'], [100, '5.50'],
@@ -2648,8 +2658,12 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.get('schematic-bom-export-message').textContent,
       '已下载当前原理图页的 EDA BOM（27 字节）。不代表多页工程完整 BOM，且不提供已验证的价格或库存。');
     const bomCostInput = nodes.get('bom-cost-input');
+    bomCostInput.value = JSON.stringify({ order_quantity: 4, preferred_brands: ['NXP', 'TI'], lines: [] });
     await nodes.get('capture-bom-cost-input').click();
     const capturedBomDraft = JSON.parse(bomCostInput.value);
+    assert.deepEqual(capturedBomDraft.preferred_brands, ['NXP', 'TI'],
+      'Capturing a fresh BOM draft keeps the existing brand preference.');
+    assert.equal(capturedBomDraft.order_quantity, 4);
     assert.equal(capturedBomDraft.lines.length, 1,
       'The cost draft uses only the current-page component explicitly marked Add into BOM.');
     assert.deepEqual(capturedBomDraft.lines[0], {

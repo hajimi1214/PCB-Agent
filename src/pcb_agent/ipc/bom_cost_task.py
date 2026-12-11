@@ -43,6 +43,17 @@ def _text(value: Any, *, maximum: int = 512, optional: bool = False) -> str | No
     return value
 
 
+def _optional_trimmed_text(value: Any, *, maximum: int) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > maximum * 2:
+        raise ValueError("invalid_text")
+    value = value.strip()
+    if not value or len(value) > maximum:
+        raise ValueError("invalid_text")
+    return value
+
+
 def _optional_nonnegative_int(value: Any) -> int | None:
     if value is None:
         return None
@@ -102,9 +113,9 @@ def _price_tier(value: Any) -> PriceTier:
     )
 
 
-def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None, dict[str, Any] | None]:
+def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None, dict[str, Any] | None, tuple[str, ...]]:
     """Decode an exact, bounded JSON shape to the deterministic cost model."""
-    root = _object(value, {"order_quantity", "lines"}, {"currency", "budget"})
+    root = _object(value, {"order_quantity", "lines"}, {"currency", "budget", "preferred_brands"})
     order_quantity = _positive_int(root["order_quantity"], maximum=1_000_000)
     currency = root.get("currency")
     if currency is not None and (not isinstance(currency, str) or not _CURRENCY.fullmatch(currency)):
@@ -123,6 +134,22 @@ def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None, di
         except InvalidOperation as exc:
             raise ValueError("invalid_budget_amount") from exc
         budget = {"currency": budget_currency, "amount": budget_amount}
+    preferred_brands = root.get("preferred_brands", [])
+    if not isinstance(preferred_brands, list) or len(preferred_brands) > 32:
+        raise ValueError("invalid_preferred_brands")
+    normalized_brands = []
+    seen_brands = set()
+    for brand in preferred_brands:
+        if not isinstance(brand, str) or len(brand) > 256 or not brand.strip():
+            raise ValueError("invalid_preferred_brand")
+        brand = brand.strip()
+        if len(brand) > 128:
+            raise ValueError("invalid_preferred_brand")
+        normalized = brand.casefold()
+        if normalized in seen_brands:
+            raise ValueError("duplicate_preferred_brand")
+        seen_brands.add(normalized)
+        normalized_brands.append(brand)
     rows = root["lines"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 1_000:
         raise ValueError("invalid_bom_lines")
@@ -144,7 +171,7 @@ def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None, di
                 candidate_row,
                 {"part_number", "electrical_compatible", "package_compatible", "temperature_ok",
                  "power_ok", "manufacturing_ok", "price"},
-                {"package", "stock_quantity", "lead_time_days", "manufacturing_difficulty", "price_tiers"},
+                {"package", "brand", "stock_quantity", "lead_time_days", "manufacturing_difficulty", "price_tiers"},
             )
             hard_facts: dict[str, bool | None] = {}
             for field in _HARD_FACTS:
@@ -158,6 +185,7 @@ def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None, di
             candidates.append(PartCandidate(
                 part_number=_text(candidate_data["part_number"], maximum=256),
                 package=_text(candidate_data.get("package"), maximum=256, optional=True),
+                brand=_optional_trimmed_text(candidate_data.get("brand"), maximum=128),
                 **hard_facts,
                 price=_price(candidate_data["price"]),
                 price_tiers=tuple(_price_tier(tier) for tier in price_tier_rows),
@@ -166,12 +194,13 @@ def parse_bom_cost_input(value: Any) -> tuple[list[BomLine], int, str | None, di
                 manufacturing_difficulty=_optional_nonnegative_int(candidate_data.get("manufacturing_difficulty")),
             ))
         lines.append(BomLine(reference, original_part_number, quantity_per_board, package, tuple(candidates)))
-    return lines, order_quantity, currency, budget
+    return lines, order_quantity, currency, budget, tuple(normalized_brands)
 
 
 def run_bom_cost_task(value: Any) -> dict[str, Any]:
-    lines, order_quantity, currency, budget = parse_bom_cost_input(value)
-    return to_json_value(optimize_bom(lines, order_quantity, currency=currency, budget=budget))
+    lines, order_quantity, currency, budget, preferred_brands = parse_bom_cost_input(value)
+    return to_json_value(optimize_bom(lines, order_quantity, currency=currency, budget=budget,
+                                      preferred_brands=preferred_brands))
 
 
 def to_json_value(value: Any) -> Any:
