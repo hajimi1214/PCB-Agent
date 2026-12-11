@@ -1152,6 +1152,9 @@ export function renderInventory(snapshot) {
     addCell(facts, '镜像（API 原值）', component.mirror, value => String(value));
     addCell(facts, '锁定状态', component.primitiveLock, value =>
       value === true ? '已锁定' : value === false ? '未锁定' : '未知');
+    addCell(facts, '器件类型（API 原值）', component.componentType, value => String(value));
+    addCell(facts, '计入 BOM', component.addIntoBom, value =>
+      value === true ? '是' : value === false ? '否' : '未知');
     addCell(facts, '器件库名称', component.libraryComponentName, value => String(value));
     addCell(facts, '器件库 UUID', component.libraryComponentUuid, value => String(value));
     addCell(facts, '封装库名称', component.footprintName, value => String(value));

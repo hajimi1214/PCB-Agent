@@ -986,6 +986,7 @@ test('panel exposes read-only capture and disables native writes without host at
     getState_Mirror: () => false,
     getState_Layer: () => 1,
     getState_ComponentType: () => 'IC',
+    getState_AddIntoBom: () => true,
     getState_PrimitiveLock: () => true,
     async getAllPins() { return [nativePad]; },
   };
@@ -1323,7 +1324,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.match(boardCsv, /board_relationship_metadata_only;other_board_objects_not_captured/);
     assert.match(nodes.get('board-inventory-export-message').textContent, /其他 Board 的器件、Pin、Pad、Net、图层和铜对象未读取/);
     assert.match(deepText(nodes.get('inventory')),
-      /器件库名称.*MCU device.*封装库名称.*LQFP-48.*制造商.*Example Semi.*制造商编号.*EX-123.*供应商.*JLC.*其它器件属性（API 原值）.*STM32/);
+      /器件类型（API 原值）.*IC.*计入 BOM.*是.*器件库名称.*MCU device.*封装库名称.*LQFP-48.*制造商.*Example Semi.*制造商编号.*EX-123.*供应商.*JLC.*其它器件属性（API 原值）.*STM32/);
     const capturedRollup = nodes.get('component-rollup');
     assert.match(deepText(capturedRollup), /API 报告 1，已捕获明细 1，可归并器件库\+封装身份组 1；数量与明细行相符/);
     assert.equal(capturedRollup.children.find(child => child.className === 'component-rollup-table').children[1]
@@ -1530,7 +1531,7 @@ test('panel exposes read-only capture and disables native writes without host at
     const componentCsvBytes = new Uint8Array(await exportedComponentInventoryCsv);
     assert.deepEqual([...componentCsvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
     const componentCsv = new TextDecoder().decode(componentCsvBytes);
-    assert.match(componentCsv, /pcb-agent-component-inventory\/2/);
+    assert.match(componentCsv, /pcb-agent-component-inventory\/3/);
     assert.match(componentCsv, /component-1,U1,Panel fixture/);
     assert.match(componentCsv, /component-1-unique/);
     assert.match(nodes.get('component-inventory-export-message').textContent, /不受搜索筛选影响/);
