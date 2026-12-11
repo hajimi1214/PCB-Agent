@@ -157,6 +157,9 @@ class ScenarioItem:
     reason: str
     requires_user_confirmation: bool
     brand: str | None = None
+    stock_quantity: int | None = None
+    lead_time_days: int | None = None
+    manufacturing_difficulty: int | None = None
 
 
 @dataclass(frozen=True)
@@ -451,6 +454,9 @@ def _scenario_item(line: BomLine, candidate: PartCandidate | None, order_quantit
         cost=_cost(candidate, line.quantity_per_board * order_quantity),
         reason=reason,
         requires_user_confirmation=selected_part_number != line.original_part_number,
+        stock_quantity=candidate.stock_quantity if candidate is not None else None,
+        lead_time_days=candidate.lead_time_days if candidate is not None else None,
+        manufacturing_difficulty=candidate.manufacturing_difficulty if candidate is not None else None,
     )
 
 

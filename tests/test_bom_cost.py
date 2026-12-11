@@ -108,9 +108,32 @@ class BomCostTests(unittest.TestCase):
         self.assertTrue(result.economic.items[0].requires_user_confirmation)
         self.assertEqual(result.economic.total_cost.currency, "CNY")
         self.assertEqual(result.economic.total_cost.total, Decimal("10.00"))
+        self.assertEqual((result.original.items[0].stock_quantity,
+                          result.original.items[0].lead_time_days,
+                          result.original.items[0].manufacturing_difficulty), (100, 10, 1))
+        self.assertEqual((result.economic.items[0].stock_quantity,
+                          result.economic.items[0].lead_time_days,
+                          result.economic.items[0].manufacturing_difficulty), (1000, 2, 1))
+        self.assertEqual((result.stable_supply.items[0].stock_quantity,
+                          result.stable_supply.items[0].lead_time_days,
+                          result.stable_supply.items[0].manufacturing_difficulty), (1000, 2, 1))
         self.assertEqual(result.stable_supply.items[0].selected_part_number, "R-ECON")
         self.assertNotEqual(result.economic.items[0].selected_part_number, "R-UNSAFE")
         self.assertIsNone(result.budget_assessment)
+
+    def test_supply_evidence_keeps_unknown_values_unknown(self):
+        original = candidate("R-ORIGINAL", quote("0.50"), stock=20, lead=None, difficulty=None)
+        alternative = candidate("R-ALT", quote("0.40"), stock=None, lead=3, difficulty=2)
+        result = optimize_bom(
+            [BomLine("R1", "R-ORIGINAL", 1, "0603", (original, alternative))], 1,
+        )
+
+        self.assertEqual(result.original.items[0].stock_quantity, 20)
+        self.assertIsNone(result.original.items[0].lead_time_days)
+        self.assertIsNone(result.original.items[0].manufacturing_difficulty)
+        self.assertIsNone(result.economic.items[0].stock_quantity)
+        self.assertEqual(result.economic.items[0].lead_time_days, 3)
+        self.assertEqual(result.economic.items[0].manufacturing_difficulty, 2)
 
     def test_unknown_hard_constraint_or_price_never_becomes_a_costed_substitute(self):
         original = candidate("U-ORIGINAL", quote("0.80", status=PriceStatus.UNKNOWN))
