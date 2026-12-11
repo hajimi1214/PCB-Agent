@@ -14,6 +14,7 @@ from pcb_agent.adapters.lceda.g0_capture import (
     CaptureError, cli_audit_receipt, compare_capture, read_json_artifact,
     read_replay_reference, validate_comparison_input,
 )
+from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 
 
 def _linked_path(path: Path) -> bool:
@@ -87,6 +88,9 @@ def main(argv=None) -> int:
                          help="Optional hash-bound source artifact manifest (not proof of live execution)")
     compare.add_argument("--source-root", type=Path, action="append", default=[],
                          help="Explicit additional authorized source directory; requires --capture-manifest")
+    geometry = sub.add_parser("geometry", help="Evaluate two explicit shapes offline without opening EDA")
+    geometry.add_argument("--input", type=Path, required=True, help="Bounded geometry request JSON")
+    geometry.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
     args = parser.parse_args(argv)
     started_at = datetime.now(timezone.utc).isoformat()
     response, client, input_artifact = None, None, None
@@ -113,6 +117,29 @@ def main(argv=None) -> int:
                               "identity_verified": artifact["identity_checks"]["identity_verified"],
                               "receipt_sha256": digest, "design_writes": 0}, sort_keys=True))
             return 0 if artifact["status"] == "pass" else 1
+        if args.command == "geometry":
+            input_artifact = read_json_artifact(args.input)
+            try:
+                result = evaluate_geometry(input_artifact.value)
+            except GeometryError as exc:
+                raise CaptureError(f"geometry_{exc}") from None
+            receipt = {
+                "schema_version": "pcb-agent-geometry-result/1",
+                "status": "complete",
+                "recorded_at": started_at,
+                "input_sha256": input_artifact.sha256,
+                "input_size": input_artifact.size,
+                "input": input_artifact.value,
+                "result": result,
+                "eda_access": False,
+                "design_writes": 0,
+            }
+            digest = _write_new_local(args.receipt, receipt)
+            print(json.dumps({"status": "complete", "relation": result["relation"],
+                              "reason": result["reason"], "algorithm": result["algorithm"],
+                              "input_sha256": input_artifact.sha256, "receipt_sha256": digest,
+                              "eda_access": False, "design_writes": 0}, ensure_ascii=False, sort_keys=True))
+            return 0
         client = OfficialCli(args.executable)
         response = (client.doctor() if args.command == "doctor" else client.help() if args.command == "help" else
                     client.sessions() if args.command == "sessions" else
@@ -145,6 +172,16 @@ def main(argv=None) -> int:
                 started_at=started_at, response=exc.response if exc.response is not None else response,
                 reason_code=exc.code, exit_code=exc.exit_code,
             )
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+        elif isinstance(exc, CaptureError) and args.command == "geometry":
+            failure = {"schema_version": "pcb-agent-geometry-result/1", "status": "unknown",
+                       "reason_code": exc.code, "input_sha256": input_artifact.sha256 if input_artifact else None,
+                       "input_size": input_artifact.size if input_artifact else None,
+                       "recorded_at": datetime.now(timezone.utc).isoformat(), "eda_access": False,
+                       "design_writes": 0}
             try:
                 summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
             except (OSError, ValueError):
