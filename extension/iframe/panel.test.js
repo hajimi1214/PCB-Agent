@@ -1161,6 +1161,24 @@ test('panel exposes read-only capture and disables native writes without host at
     await selectPadButton.click();
     assert.equal(padSelectionCalls.length, 4, 'Selection is blocked when the active project no longer matches the capture.');
     activeProjectUuid = 'panel-project';
+    const selectCapturedNetPads = gndRow.children.find(child =>
+      child.textContent === '选择本次已捕获的该 Net Pad（Beta）');
+    assert.ok(selectCapturedNetPads, 'A unique PCB Net row offers selection of its captured physical Pads.');
+    assert.match(gndRow.children.find(child => child.className.includes('net-pad-selection-note')).textContent,
+      /最多 50 个.*捕获可能不完整.*不表示电气连通.*真实宿主行为尚未验证/);
+    selectedPrimitiveIds = ['pad-u1-gnd', 'pad-2'];
+    await selectCapturedNetPads.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd', 'pad-2']);
+    assert.match(gndRow.children.find(child => child.className.includes('net-pad-selection-status')).textContent,
+      /已读回确认 2 个本次捕获的 Net “GND” Pad 均处于选中状态/);
+    const netPadCallsBeforeTargetMismatch = padSelectionCalls.length;
+    activeDocumentUuid = 'other-pcb';
+    await selectCapturedNetPads.click();
+    assert.equal(padSelectionCalls.length, netPadCallsBeforeTargetMismatch,
+      'Net Pad selection is blocked after the active PCB target changes.');
+    assert.match(gndRow.children.find(child => child.className.includes('net-pad-selection-status')).textContent,
+      /工程、PCB 焦点或 Net\/Pad 捕获已变化/);
+    activeDocumentUuid = null;
     const highlightNetButton = rawPadDetails.children.find(child => child.textContent === '高亮该 Net（Beta）');
     const unhighlightNetButton = rawPadDetails.children.find(child => child.textContent === '取消该 Net 高亮');
     assert.ok(highlightNetButton, 'A uniquely observed Pad Net exposes the official canvas highlight action.');

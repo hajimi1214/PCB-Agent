@@ -561,6 +561,121 @@ function appendNetSelectionControl(container, netName) {
   container.append(unselectButton, unselectNote, unselectStatus);
 }
 
+function capturedNetPadSelection(netName, snapshot) {
+  const pads = Array.isArray(snapshot?.details?.pads) ? snapshot.details.pads : [];
+  const copper = Array.isArray(snapshot?.details?.copperPrimitives) ? snapshot.details.copperPrimitives : [];
+  const components = Array.isArray(snapshot?.details?.components) ? snapshot.details.components : [];
+  const idCounts = new Map();
+  for (const primitive of [...pads, ...copper, ...components]) {
+    const id = primitive?.primitiveId;
+    if (id?.status === 'observed' && typeof id.value === 'string' && id.value) {
+      idCounts.set(id.value, (idCounts.get(id.value) || 0) + 1);
+    }
+  }
+  const rows = pads.filter(pad => pad?.net?.status === 'observed' && pad.net.value === netName);
+  const ids = [];
+  let excludedObjectReferences = 0;
+  for (const pad of rows) {
+    const id = pad?.primitiveId?.status === 'observed' &&
+      typeof pad.primitiveId.value === 'string' && pad.primitiveId.value ? pad.primitiveId.value : null;
+    if (!id || idCounts.get(id) !== 1 || uniqueCapturedPad(id) !== pad) {
+      excludedObjectReferences += 1;
+      continue;
+    }
+    ids.push(id);
+  }
+  return { rows, ids, excludedObjectReferences, overLimit: ids.length > MAX_DRC_BULK_SELECTION_IDS };
+}
+
+function sameNetPadSelection(left, right) {
+  return left.rows.length === right.rows.length && left.rows.every((row, index) => row === right.rows[index]) &&
+    left.ids.length === right.ids.length && left.ids.every((id, index) => id === right.ids[index]) &&
+    left.excludedObjectReferences === right.excludedObjectReferences && left.overLimit === right.overLimit;
+}
+
+function appendNetPadSelectionControl(container, netName) {
+  const snapshot = lastSnapshot;
+  const capturedDocument = currentNetDocument;
+  const selection = capturedNetPadSelection(netName, snapshot);
+  const api = globalThis.eda?.pcb_SelectControl;
+  if (!hasUniqueCurrentPcbNet(netName) || !isCapturedPcbTarget(snapshot) ||
+    capturedDocument !== snapshot.currentDocument || typeof api?.doSelectPrimitives !== 'function' ||
+    typeof api?.getAllSelectedPrimitives_PrimitiveId !== 'function') return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary net-pad-selection-action';
+  button.textContent = '选择本次已捕获的该 Net Pad（Beta）';
+  button.disabled = !selection.ids.length || selection.overLimit;
+  const note = document.createElement('small');
+  note.className = 'message net-pad-selection-note';
+  note.textContent = `仅选择本次唯一捕获的 Pad，最多 ${MAX_DRC_BULK_SELECTION_IDS} 个；捕获可能不完整，操作可能替换或影响当前选集，不表示电气连通。真实宿主行为尚未验证。`;
+  const status = document.createElement('small');
+  status.className = 'message net-pad-selection-status';
+  status.textContent = selection.overLimit
+    ? `唯一 Pad 数超过上限 ${MAX_DRC_BULK_SELECTION_IDS} 个，请缩小范围。`
+    : `本次捕获 ${selection.rows.length} 个 Pad；可选唯一 ID ${selection.ids.length} 个，排除缺失或歧义 ID ${selection.excludedObjectReferences} 个。`;
+  button.addEventListener('click', async () => {
+    if (!selection.ids.length || selection.overLimit) return;
+    button.disabled = true;
+    let targetStillCurrent = true;
+    const captureStillMatches = target => lastSnapshot === snapshot && currentNetDocument === capturedDocument &&
+      isCapturedPcbTarget(snapshot) && drcTargetMatchesSnapshot(target, snapshot) &&
+      hasUniqueCurrentPcbNet(netName) && sameNetPadSelection(selection, capturedNetPadSelection(netName, snapshot));
+    try {
+      const eda = globalThis.eda;
+      let before;
+      try {
+        before = await readDrcTarget(eda);
+      } catch {
+        targetStillCurrent = false;
+        status.textContent = '当前工程、PCB 焦点或 Net/Pad 捕获已变化；请重新捕获后操作。';
+        return;
+      }
+      if (!captureStillMatches(before)) {
+        targetStillCurrent = false;
+        status.textContent = '当前工程、PCB 焦点或 Net/Pad 捕获已变化；请重新捕获后操作。';
+        return;
+      }
+      if (await eda.pcb_SelectControl.doSelectPrimitives(selection.ids) !== true) {
+        status.textContent = `EDA Beta API 未接受 Net “${netName}”已捕获 Pad 的选择请求。`;
+        return;
+      }
+      let selectedIds;
+      let readbackFailed = false;
+      try {
+        selectedIds = await eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId();
+      } catch {
+        readbackFailed = true;
+      }
+      let after;
+      try {
+        after = await readDrcTarget(eda);
+      } catch { /* An accepted request is reported as unconfirmed below. */ }
+      if (!captureStillMatches(after || {})) {
+        targetStillCurrent = false;
+        status.textContent = 'API 已接受请求，但工程、PCB 焦点或 Net/Pad 捕获在读回期间变化；结果未确认。';
+        return;
+      }
+      if (readbackFailed) {
+        status.textContent = `API 已接受 ${selection.ids.length} 个 Pad 的选择请求，但选中 ID 读回失败；未确认。`;
+        return;
+      }
+      status.textContent = Array.isArray(selectedIds) && selection.ids.every(id => selectedIds.includes(id))
+        ? `已读回确认 ${selection.ids.length} 个本次捕获的 Net “${netName}” Pad 均处于选中状态；不表示电气连通。`
+        : 'API 已接受 Pad 选择请求，但读回未包含全部请求 ID；结果未确认。';
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+      status.textContent = `选择 Net “${netName}”的已捕获 Pad 失败${code}。`;
+    } finally {
+      button.disabled = !targetStillCurrent || !selection.ids.length || selection.overLimit ||
+        typeof globalThis.eda?.pcb_SelectControl?.doSelectPrimitives !== 'function' ||
+        typeof globalThis.eda?.pcb_SelectControl?.getAllSelectedPrimitives_PrimitiveId !== 'function';
+    }
+  });
+  container.append(button, note, status);
+}
+
 function currentNetPrimitiveIds(netName, snapshot) {
   const pads = Array.isArray(snapshot?.details?.pads) ? snapshot.details.pads : [];
   const copper = Array.isArray(snapshot?.details?.copperPrimitives) ? snapshot.details.copperPrimitives : [];
@@ -1488,6 +1603,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
     if (documentType === 3 && netNameForHighlight && netNameCounts.get(netNameForHighlight) === 1) {
       appendNetHighlightControls(article, netNameForHighlight);
       appendNetSelectionControl(article, netNameForHighlight);
+      appendNetPadSelectionControl(article, netNameForHighlight);
     }
 
     const detail = document.createElement('p');
