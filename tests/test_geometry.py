@@ -188,6 +188,19 @@ class GeometryTests(unittest.TestCase):
                    "b":{"kind":"polygon","outer":[["0","0"],["10","0"],["10","10"],["0","10"]],"holes":[]}}
         self.assertEqual(evaluate_geometry(request)["relation"],"contains")
 
+    def test_capsule_capsule_track_clearance_and_tolerance(self):
+        first = Capsule(Segment(p(0, 0), p(4, 0)), D("0.5"))
+        separated = Capsule(Segment(p(0, 2), p(4, 2)), D("0.5"))
+        crossing = Capsule(Segment(p(2, -2), p(2, 2)), D("0.5"))
+        tangent = Capsule(Segment(p(0, 1), p(4, 1)), D("0.5"))
+        near = Capsule(Segment(p(0, "1.01"), p(4, "1.01")), D("0.5"))
+
+        self.assertEqual(geometry_relation(first, separated, EXACT).relation, "disjoint")
+        self.assertEqual(geometry_relation(first, crossing, EXACT).relation, "intersects")
+        self.assertEqual(geometry_relation(first, tangent, EXACT).relation, "touching")
+        relation = geometry_relation(first, near, PrecisionProfile(D("0.001"), D("0.02")))
+        self.assertEqual((relation.relation, relation.reason), ("unknown", "tolerance_unresolved"))
+
     def test_polygon_polygon_relation(self):
         a = Polygon((p(0,0),p(4,0),p(4,4),p(0,4)))
         nested = Polygon((p(1,1),p(2,1),p(2,2),p(1,2)))
