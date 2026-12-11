@@ -98,4 +98,4 @@ Device文件早期统一清单位于 ignored `local/g0-runtime/device-file-eight
 
 同一版本 `doc api` 声明 `IDMT_SchematicItem.page` 是 `IDMT_SchematicPageItem[]`，每项具有原理图页 UUID；`DMT_EditorControl.openDocument(documentUuid)` 的官方示例以图页 UUID 打开原理图，返回标签页 ID，画布读取前须等待 `waitForDocumentReady(documentUuidOrTabId, timeoutMs?)`；`activateDocument(tabId)` 将指定标签设为活动焦点并返回 boolean。Board 清单可据此提供用户点击触发的原理图页与 PCB 导航，但插件中的真实宿主执行仍未验证；产品实现需在导航后重新读取并核对当前工程和文档身份，且该能力不构成 PCB 编辑/写入验证。
 
-2026-12-11：同版安装端文档将 `SCH_ManufactureData.getBomFile`、`PCB_ManufactureData.getBomFile` 和 `LIB_Device.getByLcscIds` 标为 Beta；BOM 文档列出器件属性及 Supplier 字段，但没有声明其提供实时单价、币种、库存、采购阶梯或更新时间。下单 API 生成下单资料或下单页，不等于报价查询。本次只查了安装端方法文档，未导出工程 BOM 或调用器件/下单 API；成本优化器接入真实价格前仍需找到并验证可用的官方价格/库存来源。
+2026-12-11：同版安装端文档将 `SCH_ManufactureData.getBomFile`、`PCB_ManufactureData.getBomFile` 和 `LIB_Device.getByLcscIds` 标为 Beta；`SCH_ManufactureData` 的说明指向当前原理图图页，单页导出不能直接代表多页工程的完整采购 BOM。BOM 文档列出器件属性及 Supplier 字段，但没有声明其提供实时单价、币种、库存、采购阶梯或更新时间。下单 API 生成下单资料或下单页，不等于报价查询。本次只查了安装端方法文档，未导出工程 BOM 或调用器件/下单 API；成本优化器接入真实价格前仍需找到并验证可用的官方价格/库存来源。
