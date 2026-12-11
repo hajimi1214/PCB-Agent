@@ -1,6 +1,11 @@
 @echo off
 setlocal
 
+if "%~1"=="" if exist "%~dp0PCB-Agent.exe" (
+    start "" "%~dp0PCB-Agent.exe"
+    exit /b 0
+)
+
 if /i "%~1"=="offline" goto offline
 if /i "%~1"=="kernel" goto kernel
 

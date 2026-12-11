@@ -2,10 +2,68 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
+import json
+from pathlib import Path
 from queue import Empty, Queue
+import sys
 import threading
 
+from pcb_agent.adapters.lceda.g0_capture import CaptureError, read_json_artifact
+from pcb_agent.core.geometry import GeometryError, evaluate_geometry
+from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
+
 from .service import KernelServer, KernelTaskError
+
+
+def analyze_offline_file(path: Path) -> dict:
+    """Run the existing deterministic core on a user-selected, bounded JSON file."""
+    report = {
+        "schema_version": "pcb-agent-offline-analysis/1",
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "status": "unknown", "analysis": "unknown",
+        "eda_access": False, "design_writes": 0,
+        "input_project_identity_authenticated": False,
+    }
+    try:
+        artifact = read_json_artifact(path)
+        report.update(input_sha256=artifact.sha256, input_size=artifact.size)
+        payload = artifact.value
+        if isinstance(payload, dict) and payload.get("schema_id") == "pcb-agent-project-ir/1":
+            report["analysis"] = "pcb_ir_validation"
+            try:
+                model = decode_ir(json.dumps(payload, ensure_ascii=False, allow_nan=False), validate=False)
+            except (TypeError, ValueError, RecursionError):
+                report["reason_code"] = "pcb_ir_v1_decode_failed"
+                return report
+            diagnostics = validate_ir(model)
+            errors = sum(item.level == DiagnosticLevel.ERROR for item in diagnostics)
+            warnings = sum(item.level == DiagnosticLevel.WARNING for item in diagnostics)
+            report.update(
+                status="invalid" if errors else "valid", error_count=errors, warning_count=warnings,
+                diagnostics=[{
+                    "level": item.level.value, "code": item.code, "message": item.message,
+                    **({"entity_type": item.entity_type} if item.entity_type is not None else {}),
+                    **({"entity_id": item.entity_id} if item.entity_id is not None else {}),
+                } for item in diagnostics],
+            )
+        elif isinstance(payload, dict) and payload.get("operation") == "relation":
+            report["analysis"] = "geometry_relation"
+            report.update(result=evaluate_geometry(payload), status="complete")
+        else:
+            report["reason_code"] = "unsupported_analysis_input"
+    except CaptureError as error:
+        report["reason_code"] = error.code
+    except GeometryError as error:
+        report["reason_code"] = f"geometry_{error}"
+    return report
+
+
+def save_offline_report(path: Path, report: dict, *, input_path: Path) -> None:
+    if path.resolve() == input_path.resolve():
+        raise ValueError("report_must_not_overwrite_input")
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
 
 class KernelRunner:
@@ -54,11 +112,18 @@ class KernelLauncher:
         self.runner = None
         self.token = None
         self.closing = False
-        root.title("PCB-Agent 本地内核")
-        root.resizable(False, False)
+        root.title("PCB-Agent 本地计算")
+        root.minsize(720, 560)
+        root.rowconfigure(0, weight=1)
+        root.columnconfigure(0, weight=1)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        frame = ttk.Frame(root, padding=20)
-        frame.grid(sticky="nsew")
+        notebook = ttk.Notebook(root)
+        notebook.grid(sticky="nsew", padx=12, pady=12)
+        offline = ttk.Frame(notebook, padding=16)
+        notebook.add(offline, text="离线工程分析")
+        self._build_offline_analysis(offline)
+        frame = ttk.Frame(notebook, padding=20)
+        notebook.add(frame, text="EDA 插件内核连接")
         ttk.Label(frame, text="PCB-Agent 本地内核", font=("Microsoft YaHei UI", 15, "bold")).grid(sticky="w")
         ttk.Label(frame, text="启动本地确定性计算内核（model.validate、geometry.evaluate）；不会启动或控制 EDA。",
                   wraplength=520).grid(sticky="w", pady=(10, 12))
@@ -89,6 +154,90 @@ class KernelLauncher:
                         "停止内核不会关闭任何 EDA 窗口。配对码只保存在本次进程内存。",
                   wraplength=520).grid(sticky="w", pady=(12, 0))
         root.after(100, self.poll)
+
+    def _build_offline_analysis(self, frame):
+        import tkinter as tk
+        from tkinter import ttk
+        from tkinter.scrolledtext import ScrolledText
+
+        self.analysis_path = None
+        self.analysis_report = None
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(4, weight=1)
+        ttk.Label(frame, text="打开文件 → 运行分析 → 导出结果", font=("Microsoft YaHei UI", 14, "bold")).grid(sticky="w")
+        ttk.Label(frame, text="支持 PCB-IR V1 JSON 和几何关系请求 JSON；无需 EDA、Origin 或网络连接。",
+                  wraplength=650).grid(sticky="w", pady=(8, 12))
+        self.analysis_file = tk.StringVar(value="尚未选择输入文件")
+        ttk.Label(frame, textvariable=self.analysis_file, wraplength=650).grid(sticky="w")
+        controls = ttk.Frame(frame)
+        controls.grid(sticky="w", pady=12)
+        ttk.Button(controls, text="打开 JSON 文件", command=self.open_analysis_file).grid(row=0, column=0, padx=(0, 8))
+        self.analysis_run_button = ttk.Button(controls, text="运行分析", command=self.run_analysis, state="disabled")
+        self.analysis_run_button.grid(row=0, column=1, padx=(0, 8))
+        self.analysis_export_button = ttk.Button(controls, text="导出结果 JSON", command=self.export_analysis, state="disabled")
+        self.analysis_export_button.grid(row=0, column=2)
+        self.analysis_output = ScrolledText(frame, width=86, height=20, wrap="word", state="disabled")
+        self.analysis_output.grid(sticky="nsew")
+        self.analysis_status = tk.StringVar(value="可先选择包内 examples/geometry-touching.json，或插件导出的 PCB-IR 文件。")
+        ttk.Label(frame, textvariable=self.analysis_status, wraplength=650).grid(sticky="w", pady=(10, 0))
+        ttk.Label(frame, text="离线结果仅描述输入文件；不认证 EDA 来源，不代替 DRC、电气或制造验证。",
+                  wraplength=650).grid(sticky="w", pady=(8, 0))
+
+    def open_analysis_file(self):
+        from tkinter import filedialog
+
+        selected = filedialog.askopenfilename(parent=self.root, title="选择 PCB-IR 或几何请求",
+                                               filetypes=[("JSON 文件", "*.json")])
+        if not selected:
+            return
+        self.analysis_path = Path(selected)
+        self.analysis_report = None
+        self.analysis_file.set(str(self.analysis_path))
+        self.analysis_run_button.configure(state="normal")
+        self.analysis_export_button.configure(state="disabled")
+        self._display_analysis("")
+        self.analysis_status.set("已选择文件。点击“运行分析”调用确定性计算核心。")
+
+    def _display_analysis(self, text):
+        self.analysis_output.configure(state="normal")
+        self.analysis_output.delete("1.0", "end")
+        self.analysis_output.insert("1.0", text)
+        self.analysis_output.configure(state="disabled")
+
+    def run_analysis(self):
+        if self.analysis_path is None:
+            return
+        self.analysis_report = analyze_offline_file(self.analysis_path)
+        report = self.analysis_report
+        self._display_analysis(json.dumps(report, ensure_ascii=False, indent=2))
+        self.analysis_export_button.configure(state="normal")
+        if report["analysis"] == "pcb_ir_validation" and report["status"] in {"valid", "invalid"}:
+            state = "结构/语义校验通过" if report["status"] == "valid" else "结构/语义校验不通过"
+            self.analysis_status.set(f"{state}：{report['error_count']} 个错误，{report['warning_count']} 个警告。")
+        elif report["status"] == "complete":
+            self.analysis_status.set(f"几何计算完成：关系 {report['result']['relation']}。")
+        else:
+            self.analysis_status.set(f"无法判定：{report.get('reason_code', 'unknown')}。输入文件未修改。")
+
+    def export_analysis(self):
+        from tkinter import filedialog
+
+        if self.analysis_report is None or self.analysis_path is None:
+            return
+        selected = filedialog.asksaveasfilename(
+            parent=self.root, title="导出离线分析结果（新文件）", defaultextension=".json",
+            initialfile=f"{self.analysis_path.stem}-analysis.json", filetypes=[("JSON 文件", "*.json")],
+        )
+        if not selected:
+            return
+        try:
+            save_offline_report(Path(selected), self.analysis_report, input_path=self.analysis_path)
+        except FileExistsError:
+            self.analysis_status.set("导出文件已存在；请选择新文件名，原文件未覆盖。")
+        except (OSError, ValueError):
+            self.analysis_status.set("无法导出；请选择可写的新文件，且不要选择输入文件。")
+        else:
+            self.analysis_status.set(f"已导出分析结果：{selected}")
 
     def start(self):
         if self.runner is not None:
@@ -177,13 +326,37 @@ class KernelLauncher:
             self.root.after(100, self.poll)
 
 
-def main():
+def main(argv=None):
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self-check", action="store_true", help="Run a headless deterministic core check")
+    parser.add_argument("--self-check-output", type=Path, help="Write a new self-check result JSON file")
+    args = parser.parse_args(argv)
+    if args.self_check:
+        result = evaluate_geometry({
+            "operation": "relation",
+            "context": {"board_id": "self-check", "frame_id": "board", "unit": "mm"},
+            "precision": {"quantum": "0.001", "tolerance": "0", "uncertainty": "0"},
+            "a": {"kind": "circle", "center": ["0", "0"], "radius": "1"},
+            "b": {"kind": "circle", "center": ["2", "0"], "radius": "1"},
+        })
+        report = {"status": "ok" if result["relation"] == "touching" else "failed",
+                  "geometry_relation": result["relation"], "eda_access": False, "design_writes": 0}
+        if args.self_check_output is not None:
+            with args.self_check_output.open("x", encoding="utf-8") as stream:
+                stream.write(json.dumps(report) + "\n")
+        if sys.stdout is not None:
+            print(json.dumps(report))
+        return 0 if report["status"] == "ok" else 1
+
     import tkinter as tk
 
     root = tk.Tk()
     KernelLauncher(root)
     root.mainloop()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
