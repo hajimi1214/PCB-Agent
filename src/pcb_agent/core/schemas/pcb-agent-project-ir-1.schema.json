@@ -4894,6 +4894,16 @@
           "items": {
             "$ref": "#/$defs/EvidenceRef"
           }
+        },
+        "native_attributes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NativeComponentAttributes"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

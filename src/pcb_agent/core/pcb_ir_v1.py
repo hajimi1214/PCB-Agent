@@ -304,6 +304,7 @@ class SchematicComponent:
     pins: tuple[Pin, ...]
     coverage: Mapping[str, Coverage]
     evidence_refs: tuple[EvidenceRef, ...]
+    native_attributes: NativeComponentAttributes | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1330,6 +1331,22 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 all_native_ids.append(_identity_key(component.identity))
                 for field_name in ("reference", "symbol_identity", "device_identity", "pose"):
                     _fact(out, getattr(component, field_name), "schematic_component", component.component_id, field_name)
+                if component.native_attributes is not None:
+                    for field_name in ("name", "manufacturer", "manufacturer_id", "model", "supplier", "supplier_id",
+                                       "other_properties_json"):
+                        fact = getattr(component.native_attributes, field_name)
+                        _fact(out, fact, "schematic_component", component.component_id,
+                              f"native_attributes.{field_name}")
+                    raw_properties = component.native_attributes.other_properties_json
+                    if raw_properties.value is not None:
+                        try:
+                            decoded_properties = json.loads(raw_properties.value)
+                        except (TypeError, json.JSONDecodeError):
+                            decoded_properties = None
+                        if not isinstance(decoded_properties, dict):
+                            _add(out, DiagnosticLevel.ERROR, "schematic_component_other_properties_json_invalid",
+                                 "Observed schematic component other properties must be a JSON object string.",
+                                 "schematic_component", component.component_id)
                 _require_coverage(out, component.coverage, ("pins",), f"schematic_component[{component.component_id}]")
                 for path, row in component.coverage.items():
                     _coverage(out, row, f"schematic_component[{component.component_id}].{path}")

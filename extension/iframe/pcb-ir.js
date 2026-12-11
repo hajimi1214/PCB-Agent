@@ -388,6 +388,49 @@ function nativeComponentPoseJson(component, evidenceForField) {
     'pcb-agent-native-component-pose/1', evidenceForField, true);
 }
 
+function nativeComponentAttributes(component, evidenceForField) {
+  const rawProperties = component?.otherProperty;
+  const rawEvidence = evidenceForField('otherProperty');
+  let otherPropertiesJson = factUnknown(rawProperties?.reason || 'native_other_properties_not_observed', rawEvidence);
+  if (rawProperties?.status === 'observed' && rawProperties.value && typeof rawProperties.value === 'object' &&
+    !Array.isArray(rawProperties.value)) {
+    try {
+      const seen = new Set();
+      let entries = 0;
+      const copyJson = (value, depth = 0) => {
+        if (++entries > 8192 || depth > 16) throw new Error('native_component_attributes_too_large');
+        if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+        if (typeof value === 'number') {
+          if (!Number.isFinite(value)) throw new Error('native_component_attribute_nonfinite');
+          return value;
+        }
+        if (Array.isArray(value)) return value.map(item => copyJson(item, depth + 1));
+        if (typeof value !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(value)) || seen.has(value)) {
+          throw new Error('native_component_attribute_not_plain_json');
+        }
+        seen.add(value);
+        const copy = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyJson(item, depth + 1)]));
+        seen.delete(value);
+        return copy;
+      };
+      const serialized = JSON.stringify(copyJson(rawProperties.value));
+      if (new TextEncoder().encode(serialized).byteLength > 65_536) throw new Error('native_component_attributes_too_large');
+      otherPropertiesJson = factObserved(serialized, rawEvidence);
+    } catch {
+      otherPropertiesJson = factUnknown('native_other_properties_not_safe_json_or_too_large', rawEvidence);
+    }
+  }
+  return {
+    name: rawStringFact(component?.name, evidenceForField('name'), 'native_name_not_observed'),
+    manufacturer: rawStringFact(component?.manufacturer, evidenceForField('manufacturer'), 'native_manufacturer_not_observed'),
+    manufacturer_id: rawStringFact(component?.manufacturerId, evidenceForField('manufacturerId'), 'native_manufacturer_id_not_observed'),
+    model: factUnknown('native_model_field_not_exposed'),
+    supplier: rawStringFact(component?.supplier, evidenceForField('supplier'), 'native_supplier_not_observed'),
+    supplier_id: rawStringFact(component?.supplierId, evidenceForField('supplierId'), 'native_supplier_id_not_observed'),
+    other_properties_json: otherPropertiesJson,
+  };
+}
+
 function physicalLengthFact(rawValue, unit, evidence) {
   if (unit?.status !== 'observed' || !LENGTH_UNITS.has(unit.value)) {
     return factUnknown('stackup_length_unit_unknown_or_unsupported', evidence);
@@ -862,6 +905,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         pins,
         coverage: { pins: pinCoverage },
         evidence_refs: [componentEvidence],
+        native_attributes: nativeComponentAttributes(nativeComponent, field =>
+          evidence(documentType, documentInfo.uuid, apiFieldPath('components', componentIndex, field))),
       });
     }
   }
@@ -1014,6 +1059,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         fixed: factUnknown('component_fixed_state_not_read'),
         pins: [],
         pads,
+        native_attributes: nativeComponentAttributes(nativeComponent, field =>
+          evidence(documentType, documentInfo.uuid, apiFieldPath('components', componentIndex, field))),
         coverage: {
           pins: unknownCoverage('logical_pin_to_physical_pad_mapping_not_provided_by_current_api_capture'),
           pads: partialCoverage(componentPadRows.length, pads.length, 'pad_owner_or_native_identity_may_be_incomplete'),

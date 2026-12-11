@@ -50,6 +50,8 @@ function captureSnapshot(kind = 'pcb', overrides = {}) {
     uniqueId: unknown('library_identity_not_read'), x: observed(100), y: observed(200),
     rotation: observed(90), mirror: unknown('mirror_not_read'), layer: observed(1),
     primitiveLock: observed(true), componentType: unknown('type_not_read'),
+    manufacturer: observed('Example Manufacturer'), manufacturerId: observed('M-001'),
+    supplier: observed('JLC'), supplierId: observed('C-001'), otherProperty: observed({ Value: 'Example Part' }),
   };
   const pin = {
     componentPrimitiveId: observed('component-1'), primitiveId: observed('pin-1'), number: observed('1'),
@@ -320,6 +322,19 @@ test('capture projection retains unknown engineering facts and passes the Python
     assert.equal(board.coverage.constraints.status, kind === 'pcb' ? 'complete' : 'unknown');
     assert.equal(board.coverage.bindings.status, 'unknown');
     assert.equal(board.coverage.primitives.status, kind === 'pcb' ? 'partial' : 'unknown');
+    const projectedComponent = kind === 'pcb'
+      ? board.components[0]
+      : ir.project.schematics[0].pages[0].components[0];
+    assert.equal(projectedComponent.reference.value, 'U1');
+    assert.equal(projectedComponent.native_attributes.name.value, 'Example');
+    assert.equal(projectedComponent.native_attributes.manufacturer.value, 'Example Manufacturer');
+    assert.equal(projectedComponent.native_attributes.manufacturer_id.value, 'M-001');
+    assert.equal(projectedComponent.native_attributes.model.status, 'unknown');
+    assert.equal(projectedComponent.native_attributes.supplier.value, 'JLC');
+    assert.deepEqual(JSON.parse(projectedComponent.native_attributes.other_properties_json.value), { Value: 'Example Part' });
+    assert.deepEqual(projectedComponent.native_attributes.other_properties_json.evidence_refs.map(row => row.field_path), [
+      '/details/components/0/otherProperty',
+    ]);
     if (kind === 'pcb') {
       assert.equal(board.layers.length, 4);
       assert.equal(board.layers[1].enabled.value, true);
