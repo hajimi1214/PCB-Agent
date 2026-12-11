@@ -43,6 +43,26 @@ class LauncherAnalysisTests(unittest.TestCase):
         self.assertNotIn("private", json.dumps(report))
         self.assertEqual(report["errors"], [])
 
+    def test_incomplete_cli_extension_scan_stays_unknown(self):
+        client = type("Client", (), {
+            "read_only_status": lambda self: {
+                "connected": True, "version_match": True,
+                "client_version": "4.1.126", "bridge_version": "4.1.126", "mode": "online",
+            },
+            "read_only_capability_summary": lambda self: {
+                "schema_version": "jlc-eda-cli-capabilities/1", "capabilities": {},
+            },
+            "read_only_extension_status": lambda self: {
+                "recognized": False, "session_count": 9,
+                "inspected_sessions": 8, "complete": False,
+            },
+        })()
+        with patch("pcb_agent.ipc.launcher.shutil.which", return_value="lceda-pro.exe"), \
+                patch("pcb_agent.ipc.launcher.OfficialCli", return_value=client):
+            report = read_only_cli_diagnostics()
+        self.assertIsNone(report["extension_status"]["recognized"])
+        self.assertFalse(report["extension_status"]["complete"])
+
     def test_valid_pcb_ir_shows_inventory_and_keeps_unknown_coverage(self):
         path = EXAMPLES / "pcb-ir-valid.json"
         report = analyze_offline_file(path)

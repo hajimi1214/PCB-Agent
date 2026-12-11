@@ -242,7 +242,7 @@ def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
             recognized = extension_status["recognized"]
             complete = extension_status["complete"]
             report["extension_status"] = {
-                "recognized": recognized if type(recognized) is bool or recognized is None else None,
+                "recognized": recognized if complete is True and (type(recognized) is bool or recognized is None) else None,
                 "session_count": extension_status["session_count"]
                 if isinstance(extension_status["session_count"], int)
                 and not isinstance(extension_status["session_count"], bool)
