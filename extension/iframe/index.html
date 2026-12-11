@@ -420,6 +420,16 @@
         <p class="preview-note">图中只绘制已观测的器件中心与旋转方向。可从 Net/Pad 或 DRC 项查看具有唯一器件归属的 Pad 原始 X/Y 字段；官方 API 未明确该坐标相对器件坐标的框架和几何锚点，因此只以文本显示，不叠加到器件位置图，也不用于几何判定。示意不代表板框、封装、走线、层信息或准确比例。</p>
       </section>
 
+      <section class="card preview-card" aria-labelledby="board-outline-heading">
+        <div class="eyebrow">CAPTURED BOARD OUTLINE</div>
+        <h2 id="board-outline-heading">板框轮廓示意</h2>
+        <p id="board-outline-preview-status" class="message" role="status" aria-live="polite">读取 PCB 后显示支持的板框轮廓。</p>
+        <div class="preview-canvas">
+          <svg id="board-outline-preview" role="img" aria-label="已捕获板框的独立轮廓示意"></svg>
+        </div>
+        <p class="preview-note">仅使用本次捕获的 Polygon 原始坐标，按官方 SVG 坐标系显示（Y 向下）；与器件位置图独立，不混用坐标。仅支持直线多边形和无旋转、无圆角矩形；曲线或未知输入明确跳过。按 API 的首尾自动闭合语义绘制，不判断外框、孔洞、可用区域、DRC 或制造合格。</p>
+      </section>
+
       <section class="card kernel-card" aria-labelledby="kernel-heading">
         <div class="eyebrow">LOCAL COMPUTATION KERNEL</div>
         <h2 id="kernel-heading">本地计算内核</h2>

@@ -2,6 +2,7 @@ import { captureCurrentScope } from './capture.js';
 import { KernelConnection, targetForSnapshot } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
 import { createPcbPreview } from './preview.js';
+import { createBoardOutlinePreview } from './board-outline-preview.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
 import { runPcbDrc } from './drc.js';
 import { readPcbRatlines } from './ratlines.js';
@@ -33,6 +34,9 @@ import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
 
 const byId = id => document.getElementById(id);
+const boardOutlinePreview = createBoardOutlinePreview({
+  svg: byId('board-outline-preview'), status: byId('board-outline-preview-status'),
+});
 const refreshButton = byId('refresh');
 const inventory = byId('inventory');
 const inventoryFilterInput = byId('inventory-filter');
@@ -4480,6 +4484,7 @@ function renderSnapshot(snapshot) {
   renderInventory(snapshot);
   renderComponentSnapshotDiff(beforeSnapshot, currentPcbSnapshot, beforeCapturedAt, capturedAt);
   pcbPreview.render(snapshot);
+  boardOutlinePreview.render(snapshot);
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
 }
 
@@ -5055,6 +5060,7 @@ function clearCapturedSnapshot(message) {
   renderPouredCopperInventory(missing, undefined, null);
   renderConstraintRegions(missing, undefined, null);
   pcbPreview.clear(message);
+  boardOutlinePreview.render(null);
   clearIrPreview(message);
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
 }

@@ -44,6 +44,7 @@ async function main() {
     'iframe/panel.js',
     'iframe/capture.js',
     'iframe/preview.js',
+    'iframe/board-outline-preview.js',
     'iframe/ipc.js',
     'iframe/pcb-ir.js',
     'iframe/tasks.js',

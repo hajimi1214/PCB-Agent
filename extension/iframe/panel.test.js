@@ -173,6 +173,18 @@ test('authentication failure state callback immediately disables the real task c
     pcb_PrimitiveLine: { async getAll() { return geometryTracks; } },
     pcb_PrimitiveArc: { async getAll() { return []; } },
     pcb_PrimitiveVia: { async getAll() { return geometryVias; } },
+    pcb_PrimitivePolyline: { async getAll() { return [
+      {
+        getState_PrimitiveId: () => 'outline-preview-rectangle',
+        getState_Layer: () => 11,
+        getState_Polygon: () => ({ getSource: () => ['R', 10, 20, 30, 40, 0, 0] }),
+      },
+      {
+        getState_PrimitiveId: () => 'outline-preview-curve',
+        getState_Layer: () => 11,
+        getState_Polygon: () => ({ getSource: () => [0, 0, 'ARC', 90, 10, 10] }),
+      },
+    ]; } },
     pcb_Layer: { async getStackup() { return {
       totalThickness: '1.6', unit: 'mm', layers: [{ layerId: 1, layerName: 'Top', layerType: 'SIGNAL',
         kind: 'copper', material: 'Copper', thickness: '0.035', permittivity: '4.2',
@@ -271,6 +283,10 @@ test('authentication failure state callback immediately disables the real task c
     importedPanel = panel;
     panelNodes = nodes;
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    assert.equal(nodes.get('board-outline-preview').children.length, 1);
+    assert.equal(nodes.get('board-outline-preview').children[0].getAttribute('d'),
+      'M 10 20 L 40 20 L 40 60 L 10 60 Z');
+    assert.match(nodes.get('board-outline-preview-status').textContent, /显示 1 \/ 2.*跳过 1/);
     assert.equal(nodes.get('kernel-origin').textContent, 'https://extension.example');
     await nodes.get('copy-kernel-origin').click();
     assert.equal(copiedOrigin, 'https://extension.example');
@@ -477,6 +493,8 @@ test('authentication failure state callback immediately disables the real task c
 
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
+    assert.equal(nodes.get('board-outline-preview').children.length, 0,
+      'Switching to a schematic clears the previous PCB outline.');
     const bomCostInput = nodes.get('bom-cost-input');
     const exportBomCostInputCsv = nodes.get('export-bom-cost-input-csv');
     assert.equal(exportBomCostInputCsv.disabled, true,
@@ -763,6 +781,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('constraint-region-count').textContent, '未知');
     assert.equal(nodes.get('constraint-regions').children.length, 0);
     assert.equal(nodes.get('nets').textContent, '未知');
+    assert.equal(nodes.get('board-outline-preview').children.length, 0,
+      'A failed capture must clear the previous board outline.');
     assert.equal(nodes.get('net-inventory').children.length, 0);
     assert.equal(nodes.get('submit-ir').disabled, true);
     assert.equal(nodes.get('export-component-rollup-csv').disabled, true);

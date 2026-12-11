@@ -16,6 +16,7 @@ from pcb_agent.adapters.lceda.g0_capture import CaptureError, read_json_artifact
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
 
+from .geometry_canvas import geometry_canvas_scene
 from .service import KernelServer, KernelTaskError
 
 
@@ -68,7 +69,7 @@ def analyze_offline_file(path: Path) -> dict:
             )
         elif isinstance(payload, dict) and payload.get("operation") == "relation":
             report["analysis"] = "geometry_relation"
-            report.update(result=evaluate_geometry(payload), status="complete")
+            report.update(result=evaluate_geometry(payload), status="complete", input=payload)
         else:
             report["reason_code"] = "unsupported_analysis_input"
     except CaptureError as error:
@@ -349,7 +350,25 @@ class KernelLauncher:
         ttk.Button(controls, text="运行 PCB-IR 示例", command=lambda: self.run_builtin_example("pcb-ir-valid.json")).grid(
             row=0, column=4, padx=(8, 0),
         )
-        self.analysis_output = ScrolledText(frame, width=86, height=20, wrap="word", state="disabled")
+        self.analysis_results = ttk.Notebook(frame)
+        self.analysis_results.grid(sticky="nsew")
+        self.geometry_tab = ttk.Frame(self.analysis_results, padding=8)
+        self.geometry_tab.rowconfigure(0, weight=1)
+        self.geometry_tab.columnconfigure(0, weight=1)
+        self.analysis_results.add(self.geometry_tab, text="几何示意")
+        self.geometry_canvas = tk.Canvas(self.geometry_tab, width=640, height=260,
+                                         background="#f8fafc", highlightthickness=0)
+        self.geometry_canvas.grid(sticky="nsew")
+        self.geometry_preview_status = tk.StringVar(value="运行几何分析后显示 A/B 图形；支持圆、矩形包围盒和线段。")
+        ttk.Label(self.geometry_tab, textvariable=self.geometry_preview_status,
+                  wraplength=650).grid(sticky="w", pady=(8, 0))
+        self.geometry_canvas.bind("<Configure>", lambda _event: self._display_geometry_preview())
+        self.analysis_json_tab = ttk.Frame(self.analysis_results)
+        self.analysis_json_tab.rowconfigure(0, weight=1)
+        self.analysis_json_tab.columnconfigure(0, weight=1)
+        self.analysis_results.add(self.analysis_json_tab, text="结果 JSON")
+        self.analysis_output = ScrolledText(self.analysis_json_tab, width=86, height=16,
+                                           wrap="word", state="disabled")
         self.analysis_output.grid(sticky="nsew")
         self.analysis_status = tk.StringVar(value="可先选择包内 examples/geometry-touching.json，或插件导出的 PCB-IR 文件。")
         ttk.Label(frame, textvariable=self.analysis_status, wraplength=650).grid(sticky="w", pady=(10, 0))
@@ -369,6 +388,7 @@ class KernelLauncher:
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
         self._display_analysis("")
+        self._display_geometry_preview()
         self.analysis_status.set("已选择文件。点击“运行分析”调用确定性计算核心。")
 
     def run_builtin_example(self, filename: str):
@@ -389,12 +409,37 @@ class KernelLauncher:
         self.analysis_output.insert("1.0", text)
         self.analysis_output.configure(state="disabled")
 
+    def _display_geometry_preview(self):
+        self.geometry_canvas.delete("all")
+        payload = (self.analysis_report or {}).get("input")
+        if payload is None:
+            self.geometry_preview_status.set("尚无可预览的几何输入；支持圆、矩形包围盒和线段。")
+            return
+        scene = geometry_canvas_scene(payload, max(160, self.geometry_canvas.winfo_width()),
+                                      max(160, self.geometry_canvas.winfo_height()))
+        if scene["status"] != "preview":
+            self.geometry_preview_status.set(f"几何示意未知：{scene['reason']}。计算结果仍以“结果 JSON”为准。")
+            return
+        for item, color in zip(scene["items"], ("#2563eb", "#b45309")):
+            if item["kind"] == "segment":
+                self.geometry_canvas.create_line(*item["coordinates"], fill=color, width=3)
+            elif item["kind"] == "circle":
+                self.geometry_canvas.create_oval(*item["coordinates"], outline=color, width=2)
+            else:
+                self.geometry_canvas.create_rectangle(*item["coordinates"], outline=color, width=2)
+        unit = payload.get("context", {}).get("unit", "unknown")
+        self.geometry_preview_status.set(
+            f"A 蓝色 · B 棕色；输入单位 {unit}，Y 轴向上，统一缩放。仅为输入示意，不代表 DRC 或工程来源验证。"
+        )
+
     def run_analysis(self):
         if self.analysis_path is None:
             return
         self.analysis_report = analyze_offline_file(self.analysis_path)
         report = self.analysis_report
         self._display_analysis(json.dumps(report, ensure_ascii=False, indent=2))
+        self._display_geometry_preview()
+        self.analysis_results.select(self.geometry_tab if report.get("input") else self.analysis_json_tab)
         self.analysis_export_button.configure(state="normal")
         if report["analysis"] == "pcb_ir_validation" and report["status"] in {"valid", "invalid"}:
             state = "结构/语义校验通过" if report["status"] == "valid" else "结构/语义校验不通过"
