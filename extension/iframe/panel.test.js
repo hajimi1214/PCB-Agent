@@ -437,6 +437,8 @@ test('authentication failure state callback immediately disables the real task c
       'The via is reread before submission; only its outer circle participates, without inferring hole or layers.');
     assert.deepEqual(JSON.parse(nodes.get('geometry-input').value), submittedTasks[0].payload.input,
       'The input and preview use the same fresh geometry that was submitted.');
+    assert.equal(nodes.get('geometry-track-a').value, '', 'The fresh read clears the old captured-object selection.');
+    assert.match(nodes.get('geometry-captured-tracks-status').textContent, /已载入的几何 JSON 不再绑定捕获对象/);
     await nodes.get('refresh-task').click();
     assert.equal(nodes.get('task-conclusion').textContent, '几何关系：contains');
     assert.equal(JSON.parse(nodes.get('geometry-result').textContent).scope, 'geometry_only_not_drc');

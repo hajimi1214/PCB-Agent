@@ -488,8 +488,8 @@
           </div>
           <button id="load-captured-tracks" type="button" class="secondary" disabled>将捕获走线/过孔载入 A/B</button>
           <p id="geometry-captured-tracks-status" class="message" role="status" aria-live="polite">仅列出当前 PCB-IR 中几何明确、同坐标框架的走线和过孔；提交前重新读取图元。过孔仅用外径圆盘，不表示钻孔环形铜或跨层连通；结果不是 DRC、电气间距或制造验证。</p>
-          <p id="geometry-preview-status" class="message" role="status">示意预览仅依据用户输入的形状，不代表工程数据。</p>
-          <div class="preview-canvas"><svg id="geometry-preview" role="img" aria-label="用户输入几何形状示意"></svg></div>
+          <p id="geometry-preview-status" class="message" role="status">示意预览可显示当前 PCB 捕获几何或手动输入，不代表 DRC 或工程坐标已验证。</p>
+          <div class="preview-canvas"><svg id="geometry-preview" role="img" aria-label="几何试算预览"></svg></div>
           <div class="task-controls"><button id="submit-geometry" type="button" disabled>运行几何试算</button></div>
           <p id="geometry-result" class="message" role="status">编辑输入并连接内核后运行；可通过“读取任务状态”取得计算结果。</p>
         </details>

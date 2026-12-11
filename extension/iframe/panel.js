@@ -4698,6 +4698,7 @@ async function openBoardDocument(board, button, documentUuid, documentType, labe
 
 function clearIrPreview(message) {
   currentPcbIr = null;
+  capturedGeometryTrackSelection = null;
   renderCapturedGeometryTrackOptions(null);
   exportIrButton.disabled = true;
   byId('ir-preview-json').textContent = '尚未生成预览。';
@@ -4804,9 +4805,11 @@ function renderCapturedGeometryTrackOptions(model) {
     }
     select.value = '';
   }
-  byId('geometry-captured-tracks-status').textContent = tracks.length >= 2
-    ? `当前 PCB-IR 有 ${tracks.length} 个几何明确的走线/过孔；未知、弧线及重复 ID 已排除。仅计算共同坐标框架内的几何关系，不代表 DRC、电气间距或制造验证。`
-    : `当前 PCB-IR 中可用的走线/过孔为 ${tracks.length} 个；需要至少两个完整、同坐标框架的几何对象。未知、弧线及重复 ID 已排除。`;
+  byId('geometry-captured-tracks-status').textContent = !model
+    ? 'PCB-IR 预览已清除；请重新生成预览并载入图元。已载入的几何 JSON 不再绑定捕获对象，只能视为手动输入。'
+    : tracks.length >= 2
+      ? `当前 PCB-IR 有 ${tracks.length} 个几何明确的走线/过孔；未知、弧线及重复 ID 已排除。仅计算共同坐标框架内的几何关系，不代表 DRC、电气间距或制造验证。`
+      : `当前 PCB-IR 中可用的走线/过孔为 ${tracks.length} 个；需要至少两个完整、同坐标框架的几何对象。未知、弧线及重复 ID 已排除。`;
   updateCapturedGeometryTracksButton();
 }
 
