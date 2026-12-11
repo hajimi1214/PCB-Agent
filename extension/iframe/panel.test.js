@@ -2653,7 +2653,8 @@ test('panel exposes read-only capture and disables native writes without host at
         package_compatible: null, temperature_ok: null, power_ok: null, manufacturing_ok: null,
         price: { status: 'unknown', reason: 'price_not_provided' } }],
     });
-    assert.match(nodes.get('bom-cost-input-message').textContent, /0 个缺少明确 MPN\/料号/);
+    assert.match(nodes.get('bom-cost-input-message').textContent,
+      /排除 0 个明确不计入、0 个计入状态未知.*0 个缺少明确 MPN\/料号/);
     nodes.get('bom-candidate-reference').value = 'U1';
     nodes.get('bom-candidate-lcsc-id').value = 'c1523';
     assert.equal(nodes.get('search-bom-candidate').disabled, false);

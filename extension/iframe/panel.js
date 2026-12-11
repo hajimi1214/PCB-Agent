@@ -5112,11 +5112,16 @@ function captureBomCostDraft() {
   const components = Array.isArray(snapshot.details?.components) ? snapshot.details.components : [];
   const bomComponents = components.filter(component => component?.addIntoBom?.status === 'observed' &&
     component.addIntoBom.value === true);
+  const excludedFromBom = components.filter(component => component?.addIntoBom?.status === 'observed' &&
+    component.addIntoBom.value === false).length;
+  const bomInclusionUnknown = components.length - bomComponents.length - excludedFromBom;
   const references = bomComponents.map(component => component?.designator?.status === 'observed'
     ? component.designator.value : null);
-  if (!bomComponents.length || references.some(reference => typeof reference !== 'string' || !reference.trim()) ||
-    new Set(references).size !== references.length) {
-    byId('bom-cost-input-message').textContent = '当前页没有可确认的“加入 BOM”器件，或存在缺失/重复位号；成本草稿未替换。';
+  const invalidReferences = references.some(reference => typeof reference !== 'string' || !reference.trim()) ||
+    new Set(references).size !== references.length;
+  if (!bomComponents.length || invalidReferences) {
+    const issue = bomComponents.length ? '存在缺失/重复位号' : '没有已确认加入 BOM 的器件';
+    byId('bom-cost-input-message').textContent = `当前页${issue}；成本草稿未替换。另排除 ${excludedFromBom} 个明确不计入、${bomInclusionUnknown} 个计入状态未知的器件。`;
     return;
   }
   let orderQuantity = 1;
@@ -5155,7 +5160,7 @@ function captureBomCostDraft() {
   }
   bomCostInput.value = JSON.stringify(input, null, 2);
   const unresolved = lines.filter(line => line.original_part_number.startsWith('UNRESOLVED:')).length;
-  byId('bom-cost-input-message').textContent = `已从当前页捕获 ${lines.length} 个明确加入 BOM 的器件实例；${unresolved} 个缺少明确 MPN/料号，兼容性与价格均为 unknown。可编辑并补入有来源的候选事实。`;
+  byId('bom-cost-input-message').textContent = `已从当前页捕获 ${lines.length} 个明确加入 BOM 的器件实例；排除 ${excludedFromBom} 个明确不计入、${bomInclusionUnknown} 个计入状态未知的器件。${unresolved} 个缺少明确 MPN/料号，兼容性与价格均为 unknown。可编辑并补入有来源的候选事实。`;
 }
 
 async function searchBomLibraryCandidate() {
