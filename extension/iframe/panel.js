@@ -75,6 +75,7 @@ const exportRatlinesCsvButton = byId('export-ratlines-csv');
 const ratlineFilter = byId('ratline-filter');
 const clearRatlineFilterButton = byId('clear-ratline-filter');
 const drcFilter = byId('drc-filter');
+const drcCopperOnly = byId('drc-copper-only');
 const selectFilteredDrcObjectsButton = byId('select-filtered-drc-objects');
 const drcBulkSelectionStatus = byId('drc-bulk-selection-status');
 const MAX_DRC_BULK_SELECTION_IDS = 50;
@@ -2658,6 +2659,8 @@ function resetDrcResult(message, label = '尚未检查') {
   exportDrcCsvButton.disabled = true;
   byId('drc-export-message').textContent = '导出只包含插件已捕获的 DRC 数据；明细可能不完整。';
   drcFilter.value = '';
+  drcCopperOnly.checked = false;
+  drcCopperOnly.disabled = true;
   selectFilteredDrcObjectsButton.disabled = true;
   drcBulkSelectionStatus.textContent = '筛选并运行 DRC 后，可选择当前已捕获且唯一匹配的对象；选择可能替换或影响当前选集。真实宿主行为尚未验证。';
   byId('drc-status').textContent = message;
@@ -2803,16 +2806,23 @@ function filteredDrcViolations(result) {
 }
 
 function getDrcBulkSelection(result) {
+  const copperOnly = drcCopperOnly.checked === true;
   const rows = filteredDrcViolations(result);
   const ids = new Set();
   let excludedObjectReferences = 0;
+  let excludedNonCopperReferences = 0;
   let rowsWithoutSelectableObjects = 0;
   for (const violation of rows) {
     let rowHasSelectableObject = false;
     for (const [idKey, typeKey] of [['obj1', 'obj1Type'], ['obj2', 'obj2Type']]) {
       const id = violation?.[idKey];
       if (typeof id !== 'string' || !id) continue;
-      if (!uniqueCapturedDrcObject(id, violation?.[typeKey])) {
+      const type = violation?.[typeKey];
+      if (copperOnly && !['line', 'arc', 'via'].includes(type)) {
+        excludedNonCopperReferences += 1;
+        continue;
+      }
+      if (!uniqueCapturedDrcObject(id, type)) {
         excludedObjectReferences += 1;
         continue;
       }
@@ -2824,7 +2834,9 @@ function getDrcBulkSelection(result) {
   return {
     rows,
     ids: [...ids],
+    copperOnly,
     excludedObjectReferences,
+    excludedNonCopperReferences,
     rowsWithoutSelectableObjects,
     filterText: drcFilter.value,
     selectedRule: selectedDrcRule,
@@ -2834,6 +2846,7 @@ function getDrcBulkSelection(result) {
 
 function sameDrcBulkSelection(left, right) {
   return left.filterText === right.filterText && left.selectedRule === right.selectedRule &&
+    left.copperOnly === right.copperOnly &&
     left.rows.length === right.rows.length && left.rows.every((row, index) => row === right.rows[index]) &&
     left.ids.length === right.ids.length && left.ids.every((id, index) => id === right.ids[index]);
 }
@@ -2843,11 +2856,13 @@ function renderDrcBulkSelection(result) {
   const api = globalThis.eda?.pcb_SelectControl;
   const targetIsCurrent = currentDrcResult === result && currentDrcSnapshot === lastSnapshot &&
     isCapturedPcbTarget(lastSnapshot) && currentNetDocument === lastSnapshot.currentDocument;
+  drcCopperOnly.disabled = !targetIsCurrent;
   selectFilteredDrcObjectsButton.disabled = drcBulkSelectionRunning || !targetIsCurrent || !selection.ids.length ||
     selection.overLimit ||
     typeof api?.doSelectPrimitives !== 'function' ||
     typeof api?.getAllSelectedPrimitives_PrimitiveId !== 'function';
-  drcBulkSelectionStatus.textContent = `当前筛选明细 ${selection.rows.length} 项；可选的唯一匹配图元 ${selection.ids.length} 个；排除对象引用 ${selection.excludedObjectReferences} 个；无可选对象的违规行 ${selection.rowsWithoutSelectableObjects} 项。范围仅为已捕获的前 200 条违规明细，DRC 总数 ${result.totalCount} 项。官方未定义 DRC 类型枚举，仅尝试 Pad、器件、line、arc、via 的精确匹配。选择可能替换或影响当前选集；真实宿主行为尚未验证。`;
+  drcBulkSelectionStatus.textContent = `当前筛选明细 ${selection.rows.length} 项；可选的唯一匹配图元 ${selection.ids.length} 个；排除对象引用 ${selection.excludedObjectReferences} 个；排除非铜对象引用 ${selection.excludedNonCopperReferences} 个；无可选对象的违规行 ${selection.rowsWithoutSelectableObjects} 项。` +
+    `${selection.copperOnly ? '已启用铜类筛选，仅包含走线、圆弧和过孔。' : ''}范围仅为已捕获的前 200 条违规明细，DRC 总数 ${result.totalCount} 项。官方未定义 DRC 类型枚举，仅尝试 Pad、器件、line、arc、via 的精确匹配。选择可能替换或影响当前选集；真实宿主行为尚未验证。`;
   if (selection.overLimit) {
     drcBulkSelectionStatus.textContent += ` 已超过批量选择上限 ${MAX_DRC_BULK_SELECTION_IDS} 个，请缩小筛选范围后再选择。`;
   }
@@ -2932,6 +2947,10 @@ selectFilteredDrcObjectsButton.addEventListener('click', async () => {
 });
 
 drcFilter.addEventListener('input', () => {
+  if (currentDrcResult) renderDrcViolations(currentDrcResult);
+});
+
+drcCopperOnly.addEventListener('change', () => {
   if (currentDrcResult) renderDrcViolations(currentDrcResult);
 });
 

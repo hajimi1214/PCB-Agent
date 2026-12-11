@@ -1559,6 +1559,20 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.deepEqual(padSelectionCalls.at(-1), ['pad-u1-gnd', '=trace-1', 'component-1'],
       'Bulk selection uses only unique captured object IDs and deduplicates in visible row order.');
     assert.match(nodes.get('drc-bulk-selection-status').textContent, /已读回确认 3 个筛选对象均处于选中状态.*排除对象引用 1 个/);
+    const drcCopperOnly = nodes.get('drc-copper-only');
+    assert.equal(drcCopperOnly.disabled, false, 'Copper-only filtering is enabled for the current DRC target.');
+    drcCopperOnly.checked = true;
+    drcCopperOnly.listeners.get('change')();
+    assert.match(nodes.get('drc-bulk-selection-status').textContent,
+      /已启用铜类筛选，仅包含走线、圆弧和过孔.*可选的唯一匹配图元 1 个.*排除非铜对象引用 3 个/);
+    selectedPrimitiveIds = ['=trace-1'];
+    await selectFilteredDrcObjects.click();
+    assert.deepEqual(padSelectionCalls.at(-1), ['=trace-1'],
+      'Copper-only bulk selection excludes pads, components, and unknown DRC object types.');
+    assert.match(nodes.get('drc-bulk-selection-status').textContent,
+      /已读回确认 1 个筛选对象均处于选中状态.*排除非铜对象引用 3 个/);
+    drcCopperOnly.checked = false;
+    drcCopperOnly.listeners.get('change')();
     const bulkCallsBeforePostSelectionDrift = padSelectionCalls.length;
     selectionReadbackChangesProject = true;
     await selectFilteredDrcObjects.click();
