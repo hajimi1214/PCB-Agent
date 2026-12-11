@@ -492,6 +492,8 @@
           <div class="preview-canvas"><svg id="geometry-preview" role="img" aria-label="几何试算预览"></svg></div>
           <div class="task-controls"><button id="submit-geometry" type="button" disabled>运行几何试算</button></div>
           <p id="geometry-result" class="message" role="status">编辑输入并连接内核后运行；可通过“读取任务状态”取得计算结果。</p>
+          <button id="export-geometry-result" type="button" class="secondary" disabled>导出几何试算报告 JSON</button>
+          <p id="geometry-result-export-status" class="message" role="status" aria-live="polite">结果或内核错误可用后，导出任务 ID、实际输入、结果与捕获时间；这不是 DRC 报告。</p>
         </details>
         <div class="status-row"><span>任务状态</span><span id="task-state" class="pill neutral">尚无任务</span></div>
         <p id="task-message" class="message" role="status">需要先读取工程身份并连接本地计算内核。</p>

@@ -74,6 +74,29 @@ test('renders user-entered segment and capsule pairs', () => {
   assert.equal(svg.children.filter(child => child.name === 'line').length, 2);
 });
 
+test('renders ordered AABB bounds on the shared Y-up frame and rejects reversed bounds', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const preview = createGeometryPreview({ svg, status, documentRef });
+  const input = {
+    a: { kind: 'aabb', lower: ['-4', '-2'], upper: ['2', '1'] },
+    b: { kind: 'aabb', lower: ['3', '4'], upper: ['4', '6'] },
+  };
+  const original = JSON.stringify(input);
+
+  assert.deepEqual(preview.render(input), { ok: true });
+  const rectangles = svg.children.filter(child => child.name === 'rect');
+  assert.deepEqual(rectangles.map(rect => ['x', 'y', 'width', 'height'].map(key => rect.getAttribute(key))), [
+    ['38', '215.500', '213', '106.500'],
+    ['286.500', '38', '35.500', '71'],
+  ]);
+  assert.equal(rectangles[0].getAttribute('class'), 'geometry-region');
+  assert.equal(JSON.stringify(input), original, 'Preview leaves the submitted bounds unchanged.');
+  assert.equal(preview.render({ ...input, a: { ...input.a, lower: ['3', '-2'] } }).ok, false);
+  assert.match(status.textContent, /包围盒下界不能大于上界/);
+  assert.equal(svg.children.length, 0);
+});
+
 test('invalid, unsupported and out-of-range input clears old geometry', () => {
   const svg = new Element('svg');
   const status = new Element('status');

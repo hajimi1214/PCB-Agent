@@ -87,6 +87,7 @@ test('authentication failure state callback immediately disables the real task c
   let socketSendCount = 0;
   const submittedTasks = [];
   let exportedBomCostCsv;
+  let exportedGeometryJson;
   const cliStatusRequests = [];
   const cliExtensionStatusRequests = [];
   let cliStatusResult = { connected: true, version_match: true, client_version: '4.1.126.e878aa07',
@@ -253,6 +254,7 @@ test('authentication failure state callback immediately disables the real task c
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: navigatorFixture });
   URL.createObjectURL = blob => {
     if (blob.type === 'text/csv;charset=utf-8') exportedBomCostCsv = blob.arrayBuffer();
+    if (blob.type === 'application/json') exportedGeometryJson = blob.text();
     return 'blob:panel-test-export';
   };
   URL.revokeObjectURL = () => {};
@@ -439,9 +441,27 @@ test('authentication failure state callback immediately disables the real task c
       'The input and preview use the same fresh geometry that was submitted.');
     assert.equal(nodes.get('geometry-track-a').value, '', 'The fresh read clears the old captured-object selection.');
     assert.match(nodes.get('geometry-captured-tracks-status').textContent, /已载入的几何 JSON 不再绑定捕获对象/);
+    assert.equal(nodes.get('export-geometry-result').disabled, true, 'An accepted task has no exportable geometry result yet.');
     await nodes.get('refresh-task').click();
     assert.equal(nodes.get('task-conclusion').textContent, '几何关系：contains');
     assert.equal(JSON.parse(nodes.get('geometry-result').textContent).scope, 'geometry_only_not_drc');
+    nodes.get('geometry-input').value = '{"edited_after_submission":true}';
+    assert.equal(nodes.get('export-geometry-result').disabled, false);
+    await nodes.get('export-geometry-result').click();
+    const geometryReport = JSON.parse(await exportedGeometryJson);
+    assert.deepEqual(geometryReport, {
+      schema_version: 'pcb-agent-geometry-result/1',
+      task_id: submittedTasks[0].task_id,
+      status: 'succeeded',
+      input: submittedTasks[0].payload.input,
+      captured_at: geometryReport.captured_at,
+      result: { relation: 'contains', reason: null, scope: 'geometry_only_not_drc' },
+      error: null,
+      scope: 'geometry_only_not_drc',
+    }, 'The report preserves the exact submitted input even after the textarea is edited.');
+    assert.match(geometryReport.captured_at, /^\d{4}-\d{2}-\d{2}T/);
+    assert.ok(globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-geometry-result.json' && element.clickCount === 1));
 
     focusedDocumentType = 1;
     await nodes.get('refresh').click();

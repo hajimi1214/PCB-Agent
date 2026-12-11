@@ -194,6 +194,7 @@ let currentDrcSnapshot = null;
 let currentRatlineExport = null;
 let currentRatlineSnapshot = null;
 let currentTaskReceipt = null;
+let currentGeometryRun = null;
 let currentBomCostResult = null;
 let selectedRatlineNet = null;
 let drcRunning = false;
@@ -6285,6 +6286,13 @@ export function renderTaskState(state) {
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
   const bomCostTask = active?.taskType === 'bom.cost.optimize';
+  if (geometryTask && currentGeometryRun?.task_id === active.taskId) {
+    currentGeometryRun.status = active.status;
+    currentGeometryRun.result = active.status === 'succeeded' ? active.result ?? null : null;
+    currentGeometryRun.error = active.status === 'failed' ? active.error ?? null : null;
+  }
+  byId('export-geometry-result').disabled = state.busy ||
+    !(currentGeometryRun?.result || currentGeometryRun?.error);
   currentBomCostResult = bomCostTask ? result : null;
   if (geometryTask && result && typeof result.relation === 'string') {
     conclusion.textContent = `几何关系：${result.relation}`;
@@ -6359,6 +6367,19 @@ function exportCurrentTaskResult() {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   byId('task-result-export-message').textContent = '已导出当前面板显示的任务回执；事件 payload 未包含在文件中。';
+}
+
+function exportGeometryResult() {
+  if (!currentGeometryRun?.result && !currentGeometryRun?.error) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(currentGeometryRun, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pcb-agent-geometry-result.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('geometry-result-export-status').textContent = '已导出最近一次几何试算的实际输入、任务结果或内核错误及捕获时间；文件不是 DRC、电气或制造验证报告。';
 }
 
 function exportBomCostScenarios() {
@@ -6516,10 +6537,15 @@ async function submitGeometryTask() {
   }
   geometryPreview.render(input);
   const capturedSelection = capturedGeometryTrackSelection;
+  const previousTask = modelTasks.active;
+  let submittedInput;
+  let capturedAt;
   byId('geometry-result').textContent = '正在重新捕获当前 PCB 身份并提交几何试算…';
   try {
     const task = await modelTasks.submitInput(lastSnapshot, 'geometry.evaluate', async (fresh, target) => {
       const taskInput = { ...input, context: { ...input.context, board_id: target.board.native_id } };
+      submittedInput = taskInput;
+      capturedAt = lastSnapshotCapturedAt;
       if (!capturedSelection) return taskInput;
       if (capturedSelection.boardId !== target.board.native_id) {
         throw new Error('载入几何对象所属 Board 已变化；请重新生成预览并载入对象。');
@@ -6546,6 +6572,20 @@ async function submitGeometryTask() {
     byId('geometry-result').textContent = `几何试算任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；点击“读取任务状态”查看结果。`;
   } catch (error) {
     byId('geometry-result').textContent = error instanceof Error ? error.message : '几何试算提交失败。';
+  } finally {
+    if (submittedInput && modelTasks.active !== previousTask && modelTasks.active?.taskType === 'geometry.evaluate') {
+      currentGeometryRun = {
+        schema_version: 'pcb-agent-geometry-result/1',
+        task_id: modelTasks.active.taskId,
+        status: modelTasks.active.status,
+        input: JSON.parse(JSON.stringify(submittedInput)),
+        captured_at: capturedAt ?? null,
+        result: null,
+        error: null,
+        scope: 'geometry_only_not_drc',
+      };
+      renderTaskState({ busy: modelTasks.busy, active: modelTasks.active, error: modelTasks.error });
+    }
   }
 }
 
@@ -7586,6 +7626,7 @@ byId('query-cli-extension-status').addEventListener('click', queryCliExtensionSt
 byId('query-cli-capabilities').addEventListener('click', queryCliCapabilities);
 byId('copy-kernel-origin').addEventListener('click', copyKernelOrigin);
 byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
+byId('export-geometry-result').addEventListener('click', exportGeometryResult);
 exportBomCostCsvButton.addEventListener('click', exportBomCostScenarios);
 byId('disconnect-kernel').addEventListener('click', () => {
   kernel?.disconnect();

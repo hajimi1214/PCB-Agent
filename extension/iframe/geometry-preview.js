@@ -63,6 +63,13 @@ function shape(value, name) {
     if (radius <= 0) throw new Error(`${name}圆形半径必须大于零。`);
     return { kind: 'circle', center: point(value.center), radius };
   }
+  if (value.kind === 'aabb') {
+    if (!exactKeys(value, ['kind', 'lower', 'upper'])) throw new Error(`${name}包围盒字段无效。`);
+    const lower = point(value.lower);
+    const upper = point(value.upper);
+    if (lower.x > upper.x || lower.y > upper.y) throw new Error(`${name}包围盒下界不能大于上界。`);
+    return { kind: 'aabb', lower, upper };
+  }
   if (value.kind === 'polygon') {
     if (!exactKeys(value, ['kind', 'outer', 'holes'])) throw new Error(`${name}多边形字段无效。`);
     if (!Array.isArray(value.holes) || value.holes.length > 32) throw new Error(`${name}洞区数量超出范围。`);
@@ -87,6 +94,7 @@ function parseInput(input) {
 function shapePoints(value) {
   if (value.kind === 'capsule' || value.kind === 'segment') return [value.start, value.end];
   if (value.kind === 'circle') return [value.center];
+  if (value.kind === 'aabb') return [value.lower, value.upper];
   return [value.outer, ...value.holes].flat();
 }
 
@@ -123,6 +131,16 @@ function polygonPath(polygon, map) {
 }
 
 function drawShape(documentRef, svg, value, map, scale) {
+  if (value.kind === 'aabb') {
+    const lower = map(value.lower);
+    const upper = map(value.upper);
+    svg.append(svgElement(documentRef, 'rect', {
+      x: coordinateText(lower.x), y: coordinateText(upper.y),
+      width: coordinateText(upper.x - lower.x), height: coordinateText(lower.y - upper.y),
+      class: 'geometry-region',
+    }));
+    return;
+  }
   if (value.kind === 'polygon') {
     const polygon = svgElement(documentRef, 'path', {
       d: polygonPath(value, map),
