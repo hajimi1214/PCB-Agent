@@ -24,14 +24,39 @@ test('BOM cost CSV includes all scenarios, sourced item prices, totals, and spre
   });
 
   assert.ok(csv.startsWith('\uFEFFschema_id,row_type,scenario,'));
+  assert.ok(csv.split('\r\n')[0].endsWith('budget_currency,budget_amount,budget_status,budget_reason'));
   for (const scenarioName of ['original', 'economic', 'stable_supply']) {
-    assert.ok(csv.includes(`,scenario,${scenarioName},10,`));
-    assert.ok(csv.includes(`,item,${scenarioName},10,U1,`));
+    assert.ok(csv.includes(`pcb-agent-bom-cost/2,scenario,${scenarioName},10,`));
+    assert.ok(csv.includes(`pcb-agent-bom-cost/2,item,${scenarioName},10,U1,`));
   }
   assert.ok(csv.includes('"\'=HYPERLINK(""https://quote"")"'), 'Spreadsheet formulas are escaped and CSV quotes remain valid.');
   const stableSummary = csv.split('\r\n').find(line => line.includes(',scenario,stable_supply,'));
   const stableFields = stableSummary.split(',');
   assert.equal(stableFields[16], 'unknown');
   assert.equal(stableFields[18], '', 'Unknown totals remain empty instead of becoming zero.');
+  assert.deepEqual(stableFields.slice(22), ['', '', '', ''], 'No budget stays empty.');
   assert.ok(csv.endsWith('\r\n'));
+});
+
+test('BOM cost CSV exports per-scenario budget assessment without repeating it on item rows', () => {
+  const amount = '9007199254740993.000000000000001';
+  const csv = buildBomCostCsv({
+    order_quantity: 10,
+    original: { items: [{ reference: 'U1' }] },
+    budget_assessment: {
+      currency: 'CNY', amount,
+      scenarios: {
+        original: { status: 'within_budget', reason: null },
+        economic: { status: 'over_budget', reason: null },
+        stable_supply: { status: 'unknown', reason: 'currency_mismatch' },
+      },
+    },
+  });
+  const lines = csv.split('\r\n').slice(1).filter(Boolean).map(line => line.split(','));
+  const summary = name => lines.find(fields => fields[1] === 'scenario' && fields[2] === name);
+  assert.deepEqual(summary('original').slice(22), ['CNY', amount, 'within_budget', '']);
+  assert.deepEqual(summary('economic').slice(22), ['CNY', amount, 'over_budget', '']);
+  assert.deepEqual(summary('stable_supply').slice(22), ['CNY', amount, 'unknown', 'currency_mismatch']);
+  assert.deepEqual(lines.find(fields => fields[1] === 'item').slice(22), ['', '', '', '']);
+  assert.ok(lines.every(fields => fields.length === 26));
 });

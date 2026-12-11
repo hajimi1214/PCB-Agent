@@ -5,6 +5,7 @@ const COLUMNS = [
   'price_source', 'price_updated_at', 'price_break_quantity', 'line_total',
   'scenario_total_status', 'scenario_total_currency', 'scenario_total', 'replacement_count',
   'requires_user_confirmation', 'reason',
+  'budget_currency', 'budget_amount', 'budget_status', 'budget_reason',
 ];
 
 function csvCell(value) {
@@ -21,23 +22,27 @@ function row(values) {
 /** Export cost evidence and recommendations without claiming unknown prices are zero. */
 export function buildBomCostCsv(result) {
   const rows = [row(COLUMNS)];
+  const budget = result?.budget_assessment;
   for (const scenarioName of SCENARIOS) {
     const scenario = result?.[scenarioName];
     const total = scenario?.total_cost || {};
+    const assessment = budget?.scenarios?.[scenarioName];
     rows.push(row([
-      'pcb-agent-bom-cost/1', 'scenario', scenarioName, result?.order_quantity,
+      'pcb-agent-bom-cost/2', 'scenario', scenarioName, result?.order_quantity,
       null, null, null, null, null, null, null, null, null, null, null, null,
       total.status || 'unknown', total.currency, total.total, scenario?.replacement_count,
       scenario?.requires_user_confirmation, total.reason,
+      budget?.currency, budget?.amount, assessment?.status, assessment?.reason,
     ]));
     for (const item of Array.isArray(scenario?.items) ? scenario.items : []) {
       const cost = item?.cost || {};
       rows.push(row([
-        'pcb-agent-bom-cost/1', 'item', scenarioName, result?.order_quantity,
+        'pcb-agent-bom-cost/2', 'item', scenarioName, result?.order_quantity,
         item?.reference, item?.original_part_number, item?.selected_part_number, item?.package,
         item?.quantity, cost.status || 'unknown', cost.currency, cost.unit_price, cost.source,
         cost.updated_at, cost.price_break_quantity, cost.total, null, null, null, null,
         item?.requires_user_confirmation, item?.reason,
+        null, null, null, null,
       ]));
     }
   }
