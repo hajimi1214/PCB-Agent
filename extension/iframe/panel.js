@@ -92,6 +92,8 @@ const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
 const exportSchematicBomButton = byId('export-schematic-bom');
 const schematicBomFormat = byId('schematic-bom-format');
+const submitBomCostButton = byId('submit-bom-cost');
+const bomCostInput = byId('bom-cost-input');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
 const exportBoardInventoryCsvButton = byId('export-board-inventory-csv');
 const exportPhysicalStackupCsvButton = byId('export-physical-stackup-csv');
@@ -4941,6 +4943,76 @@ function renderTaskEventTimeline(active) {
   }
 }
 
+function bomCostScenarioText(name, scenario) {
+  if (!scenario || typeof scenario !== 'object') return `${name}: 方案未知。`;
+  const total = scenario.total_cost || {};
+  const totalText = total.total === null || total.total === undefined
+    ? `UNKNOWN${total.reason ? `（${total.reason}）` : ''}`
+    : `${total.total} ${total.currency || '币种未知'} · ${total.status || '状态未知'}`;
+  const confirmationText = scenario.requires_user_confirmation ? ' · 替换需用户确认' : '';
+  const lines = [`${name}：总计 ${totalText} · 替换 ${scenario.replacement_count ?? '未知'} 项${confirmationText}`];
+  for (const item of Array.isArray(scenario.items) ? scenario.items : []) {
+    const cost = item?.cost || {};
+    const costText = cost.total === null || cost.total === undefined
+      ? `成本未知${cost.reason ? `（${cost.reason}）` : ''}`
+      : `${cost.total} ${cost.currency || '币种未知'} · ${cost.status || '状态未知'}`;
+    const unitPrice = cost.unit_price === null || cost.unit_price === undefined
+      ? '' : ` · 单价 ${cost.unit_price} ${cost.currency || '币种未知'}`;
+    const supply = [
+      cost.source && `来源 ${cost.source}`,
+      cost.updated_at && `更新 ${cost.updated_at}`,
+      cost.price_break_quantity !== null && cost.price_break_quantity !== undefined && `阶梯 ${cost.price_break_quantity}`,
+    ].filter(Boolean).join(' · ');
+    lines.push(`  ${item.reference || '位号未知'}：${item.original_part_number || '原型号未知'} → ${item.selected_part_number || '型号未知'} · 数量 ${item.quantity ?? '未知'} · ${costText}${unitPrice}${supply ? ` · ${supply}` : ''}`);
+    lines.push(`    理由：${item.reason || '未提供'}${item.requires_user_confirmation ? ' · 替换前需要用户确认' : ''}`);
+  }
+  return lines.join('\n');
+}
+
+function renderBomCostTask(active, result) {
+  if (result && typeof result === 'object') {
+    byId('bom-cost-message').textContent = '方案基于面板提交的 BOM 与候选事实；没有自动修改原理图。替换候选仍需用户确认，真实价格/库存只按结果中所列来源和更新时间解释。';
+    byId('bom-cost-result').textContent = [
+      `采购数量：${result.order_quantity ?? '未知'} 块板`,
+      bomCostScenarioText('原始方案', result.original),
+      bomCostScenarioText('经济方案', result.economic),
+      bomCostScenarioText('稳定供应方案', result.stable_supply),
+    ].join('\n\n');
+  } else {
+    byId('bom-cost-message').textContent = active?.error?.code
+      ? `BOM 成本任务失败：${active.error.code}`
+      : `BOM 成本任务状态：${taskStatusText[active?.status] || '等待操作'}；运行后可读取任务状态。`;
+    byId('bom-cost-result').textContent = '当前 BOM 成本任务尚无可显示的成功结果。';
+  }
+}
+
+async function submitBomCostTask() {
+  if (refreshButton.getAttribute('aria-busy') === 'true' ||
+    lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 1) {
+    byId('bom-cost-message').textContent = '请先读取当前原理图页。';
+    return;
+  }
+  let input;
+  try { input = JSON.parse(bomCostInput.value); }
+  catch {
+    byId('bom-cost-message').textContent = 'JSON 格式错误；请检查 BOM 成本输入。';
+    return;
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+    !Number.isSafeInteger(input.order_quantity) || input.order_quantity < 1 ||
+    !Array.isArray(input.lines) || input.lines.length === 0) {
+    byId('bom-cost-message').textContent = '输入必须包含正整数 order_quantity 和至少一条 lines；不提供价格时应明确标记 unknown。';
+    return;
+  }
+  byId('bom-cost-message').textContent = '正在重新捕获当前原理图身份并提交 BOM 成本方案…';
+  try {
+    const task = await modelTasks.submitInput(lastSnapshot, 'bom.cost.optimize', async () => input);
+    byId('bom-cost-message').textContent = `BOM 成本任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；点击“读取任务状态”查看方案。未修改原理图器件。`;
+  } catch (error) {
+    byId('bom-cost-message').textContent = error instanceof Error ? error.message : 'BOM 成本任务提交失败。';
+  }
+}
+
 export function renderTaskState(state) {
   state = {
     ready: modelTasks?.ready ?? false,
@@ -4971,6 +5043,7 @@ export function renderTaskState(state) {
     ? active.result : null;
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
+  const bomCostTask = active?.taskType === 'bom.cost.optimize';
   if (geometryTask && result && typeof result.relation === 'string') {
     conclusion.textContent = `几何关系：${result.relation}`;
     conclusion.className = 'pill neutral';
@@ -4980,6 +5053,10 @@ export function renderTaskState(state) {
     conclusion.className = 'pill neutral';
     byId('geometry-result').textContent = active?.error?.code
       ? `任务失败：${active.error.code}` : `任务状态：${taskStatusText[status] || '等待操作'}`;
+  } else if (bomCostTask) {
+    conclusion.textContent = result ? 'BOM 成本方案已生成' : '等待 BOM 成本方案';
+    conclusion.className = result ? 'pill good' : 'pill neutral';
+    renderBomCostTask(active, result);
   } else if (result?.valid === true) {
     conclusion.textContent = '结构/语义校验通过';
     conclusion.className = 'pill good';
@@ -4992,8 +5069,10 @@ export function renderTaskState(state) {
   }
   byId('task-conclusion-note').textContent = geometryTask
     ? '几何关系只描述提交形状之间的确定性关系，不表示形状来自当前工程，也不代表 DRC、铜连通、制造或功能通过。'
-    : '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
-  renderDiagnosticSummary(geometryTask ? null : result, active?.target);
+    : bomCostTask
+      ? '成本方案仅按提交的 BOM、兼容性与价格事实计算；unknown 硬约束不通过。它不会修改原理图，所有替换都须用户确认。'
+      : '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
+  renderDiagnosticSummary(geometryTask || bomCostTask ? null : result, active?.target);
 
   const eventReceipt = Array.isArray(active?.events) ? active.events.map(event => ({
     sequence: Number.isSafeInteger(event?.sequence) ? event.sequence : null,
@@ -5012,6 +5091,9 @@ export function renderTaskState(state) {
   submitGeometryButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || Boolean(active && !isFinishedTask(active.status));
+  submitBomCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+    refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
+    lastSnapshot?.currentDocument?.value?.documentType !== 1 || Boolean(active && !isFinishedTask(active.status));
   byId('refresh-task').disabled = state.busy || !kernel?.connected || !active;
   byId('cancel-task').disabled = state.busy || !kernel?.connected || !active || isFinishedTask(active.status) || active.status === 'outcome_unknown' || active.status === 'cancel_requested';
 }
@@ -5174,6 +5256,8 @@ async function submitGeometryTask() {
     byId('geometry-result').textContent = error instanceof Error ? error.message : '几何试算提交失败。';
   }
 }
+
+submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostTask));
 
 byId('geometry-input').addEventListener('input', () => {
   try {

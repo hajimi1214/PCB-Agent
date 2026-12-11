@@ -102,7 +102,27 @@ test('authentication failure state callback immediately disables the real task c
       schematic_source_component_get: { documented: true, visibility: 'public' },
     },
   };
+  const bomCostFixtureResult = {
+    order_quantity: 2,
+    original: {
+      name: 'original', replacement_count: 0, requires_user_confirmation: false,
+      total_cost: { status: 'unknown', currency: null, total: null, reason: 'missing_price' },
+      items: [{ reference: 'U1', original_part_number: 'MCU-1', selected_part_number: 'MCU-1', package: 'QFN', quantity: 2,
+        cost: { status: 'unknown', currency: null, total: null, unit_price: null, reason: 'price_unknown', source: null, updated_at: null, price_break_quantity: null },
+        reason: 'current_selection_preserved', requires_user_confirmation: false }],
+    },
+    economic: {
+      name: 'economic', replacement_count: 1, requires_user_confirmation: true,
+      total_cost: { status: 'observed', currency: 'CNY', total: '12.50' },
+      items: [{ reference: 'U1', original_part_number: 'MCU-1', selected_part_number: 'MCU-2', package: 'QFN', quantity: 2,
+        cost: { status: 'observed', currency: 'CNY', total: '12.50', unit_price: '6.25', source: 'user_quote', updated_at: '2026-12-11', price_break_quantity: 10 },
+        reason: 'lowest_cost_hard_compatible_candidate', requires_user_confirmation: true }],
+    },
+    stable_supply: { name: 'stable_supply', replacement_count: 0, requires_user_confirmation: false,
+      total_cost: { status: 'unknown', currency: null, total: null, reason: 'price_unknown' }, items: [] },
+  };
   const storageValues = new Map();
+  let focusedDocumentType = 3;
   const emitResponse = async (request, status, result) => {
     const response = {
       protocol: 'pcb-agent-ipc/1', kind: 'response',
@@ -115,10 +135,17 @@ test('authentication failure state callback immediately disables the real task c
   };
   const api = {
     dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
-    dmt_SelectControl: { async getCurrentDocumentInfo() { return { uuid: 'panel-pcb', documentType: 3, parentProjectUuid: 'panel-project' }; } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() { return {
+      uuid: focusedDocumentType === 3 ? 'panel-pcb' : 'panel-schematic-page',
+      documentType: focusedDocumentType, parentProjectUuid: 'panel-project',
+    }; } },
     dmt_Board: { async getAllBoardsInfo() {
-      return [{ name: 'Panel Board', parentProjectUuid: 'panel-project', schematic: { uuid: 'panel-schematic', page: [] }, pcb: { uuid: 'panel-pcb' } }];
+      return [{ name: 'Panel Board', parentProjectUuid: 'panel-project',
+        schematic: { uuid: 'panel-schematic', page: [{ uuid: 'panel-schematic-page', name: '主控制页' }] },
+        pcb: { uuid: 'panel-pcb' } }];
     } },
+    sch_PrimitiveComponent: { async getAll() { return []; } },
+    sch_Net: { async getCurrentProjectAllNets() { return [{ schematicUuid: 'panel-schematic', nets: [] }]; } },
     pcb_PrimitiveComponent: { async getAll() { return []; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 1 }]; } },
@@ -156,9 +183,9 @@ test('authentication failure state callback immediately disables the real task c
             const message = ['pcb-agent-ipc/1', challenge.challenge_id, challenge.session_id, challenge.client_nonce, challenge.server_nonce].join('\0');
             assert.equal(request.payload.proof, await hmacSha256Hex(token, message));
             sessionKey = await deriveSessionKey(token, message, request.payload.proof);
-            await emitResponse(request, 'succeeded', { authenticated: true, session_id: challenge.session_id, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0' });
+            await emitResponse(request, 'succeeded', { authenticated: true, session_id: challenge.session_id, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize'] });
           } else if (request.operation === 'health.get') {
-            await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate'] });
+            await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize'] });
           } else if (request.operation === 'eda.status.get') {
             cliStatusRequests.push(request);
             if (cliStatusError) {
@@ -183,7 +210,9 @@ test('authentication failure state callback immediately disables the real task c
             submittedTasks.push(request);
             await emitResponse(request, 'accepted', { task_id: request.task_id, status: 'accepted', request_sha256: 'a'.repeat(64) });
           } else if (request.operation === 'task.status') {
-            const result = { relation: 'contains', reason: null, scope: 'geometry_only_not_drc' };
+            const result = submittedTasks.at(-1)?.payload?.task_type === 'bom.cost.optimize'
+              ? bomCostFixtureResult
+              : { relation: 'contains', reason: null, scope: 'geometry_only_not_drc' };
             await emitResponse(request, 'succeeded', {
               task_id: request.task_id, status: 'succeeded',
               events: [{ protocol: 'pcb-agent-ipc/1', kind: 'event', message_id: '00000000-0000-0000-0000-000000000201',
@@ -221,6 +250,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent,
       /介电常数 4\.2（API 类型 string）.*损耗角正切 0\.02（API 类型 string）/);
     assert.equal(nodes.get('submit-ir').disabled, true);
+    assert.equal(nodes.get('submit-bom-cost').disabled, true,
+      'BOM cost optimizer is restricted to a focused schematic page.');
     assert.equal(nodes.get('query-cli-extension-status').disabled, true,
       'CLI extension diagnostics require an authenticated kernel connection.');
     assert.equal(nodes.get('query-cli-capabilities').disabled, true,
@@ -346,6 +377,47 @@ test('authentication failure state callback immediately disables the real task c
     await nodes.get('refresh-task').click();
     assert.equal(nodes.get('task-conclusion').textContent, '几何关系：contains');
     assert.equal(JSON.parse(nodes.get('geometry-result').textContent).scope, 'geometry_only_not_drc');
+
+    focusedDocumentType = 1;
+    await nodes.get('refresh').click();
+    const bomCostInput = nodes.get('bom-cost-input');
+    bomCostInput.value = JSON.stringify({
+      order_quantity: 2,
+      currency: 'CNY',
+      lines: [{
+        reference: 'U1', original_part_number: 'MCU-1', quantity_per_board: 1, package: 'QFN',
+        candidates: [
+          { part_number: 'MCU-1', package: 'QFN', electrical_compatible: true, package_compatible: true,
+            temperature_ok: true, power_ok: true, manufacturing_ok: true,
+            price: { status: 'unknown', reason: 'no_quote' }, stock_quantity: null, lead_time_days: null },
+          { part_number: 'MCU-2', package: 'QFN', electrical_compatible: true, package_compatible: true,
+            temperature_ok: true, power_ok: true, manufacturing_ok: true,
+            price: { status: 'observed', currency: 'CNY', quantity: 10, unit_price: '6.25', source: 'user_quote', updated_at: '2026-12-11' },
+            stock_quantity: 100, lead_time_days: 3, manufacturing_difficulty: 1 },
+        ],
+      }],
+    });
+    const submitBomCost = nodes.get('submit-bom-cost');
+    assert.equal(submitBomCost.disabled, false,
+      'BOM cost submission requires a captured schematic, connected kernel, and ready persistent task storage.');
+    await submitBomCost.click();
+    const bomRequest = submittedTasks.at(-1);
+    assert.equal(bomRequest.payload.task_type, 'bom.cost.optimize');
+    assert.equal(bomRequest.payload.input.order_quantity, 2);
+    assert.equal(bomRequest.payload.input.lines[0].candidates[1].price.source, 'user_quote');
+    assert.match(nodes.get('bom-cost-message').textContent, /未修改原理图器件/);
+    await nodes.get('refresh-task').click();
+    assert.equal(nodes.get('task-conclusion').textContent, 'BOM 成本方案已生成');
+    assert.match(nodes.get('bom-cost-result').textContent, /采购数量：2 块板/);
+    assert.match(nodes.get('bom-cost-result').textContent, /原始方案：总计 UNKNOWN/);
+    assert.match(nodes.get('bom-cost-result').textContent, /经济方案：总计 12\.50 CNY · observed/);
+    assert.match(nodes.get('bom-cost-result').textContent, /单价 6\.25 CNY/);
+    assert.match(nodes.get('bom-cost-result').textContent, /来源 user_quote · 更新 2026-12-11 · 阶梯 10/);
+    assert.match(nodes.get('bom-cost-result').textContent, /替换前需要用户确认/);
+    assert.equal(nodes.get('task-diagnostics').children.length, 0,
+      'BOM scenario results are shown as costs, not PCB-IR diagnostics.');
+    focusedDocumentType = 3;
+    await nodes.get('refresh').click();
 
     const readProject = api.dmt_Project.getCurrentProjectInfo;
     api.dmt_Project.getCurrentProjectInfo = async () => { throw new Error('capture_failed'); };
@@ -2404,9 +2476,36 @@ test('panel exposes read-only capture and disables native writes without host at
       element.download === 'pcb-agent-schematic-page-panel-page-2.xlsx'));
     assert.equal(nodes.get('schematic-bom-export-message').textContent,
       '已下载当前原理图页的 EDA BOM（27 字节）。不代表多页工程完整 BOM，且不提供已验证的价格或库存。');
+    const bomCostInput = nodes.get('bom-cost-input');
+    bomCostInput.value = JSON.stringify({
+      order_quantity: 2,
+      currency: 'CNY',
+      lines: [{
+        reference: 'U1', original_part_number: 'MCU-1', quantity_per_board: 1, package: 'QFN',
+        candidates: [
+          { part_number: 'MCU-1', package: 'QFN', electrical_compatible: true, package_compatible: true,
+            temperature_ok: true, power_ok: true, manufacturing_ok: true,
+            price: { status: 'unknown', reason: 'no_quote' }, stock_quantity: null, lead_time_days: null },
+          { part_number: 'MCU-2', package: 'QFN', electrical_compatible: true, package_compatible: true,
+            temperature_ok: true, power_ok: true, manufacturing_ok: true,
+            price: { status: 'observed', currency: 'CNY', quantity: 10, unit_price: '6.25', source: 'user_quote', updated_at: '2026-12-11' },
+            stock_quantity: 100, lead_time_days: 3, manufacturing_difficulty: 1 },
+        ],
+      }],
+    });
+    const submitBomCost = nodes.get('submit-bom-cost');
+    assert.equal(submitBomCost.disabled, true,
+      'BOM optimization remains disabled without a connected kernel and ready persistent task storage.');
+    focusedDocumentType = 3;
+    await nodes.get('refresh').click();
+    assert.equal(submitBomCost.disabled, true, 'BOM optimization is disabled outside a focused schematic page.');
+    focusedDocumentType = 1;
+    await nodes.get('refresh').click();
+    assert.equal(submitBomCost.disabled, true, 'BOM optimization needs kernel connectivity and task storage in addition to a schematic.');
     focusedDocumentType = 3;
     await nodes.get('refresh').click();
     assert.equal(schematicBomButton.disabled, true, 'The BOM export is disabled outside a focused schematic page.');
+    assert.equal(submitBomCost.disabled, true, 'BOM optimizer is disabled outside a focused schematic page.');
     assert.deepEqual(boardNavigationCalls.slice(0, 3), [
       ['openDocument', 'panel-page-2'], ['waitForDocumentReady', 'panel-pcb-tab'],
       ['activateDocument', 'panel-pcb-tab'],

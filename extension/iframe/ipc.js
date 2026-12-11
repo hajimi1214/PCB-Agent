@@ -462,7 +462,7 @@ export class KernelConnection {
 
   async submitTask(taskType, input, target, deadlineMs = 30_000, taskId = uuid()) {
     if (!this.connected || !this.sessionKey) throw new Error('请先连接并认证本地计算内核。');
-    if (!['model.validate', 'geometry.evaluate'].includes(taskType)) {
+    if (!['model.validate', 'geometry.evaluate', 'bom.cost.optimize'].includes(taskType)) {
       throw new Error('该任务类型不在当前内核白名单中。');
     }
     const canonicalInput = canonicalJson(input);

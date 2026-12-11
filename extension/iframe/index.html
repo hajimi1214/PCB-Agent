@@ -178,6 +178,16 @@
           <button id="export-schematic-bom" type="button" class="secondary" disabled>导出当前原理图页 BOM（Beta）</button>
         </div>
         <p id="schematic-bom-export-message" class="message" role="status" aria-live="polite">使用 EDA 的“Add into BOM=yes”筛选，仅导出当前原理图页的 BOM 项；不保证多页工程完整覆盖，不含推测的价格或库存。</p>
+        <div class="component-row bom-cost-card">
+          <h3>BOM 成本方案（Beta）</h3>
+          <p class="message">仅适用于当前原理图页。请提供来源明确的器件候选、兼容性判断和价格事实；兼容性字段缺失或 unknown 会被硬约束排除。价格必须带币种、采购阶梯、来源和更新时间；没有真实报价时保持 unknown。结果只提供建议，不修改原理图器件。</p>
+          <label for="bom-cost-input">成本优化 JSON</label>
+          <textarea id="bom-cost-input" class="task-result" spellcheck="false">{"order_quantity":1,"lines":[]}</textarea>
+          <p id="bom-cost-input-message" class="message" role="status">输入当前原理图页 BOM 行和候选器件后提交；空的 lines 仅是格式起点，不能产生方案。</p>
+          <button id="submit-bom-cost" type="button" disabled>生成 BOM 成本方案</button>
+          <p id="bom-cost-message" class="message" role="status" aria-live="polite">读取原理图页、连接本地内核并准备任务后可提交。</p>
+          <pre id="bom-cost-result" class="task-result" aria-live="polite">尚无成本方案结果。</pre>
+        </div>
         <p id="component-inventory-export-message" class="message" role="status" aria-live="polite">器件清单导出本次捕获的库器件、封装和供应属性；不是完整 BOM，不含推测的兼容性、价格或库存。</p>
         <p id="component-rollup-export-message" class="message" role="status" aria-live="polite">汇总 CSV 按观测到的器件库与封装身份分组；未分类项目保留原因，价格与库存数据尚未接入。</p>
         <p id="footprint-pad-export-message" class="message" role="status" aria-live="polite">封装 Pad CSV 只导出本次读取的封装局部几何（mil），不代表 PCB 实例坐标、Net 或 Pin→Pad 关系。</p>

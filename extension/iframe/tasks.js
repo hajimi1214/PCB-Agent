@@ -7,7 +7,7 @@ const TASK_JOURNAL_KEY = 'pcb-agent/model-validation-task/1';
 const TASK_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const TASK_STATES = new Set(['submitting', 'accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown']);
-const TASK_TYPES = new Set(['model.validate', 'geometry.evaluate']);
+const TASK_TYPES = new Set(['model.validate', 'geometry.evaluate', 'bom.cost.optimize']);
 
 function hasOnlyKeys(value, keys) {
   return value && typeof value === 'object' && !Array.isArray(value) &&
