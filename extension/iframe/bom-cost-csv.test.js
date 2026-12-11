@@ -28,17 +28,19 @@ test('BOM cost CSV includes all scenarios, sourced item prices, totals, and spre
   assert.equal(columns[7], 'brand');
   assert.ok(columns.includes('budget_reason'));
   for (const scenarioName of ['original', 'economic', 'stable_supply']) {
-    assert.ok(csv.includes(`pcb-agent-bom-cost/3,scenario,${scenarioName},10,`));
-    assert.ok(csv.includes(`pcb-agent-bom-cost/3,item,${scenarioName},10,U1,`));
+    assert.ok(csv.includes(`pcb-agent-bom-cost/4,scenario,${scenarioName},10,`));
+    assert.ok(csv.includes(`pcb-agent-bom-cost/4,item,${scenarioName},10,U1,`));
   }
-  assert.ok(csv.includes('U1,MCU-1,MCU-2,NXP,QFN,10'), 'Selected user-recorded brand is exported beside the part number.');
-  assert.ok(csv.includes('U1,MCU-1,MCU-1,,QFN,10'), 'Unknown brands remain empty.');
+  assert.ok(csv.includes('U1,MCU-1,MCU-2,NXP,QFN,10,UNKNOWN:not_provided,UNKNOWN:not_provided,UNKNOWN:not_provided'),
+    'Missing supply evidence is exported as unknown beside the selected part number.');
+  assert.ok(csv.includes('U1,MCU-1,MCU-1,,QFN,10,UNKNOWN:not_provided,UNKNOWN:not_provided,UNKNOWN:not_provided'),
+    'Unknown brands and supply facts remain explicit.');
   assert.ok(csv.includes('"\'=HYPERLINK(""https://quote"")"'), 'Spreadsheet formulas are escaped and CSV quotes remain valid.');
   const stableSummary = csv.split('\r\n').find(line => line.includes(',scenario,stable_supply,'));
   const stableFields = stableSummary.split(',');
-  assert.equal(stableFields[17], 'unknown');
-  assert.equal(stableFields[19], '', 'Unknown totals remain empty instead of becoming zero.');
-  assert.deepEqual(stableFields.slice(23), ['', '', '', ''], 'No budget stays empty.');
+  assert.equal(stableFields[20], 'unknown');
+  assert.equal(stableFields[22], '', 'Unknown totals remain empty instead of becoming zero.');
+  assert.deepEqual(stableFields.slice(26), ['', '', '', ''], 'No budget stays empty.');
   assert.ok(csv.endsWith('\r\n'));
 });
 
@@ -58,9 +60,29 @@ test('BOM cost CSV exports per-scenario budget assessment without repeating it o
   });
   const lines = csv.split('\r\n').slice(1).filter(Boolean).map(line => line.split(','));
   const summary = name => lines.find(fields => fields[1] === 'scenario' && fields[2] === name);
-  assert.deepEqual(summary('original').slice(23), ['CNY', amount, 'within_budget', '']);
-  assert.deepEqual(summary('economic').slice(23), ['CNY', amount, 'over_budget', '']);
-  assert.deepEqual(summary('stable_supply').slice(23), ['CNY', amount, 'unknown', 'currency_mismatch']);
-  assert.deepEqual(lines.find(fields => fields[1] === 'item').slice(23), ['', '', '', '']);
-  assert.ok(lines.every(fields => fields.length === 27));
+  assert.deepEqual(summary('original').slice(26), ['CNY', amount, 'within_budget', '']);
+  assert.deepEqual(summary('economic').slice(26), ['CNY', amount, 'over_budget', '']);
+  assert.deepEqual(summary('stable_supply').slice(26), ['CNY', amount, 'unknown', 'currency_mismatch']);
+  assert.deepEqual(lines.find(fields => fields[1] === 'item').slice(26), ['', '', '', '']);
+  assert.ok(lines.every(fields => fields.length === 30));
+});
+
+test('BOM cost CSV exports selected stock, lead time and manufacturing difficulty', () => {
+  const csv = buildBomCostCsv({
+    order_quantity: 25,
+    original: { items: [{ reference: 'U1', stock_quantity: 500, lead_time_days: 3, manufacturing_difficulty: 1 }] },
+    economic: { items: [{ reference: 'U1', stock_quantity: 80, lead_time_days: 14, manufacturing_difficulty: 3 }] },
+    stable_supply: { items: [{ reference: 'U1', stock_quantity: null, lead_time_days: null, manufacturing_difficulty: null }] },
+  });
+  const lines = csv.split('\r\n').slice(1).filter(Boolean).map(line => line.split(','));
+  const header = csv.replace(/^\uFEFF/, '').split('\r\n')[0].split(',');
+  const index = name => header.indexOf(name);
+  const item = name => lines.find(fields => fields[1] === 'item' && fields[2] === name);
+
+  assert.deepEqual(['stock_quantity', 'lead_time_days', 'manufacturing_difficulty'].map(index).map(i => item('original')[i]),
+    ['500', '3', '1']);
+  assert.deepEqual(['stock_quantity', 'lead_time_days', 'manufacturing_difficulty'].map(index).map(i => item('economic')[i]),
+    ['80', '14', '3']);
+  assert.deepEqual(['stock_quantity', 'lead_time_days', 'manufacturing_difficulty'].map(index).map(i => item('stable_supply')[i]),
+    ['UNKNOWN:not_provided', 'UNKNOWN:not_provided', 'UNKNOWN:not_provided']);
 });
