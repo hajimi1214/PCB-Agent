@@ -447,13 +447,29 @@ test('authentication failure state callback immediately disables the real task c
     nodes.get('bom-price-unit').value = '6.25';
     nodes.get('bom-price-source').value = 'user_quote';
     nodes.get('bom-price-updated').value = '2026-12-11';
+    nodes.get('bom-supply-stock').value = '100';
+    nodes.get('bom-supply-lead-time').value = '3';
     await nodes.get('apply-bom-price').click();
     const pricedDraft = JSON.parse(bomCostInput.value);
     assert.deepEqual(pricedDraft.lines[0].candidates[1].price, {
       status: 'observed', currency: 'CNY', quantity: 10, unit_price: '6.25',
       source: 'user_quote', updated_at: '2026-12-11',
     });
-    assert.match(nodes.get('bom-price-message').textContent, /系统未验证报价真实性，也未修改原理图/);
+    assert.equal(pricedDraft.lines[0].candidates[1].stock_quantity, 100);
+    assert.equal(pricedDraft.lines[0].candidates[1].lead_time_days, 3);
+    assert.match(nodes.get('bom-price-message').textContent, /系统未验证来源真实性，也未修改原理图/);
+    nodes.get('bom-price-status').value = 'unknown';
+    nodes.get('bom-price-unit').value = '';
+    nodes.get('bom-price-source').value = '';
+    nodes.get('bom-price-updated').value = '';
+    nodes.get('bom-supply-stock').value = '80';
+    nodes.get('bom-supply-lead-time').value = '5';
+    await nodes.get('apply-bom-price').click();
+    const supplyOnlyDraft = JSON.parse(bomCostInput.value);
+    assert.deepEqual(supplyOnlyDraft.lines[0].candidates[1].price,
+      { status: 'unknown', reason: 'price_not_provided' });
+    assert.equal(supplyOnlyDraft.lines[0].candidates[1].stock_quantity, 80);
+    assert.equal(supplyOnlyDraft.lines[0].candidates[1].lead_time_days, 5);
     focusedDocumentType = 3;
     await nodes.get('refresh').click();
 

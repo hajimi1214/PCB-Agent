@@ -203,15 +203,17 @@
             <div class="form-grid">
               <label for="bom-price-reference">位号</label><input id="bom-price-reference" type="text" maxlength="128" autocomplete="off">
               <label for="bom-price-part-number">型号/候选料号</label><input id="bom-price-part-number" type="text" maxlength="256" autocomplete="off">
-              <label for="bom-price-status">价格状态</label><select id="bom-price-status"><option value="observed">已观测报价</option><option value="estimated">估算价格</option></select>
+              <label for="bom-price-status">价格状态</label><select id="bom-price-status"><option value="observed">已观测报价</option><option value="estimated">估算价格</option><option value="unknown">价格未知</option></select>
               <label for="bom-price-currency">币种（ISO 4217）</label><input id="bom-price-currency" type="text" maxlength="3" value="CNY" autocomplete="off">
               <label for="bom-price-tier">采购数量阶梯</label><input id="bom-price-tier" type="number" min="1" step="1" value="1">
               <label for="bom-price-unit">单价</label><input id="bom-price-unit" type="text" inputmode="decimal" maxlength="27" placeholder="例如 0.125">
               <label for="bom-price-source">来源（网址或报价记录）</label><input id="bom-price-source" type="text" maxlength="512" autocomplete="off">
               <label for="bom-price-updated">更新时间</label><input id="bom-price-updated" type="text" maxlength="64" placeholder="例如 2026-12-11">
+              <label for="bom-supply-stock">库存数量（选填）</label><input id="bom-supply-stock" type="number" min="0" step="1">
+              <label for="bom-supply-lead-time">交期天数（选填）</label><input id="bom-supply-lead-time" type="number" min="0" step="1">
             </div>
             <button id="apply-bom-price" type="button" class="secondary">记录到成本草稿</button>
-            <p id="bom-price-message" class="message" role="status" aria-live="polite">此表单只记录你提供的报价事实，不联网查询或验证来源；请勿填写凭据。</p>
+            <p id="bom-price-message" class="message" role="status" aria-live="polite">只记录你提供的价格/库存/交期事实，不联网查询或验证来源；价格可保持 unknown，请勿填写凭据。</p>
           </div>
           <p id="bom-cost-message" class="message" role="status" aria-live="polite">读取原理图页、连接本地内核并准备任务后可提交。</p>
           <button id="export-bom-cost-csv" type="button" class="secondary" disabled>导出成本方案 CSV</button>
