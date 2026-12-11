@@ -215,6 +215,21 @@
             <button id="apply-bom-price" type="button" class="secondary">记录到成本草稿</button>
             <p id="bom-price-message" class="message" role="status" aria-live="polite">只记录你提供的价格/库存/交期事实，不联网查询或验证来源；价格可保持 unknown，请勿填写凭据。</p>
           </div>
+          <div class="component-row">
+            <h4>录入候选硬约束核实结果</h4>
+            <p class="message">五项约束任一为 unknown/不通过时，候选不会进入替换排序。只有独立核对器件手册、引脚定义和制造要求后才选“已核实通过”；Pad 定义相同不自动证明器件兼容。</p>
+            <label for="bom-compat-reference">位号</label><input id="bom-compat-reference" type="text" maxlength="128" autocomplete="off">
+            <label for="bom-compat-part-number">候选料号</label><input id="bom-compat-part-number" type="text" maxlength="256" autocomplete="off">
+            <div class="form-grid">
+              <label for="bom-compat-electrical">电气参数</label><select id="bom-compat-electrical"><option value="null">unknown</option><option value="true">已核实通过</option><option value="false">不通过</option></select>
+              <label for="bom-compat-package">封装/引脚</label><select id="bom-compat-package"><option value="null">unknown</option><option value="true">已核实通过</option><option value="false">不通过</option></select>
+              <label for="bom-compat-temperature">温度范围</label><select id="bom-compat-temperature"><option value="null">unknown</option><option value="true">已核实通过</option><option value="false">不通过</option></select>
+              <label for="bom-compat-power">功耗/热设计</label><select id="bom-compat-power"><option value="null">unknown</option><option value="true">已核实通过</option><option value="false">不通过</option></select>
+              <label for="bom-compat-manufacturing">制造要求</label><select id="bom-compat-manufacturing"><option value="null">unknown</option><option value="true">已核实通过</option><option value="false">不通过</option></select>
+            </div>
+            <button id="apply-bom-compatibility" type="button" class="secondary">保存核实结果到成本草稿</button>
+            <p id="bom-compat-message" class="message" role="status" aria-live="polite">默认保持 unknown；不会因候选搜索或 Pad 定义对照而自动标记通过。</p>
+          </div>
           <p id="bom-cost-message" class="message" role="status" aria-live="polite">读取原理图页、连接本地内核并准备任务后可提交。</p>
           <button id="export-bom-cost-csv" type="button" class="secondary" disabled>导出成本方案 CSV</button>
           <p id="bom-cost-export-message" class="message" role="status" aria-live="polite">完成成本计算后可下载原始、经济和稳定供应方案。</p>

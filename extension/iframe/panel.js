@@ -112,6 +112,16 @@ const bomPriceUpdatedInput = byId('bom-price-updated');
 const bomSupplyStockInput = byId('bom-supply-stock');
 const bomSupplyLeadTimeInput = byId('bom-supply-lead-time');
 const applyBomPriceButton = byId('apply-bom-price');
+const bomCompatibilityControls = {
+  electrical_compatible: byId('bom-compat-electrical'),
+  package_compatible: byId('bom-compat-package'),
+  temperature_ok: byId('bom-compat-temperature'),
+  power_ok: byId('bom-compat-power'),
+  manufacturing_ok: byId('bom-compat-manufacturing'),
+};
+const bomCompatibilityReferenceInput = byId('bom-compat-reference');
+const bomCompatibilityPartNumberInput = byId('bom-compat-part-number');
+const applyBomCompatibilityButton = byId('apply-bom-compatibility');
 const exportBomCostCsvButton = byId('export-bom-cost-csv');
 const bomCostExportMessage = byId('bom-cost-export-message');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
@@ -5375,6 +5385,41 @@ function applyBomPriceFact() {
   message.textContent = `${reference} · ${partNumber}：${priceText}${stock !== null ? ` · 库存 ${stock}` : ''}${leadTime !== null ? ` · 交期 ${leadTime} 天` : ''}。系统未验证来源真实性，也未修改原理图。`;
 }
 
+function applyBomCompatibilityFacts() {
+  const message = byId('bom-compat-message');
+  const reference = bomCompatibilityReferenceInput.value.trim();
+  const partNumber = bomCompatibilityPartNumberInput.value.trim();
+  if (!reference || !partNumber) {
+    message.textContent = '请输入位号和成本草稿中的候选料号；没有修改草稿。';
+    return;
+  }
+  const facts = Object.fromEntries(Object.entries(bomCompatibilityControls).map(([key, control]) => [
+    key, control.value === 'true' ? true : control.value === 'false' ? false : null,
+  ]));
+  let input;
+  try { input = JSON.parse(bomCostInput.value); }
+  catch {
+    message.textContent = '成本草稿 JSON 无效；核实结果没有写入。';
+    return;
+  }
+  const lines = Array.isArray(input?.lines) ? input.lines.filter(line => line?.reference === reference) : [];
+  if (lines.length !== 1) {
+    message.textContent = lines.length ? '成本草稿中位号重复；核实结果没有写入。' : '成本草稿中没有该位号；核实结果没有写入。';
+    return;
+  }
+  const candidates = Array.isArray(lines[0].candidates) ? lines[0].candidates.filter(candidate => candidate?.part_number === partNumber) : [];
+  if (candidates.length !== 1) {
+    message.textContent = candidates.length ? '成本草稿中候选料号重复；核实结果没有写入。' : '成本草稿中没有该候选料号；核实结果没有写入。';
+    return;
+  }
+  Object.assign(candidates[0], facts);
+  bomCostInput.value = JSON.stringify(input, null, 2);
+  const passed = Object.values(facts).filter(value => value === true).length;
+  const failed = Object.values(facts).filter(value => value === false).length;
+  const unknown = Object.values(facts).filter(value => value === null).length;
+  message.textContent = `已记录 ${reference} · ${partNumber}：已核实通过 ${passed} 项、不通过 ${failed} 项、unknown ${unknown} 项。只有五项均为 true 时才可参与替换排序；未自动替换原理图。`;
+}
+
 async function submitBomCostTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true' ||
     lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 1) {
@@ -5678,6 +5723,7 @@ submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostT
 captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
 searchBomCandidateButton.addEventListener('click', () => runTaskAction(searchBomLibraryCandidate));
 applyBomPriceButton.addEventListener('click', applyBomPriceFact);
+applyBomCompatibilityButton.addEventListener('click', applyBomCompatibilityFacts);
 
 byId('geometry-input').addEventListener('input', () => {
   try {

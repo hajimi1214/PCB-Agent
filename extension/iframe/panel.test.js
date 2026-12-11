@@ -470,6 +470,16 @@ test('authentication failure state callback immediately disables the real task c
       { status: 'unknown', reason: 'price_not_provided' });
     assert.equal(supplyOnlyDraft.lines[0].candidates[1].stock_quantity, 80);
     assert.equal(supplyOnlyDraft.lines[0].candidates[1].lead_time_days, 5);
+    nodes.get('bom-compat-reference').value = 'U1';
+    nodes.get('bom-compat-part-number').value = 'MCU-2';
+    for (const id of ['bom-compat-electrical', 'bom-compat-package', 'bom-compat-temperature',
+      'bom-compat-power', 'bom-compat-manufacturing']) nodes.get(id).value = 'true';
+    await nodes.get('apply-bom-compatibility').click();
+    const reviewedDraft = JSON.parse(bomCostInput.value);
+    for (const key of ['electrical_compatible', 'package_compatible', 'temperature_ok', 'power_ok', 'manufacturing_ok']) {
+      assert.equal(reviewedDraft.lines[0].candidates[1][key], true);
+    }
+    assert.match(nodes.get('bom-compat-message').textContent, /只有五项均为 true 时才可参与替换排序/);
     focusedDocumentType = 3;
     await nodes.get('refresh').click();
 
