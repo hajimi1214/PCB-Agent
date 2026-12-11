@@ -61,6 +61,7 @@ async function main() {
     'iframe/bom-capture-coverage.js',
     'iframe/bom-footprint-compare.js',
     'iframe/bom-cost-csv.js',
+    'iframe/bom-cost-input-csv.js',
     'iframe/stackup-layer-crosswalk.js',
     'iframe/stackup-layer-crosswalk-csv.js',
     'iframe/board-inventory-csv.js',

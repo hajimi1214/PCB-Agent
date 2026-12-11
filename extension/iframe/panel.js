@@ -28,6 +28,7 @@ import { downloadSchematicBom } from './bom-export.js';
 import { buildBomCaptureCoverageCsv } from './bom-capture-coverage.js';
 import { compareFootprintPadDefinitions } from './bom-footprint-compare.js';
 import { buildBomCostCsv } from './bom-cost-csv.js';
+import { buildBomCostInputCsv } from './bom-cost-input-csv.js';
 import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
 
@@ -100,6 +101,8 @@ const schematicBomFormat = byId('schematic-bom-format');
 const exportBomCaptureCoverageButton = byId('export-bom-capture-coverage');
 const captureBomCostInputButton = byId('capture-bom-cost-input');
 const submitBomCostButton = byId('submit-bom-cost');
+const exportBomCostInputCsvButton = byId('export-bom-cost-input-csv');
+const bomCostInputExportStatus = byId('bom-cost-input-export-status');
 const bomCostInput = byId('bom-cost-input');
 const bomBudgetCurrencyInput = byId('bom-budget-currency');
 const bomBudgetAmountInput = byId('bom-budget-amount');
@@ -5447,6 +5450,7 @@ function captureBomCostDraft() {
     input.budget = { currency: bomBudgetCurrencyInput.value.trim().toUpperCase(), amount: budgetAmount };
   }
   bomCostInput.value = JSON.stringify(input, null, 2);
+  updateBomCostInputCsvAvailability();
   preferredBrandsEdited = false;
   const unresolved = lines.filter(line => line.original_part_number.startsWith('UNRESOLVED:')).length;
   byId('bom-cost-input-message').textContent = `${coverageNote}已捕获 ${lines.length} 个明确加入 BOM 的器件实例；排除 ${excludedFromBom} 个明确不计入、${bomInclusionUnknown} 个计入状态未知的器件。${unresolved} 个缺少明确 MPN/料号，兼容性与价格均为 unknown。可编辑并补入有来源的候选事实。`;
@@ -5613,6 +5617,7 @@ function addBomLibraryCandidate(reference, partNumber, footprintName) {
   });
   line.candidates = candidates;
   bomCostInput.value = JSON.stringify(input, null, 2);
+  updateBomCostInputCsvAvailability();
   return true;
 }
 
@@ -5741,6 +5746,7 @@ function applyBomPriceFact() {
   if (leadTime !== null) candidates[0].lead_time_days = leadTime;
   candidates[0].manufacturing_difficulty = difficulty;
   bomCostInput.value = JSON.stringify(input, null, 2);
+  updateBomCostInputCsvAvailability();
   updateBomPriceTiersStatus();
   const priceText = status === 'unknown' ? '价格保持 unknown' :
     `${status === 'observed' ? '已观测' : '估算'}价格 ${unitPrice} ${currency} · 阶梯 ${tier} · 来源 ${source} · 更新 ${updatedAt}`;
@@ -5775,6 +5781,50 @@ function updateBomPriceTiersStatus() {
     : '当前候选没有已记录的价格阶梯。';
 }
 
+function currentBomCostDraftForCsv() {
+  try {
+    const input = JSON.parse(bomCostInput.value);
+    return input && typeof input === 'object' && !Array.isArray(input) &&
+      [Object.prototype, null].includes(Object.getPrototypeOf(input)) &&
+      Number.isSafeInteger(input.order_quantity) && input.order_quantity > 0 &&
+      Array.isArray(input.lines) && input.lines.length > 0
+      ? input : null;
+  } catch {
+    return null;
+  }
+}
+
+function updateBomCostInputCsvAvailability() {
+  const input = currentBomCostDraftForCsv();
+  exportBomCostInputCsvButton.disabled = input === null;
+  bomCostInputExportStatus.textContent = input
+    ? `当前草稿包含 ${input.lines.length} 条 BOM 行；CSV 会保留已有报价、采购阶梯和 unknown。`
+    : '请输入有效的 BOM 成本 JSON，包含正整数采购数量和至少一条 BOM 行后即可导出。';
+}
+
+function exportBomCostInputCsv() {
+  const input = currentBomCostDraftForCsv();
+  if (!input) {
+    updateBomCostInputCsvAvailability();
+    return;
+  }
+  try {
+    const csv = buildBomCostInputCsv(input);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-bom-cost-input.csv';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    bomCostInputExportStatus.textContent = `已导出成本草稿 CSV（${blob.size} 字节，${input.lines.length} 条 BOM 行）；unknown 保持为 unknown。`;
+  } catch {
+    bomCostInputExportStatus.textContent = '成本草稿 CSV 导出失败；原始 JSON 草稿仍保留在上方。';
+  }
+}
+
 function applyBomCompatibilityFacts() {
   const message = byId('bom-compat-message');
   const reference = bomCompatibilityReferenceInput.value.trim();
@@ -5804,6 +5854,7 @@ function applyBomCompatibilityFacts() {
   }
   Object.assign(candidates[0], facts);
   bomCostInput.value = JSON.stringify(input, null, 2);
+  updateBomCostInputCsvAvailability();
   const passed = Object.values(facts).filter(value => value === true).length;
   const failed = Object.values(facts).filter(value => value === false).length;
   const unknown = Object.values(facts).filter(value => value === null).length;
@@ -5839,6 +5890,7 @@ function applyBomCandidateBrand() {
   if (brand) candidates[0].brand = brand;
   else delete candidates[0].brand;
   bomCostInput.value = JSON.stringify(input, null, 2);
+  updateBomCostInputCsvAvailability();
   message.textContent = brand
     ? `已为 ${reference} · ${partNumber} 记录品牌“${brand}”；该值来自用户录入，不自动证明品牌身份。`
     : `已清除 ${reference} · ${partNumber} 的品牌记录。`;
@@ -6164,11 +6216,16 @@ async function submitGeometryTask() {
 
 submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostTask));
 captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
+exportBomCostInputCsvButton.addEventListener('click', exportBomCostInputCsv);
 searchBomCandidateButton.addEventListener('click', () => runTaskAction(searchBomLibraryCandidate));
 applyBomPriceButton.addEventListener('click', applyBomPriceFact);
 bomPriceReferenceInput.addEventListener('input', updateBomPriceTiersStatus);
 bomPricePartNumberInput.addEventListener('input', updateBomPriceTiersStatus);
-bomCostInput.addEventListener('input', updateBomPriceTiersStatus);
+bomCostInput.addEventListener('input', () => {
+  updateBomPriceTiersStatus();
+  updateBomCostInputCsvAvailability();
+});
+updateBomCostInputCsvAvailability();
 bomPreferredBrandsInput.addEventListener('input', () => { preferredBrandsEdited = true; });
 applyBomCompatibilityButton.addEventListener('click', applyBomCompatibilityFacts);
 applyBomCandidateBrandButton.addEventListener('click', applyBomCandidateBrand);

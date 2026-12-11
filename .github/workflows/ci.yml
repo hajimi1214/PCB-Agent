@@ -109,7 +109,7 @@ jobs:
                       "iframe/component-snapshot-diff.js",
                       "iframe/component-snapshot-diff-csv.js",
                       "iframe/bom-export.js", "iframe/bom-footprint-compare.js",
-                      "iframe/bom-cost-csv.js", "iframe/board-inventory-csv.js",
+                      "iframe/bom-cost-csv.js", "iframe/bom-cost-input-csv.js", "iframe/board-inventory-csv.js",
                       "iframe/footprint-pad-csv.js", "iframe/footprint-pad-match.js",
                       "iframe/footprint-pad-match-csv.js",
                       "iframe/footprint-preview.js",

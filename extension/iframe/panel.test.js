@@ -405,9 +405,18 @@ test('authentication failure state callback immediately disables the real task c
     focusedDocumentType = 1;
     await nodes.get('refresh').click();
     const bomCostInput = nodes.get('bom-cost-input');
+    const exportBomCostInputCsv = nodes.get('export-bom-cost-input-csv');
+    assert.equal(exportBomCostInputCsv.disabled, true,
+      'An empty initial draft cannot be exported.');
+    bomCostInput.value = '{';
+    bomCostInput.listeners.get('input')();
+    assert.equal(exportBomCostInputCsv.disabled, true,
+      'Invalid JSON cannot be exported.');
     bomCostInput.value = JSON.stringify({
       order_quantity: 2,
       currency: 'CNY',
+      budget: { currency: 'CNY', amount: '15.00' },
+      preferred_brands: ['NXP'],
       lines: [{
         reference: 'U1', original_part_number: 'MCU-1', quantity_per_board: 1, package: 'QFN',
         candidates: [
@@ -421,6 +430,9 @@ test('authentication failure state callback immediately disables the real task c
         ],
       }],
     });
+    bomCostInput.listeners.get('input')();
+    assert.equal(exportBomCostInputCsv.disabled, false,
+      'A valid draft with at least one BOM row enables input CSV export.');
     nodes.get('bom-budget-currency').value = 'CNY';
     nodes.get('bom-budget-amount').value = '15.00';
     for (const [id, value] of Object.entries({
@@ -458,6 +470,16 @@ test('authentication failure state callback immediately disables the real task c
     await nodes.get('apply-bom-candidate-brand').click();
     assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates[1].brand, 'NXP');
     assert.match(nodes.get('bom-candidate-brand-message').textContent, /来自用户录入/);
+    await exportBomCostInputCsv.click();
+    const costInputCsvDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-bom-cost-input.csv');
+    assert.ok(costInputCsvDownload);
+    assert.equal(costInputCsvDownload.clickCount, 1);
+    const costInputCsv = new TextDecoder().decode(await exportedBomCostCsv).replace(/^\uFEFF/, '');
+    assert.match(costInputCsv, /pcb-agent-bom-cost-input\/1,candidate,2,CNY,provided,CNY,15\.00/);
+    assert.match(costInputCsv, /temperature_ok.*price_tiers_json/);
+    assert.match(costInputCsv, /user_quote_10_updated/);
+    assert.match(nodes.get('bom-cost-input-export-status').textContent, /已导出成本草稿 CSV.*unknown 保持为 unknown/);
     nodes.get('bom-preferred-brands').value = ' NXP, TI,,nxp ';
     const submitBomCost = nodes.get('submit-bom-cost');
     assert.equal(submitBomCost.disabled, false,
