@@ -168,7 +168,12 @@
           <button id="export-footprint-pad-matches-csv" type="button" class="secondary" disabled>导出实例—封装 Pad 编号对照 CSV</button>
           <button id="export-schematic-pin-net-csv" type="button" class="secondary" disabled>导出逻辑 Pin—Net CSV</button>
           <button id="export-schematic-nc-csv" type="button" class="secondary" disabled>导出显式 NC Pin CSV</button>
-          <button id="export-schematic-bom" type="button" class="secondary" disabled>导出当前原理图页 BOM（CSV，Beta）</button>
+          <label for="schematic-bom-format">BOM 格式</label>
+          <select id="schematic-bom-format" disabled>
+            <option value="csv">CSV</option>
+            <option value="xlsx">Excel（XLSX）</option>
+          </select>
+          <button id="export-schematic-bom" type="button" class="secondary" disabled>导出当前原理图页 BOM（Beta）</button>
         </div>
         <p id="schematic-bom-export-message" class="message" role="status" aria-live="polite">使用 EDA 的“Add into BOM=yes”筛选，仅导出当前原理图页的 BOM 项；不保证多页工程完整覆盖，不含推测的价格或库存。</p>
         <p id="component-inventory-export-message" class="message" role="status" aria-live="polite">器件清单导出本次捕获的库器件、封装和供应属性；不是完整 BOM，不含推测的兼容性、价格或库存。</p>

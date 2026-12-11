@@ -89,6 +89,7 @@ const exportComponentRollupCsvButton = byId('export-component-rollup-csv');
 const exportSchematicPinNetCsvButton = byId('export-schematic-pin-net-csv');
 const exportSchematicNcCsvButton = byId('export-schematic-nc-csv');
 const exportSchematicBomButton = byId('export-schematic-bom');
+const schematicBomFormat = byId('schematic-bom-format');
 const exportLayerInventoryCsvButton = byId('export-layer-inventory-csv');
 const exportBoardInventoryCsvButton = byId('export-board-inventory-csv');
 const exportPhysicalStackupCsvButton = byId('export-physical-stackup-csv');
@@ -1488,6 +1489,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   exportSchematicBomButton.disabled = currentDocument !== lastSnapshot?.currentDocument ||
     lastSnapshot?.status !== 'observed' || lastSnapshot?.project?.status !== 'observed' || documentType !== 1 ||
     typeof globalThis.eda?.sch_ManufactureData?.getBomFile !== 'function';
+  schematicBomFormat.disabled = exportSchematicBomButton.disabled;
   netPadFilter.disabled = documentType !== 3;
   if (documentType !== 3) netPadFilter.value = 'all';
   const pinCoverage = byId('schematic-pin-net-coverage');
@@ -5263,7 +5265,8 @@ function canExportSchematicPageBom(snapshot = lastSnapshot) {
   return !schematicBomExportRunning && snapshot?.status === 'observed' &&
     snapshot.project?.status === 'observed' && snapshot.currentDocument?.status === 'observed' &&
     snapshot.currentDocument.value?.documentType === 1 &&
-    typeof globalThis.eda?.sch_ManufactureData?.getBomFile === 'function';
+    typeof globalThis.eda?.sch_ManufactureData?.getBomFile === 'function' &&
+    ['csv', 'xlsx'].includes(schematicBomFormat.value);
 }
 
 async function exportSchematicPageBom() {
@@ -5271,6 +5274,7 @@ async function exportSchematicPageBom() {
   const snapshot = lastSnapshot;
   const expectedProjectUuid = snapshot.project.value.uuid;
   const expectedDocumentUuid = snapshot.currentDocument.value.uuid;
+  const fileType = schematicBomFormat.value;
   const status = byId('schematic-bom-export-message');
   const targetStillMatches = async eda => {
     const [project, current] = await Promise.all([
@@ -5284,6 +5288,7 @@ async function exportSchematicPageBom() {
 
   schematicBomExportRunning = true;
   exportSchematicBomButton.disabled = true;
+  schematicBomFormat.disabled = true;
   exportSchematicBomButton.setAttribute('aria-busy', 'true');
   status.textContent = '正在导出当前原理图页 BOM…';
   try {
@@ -5294,13 +5299,13 @@ async function exportSchematicPageBom() {
     }
     const pageFileId = expectedDocumentUuid.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 96);
     const file = await eda.sch_ManufactureData.getBomFile(
-      `pcb-agent-schematic-page-${pageFileId}`, 'csv', undefined,
+      `pcb-agent-schematic-page-${pageFileId}`, fileType, undefined,
       [{ property: 'Add into BOM', includeValue: 'yes' }]);
     if (lastSnapshot !== snapshot || !await targetStillMatches(eda)) {
       status.textContent = 'BOM 已返回，但工程或原理图页在导出期间变化；文件未下载。';
       return;
     }
-    const downloaded = downloadSchematicBom(file);
+    const downloaded = downloadSchematicBom(file, { fileType });
     status.textContent = `已下载当前原理图页的 EDA BOM（${downloaded.bytes} 字节）。不代表多页工程完整 BOM，且不提供已验证的价格或库存。`;
   } catch (error) {
     const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
@@ -5309,6 +5314,7 @@ async function exportSchematicPageBom() {
     schematicBomExportRunning = false;
     exportSchematicBomButton.removeAttribute('aria-busy');
     exportSchematicBomButton.disabled = !canExportSchematicPageBom();
+    schematicBomFormat.disabled = !canExportSchematicPageBom();
   }
 }
 

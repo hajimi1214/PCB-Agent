@@ -664,6 +664,7 @@ test('panel surfaces task history read errors and disables task submission', asy
 test('panel exposes read-only capture and disables native writes without host attestation', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  nodes.get('schematic-bom-format').value = 'csv';
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
   const previousCreateObjectURL = URL.createObjectURL;
@@ -889,7 +890,7 @@ test('panel exposes read-only capture and disables native writes without host at
       async getBomFile(...args) {
         schematicBomCalls.push(args);
         const file = new Blob(['Designator,Quantity\r\nR1,2\r\n'], { type: 'text/csv' });
-        file.name = `${args[0]}.csv`;
+        file.name = `${args[0]}.${args[1]}`;
         return file;
       },
     },
@@ -2300,6 +2301,14 @@ test('panel exposes read-only capture and disables native writes without host at
       element.download === 'pcb-agent-schematic-page-panel-page-2.csv');
     assert.ok(bomDownload);
     assert.equal(bomDownload.clickCount, 1, 'The native BOM file downloads only after explicit user action.');
+    const bomFormat = nodes.get('schematic-bom-format');
+    bomFormat.value = 'xlsx';
+    await schematicBomButton.click();
+    assert.equal(schematicBomCalls[1][1], 'xlsx', 'The selected format is passed to the documented EDA exporter.');
+    assert.ok(globalThis.document.createdElements.some(element =>
+      element.download === 'pcb-agent-schematic-page-panel-page-2.xlsx'));
+    assert.equal(nodes.get('schematic-bom-export-message').textContent,
+      '已下载当前原理图页的 EDA BOM（27 字节）。不代表多页工程完整 BOM，且不提供已验证的价格或库存。');
     focusedDocumentType = 3;
     await nodes.get('refresh').click();
     assert.equal(schematicBomButton.disabled, true, 'The BOM export is disabled outside a focused schematic page.');
