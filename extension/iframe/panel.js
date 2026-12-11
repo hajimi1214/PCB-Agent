@@ -25,6 +25,7 @@ import { buildPinPadCandidateCsv } from './pin-pad-candidate-csv.js';
 import { comparePcbComponentSnapshots } from './component-snapshot-diff.js';
 import { buildComponentSnapshotDiffCsv } from './component-snapshot-diff-csv.js';
 import { downloadSchematicBom } from './bom-export.js';
+import { compareFootprintPadDefinitions } from './bom-footprint-compare.js';
 
 const byId = id => document.getElementById(id);
 const refreshButton = byId('refresh');
@@ -5197,7 +5198,23 @@ async function searchBomLibraryCandidate() {
             ? `已加入 ${device.displayTitle || device.title || supplierPart}（料号 ${supplierPart}）；硬兼容事实与价格/库存/交期仍为 unknown。`
             : `已加入库器件 ${device.displayTitle || device.title || device.uuid}；该结果没有采购料号，成本 JSON 中的 LIBRARY ID 只是库身份，提交前请补充真实型号。兼容性和价格仍为 unknown。`;
         });
-        row.append(label, add);
+        const compare = document.createElement('button');
+        compare.type = 'button';
+        compare.className = 'secondary';
+        compare.textContent = '对照 Pad 定义';
+        compare.disabled = !device.footprint?.uuid || !device.footprint?.libraryUuid ||
+          typeof globalThis.eda?.lib_Footprint?.getGeometry !== 'function';
+        const comparison = document.createElement('small');
+        comparison.className = 'message';
+        comparison.textContent = compare.disabled
+          ? '候选未关联可查询封装；Pad 定义未知。' : '尚未对照。';
+        compare.addEventListener('click', async () => {
+          compare.disabled = true;
+          await compareBomCandidateFootprint(reference, device.footprint, snapshot, comparison);
+          compare.disabled = !device.footprint?.uuid || !device.footprint?.libraryUuid ||
+            typeof globalThis.eda?.lib_Footprint?.getGeometry !== 'function';
+        });
+        row.append(label, add, compare, comparison);
         bomCandidateResults.append(row);
       }
       message.textContent = `找到 ${devices.length} 个按相关度排序的器件库摘要。选中某项后可加入草稿；搜索顺序不代表兼容性或推荐结论。`;
@@ -5236,6 +5253,64 @@ function addBomLibraryCandidate(reference, partNumber, footprintName) {
   line.candidates = candidates;
   bomCostInput.value = JSON.stringify(input, null, 2);
   return true;
+}
+
+async function compareBomCandidateFootprint(reference, candidateFootprint, snapshot, statusNode) {
+  statusNode.textContent = '正在读取原封装与候选封装的 Pad 定义…';
+  const components = Array.isArray(snapshot.details?.components) ? snapshot.details.components : [];
+  const matches = components.filter(component => component?.designator?.status === 'observed' &&
+    component.designator.value === reference);
+  const original = matches.length === 1 ? matches[0] : null;
+  if (!original || original.footprintUuid?.status !== 'observed' ||
+    original.footprintLibraryUuid?.status !== 'observed' ||
+    typeof candidateFootprint?.uuid !== 'string' || typeof candidateFootprint?.libraryUuid !== 'string' ||
+    typeof globalThis.eda?.lib_Footprint?.getGeometry !== 'function') {
+    statusNode.textContent = 'Pad 定义对照 unknown：原封装身份、候选封装身份或几何 API 不可用。';
+    return;
+  }
+  const eda = globalThis.eda;
+  const stillMatches = async () => {
+    const [project, current] = await Promise.all([
+      eda?.dmt_Project?.getCurrentProjectInfo?.(),
+      eda?.dmt_SelectControl?.getCurrentDocumentInfo?.(),
+    ]);
+    return lastSnapshot === snapshot && project?.uuid === snapshot.project.value.uuid &&
+      current?.uuid === snapshot.currentDocument.value.uuid && current?.documentType === 1 &&
+      (!current.parentProjectUuid || current.parentProjectUuid === snapshot.project.value.uuid);
+  };
+  try {
+    if (!await stillMatches()) {
+      statusNode.textContent = 'Pad 定义对照 unknown：原理图焦点已变化。';
+      return;
+    }
+    const [originalGeometry, candidateGeometry] = await Promise.all([
+      eda.lib_Footprint.getGeometry(original.footprintUuid.value, original.footprintLibraryUuid.value),
+      eda.lib_Footprint.getGeometry(candidateFootprint.uuid, candidateFootprint.libraryUuid),
+    ]);
+    if (!await stillMatches()) {
+      statusNode.textContent = 'Pad 定义对照 unknown：读取期间原理图焦点已变化。';
+      return;
+    }
+    const report = compareFootprintPadDefinitions({
+      uuid: original.footprintUuid.value,
+      libraryUuid: original.footprintLibraryUuid.value,
+      geometry: originalGeometry,
+    }, {
+      uuid: candidateFootprint.uuid,
+      libraryUuid: candidateFootprint.libraryUuid,
+      geometry: candidateGeometry,
+    });
+    const details = report.pads.filter(row => row.status === 'mismatch')
+      .map(row => `${row.padNumber ?? 'Pad 编号未知'}:${row.differingFields.join('/')}`).join('；');
+    statusNode.textContent = report.status === 'match'
+      ? `Pad 定义 MATCH：${report.comparedPadCount} 个唯一编号的 Pad 字段一致。仅代表已比较的焊盘定义一致，不证明完整封装、电气、温度、功耗或制造兼容。`
+      : report.status === 'mismatch'
+        ? `Pad 定义 MISMATCH：${details || report.reason || 'Pad 编号集合或几何字段不同'}。不自动设置候选兼容性。`
+        : `Pad 定义 UNKNOWN：${report.reason || '存在字段未知或身份无法唯一匹配'}。不自动设置候选兼容性。`;
+  } catch (error) {
+    const code = typeof error?.code === 'string' ? `（${error.code}）` : '';
+    statusNode.textContent = `Pad 定义对照 UNKNOWN：封装库 API 读取失败${code}。`;
+  }
 }
 
 function applyBomPriceFact() {

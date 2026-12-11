@@ -1024,7 +1024,7 @@ test('panel exposes read-only capture and disables native writes without host at
       return [{ wd: 'LM1117 3.3V SOT-223', total: 2, devices: [
         { uuid: 'device-c9999', title: 'Regulator A', displayTitle: 'Regulator A 3.3V', description: '',
           attributes: { 'Supplier Part': 'C9999', Value: '3.3V' }, symbol: null,
-          footprint: { displayTitle: 'SOT-223' } },
+          footprint: { uuid: 'footprint-candidate', libraryUuid: 'footprint-library', displayTitle: 'SOT-223' } },
         { uuid: 'device-no-part-number', title: 'Regulator B', displayTitle: 'Regulator B 3.3V', description: '',
           attributes: { Value: '3.3V' }, symbol: null, footprint: null },
       ] }];
@@ -1035,6 +1035,11 @@ test('panel exposes read-only capture and disables native writes without host at
     },
     lib_Footprint: { async getGeometry(uuid, libraryUuid) {
       footprintGeometryReads += 1;
+      if (uuid === 'footprint-qfn' || uuid === 'footprint-candidate') {
+        assert.equal(libraryUuid, 'footprint-library');
+        return { uuid, pads: [{ padId: `${uuid}-pad`, padNumber: '1', shape: 'RECT', type: 'NORMAL',
+          plated: true, x: 0, y: 0, rotation: 0, width: 10, height: 20, layerIds: [1] }] };
+      }
       assert.deepEqual([uuid, libraryUuid], ['fp-456', 'footprint-library']);
       return { uuid, pads: [{
         padId: 'library-pad-1', padNumber: candidateMappingMode ? '3' : '=1+1', shape: 'RECT', type: 'NORMAL', plated: true,
@@ -2555,6 +2560,9 @@ test('panel exposes read-only capture and disables native writes without host at
     const batchCandidateRows = nodes.get('bom-candidate-results').children;
     assert.equal(batchCandidateRows.length, 2,
       'Keyword search exposes multiple library choices instead of treating the top hit as compatible.');
+    await batchCandidateRows[0].children[2].click();
+    assert.match(batchCandidateRows[0].children[3].textContent, /Pad 定义 MATCH：1 个唯一编号的 Pad 字段一致/);
+    assert.match(batchCandidateRows[0].children[3].textContent, /不证明完整封装、电气/);
     await batchCandidateRows[0].children[1].click();
     assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates[2].part_number, 'C9999');
     assert.equal(JSON.parse(bomCostInput.value).lines[0].candidates[2].package, 'SOT-223');
