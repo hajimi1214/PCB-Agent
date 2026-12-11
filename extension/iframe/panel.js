@@ -206,6 +206,9 @@ let ratlinesRunning = false;
 let selectedDrcRule = null;
 let kernel = null;
 let modelTasks = null;
+let taskAutoRefreshTimer = null;
+let taskAutoRefreshId = null;
+let taskAutoRefreshCount = 0;
 let currentPcbIr = null;
 let capturedGeometryTrackSelection = null;
 let candidateSchematicSnapshot = null;
@@ -6249,10 +6252,47 @@ async function submitBomCostTask() {
   byId('bom-cost-message').textContent = '正在重新捕获当前原理图身份并提交 BOM 成本方案…';
   try {
     const task = await modelTasks.submitInput(lastSnapshot, 'bom.cost.optimize', async () => input);
-    byId('bom-cost-message').textContent = `BOM 成本任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；点击“读取任务状态”查看方案。未修改原理图器件。`;
+    byId('bom-cost-message').textContent = `BOM 成本任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；正在自动读取方案。未修改原理图器件。`;
   } catch (error) {
     byId('bom-cost-message').textContent = error instanceof Error ? error.message : 'BOM 成本任务提交失败。';
   }
+}
+
+function scheduleTaskAutoRefresh(state) {
+  if (taskAutoRefreshTimer !== null) clearTimeout(taskAutoRefreshTimer);
+  taskAutoRefreshTimer = null;
+  const active = state.active;
+  if (active?.taskId !== taskAutoRefreshId) {
+    taskAutoRefreshId = active?.taskId ?? null;
+    taskAutoRefreshCount = 0;
+  }
+  const needsFinalResult = active && isFinishedTask(active.status) && active.requestSha256 &&
+    active.lastSequence === 0 && !active.result && !active.error;
+  const needsRefresh = active && (needsFinalResult ||
+    (!isFinishedTask(active.status) && active.status !== 'outcome_unknown'));
+  const message = byId('task-auto-refresh-status');
+  if (!needsRefresh) {
+    message.textContent = active && isFinishedTask(active.status)
+      ? '任务已结束，自动刷新已停止。' : '提交任务后自动读取状态；保留手动刷新入口。';
+    return;
+  }
+  if (!kernel?.connected || state.error || state.storageError || !state.storageAvailable) {
+    message.textContent = '自动刷新已停止；恢复连接或解决错误后，可手动读取任务状态。';
+    return;
+  }
+  if (taskAutoRefreshCount >= 60) {
+    message.textContent = '已完成 60 次自动查询；可继续手动读取任务状态，不会重新提交任务。';
+    return;
+  }
+  message.textContent = '每秒自动读取任务状态，任务结束后停止；最多自动查询 60 次。';
+  if (state.busy || !state.ready) return;
+  const taskId = active.taskId;
+  taskAutoRefreshTimer = setTimeout(() => {
+    taskAutoRefreshTimer = null;
+    if (modelTasks?.active?.taskId !== taskId || modelTasks.busy || !kernel?.connected) return;
+    taskAutoRefreshCount += 1;
+    void runTaskAction(() => modelTasks.refresh());
+  }, 1000);
 }
 
 export function renderTaskState(state) {
@@ -6354,6 +6394,7 @@ export function renderTaskState(state) {
       typeof globalThis.eda?.lib_Device?.batchSearchDevices !== 'function');
   byId('refresh-task').disabled = state.busy || !kernel?.connected || !active;
   byId('cancel-task').disabled = state.busy || !kernel?.connected || !active || isFinishedTask(active.status) || active.status === 'outcome_unknown' || active.status === 'cancel_requested';
+  scheduleTaskAutoRefresh(state);
 }
 
 function exportCurrentTaskResult() {
@@ -6569,7 +6610,7 @@ async function submitGeometryTask() {
       geometryPreview.render(taskInput);
       return taskInput;
     });
-    byId('geometry-result').textContent = `几何试算任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；点击“读取任务状态”查看结果。`;
+    byId('geometry-result').textContent = `几何试算任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；正在自动读取结果。`;
   } catch (error) {
     byId('geometry-result').textContent = error instanceof Error ? error.message : '几何试算提交失败。';
   } finally {

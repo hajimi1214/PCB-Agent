@@ -58,8 +58,8 @@ function deepText(element) {
 let importedPanel;
 let panelNodes;
 
-async function waitFor(predicate) {
-  for (let index = 0; index < 100; index += 1) {
+async function waitFor(predicate, attempts = 100) {
+  for (let index = 0; index < attempts; index += 1) {
     if (predicate()) return;
     await new Promise(resolve => setTimeout(resolve, 10));
   }
@@ -86,6 +86,7 @@ test('authentication failure state callback immediately disables the real task c
   let socketRegisterCount = 0;
   let socketSendCount = 0;
   const submittedTasks = [];
+  const taskStatusRequests = [];
   let exportedBomCostCsv;
   let exportedGeometryJson;
   const cliStatusRequests = [];
@@ -233,14 +234,21 @@ test('authentication failure state callback immediately disables the real task c
             submittedTasks.push(request);
             await emitResponse(request, 'accepted', { task_id: request.task_id, status: 'accepted', request_sha256: 'a'.repeat(64) });
           } else if (request.operation === 'task.status') {
-            const result = submittedTasks.at(-1)?.payload?.task_type === 'bom.cost.optimize'
+            taskStatusRequests.push(request);
+            const taskType = submittedTasks.at(-1)?.payload?.task_type;
+            const result = taskType === 'bom.cost.optimize'
               ? bomCostFixtureResult
-              : { relation: 'contains', reason: null, scope: 'geometry_only_not_drc' };
+              : taskType === 'model.validate' ? { valid: true, diagnostics: [] }
+                : { relation: 'contains', reason: null, scope: 'geometry_only_not_drc' };
+            const status = taskType === 'geometry.evaluate' && request.payload.after_sequence === 0
+              ? 'running' : 'succeeded';
+            const sequence = request.payload.after_sequence + 1;
             await emitResponse(request, 'succeeded', {
-              task_id: request.task_id, status: 'succeeded',
+              task_id: request.task_id, status,
               events: [{ protocol: 'pcb-agent-ipc/1', kind: 'event', message_id: '00000000-0000-0000-0000-000000000201',
-                task_id: request.task_id, sequence: 1, event_type: 'succeeded', occurred_at: '2026-12-09T00:00:00.000Z', payload: {} }],
-              last_sequence: 1, result, result_sha256: await sha256Hex(canonicalJson(result)),
+                task_id: request.task_id, sequence, event_type: status, occurred_at: '2026-12-09T00:00:00.000Z', payload: {} }],
+              last_sequence: sequence,
+              ...(status === 'succeeded' ? { result, result_sha256: await sha256Hex(canonicalJson(result)) } : {}),
             });
           }
         })().catch(error => receive({ data: JSON.stringify({ in_reply_to: request.message_id, error: error.message }) }));
@@ -442,7 +450,11 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('geometry-track-a').value, '', 'The fresh read clears the old captured-object selection.');
     assert.match(nodes.get('geometry-captured-tracks-status').textContent, /已载入的几何 JSON 不再绑定捕获对象/);
     assert.equal(nodes.get('export-geometry-result').disabled, true, 'An accepted task has no exportable geometry result yet.');
-    await nodes.get('refresh-task').click();
+    assert.match(nodes.get('task-auto-refresh-status').textContent, /每秒自动读取/);
+    await waitFor(() => nodes.get('task-conclusion').textContent === '几何关系：contains', 300);
+    assert.equal(taskStatusRequests.length, 2, 'The panel polls through running to the final geometry result without manual refresh.');
+    assert.deepEqual(taskStatusRequests.map(request => request.payload.after_sequence), [0, 1]);
+    assert.match(nodes.get('task-auto-refresh-status').textContent, /任务已结束，自动刷新已停止/);
     assert.equal(nodes.get('task-conclusion').textContent, '几何关系：contains');
     assert.equal(JSON.parse(nodes.get('geometry-result').textContent).scope, 'geometry_only_not_drc');
     nodes.get('geometry-input').value = '{"edited_after_submission":true}';
@@ -637,7 +649,8 @@ test('authentication failure state callback immediately disables the real task c
     ], 'The authenticated IPC task retains all entered price tiers.');
     assert.equal(bomRequest.payload.input.lines[0].candidates[1].manufacturing_difficulty, 3);
     assert.match(nodes.get('bom-cost-message').textContent, /未修改原理图器件/);
-    await nodes.get('refresh-task').click();
+    await waitFor(() => nodes.get('task-conclusion').textContent === 'BOM 成本方案已生成', 200);
+    assert.equal(taskStatusRequests.length, 3, 'The completed geometry task is no longer polled.');
     assert.equal(nodes.get('task-conclusion').textContent, 'BOM 成本方案已生成');
     assert.match(nodes.get('bom-cost-result').textContent, /采购数量：2 块板/);
     assert.match(nodes.get('bom-cost-result').textContent, /经济方案：预算内/);
@@ -757,11 +770,16 @@ test('authentication failure state callback immediately disables the real task c
     await nodes.get('refresh').click();
     assert.equal(nodes.get('submit-ir').disabled, false);
 
+    await nodes.get('submit-ir').click();
+    await waitFor(() => nodes.get('task-conclusion').textContent === '结构/语义校验通过', 200);
+    assert.equal(taskStatusRequests.length, 4, 'Model validation results also arrive without manual refresh.');
+
     tamperTaskResponse = true;
     await nodes.get('submit-ir').click();
     await waitFor(() => nodes.get('kernel-state').textContent === '未连接');
     assert.equal(nodes.get('submit-ir').disabled, true);
     assert.equal(nodes.get('refresh-task').disabled, true);
+    assert.doesNotMatch(nodes.get('task-auto-refresh-status').textContent, /每秒自动读取/);
     assert.equal(nodes.get('cancel-task').disabled, true);
     assert.match(nodes.get('kernel-message').textContent, /响应认证失败/);
 
