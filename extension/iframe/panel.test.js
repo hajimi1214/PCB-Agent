@@ -3453,11 +3453,23 @@ test('Net browser filters raw names and shows page wires without implying pin ma
     filter.value = '';
     importedPanel.renderInventory({
       currentDocument: observed({ documentType: 3 }),
-      statistics: { nets: observed({ count: 1, scope: 'current_pcb_document' }) },
-      details: { components: [], pins: [], pads: [], nets: [{ name: observed('GND'), length: observed(127) }],
+      statistics: { nets: observed({ count: 3, scope: 'current_pcb_document' }) },
+      details: { components: [], pins: [], pads: [], nets: [
+        { name: observed('GND'), length: observed(127) },
+        { name: observed('RAW_STRING'), length: observed('12.75') },
+        { name: observed('UNKNOWN_LENGTH'), length: { status: 'unknown', value: null, reason: 'api_length_not_read' } },
+      ],
         copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
     });
-    assert.match(list.children[0].children[1].textContent, /PCB API Length：127/);
+    assert.match(list.children[0].children[1].textContent,
+      /PCB API 原始长度（JSON；单位和含义未知）：127/);
+    assert.match(list.children[1].children[1].textContent,
+      /PCB API 原始长度（JSON；单位和含义未知）："12\.75"/,
+      'A string remains distinguishable from a numeric API length.');
+    assert.match(list.children[2].children[1].textContent,
+      /PCB API 原始长度（JSON；单位和含义未知）：未知/,
+      'Unavailable values remain explicitly unknown.');
+    assert.match(panelNodes.get('net-browser-note').textContent, /单位和计算含义未知/);
   } finally {
     globalThis.document = previousDocument;
   }

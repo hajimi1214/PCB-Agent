@@ -225,6 +225,16 @@ function textFact(fact, formatter = value => String(value)) {
   return formatter(fact.value);
 }
 
+function nativeNetLengthJson(fact) {
+  if (fact?.status !== 'observed') return '未知';
+  const value = fact.value;
+  if (!(value === null || typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)))) {
+    return '未知';
+  }
+  const json = JSON.stringify(value);
+  return typeof json === 'string' && json.length <= 128 ? json : '未知';
+}
+
 function countFact(fact) {
   return textFact(fact, value => String(value.count));
 }
@@ -1796,7 +1806,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
 
   note.textContent = documentType === 1
     ? '范围为当前原理图页；Wire 计数来自页 UUID 匹配的网络信息。仅将已观测且名称完全相同的逻辑 Pin 显示在唯一 Net 行下；清单可能不完整，且不表示 Pin→Pad 映射。'
-    : '范围为当前 PCB；Length 保留 API 返回字段。按 Pad 原始 Net 名精确列出已捕获物理 Pad；捕获可能不完整，不推导逻辑 Pin→Pad，也不表示连通或 DRC。可筛选对应名称的铜图元，或重新读取飞线并按此名称筛选。';
+    : '范围为当前 PCB；API Length 以 JSON 原始值显示，单位和计算含义未知。按 Pad 原始 Net 名精确列出已捕获物理 Pad；捕获可能不完整，不推导逻辑 Pin→Pad，也不表示连通或 DRC。可筛选对应名称的铜图元，或重新读取飞线并按此名称筛选。';
   const query = typeof netFilter.value === 'string' ? netFilter.value.trim().toLowerCase() : '';
 
   if (!Array.isArray(rows)) {
@@ -1889,7 +1899,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
     detail.className = 'object-list';
     detail.textContent = documentType === 1
       ? `当前页 Wire 数：${textFact(row?.wireCount, value => String(value))}`
-      : `PCB API Length：${textFact(row?.length, value => String(value))}`;
+      : `PCB API 原始长度（JSON；单位和含义未知）：${nativeNetLengthJson(row?.length)}`;
     article.append(detail);
     if (documentType === 1) {
       const pinDetail = document.createElement('div');
