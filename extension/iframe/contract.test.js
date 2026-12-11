@@ -510,6 +510,52 @@ test('capture projection retains unknown engineering facts and passes the Python
   }
 });
 
+test('PCB-IR preserves observed poured copper fills without treating them as pour geometry or net facts', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.statistics.pouredCopperRegions = observed({ count: 2, scope: 'current_pcb_document', fillCount: 1 });
+  snapshot.details.pouredCopperRegions = [
+    {
+      primitiveId: observed('fill-1'), pourPrimitiveId: observed('pour-1'), layer: observed(1),
+      fills: observed([{ id: 'fill-item-1', lineWidth: 4, fill: 2, pathSource: ['R', 1, 2, 3, 4, 0, 0] }]),
+    },
+    {
+      primitiveId: observed('fill-2'), pourPrimitiveId: unknown('parent_pour_identity_not_read'),
+      layer: unknown('fill_layer_not_read'), fills: unknown('fill_inventory_not_read'),
+    },
+  ];
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const fill = ir.project.boards[0].primitives.find(item => item.primitive_id === 'poured:fill-1');
+
+  assert.ok(fill);
+  assert.equal(fill.kind, 'copper_region');
+  assert.equal(fill.geometry.status, 'unknown');
+  assert.equal(fill.net_id.status, 'unknown');
+  assert.deepEqual(fill.layer_ids.value, ['1']);
+  const raw = JSON.parse(fill.native_geometry_json.value);
+  assert.deepEqual(raw.fields.pourPrimitiveId, { status: 'observed', valueType: 'string', value: 'pour-1' });
+  assert.deepEqual(raw.fields.fills, {
+    status: 'observed', valueType: 'array',
+    value: [{ id: 'fill-item-1', lineWidth: 4, fill: 2, pathSource: ['R', 1, 2, 3, 4, 0, 0] }],
+  });
+  const uncertainFill = ir.project.boards[0].primitives.find(item => item.primitive_id === 'poured:fill-2');
+  assert.ok(uncertainFill);
+  const uncertainRaw = JSON.parse(uncertainFill.native_geometry_json.value);
+  assert.deepEqual(uncertainRaw.fields.pourPrimitiveId, {
+    status: 'unknown', reason: 'parent_pour_identity_not_read',
+  });
+  assert.deepEqual(uncertainRaw.fields.layer, { status: 'unknown', reason: 'fill_layer_not_read' });
+  assert.deepEqual(uncertainRaw.fields.fills, { status: 'unknown', reason: 'fill_inventory_not_read' });
+  assert.equal(uncertainFill.layer_ids.status, 'unknown');
+  assert.equal(raw.coordinate_unit, 'unknown');
+  assert.equal(raw.coordinate_frame, 'unknown');
+  assert.equal(ir.project.boards[0].coverage.primitives.status, 'partial');
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout).filter(item => item.level === 'error'), []);
+});
+
 test('PCB-IR retains a captured pad with unresolved owner without inventing a component Net member', async () => {
   const snapshot = captureSnapshot('pcb');
   snapshot.details.pads.push({

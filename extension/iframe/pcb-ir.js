@@ -450,6 +450,7 @@ const nativeGeometryFieldsByKind = {
   via: ['x', 'y', 'holeDiameter', 'diameter', 'viaType', 'blindViaRule'],
   board_outline: ['lineWidth', 'polygonSource'],
   copper_pour: ['lineWidth', 'pourFillMethod', 'pourName', 'complexPolygonSource'],
+  poured_copper: ['primitiveId', 'pourPrimitiveId', 'layer', 'fills'],
 };
 
 function nativeGeometryJson(row) {
@@ -1215,15 +1216,23 @@ export async function buildCapturePcbIrV1(snapshot, target) {
   const primitiveIds = new Set();
   const primitiveKindByCaptureKind = {
     line: 'track', arc: 'arc', via: 'via', board_outline: 'board_outline', copper_pour: 'copper_region',
+    poured_copper: 'copper_region',
   };
   const netIdByName = new Map(nets.map(net => [net.name.value, net.net_id]));
-  for (const [index, row] of copperPrimitiveRows(snapshot).entries()) {
-    const primitiveId = usableNativeId(row.primitiveId);
+  const nativePrimitiveRows = [
+    ...copperPrimitiveRows(snapshot).map((row, index) => ({ row, index, source: 'copperPrimitives' })),
+    ...(Array.isArray(snapshot.details?.pouredCopperRegions) ? snapshot.details.pouredCopperRegions : [])
+      .map((row, index) => ({ row: { ...row, kind: 'poured_copper' }, index, source: 'pouredCopperRegions' })),
+  ];
+  for (const { row, index, source } of nativePrimitiveRows) {
+    const nativeId = usableNativeId(row.primitiveId);
+    // Keep generated fill records separate from the editable pour boundary, even if IDs coincide.
+    const primitiveId = nativeId && source === 'pouredCopperRegions' ? `poured:${nativeId}` : nativeId;
     const kind = primitiveKindByCaptureKind[row.kind];
     if (!isPcb || !primitiveId || !kind || primitiveIds.has(primitiveId)) continue;
     primitiveIds.add(primitiveId);
     const primitiveEvidence = evidence(documentType, documentInfo.uuid,
-      apiFieldPath('copperPrimitives', index, 'primitiveId'));
+      apiFieldPath(source, index, 'primitiveId'));
     const rawLayerId = row.layer?.status === 'observed' && ['string', 'number'].includes(typeof row.layer.value)
       ? String(row.layer.value) : null;
     const layerId = rawLayerId && layerIds.has(rawLayerId) ? rawLayerId : null;
@@ -1232,7 +1241,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     const netId = netName && !duplicateNetNames.has(netName) ? netIdByName.get(netName) : null;
     const rawGeometryJson = nativeGeometryJson(row);
     const geometryEvidence = (nativeGeometryFieldsByKind[row.kind] || []).map(field =>
-      evidence(documentType, documentInfo.uuid, apiFieldPath('copperPrimitives', index, field)));
+      evidence(documentType, documentInfo.uuid, apiFieldPath(source, index, field)));
     mappedBoardPrimitives.push({
       primitive_id: primitiveId,
       kind,
@@ -1242,15 +1251,15 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         : { status: 'observed', value: rawGeometryJson, evidence_refs: geometryEvidence,
           limitation_codes: ['raw_native_geometry_only_units_and_frame_unknown'] },
       layer_ids: layerId
-        ? factObserved([layerId], evidence(documentType, documentInfo.uuid, apiFieldPath('copperPrimitives', index, 'layer')))
+        ? factObserved([layerId], evidence(documentType, documentInfo.uuid, apiFieldPath(source, index, 'layer')))
         : factUnknown('primitive_layer_not_resolved_to_observed_board_layer'),
       net_id: netId
-        ? factObserved({ net_id: netId }, evidence(documentType, documentInfo.uuid, apiFieldPath('copperPrimitives', index, 'net')))
+        ? factObserved({ net_id: netId }, evidence(documentType, documentInfo.uuid, apiFieldPath(source, index, 'net')))
         : factUnknown('primitive_net_not_resolved_to_one_unique_observed_net'),
       evidence_refs: [primitiveEvidence],
     });
   }
-  const primitiveInventoryFacts = ['trackPrimitives', 'vias', 'boardOutlines', 'copperPours']
+  const primitiveInventoryFacts = ['trackPrimitives', 'vias', 'boardOutlines', 'copperPours', 'pouredCopperRegions']
     .map(key => snapshot.statistics[key]);
   const primitiveInventoriesObserved = primitiveInventoryFacts.filter(fact => fact?.status === 'observed');
   const knownPrimitiveCount = primitiveInventoriesObserved.reduce((sum, fact) => sum + fact.value.count, 0);
