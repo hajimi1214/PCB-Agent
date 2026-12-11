@@ -1104,7 +1104,25 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       const name = row.name?.status === 'observed' && typeof row.name.value === 'string' ? row.name.value : '';
       if (!name || duplicateNetNames.has(name)) continue;
       const netEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('nets', index, 'name'));
+      const netLengthEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('nets', index, 'length'));
       const members = knownNetGroups.get(name) || [];
+      const rawLength = row.length;
+      let nativeLengthJson;
+      if (rawLength?.status !== 'observed') {
+        nativeLengthJson = factUnknown(rawLength?.reason || 'native_net_length_not_observed', netLengthEvidence);
+      } else if ((typeof rawLength.value === 'number' && Number.isFinite(rawLength.value)) ||
+        typeof rawLength.value === 'string' || rawLength.value === null) {
+        try {
+          const serialized = JSON.stringify(rawLength.value);
+          nativeLengthJson = typeof serialized === 'string' && serialized.length <= 128
+            ? factObserved(serialized, netLengthEvidence)
+            : factUnknown('native_net_length_not_bounded_scalar_json', netLengthEvidence);
+        } catch {
+          nativeLengthJson = factUnknown('native_net_length_not_bounded_scalar_json', netLengthEvidence);
+        }
+      } else {
+        nativeLengthJson = factUnknown('native_net_length_not_scalar_json', netLengthEvidence);
+      }
       nets.push({
         net_id: `net:${name}`,
         identity: nativeIdentity('pcb_net_name', name),
@@ -1112,6 +1130,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         members,
         member_coverage: partialCoverage(null, members.length, 'logical_pin_and_non_component_membership_not_read'),
         evidence_refs: [netEvidence],
+        native_length_json: nativeLengthJson,
       });
     }
   }

@@ -625,6 +625,31 @@ test('PCB-IR preserves observed poured copper fills without treating them as pou
   assert.deepEqual(JSON.parse(validation.stdout).filter(item => item.level === 'error'), []);
 });
 
+test('PCB-IR preserves PCB Net raw length JSON and evidence without assigning units', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.details.nets = [
+    { name: observed('GND'), length: observed(25.5) },
+    { name: observed('AUX'), length: observed('12.75') },
+    { name: observed('CLK'), length: unknown('api_length_not_read') },
+  ];
+  snapshot.statistics.nets = observed({ count: 3, scope: 'current_pcb_document' });
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const nets = new Map(ir.project.boards[0].nets.map(net => [net.name.value, net]));
+
+  assert.equal(JSON.parse(nets.get('GND').native_length_json.value), 25.5);
+  assert.equal(JSON.parse(nets.get('AUX').native_length_json.value), '12.75');
+  assert.equal(nets.get('CLK').native_length_json.status, 'unknown');
+  assert.equal(nets.get('CLK').native_length_json.limitation_codes[0], 'api_length_not_read');
+  assert.deepEqual(nets.get('GND').native_length_json.evidence_refs.map(item => item.field_path), [
+    '/details/nets/0/length',
+  ]);
+
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout).filter(item => item.level === 'error'), []);
+});
+
 test('PCB-IR retains a captured pad with unresolved owner without inventing a component Net member', async () => {
   const snapshot = captureSnapshot('pcb');
   snapshot.details.pads.push({
