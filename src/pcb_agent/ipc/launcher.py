@@ -224,13 +224,16 @@ def write_kicad_export_bundle(report: object, output_dir: str | Path) -> Path:
     try:
         export_report = dict(report)
         export_report["source_path"] = None
-        files = ("analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv")
+        from pcb_agent.ipc.kicad_net_csv import kicad_net_inventory_csv
+
+        files = ("analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv", "net-inventory.csv")
         (temporary / files[0]).write_text(
             json.dumps(export_report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8",
         )
         (temporary / files[1]).write_text(kicad_inventory_csv(report["inventory"]), encoding="utf-8-sig", newline="")
         (temporary / files[2]).write_text(kicad_geometry_csv(report), encoding="utf-8-sig", newline="")
         (temporary / files[3]).write_text(kicad_pad_details_csv(report), encoding="utf-8-sig", newline="")
+        (temporary / files[4]).write_text(kicad_net_inventory_csv(report), encoding="utf-8-sig", newline="")
         manifest = {
             "schema_version": "pcb-agent-kicad-export-bundle/1",
             "source_sha256": digest,
@@ -985,6 +988,7 @@ class KernelLauncher:
         pad_horizontal = ttk.Scrollbar(pad_table, orient="horizontal", command=self.kicad_pad_tree.xview)
         self.kicad_pad_tree.configure(yscrollcommand=pad_vertical.set, xscrollcommand=pad_horizontal.set)
         self.kicad_pad_tree.grid(row=0, column=0, sticky="nsew")
+        self.kicad_pad_tree.bind("<<TreeviewSelect>>", lambda _event: self._display_geometry_preview())
         pad_vertical.grid(row=0, column=1, sticky="ns")
         pad_horizontal.grid(row=1, column=0, sticky="ew")
         self.kicad_pad_status = tk.StringVar(value="运行 KiCad PCB 只读解析后显示；Pad 坐标保持封装局部系。")
@@ -1376,10 +1380,17 @@ class KernelLauncher:
             radius = min(8, max(2, float(row.get("diameter", 0)) * scale / 2))
             self.geometry_canvas.create_oval(x - radius, y - radius, x + radius, y + radius,
                                              fill="#fff", outline="#7c3aed", width=2)
+        selected_reference = self._selected_kicad_pad_reference()
+        selected_reference_count = sum(footprint.get("reference") == selected_reference
+                                       for footprint in footprints) if selected_reference is not None else 0
         for row in footprints:
             x, y = project(row["at"])
             color = "#0f766e" if row.get("side") == "front" else "#be123c" if row.get("side") == "back" else "#64748b"
-            self.geometry_canvas.create_oval(x - 2, y - 2, x + 2, y + 2, fill=color, outline=color)
+            matches_selected = selected_reference_count == 1 and row.get("reference") == selected_reference
+            radius = 5 if matches_selected else 2
+            marker_color = "#f59e0b" if matches_selected else color
+            self.geometry_canvas.create_oval(x - radius, y - radius, x + radius, y + radius,
+                                             fill=marker_color, outline=marker_color, width=2 if matches_selected else 1)
         inventory = (self.analysis_report or {}).get("inventory", {})
         count = lambda key: inventory.get(key, {}).get("count") if isinstance(inventory.get(key), dict) else None
         labels = [f"{label} {value if isinstance(value, int) else '未知'}"
@@ -1388,12 +1399,31 @@ class KernelLauncher:
                                      ("board_outline_segments", "板框直线段"))
                   if key in inventory for value in (count(key),)]
         observed_pads = sum(1 for row in pads if isinstance(row, dict) and row.get("geometry_status") == "observed")
-        self.geometry_preview_status.set(
+        status = (
             f"KiCad 原始 PCB 几何示意：{' · '.join(labels)}；单位 {preview.get('unit', 'unknown')}。"
             "深色线仅为源文件中的可解析 Edge.Cuts 直线，不闭合补线；曲线和复杂轮廓不显示。"
             f"Pad 局部几何可导出 {observed_pads}/{len(pads)} 条；不转换到板坐标或绘制在图中。"
             "未解析姿态和复杂区域；不代表 PCB-IR、DRC、电气、制造或嘉立创 EDA 验收。"
         )
+        if selected_reference is not None:
+            if selected_reference_count == 1:
+                status += f" 已选 Pad 所属封装 {selected_reference} 的中心已高亮；Pad 坐标仍为封装局部系。"
+            elif selected_reference_count > 1:
+                status += f" 所选 Pad 的位号 {selected_reference} 对应多个封装记录，未高亮以避免歧义。"
+        self.geometry_preview_status.set(status)
+
+    def _selected_kicad_pad_reference(self):
+        tree = getattr(self, "kicad_pad_tree", None)
+        if tree is None:
+            return None
+        selected = tree.selection()
+        if len(selected) != 1:
+            return None
+        values = tree.item(selected[0], "values")
+        if not isinstance(values, (tuple, list)) or not values:
+            return None
+        reference = values[0]
+        return reference if isinstance(reference, str) and reference not in {"", "未知"} else None
 
     def _display_ir_board_choices(self):
         report = self.analysis_report or {}
@@ -2069,7 +2099,8 @@ class KernelLauncher:
 
 def main(argv=None):
     cli_commands = {
-        "analyze", "inventory-csv", "geometry-csv", "pad-details-csv", "export-kicad-bundle", "bom-cost",
+        "analyze", "inventory-csv", "geometry-csv", "pad-details-csv", "net-inventory-csv",
+        "export-kicad-bundle", "bom-cost",
         "validate-ir", "geometry", "capture-project", "observe",
     }
     arguments = list(sys.argv[1:] if argv is None else argv)

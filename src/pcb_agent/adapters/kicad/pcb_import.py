@@ -276,6 +276,98 @@ def _outline_inventory(forms: list[list[_Node]]) -> tuple[int | None, str | None
     return known_lines, None
 
 
+def _net_code(node: _Node | None) -> int | None:
+    value = _scalar(node) if node is not None else None
+    if value is None or not value.isascii() or not value.isdigit() or len(value) > 20:
+        return None
+    return int(value)
+
+
+def _declared_net_inventory(forms: list[list[_Node]], footprints: list[list[_Node]],
+                            segments: list[list[_Node]], arcs: list[list[_Node]],
+                            vias: list[list[_Node]]) -> list[dict]:
+    declarations: dict[int, list[str]] = {}
+    invalid_codes: set[int] = set()
+    invalid_declaration = False
+    for form in forms:
+        if _tag(form) != "net":
+            continue
+        code = _net_code(form[1]) if len(form) > 1 else None
+        name = _scalar(form[2]) if len(form) == 3 else None
+        if code is None or name is None:
+            invalid_declaration = True
+            if code is not None:
+                invalid_codes.add(code)
+            continue
+        declarations.setdefault(code, []).append(name)
+
+    for code, names in declarations.items():
+        if len(names) != 1:
+            invalid_codes.add(code)
+
+    counts = {
+        code: {"pad_count": 0, "track_segment_count": 0, "track_arc_count": 0, "via_count": 0}
+        for code, names in declarations.items() if len(names) == 1 and code not in invalid_codes
+    }
+    unknown_codes: set[int] = set()
+    unknown_assignment_counts = {
+        "pad_count": 0, "track_segment_count": 0, "track_arc_count": 0, "via_count": 0,
+    }
+    objects: list[tuple[list[_Node], str]] = []
+    for footprint in footprints:
+        objects.extend((pad, "pad_count") for pad in _forms(footprint, "pad"))
+    objects.extend((segment, "track_segment_count") for segment in segments)
+    objects.extend((arc, "track_arc_count") for arc in arcs)
+    objects.extend((via, "via_count") for via in vias)
+
+    for obj, counter in objects:
+        net_forms = _forms(obj, "net")
+        if len(net_forms) != 1 or len(net_forms[0]) not in {2, 3}:
+            unknown_assignment_counts[counter] += 1
+            continue
+        net_form = net_forms[0]
+        code = _net_code(net_form[1])
+        inline_name = _scalar(net_form[2]) if len(net_form) == 3 else None
+        if code is None or (len(net_form) == 3 and inline_name is None):
+            unknown_assignment_counts[counter] += 1
+            continue
+        names = declarations.get(code)
+        if names is None:
+            unknown_codes.add(code)
+            continue
+        if len(names) != 1 or code in invalid_codes:
+            invalid_codes.add(code)
+            counts.pop(code, None)
+            continue
+        if inline_name is not None and inline_name != names[0]:
+            invalid_codes.add(code)
+            counts.pop(code, None)
+            continue
+        if code in counts:
+            counts[code][counter] += 1
+
+    rows: list[dict] = []
+    for code in sorted(counts):
+        rows.append({
+            "net_code": str(code), "declared_name": declarations[code][0], "status": "observed",
+            **counts[code],
+        })
+    for code in sorted(invalid_codes | (unknown_codes - declarations.keys())):
+        rows.append({
+            "net_code": str(code), "declared_name": None, "status": "unknown",
+            "pad_count": None, "track_segment_count": None, "track_arc_count": None, "via_count": None,
+        })
+    if invalid_declaration or any(unknown_assignment_counts.values()):
+        unknown_counts = unknown_assignment_counts if any(unknown_assignment_counts.values()) else {
+            "pad_count": None, "track_segment_count": None, "track_arc_count": None, "via_count": None,
+        }
+        rows.append({
+            "net_code": None, "declared_name": None, "status": "unknown",
+            **unknown_counts,
+        })
+    return rows
+
+
 def parse_kicad_pcb(data: bytes) -> dict:
     """Parse bounded KiCad PCB bytes into an explicitly partial preview.
 
@@ -303,6 +395,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
     net_count = len([form for form in forms if _tag(form) == "net"])
     track_forms = [form for form in forms if _tag(form) in {"segment", "arc"}]
     segment_forms = [form for form in forms if _tag(form) == "segment"]
+    arc_forms = [form for form in forms if _tag(form) == "arc"]
     via_forms = [form for form in forms if _tag(form) == "via"]
     zone_forms = [form for form in forms if _tag(form) == "zone"]
     outline_count, outline_reason = _outline_inventory(forms)
@@ -443,6 +536,8 @@ def parse_kicad_pcb(data: bytes) -> dict:
         })
         bound_points.append(at)
 
+    net_inventory = _declared_net_inventory(forms, footprints, segment_forms, arc_forms, via_forms)
+
     if zone_forms:
         limitations.append("zones_are_counted_but_their_geometry_is_not_previewed")
     if outline_reason:
@@ -487,6 +582,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
             "vias": preview_vias,
             "footprints": preview_footprints,
             "pads": preview_pads,
+            "net_inventory": net_inventory,
         },
         "limitations": limitations,
     }

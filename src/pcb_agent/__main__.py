@@ -396,6 +396,10 @@ def main(argv=None) -> int:
     pad_details_csv.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or analysis report JSON")
     pad_details_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
     pad_details_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
+    net_inventory_csv = sub.add_parser("net-inventory-csv", help="Export KiCad source-declared Net membership counts")
+    net_inventory_csv.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or analysis report JSON")
+    net_inventory_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
+    net_inventory_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
     kicad_bundle = sub.add_parser("export-kicad-bundle", help="Export a partial KiCad analysis bundle offline")
     kicad_bundle.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb file")
     kicad_bundle.add_argument("--output-dir", type=Path, required=True,
@@ -642,6 +646,30 @@ def main(argv=None) -> int:
                               "rows": len(pads), "evidence_scope": "partial_preview",
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
             return 0
+        if args.command == "net-inventory-csv":
+            report = analyze_offline_file(args.input)
+            if report.get("analysis") != "kicad_pcb_import" or report.get("status") != "partial":
+                raise CaptureError("kicad_net_inventory_requires_partial_kicad_import")
+            from pcb_agent.ipc.kicad_net_csv import kicad_net_inventory_csv
+
+            preview = report.get("preview") if isinstance(report.get("preview"), dict) else {}
+            nets = preview.get("net_inventory") if isinstance(preview.get("net_inventory"), list) else []
+            input_sha256 = report.get("input_sha256") or report.get("report_sha256") or report.get("source_sha256")
+            output_sha256 = _write_new_local_bytes(args.output, kicad_net_inventory_csv(report).encode("utf-8"))
+            receipt = {
+                "schema_version": "pcb-agent-kicad-net-inventory-csv/1", "status": "complete",
+                "recorded_at": started_at, "input_sha256": input_sha256,
+                "output_sha256": output_sha256, "input_analysis_status": report.get("status"),
+                "rows": len(nets), "evidence_scope": "partial_preview",
+                "verification_scope": "source-declared Net membership counts; not geometric connectivity, DRC, or EDA validation",
+                "eda_access": False, "design_writes": 0,
+            }
+            receipt_sha256 = _write_new_local(args.receipt, receipt)
+            print(json.dumps({"status": "complete", "input_sha256": input_sha256,
+                              "output_sha256": output_sha256, "receipt_sha256": receipt_sha256,
+                              "rows": len(nets), "evidence_scope": "partial_preview",
+                              "eda_access": False, "design_writes": 0}, sort_keys=True))
+            return 0
         if args.command == "export-kicad-bundle":
             report = analyze_offline_file(args.input)
             if report.get("analysis") != "kicad_pcb_import" or report.get("status") != "partial":
@@ -838,6 +866,19 @@ def main(argv=None) -> int:
         elif isinstance(exc, CaptureError) and args.command == "pad-details-csv":
             failure = {
                 "schema_version": "pcb-agent-kicad-pad-details-csv/1", "status": "unknown",
+                "reason_code": exc.code, "recorded_at": datetime.now(timezone.utc).isoformat(),
+                "eda_access": False, "design_writes": 0,
+            }
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+            summary["eda_access"] = False
+            print(json.dumps(summary, sort_keys=True))
+            return 1
+        elif isinstance(exc, CaptureError) and args.command == "net-inventory-csv":
+            failure = {
+                "schema_version": "pcb-agent-kicad-net-inventory-csv/1", "status": "unknown",
                 "reason_code": exc.code, "recorded_at": datetime.now(timezone.utc).isoformat(),
                 "eda_access": False, "design_writes": 0,
             }

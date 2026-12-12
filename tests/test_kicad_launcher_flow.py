@@ -57,6 +57,26 @@ class KicadLauncherFlowTests(unittest.TestCase):
         self.assertIn("板框直线段 1", instance.geometry_preview_status.set.call_args.args[0])
         self.assertIn("Pad 局部几何可导出 2/2 条", instance.geometry_preview_status.set.call_args.args[0])
 
+    def test_selected_pad_highlights_only_its_unique_footprint_center(self):
+        report = parse_kicad_pcb(SYNTHETIC_BOARD)
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.analysis_report = report
+        instance.kicad_pad_tree = Mock()
+        instance.kicad_pad_tree.selection.return_value = ("pad-row-1",)
+        instance.kicad_pad_tree.item.return_value = ("R1", "1")
+        instance.geometry_canvas = Mock()
+        instance.geometry_canvas.winfo_width.return_value = 640
+        instance.geometry_canvas.winfo_height.return_value = 260
+        instance.geometry_preview_status = Mock()
+
+        instance._display_kicad_pcb_preview(report["preview"])
+
+        marker = instance.geometry_canvas.create_oval.call_args
+        self.assertEqual(marker.kwargs["fill"], "#f59e0b")
+        self.assertEqual(marker.args[2] - marker.args[0], 10)
+        self.assertIn("封装 R1 的中心已高亮", instance.geometry_preview_status.set.call_args.args[0])
+        self.assertIn("Pad 坐标仍为封装局部系", instance.geometry_preview_status.set.call_args.args[0])
+
     def test_native_geometry_csv_exports_only_preview_objects(self):
         report = parse_kicad_pcb(SYNTHETIC_BOARD)
         rows = list(csv.DictReader(kicad_geometry_csv(report).splitlines()))
@@ -137,7 +157,8 @@ class KicadLauncherFlowTests(unittest.TestCase):
 
             self.assertEqual(first.name, f"pcb-agent-kicad-{report['source_sha256'][:12]}")
             self.assertEqual({path.name for path in first.iterdir()}, {
-                "analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv", "manifest.json",
+                "analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv",
+                "net-inventory.csv", "manifest.json",
             })
             with self.assertRaises(FileExistsError):
                 write_kicad_export_bundle(report, root)
@@ -146,15 +167,19 @@ class KicadLauncherFlowTests(unittest.TestCase):
             manifest = json.loads((first / "manifest.json").read_text(encoding="utf-8"))
             geometry_rows = list(csv.DictReader((first / "geometry.csv").read_text(encoding="utf-8").splitlines()))
             pad_rows = list(csv.DictReader((first / "pad-details.csv").read_text(encoding="utf-8").splitlines()))
+            net_rows = list(csv.DictReader((first / "net-inventory.csv").read_text(encoding="utf-8").splitlines()))
 
         self.assertIsNone(analysis["source_path"])
         self.assertNotIn("customer-board.kicad_pcb", analysis_text)
         self.assertEqual(manifest["schema_version"], "pcb-agent-kicad-export-bundle/1")
-        self.assertEqual(manifest["files"], ["analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv"])
+        self.assertEqual(manifest["files"], ["analysis.json", "inventory.csv", "geometry.csv",
+                                             "pad-details.csv", "net-inventory.csv"])
         self.assertEqual(manifest["evidence_scope"], "partial_preview")
         self.assertFalse(manifest["eda_access"])
         self.assertEqual(manifest["design_writes"], 0)
         self.assertEqual((pad_rows[0]["footprint_reference"], pad_rows[0]["pad_number"]), ("R1", "1"))
+        self.assertEqual(net_rows[0]["declared_name"], "")
+        self.assertEqual(net_rows[0]["status"], "observed")
         self.assertEqual([row["object_type"] for row in geometry_rows], [
             "board_outline_segment", "track_segment", "footprint",
         ])
