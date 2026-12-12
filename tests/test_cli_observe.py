@@ -81,6 +81,25 @@ class ObserveCommandTests(unittest.TestCase):
             _derive_single_capture_target({**value, "boards": [*value["boards"], value["boards"][0]]})
         self.assertEqual(raised.exception.code, "live_capture_board_ambiguous")
 
+    def test_capture_project_failure_uses_live_capture_schema(self):
+        value = {"ok": False, "status": "unavailable", "reason": "No current project"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch("pcb_agent.__main__.FixedRuntime") as runtime_factory, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                runtime_factory.return_value.invoke.return_value = value
+                status = main(["capture-project", "--session", "session-1",
+                               "--receipt", "local/capture.json"])
+            self.assertEqual(status, 1)
+            printed = json.loads(output.getvalue())
+            self.assertEqual(printed["reason_code"], "live_capture_project_unavailable")
+            self.assertTrue(printed["eda_access"])
+            receipt = json.loads((root / "local/capture.json").read_bytes())
+            self.assertEqual(receipt["schema_version"], "pcb-agent-cli-live-capture/1")
+            self.assertTrue(receipt["read_only"])
+            self.assertEqual(receipt["design_writes"], 0)
+
     def test_observe_sanitizes_environment_and_writes_receipt(self):
         value = {
             "ok": True, "status": "observed", "read_only": True, "version": "4.1.126",

@@ -412,6 +412,24 @@ def main(argv=None) -> int:
                 summary["receipt_sha256"] = _write_new_local(validation_receipt_path, failure)
             except (OSError, ValueError):
                 summary["evidence_write_confirmed"] = False
+        elif isinstance(exc, CaptureError) and args.command == "capture-project":
+            failure = {
+                "schema_version": "pcb-agent-cli-live-capture/1",
+                "status": "unknown",
+                "reason_code": exc.code,
+                "recorded_at": datetime.now(timezone.utc).isoformat(),
+                "read_only": True,
+                "eda_access": True,
+                "design_writes": 0,
+                "verification_scope": "fixed CLI live declaration capture; not native plugin host acceptance",
+            }
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+            summary.update({"read_only": True, "eda_access": True})
+            print(json.dumps(summary, sort_keys=True))
+            return 1
         elif isinstance(exc, CaptureError):
             failure = {"schema_version": "pcb-agent-g0-comparison-failure/1", "status": "unknown",
                        "reason_code": exc.code, "input_sha256": input_artifact.sha256 if input_artifact else None,
