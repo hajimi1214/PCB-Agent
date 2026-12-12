@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from pcb_agent.ipc import launcher
 from pcb_agent.ipc.launcher import (KernelRunner, observe_unique_user_project, read_only_cli_diagnostics,
-                                   save_cli_diagnostics_report)
+                                   save_cli_diagnostics_report, save_project_observation_report)
 from pcb_agent.adapters.lceda.cli import CliError
 
 
@@ -127,6 +127,28 @@ class KernelLauncherTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 save_cli_diagnostics_report(target, report)
 
+    def test_project_observation_export_is_sanitized_and_does_not_overwrite(self):
+        report = {
+            "status": "observed", "read_only": True, "project_selected": True,
+            "current_document_selected": True, "board_count": 1, "pcb_count": 1,
+            "schematic_count": 1, "observed_fields": {"project_tree": "observed"},
+            "limitation": "工程树只读观察", "design_writes": 0,
+            "session_id": "private", "project_path": "private",
+        }
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "project-observation.json"
+            save_project_observation_report(target, report)
+            exported = json.loads(target.read_bytes())
+            self.assertEqual(exported["schema_version"], "pcb-agent-project-observation-export/1")
+            self.assertEqual(exported["board_count"], 1)
+            self.assertNotIn("session_id", json.dumps(exported))
+            self.assertNotIn("project_path", json.dumps(exported))
+            with self.assertRaises(FileExistsError):
+                save_project_observation_report(target, report)
+
     def test_cli_diagnostics_returns_path_free_status_and_capabilities(self):
         status = {
             "connected": True,
@@ -183,6 +205,8 @@ class KernelLauncherTests(unittest.TestCase):
         instance.cli_diagnostics_output = FakeValue()
         instance.cli_diagnostics_report = None
         instance.project_observation_button = FakeControl()
+        instance.project_observation_export_button = FakeControl()
+        instance.project_observation_report = None
         instance.project_observation_status = FakeValue()
         cli_report = {
             "status": "observed", "detected": True, "doctor": {"connected": True},

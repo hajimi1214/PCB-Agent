@@ -346,6 +346,19 @@ def save_cli_diagnostics_report(path: Path, report: dict) -> None:
         stream.write(json.dumps(safe, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
 
+def save_project_observation_report(path: Path, report: dict) -> None:
+    """Export only the path-free, read-only project-tree summary."""
+    allowed = (
+        "status", "read_only", "project_selected", "current_document_selected",
+        "board_count", "pcb_count", "schematic_count", "observed_fields",
+        "limitation", "design_writes",
+    )
+    safe = {key: report.get(key) for key in allowed} if isinstance(report, dict) else {}
+    safe["schema_version"] = "pcb-agent-project-observation-export/1"
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(safe, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+
+
 class KernelRunner:
     def __init__(self, origin: str = "", *, port: int = 49_621):
         self.origin = origin
@@ -459,9 +472,14 @@ class KernelLauncher:
             cli_frame, text="只读读取唯一活动工程", command=self.observe_current_project,
         )
         self.project_observation_button.grid(row=2, column=0, sticky="nw", pady=(10, 0))
+        self.project_observation_export_button = ttk.Button(
+            cli_frame, text="导出工程观察 JSON", command=self.export_project_observation, state="disabled",
+        )
+        self.project_observation_export_button.grid(row=2, column=1, sticky="nw", pady=(10, 0))
         self.project_observation_status = tk.StringVar(value="工程信息尚未读取；仅唯一用户会话可执行固定只读检查。")
+        self.project_observation_report = None
         ttk.Label(cli_frame, textvariable=self.project_observation_status, wraplength=650).grid(
-            row=2, column=1, columnspan=2, sticky="w", pady=(10, 0),
+            row=3, column=0, columnspan=3, sticky="w", pady=(10, 0),
         )
         root.after(100, self.poll)
 
@@ -855,6 +873,8 @@ class KernelLauncher:
         )
 
     def _show_project_observation(self, report):
+        self.project_observation_report = report
+        self.project_observation_export_button.configure(state="normal")
         if report.get("status") == "observed":
             self.project_observation_status.set(
                 f"已只读读取当前工程：Board {report['board_count']}，PCB {report['pcb_count']}，"
@@ -865,6 +885,27 @@ class KernelLauncher:
                 f"工程状态 {report.get('status', 'unknown')}（{report.get('reason', 'unknown')}）；"
                 "没有切换会话或修改工程。"
             )
+
+    def export_project_observation(self):
+        from tkinter import filedialog
+
+        if self.project_observation_report is None:
+            self.project_observation_status.set("请先读取当前工程，再导出观察摘要。")
+            return
+        selected = filedialog.asksaveasfilename(
+            parent=self.root, title="导出工程观察摘要（新文件）", defaultextension=".json",
+            initialfile="pcb-agent-project-observation.json", filetypes=[("JSON 文件", "*.json")],
+        )
+        if not selected:
+            return
+        try:
+            save_project_observation_report(Path(selected), self.project_observation_report)
+        except FileExistsError:
+            self.project_observation_status.set("导出文件已存在；请选择新文件名，原文件未覆盖。")
+        except OSError:
+            self.project_observation_status.set("无法导出工程观察摘要；请选择可写的新文件。")
+        else:
+            self.project_observation_status.set(f"已导出脱敏工程观察摘要：{selected}")
 
     def start(self):
         if self.runner is not None:
