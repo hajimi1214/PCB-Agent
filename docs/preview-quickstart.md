@@ -60,6 +60,20 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 ```
 
+也可以直接用命令行完成离线分析和清单导出：
+
+```powershell
+.\.venv\Scripts\python.exe -m pcb_agent analyze `
+  --input examples/pcb-ir-valid.json `
+  --receipt local/analysis.json
+.\.venv\Scripts\python.exe -m pcb_agent inventory-csv `
+  --input local/analysis.json `
+  --output local/inventory.csv `
+  --receipt local/inventory-receipt.json
+```
+
+第一条命令生成统一分析回执，第二条命令只接受有效 PCB-IR 或分析报告并生成工程清单 CSV。两条命令都只写 `local/`，不访问 EDA；unknown coverage 会保留为 `UNKNOWN`。
+
 安装完成后可以直接运行离线命令，例如：
 
 ```powershell
