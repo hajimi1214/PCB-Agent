@@ -9,11 +9,22 @@ from pcb_agent.core.geometry import GeometryError, number
 def geometry_canvas_scene(payload: dict, width: int = 640, height: int = 260) -> dict:
     """Fit supported input shapes into a Tk canvas with one common scale."""
     try:
-        if not isinstance(payload, dict) or payload.get("operation") not in ("relation", "area"):
+        if not isinstance(payload, dict) or payload.get("operation") not in ("relation", "area", "point_distance"):
             raise ValueError("geometry_input_unavailable")
         shapes = []
-        for label in (("polygon",) if payload["operation"] == "area" else ("a", "b")):
-            shape = payload.get(label)
+        if payload["operation"] == "point_distance":
+            points = payload.get("points")
+            if not isinstance(points, list) or len(points) != 2:
+                raise ValueError("two_points_required")
+            inputs = (
+                ("a-b", {"kind": "segment", "start": points[0], "end": points[1]}),
+                ("a", {"kind": "point", "point": points[0]}),
+                ("b", {"kind": "point", "point": points[1]}),
+            )
+        else:
+            labels = ("polygon",) if payload["operation"] == "area" else ("a", "b")
+            inputs = tuple((label, payload.get(label)) for label in labels)
+        for label, shape in inputs:
             if not isinstance(shape, dict):
                 raise ValueError("shape_unknown")
             kind = shape.get("kind")
@@ -23,7 +34,11 @@ def geometry_canvas_scene(payload: dict, width: int = 640, height: int = 260) ->
                     raise ValueError("point_invalid")
                 return number(value[0]), number(value[1])
 
-            if kind == "polygon":
+            if kind == "point":
+                x, y = point(shape.get("point"))
+                bounds = (x, y, x, y)
+                coordinates = (x, y)
+            elif kind == "polygon":
                 outer, holes = shape.get("outer"), shape.get("holes")
                 if not isinstance(outer, list) or not isinstance(holes, list) or len(holes) > 32:
                     raise ValueError("polygon_size_invalid")
@@ -73,6 +88,10 @@ def geometry_canvas_scene(payload: dict, width: int = 640, height: int = 260) ->
 
             items = []
             for shape in shapes:
+                if shape["kind"] == "point":
+                    items.append({"label": shape["label"], "kind": "point",
+                                  "coordinates": project(*shape["coordinates"])})
+                    continue
                 if shape["kind"] == "polygon":
                     items.append({"label": shape["label"], "kind": "polygon",
                                   "rings": [tuple(value for point in ring for value in project(*point))

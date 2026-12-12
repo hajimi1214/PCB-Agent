@@ -1,0 +1,14 @@
+{
+  "operation": "point_distance",
+  "context": {
+    "board_id": "offline-example-board",
+    "frame_id": "offline-example-frame",
+    "unit": "mm"
+  },
+  "precision": {
+    "quantum": "0.001",
+    "tolerance": "0",
+    "uncertainty": "0"
+  },
+  "points": [["0", "0"], ["3", "4"]]
+}

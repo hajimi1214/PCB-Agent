@@ -25,6 +25,7 @@ EXAMPLES = (
     "missing-explicit-nc.json",
     "geometry-touching.json",
     "geometry-area.json",
+    "geometry-point-distance.json",
     "pcb-ir-valid.json",
     "bom-cost-basic.json",
 )

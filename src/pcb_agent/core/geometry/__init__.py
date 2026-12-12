@@ -785,6 +785,7 @@ def evaluate_geometry(payload: dict) -> dict:
     request_fields = {
         "relation": {"operation", "context", "precision", "a", "b"},
         "area": {"operation", "context", "polygon"},
+        "point_distance": {"operation", "context", "precision", "points"},
     }.get(operation)
     if request_fields is None:
         raise GeometryError("geometry_operation_unsupported")
@@ -819,6 +820,27 @@ def evaluate_geometry(payload: dict) -> dict:
     if not isinstance(precision, dict) or set(precision) != {"quantum", "tolerance", "uncertainty"}:
         raise GeometryError("precision_profile_invalid")
     profile = PrecisionProfile(*(number(precision[k]) for k in ("quantum", "tolerance", "uncertainty")))
+
+    if operation == "point_distance":
+        points = payload["points"]
+        if not isinstance(points, list) or len(points) != 2:
+            raise GeometryError("two_points_required")
+        if profile.uncertainty != 0:
+            raise GeometryError("coordinate_uncertainty_unresolved")
+        start, end = (point(value) for value in points)
+        with localcontext() as ctx:
+            ctx.prec = 192
+            ctx.rounding = ROUND_HALF_EVEN
+            dx = end.x - start.x
+            dy = end.y - start.y
+            distance = (dx * dx + dy * dy).sqrt()
+        return {
+            "distance": format(distance, "f"),
+            "distance_unit": context["unit"],
+            "algorithm": ALGORITHM,
+            "precision_significant_digits": 192,
+            "scope": "geometry_measurement_not_drc_or_clearance",
+        }
 
     def shape(value, *, allow_layer_shape=True):
         if not isinstance(value, dict):
