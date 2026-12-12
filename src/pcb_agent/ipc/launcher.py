@@ -257,19 +257,21 @@ def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
 
 
 def observe_unique_user_project(executable: str | Path | None = None) -> dict:
-    """Read the project tree only when the CLI sees one active user session."""
+    """Read the project tree only when the CLI sees one user session."""
     report = {"status": "unknown", "read_only": True, "design_writes": 0}
     try:
         client = OfficialCli(executable)
         sessions = client.read_only_sessions_value()
     except CliError as error:
         return {**report, "reason": error.code}
-    candidates = [row for row in sessions if row.get("origin") == "user" and row.get("status") == "alive"]
+    candidates = [row for row in sessions if row.get("origin") == "user"]
     if not candidates:
         return {**report, "status": "unavailable", "reason": "no_active_user_session"}
     if len(candidates) != 1:
         return {**report, "status": "ambiguous", "reason": "multiple_active_user_sessions"}
-    session = candidates[0].get("sessionId")
+    session = client._session_id_argument(candidates[0].get("sessionId"))
+    if session is None:
+        return {**report, "reason": "invalid_session_id"}
     try:
         evidence = Path("local/launcher-observe") / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         runtime = FixedRuntime(executable or client.executable, evidence)

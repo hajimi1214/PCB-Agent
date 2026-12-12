@@ -99,9 +99,10 @@ class KernelLauncherTests(unittest.TestCase):
     def test_unique_user_session_project_observation_is_read_only_and_sanitized(self):
         client = Mock()
         client.executable = "lceda-pro.exe"
+        client._session_id_argument.side_effect = launcher.OfficialCli._session_id_argument
         client.read_only_sessions_value.return_value = [
             {"origin": "cli", "status": "alive", "sessionId": "owned-cli-session"},
-            {"origin": "user", "status": "alive", "sessionId": "active-user-session", "path": "private"},
+            {"origin": "user", "sessionId": 123, "path": "private"},
         ]
         value = {"ok": True, "status": "observed", "read_only": True,
                  "project": {"uuid": "private", "name": "private"},
@@ -120,14 +121,14 @@ class KernelLauncherTests(unittest.TestCase):
         self.assertEqual(report["observed_fields"]["components_pins_pads_nets"], "unknown")
         self.assertIn("器件", report["limitation"])
         self.assertNotIn("private", json.dumps(report))
-        runtime.invoke.assert_called_once_with("inspect_project", "active-user-session", {},
+        runtime.invoke.assert_called_once_with("inspect_project", "123", {},
                                                allow_read_only_failure=True)
 
     def test_project_observation_refuses_no_or_multiple_user_sessions(self):
         for sessions, expected in (
             ([{"origin": "cli", "status": "alive", "sessionId": "cli-session"}], "unavailable"),
-            ([{"origin": "user", "status": "alive", "sessionId": "one-session"},
-              {"origin": "user", "status": "alive", "sessionId": "two-session"}], "ambiguous"),
+            ([{"origin": "user", "sessionId": "one-session"},
+              {"origin": "user", "sessionId": "two-session"}], "ambiguous"),
         ):
             with self.subTest(status=expected):
                 client = Mock()
