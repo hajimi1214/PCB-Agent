@@ -1825,7 +1825,7 @@ class KernelLauncher:
 
 def main(argv=None):
     cli_commands = {
-        "analyze", "inventory-csv", "geometry-csv", "bom-cost", "validate-ir", "geometry",
+        "analyze", "inventory-csv", "geometry-csv", "export-kicad-bundle", "bom-cost", "validate-ir", "geometry",
         "capture-project", "observe",
     }
     arguments = list(sys.argv[1:] if argv is None else argv)

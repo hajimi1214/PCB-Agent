@@ -1,18 +1,58 @@
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from pcb_agent.ipc.launcher import main
+from pcb_agent.__main__ import main as cli_main
 
 
 class PortableLauncherCliTests(unittest.TestCase):
+    def test_kicad_bundle_cli_exports_read_only_preview_package_under_local(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            local = root / "local"
+            output_dir = local / "bundles"
+            output_dir.mkdir(parents=True)
+            source = root / "sample.kicad_pcb"
+            source.write_text(
+                '(kicad_pcb (net 0 "") '
+                '(footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at 5 7 0) '
+                '(property "Reference" "R1") '
+                '(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu"))) '
+                '(segment (start 1 2) (end 3 4) (width 0.2) (layer "F.Cu")))',
+                encoding="utf-8",
+            )
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = cli_main([
+                    "export-kicad-bundle", "--input", str(source), "--output-dir", "local/bundles",
+                ])
+
+            self.assertEqual(status, 0)
+            summary = json.loads(output.getvalue())
+            self.assertEqual(summary["status"], "complete")
+            self.assertEqual(summary["evidence_scope"], "partial_preview")
+            self.assertFalse(summary["eda_access"])
+            self.assertEqual(summary["design_writes"], 0)
+            bundle = Path(summary["bundle_path"])
+            self.assertEqual(bundle.parent, output_dir)
+            self.assertEqual({path.name for path in bundle.iterdir()}, {
+                "analysis.json", "inventory.csv", "geometry.csv", "manifest.json",
+            })
+
     def test_offline_commands_delegate_without_gui(self):
         commands = (
             ["analyze", "--input", "input.json", "--receipt", "local/result.json"],
             ["geometry-csv", "--input", "board.kicad_pcb", "--output", "local/geometry.csv",
              "--receipt", "local/geometry.json"],
+            ["export-kicad-bundle", "--input", "board.kicad_pcb", "--output-dir", "local/bundles"],
         )
         with patch("pcb_agent.__main__.main", return_value=7) as cli_main, \
                 patch("pcb_agent.ipc.launcher.KernelLauncher") as gui:

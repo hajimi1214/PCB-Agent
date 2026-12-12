@@ -22,7 +22,7 @@ from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
 from pcb_agent.ipc.launcher import (
     analyze_offline_file, kicad_geometry_csv, kicad_inventory_csv, pcb_ir_inventory_csv, pcb_ir_measurement_points,
-    pcb_ir_point_distance_input,
+    pcb_ir_point_distance_input, write_kicad_export_bundle,
 )
 from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
 
@@ -84,6 +84,25 @@ def _write_new_local_bytes(path: Path, encoded: bytes) -> str:
         stream.flush()
         os.fsync(stream.fileno())
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _existing_local_directory(path: Path) -> Path:
+    """Resolve an existing local/ output folder without following redirected paths."""
+    workspace = Path.cwd().resolve(strict=True)
+    local_lexical = workspace / "local"
+    local = local_lexical.resolve()
+    candidate = Path(os.path.abspath(path if path.is_absolute() else workspace / path))
+    if _linked_path(local_lexical) or not candidate.is_relative_to(local_lexical):
+        raise ValueError("output_directory_must_remain_under_local")
+    for parent in (candidate, *candidate.parents):
+        if _linked_path(parent):
+            raise ValueError("linked_output_directory")
+        if parent == workspace:
+            break
+    target = candidate.resolve(strict=True)
+    if not target.is_relative_to(local) or not target.is_dir():
+        raise ValueError("existing_local_output_directory_required")
+    return target
 
 
 def _bom_cost_csv(result: dict) -> bytes:
@@ -372,6 +391,10 @@ def main(argv=None) -> int:
     geometry_csv.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or analysis report JSON")
     geometry_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
     geometry_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
+    kicad_bundle = sub.add_parser("export-kicad-bundle", help="Export a partial KiCad analysis bundle offline")
+    kicad_bundle.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb file")
+    kicad_bundle.add_argument("--output-dir", type=Path, required=True,
+                              help="Existing output directory under local/")
     analyze = sub.add_parser("analyze", help="Analyze a KiCad PCB file, PCB-IR, prior report, or geometry JSON offline")
     analyze.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or supported JSON input")
     analyze.add_argument("--receipt", type=Path, required=True, help="New analysis report under local/")
@@ -576,6 +599,22 @@ def main(argv=None) -> int:
                               "output_sha256": output_sha256, "receipt_sha256": receipt_sha256,
                               "rows": object_count, "eda_access": False, "design_writes": 0}, sort_keys=True))
             return 0
+        if args.command == "export-kicad-bundle":
+            report = analyze_offline_file(args.input)
+            if report.get("analysis") != "kicad_pcb_import" or report.get("status") != "partial":
+                raise CaptureError("kicad_export_bundle_requires_partial_kicad_import")
+            output_dir = _existing_local_directory(args.output_dir)
+            bundle_path = write_kicad_export_bundle(report, output_dir)
+            print(json.dumps({
+                "schema_version": "pcb-agent-kicad-export-bundle/1",
+                "status": "complete",
+                "bundle_path": str(bundle_path),
+                "partial_preview": True,
+                "evidence_scope": "partial_preview",
+                "eda_access": False,
+                "design_writes": 0,
+            }, ensure_ascii=False, sort_keys=True))
+            return 0
         if args.command == "observe":
             started = datetime.now(timezone.utc).isoformat()
             evidence = Path("local/cli-observe") / f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')}"
@@ -654,7 +693,8 @@ def main(argv=None) -> int:
         code = exc.code if isinstance(exc, (CliError, CaptureError)) else "evidence_io_failed"
         summary = {"status": "unknown", "reason_code": code, "design_writes": 0,
                    **({"eda_access": False, "input_project_identity_authenticated": False}
-                      if args.command == "validate-ir" else {})}
+                      if args.command == "validate-ir" else {}),
+                   **({"eda_access": False} if args.command == "export-kicad-bundle" else {})}
         if args.command == "validate-ir" and validation_receipt_path is not None:
             summary["receipt_path"] = str(validation_receipt_path)
         if isinstance(exc, CliError):
@@ -750,6 +790,10 @@ def main(argv=None) -> int:
             except (OSError, ValueError):
                 summary["evidence_write_confirmed"] = False
             summary["eda_access"] = False
+            print(json.dumps(summary, sort_keys=True))
+            return 1
+        elif isinstance(exc, CaptureError) and args.command == "export-kicad-bundle":
+            summary.update({"status": "invalid", "eda_access": False})
             print(json.dumps(summary, sort_keys=True))
             return 1
         elif isinstance(exc, CaptureError) and args.command == "bom-cost":
