@@ -327,8 +327,10 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
         if start is None or end is None or layer_name not in layer_ids:
             return
         primitive_id = f"{board_id}:{kind.value}:{index}"
+        width = _decimal(row.get("width"))
         geometry = Geometry(ShapeKind.SEGMENT, board_frame_id, (start, end),
-                            width=_unknown("segment_width_not_imported"))
+                            width=observed(Quantity(width, LengthUnit.MM), source_path + "/width")
+                            if width is not None and width > 0 else _unknown("segment_width_missing_or_invalid"))
         net_fact = primitive_net(row, source_path) if kind == PrimitiveKind.TRACK \
             else _unknown("board_outline_has_no_net_assignment")
         primitives.append(BoardPrimitive(
@@ -366,6 +368,10 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
             primitive_id, PrimitiveKind.VIA, observed(geometry, source_path), via_layers,
             primitive_net(row, source_path),
             (evidence(source_path, primitive_id),),
+            native_geometry_json=observed(json.dumps({
+                "diameter": row["diameter"], "drill": row.get("drill"), "unit": "mm",
+                "drill_status": "observed" if row.get("drill") is not None else "unknown",
+            }, sort_keys=True), source_path),
         ))
 
     pad_count = scalar_count("pads")

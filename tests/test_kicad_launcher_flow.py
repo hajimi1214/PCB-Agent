@@ -105,7 +105,9 @@ class KicadLauncherFlowTests(unittest.TestCase):
             ("1", "SIG", "observed", "declared_assignment_not_connectivity"),
             ("1", "SIG", "observed", "declared_assignment_not_connectivity"),
         ])
-        self.assertTrue(all(row["schema_id"] == "pcb-agent-kicad-geometry/2" for row in rows))
+        self.assertTrue(all(row["schema_id"] == "pcb-agent-kicad-geometry/3" for row in rows))
+        self.assertEqual((rows[0]["width"], rows[0]["width_status"]), ("0.2", "observed"))
+        self.assertEqual((rows[1]["drill"], rows[1]["drill_status"]), ("0.3", "observed"))
 
     def test_geometry_csv_cli_writes_preview_and_local_receipt(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -128,7 +130,7 @@ class KicadLauncherFlowTests(unittest.TestCase):
                 "board_outline_segment", "track_segment", "footprint",
             ])
             receipt = json.loads((root / "local/geometry-receipt.json").read_bytes())
-            self.assertEqual(receipt["schema_version"], "pcb-agent-kicad-geometry-csv/2")
+            self.assertEqual(receipt["schema_version"], "pcb-agent-kicad-geometry-csv/3")
             self.assertEqual(receipt["rows"], 3)
             self.assertFalse(receipt["eda_access"])
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+from decimal import Decimal
 from pathlib import Path
 import unittest
 
@@ -135,6 +136,23 @@ class KicadCaptureIrTests(unittest.TestCase):
         ir = parse_kicad_pcb_to_ir(source)
         self.assertTrue(all(primitive.net_id.status == EvidenceStatus.UNKNOWN
                             for primitive in ir.project.boards[0].primitives))
+
+    def test_track_width_and_native_via_drill_survive_ir_round_trip(self):
+        source = b'''(kicad_pcb
+          (segment (start 0 0) (end 2 0) (width 0.25) (layer "F.Cu"))
+          (segment (start 0 1) (end 2 1) (width -1) (layer "F.Cu"))
+          (via (at 2 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu"))
+          (via (at 2 1) (size 0.6) (layers "F.Cu" "B.Cu"))
+        )'''
+        ir = parse_kicad_pcb_to_ir(source)
+        track, invalid_track, via, unknown_via = ir.project.boards[0].primitives
+        self.assertEqual(track.geometry.value.width.value.value, Decimal("0.25"))
+        self.assertEqual(track.geometry.value.width.status, EvidenceStatus.OBSERVED)
+        self.assertEqual(invalid_track.geometry.value.width.status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(json.loads(via.native_geometry_json.value)["drill"], "0.3")
+        self.assertEqual(json.loads(unknown_via.native_geometry_json.value)["drill_status"], "unknown")
+        self.assertFalse([item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR])
+        self.assertEqual(decode_ir(json.dumps(to_dict(ir))), ir)
 
 
 if __name__ == "__main__":

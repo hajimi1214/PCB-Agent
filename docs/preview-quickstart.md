@@ -20,6 +20,8 @@
 
 便携版可在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 KiCad `.kicad_pcb` 文件，生成只读源文件摘要、器件/走线/过孔清单和板坐标几何示意，并导出 JSON 分析回执、清单 CSV 或几何 CSV。点击 **导出 KiCad → PCB-IR V1** 可另外生成 typed PCB-IR JSON；转换器从原始文件重新读取并核对导入时的 SHA-256，源文件若已变化会拒绝导出。输出先经过 PCB-IR V1 结构与语义校验；不支持或未捕获的字段保持 `unknown`，模型和覆盖状态保留 `partial`。几何 CSV 保留可解析的板框直线、铜线段、过孔中心和封装位置；每行标记 `partial_preview`，不代表 PCB-IR 几何、网络连接或物理单位验证。Pad 明细包含文件声明的 Pad 编号、形状、尺寸、图层、Net 名称和封装局部坐标；这些局部坐标不会变换到板坐标，也不用于预览绘制或推断连通。Net 成员 CSV 汇总 Pad、走线段、圆弧和过孔声明的 Net 编号；缺失或冲突归属标为 `UNKNOWN`，不计算电气连通或 DRC。预览用深色直线显示可解析的 `Edge.Cuts`；曲线和复杂轮廓保持 unknown，不闭合补线。解析后可用 **导出 KiCad 分析包** 将当前源文件重新读取并写入所选目录下的新子目录，内含 `analysis.json`、`inventory.csv`、`geometry.csv`、`pad-details.csv`、`net-inventory.csv`、`pcb-ir-v1.json` 和 `manifest.json`；原始字节哈希与导入摘要不一致时会拒绝导出，已有结果不会覆盖。PCB-IR 文件经过模型结构与语义校验，但整个包仍是部分解析结果，不访问或修改 EDA。原始文件不会修改，导出的 PCB-IR 不保留本机路径。该导入不提供原理图对照、电气连通、DRC、制造或 EDA 验收；未支持的对象保持未计入/unknown。`partial` 表示只解析了当前支持的源文件子集，不代表真实 EDA 验收。
 
+PCB-IR 与 geometry CSV schema/3 会保留走线和过孔的源文件 Net 声明；0 号空网是已知未连接，声明缺失或冲突保持 `unknown`，走线宽度以 mm typed quantity 保存，过孔钻孔值保留在 `native_geometry_json` 并导出到 CSV，宽度或钻孔缺失、无效时也保持 `unknown`，这些字段均不构成 DRC 或制造验证。
+
 分析后可打开 **KiCad Net 清单** 页，查看源文件中每个 Net 编号对应的 Pad、走线段、圆弧和过孔计数。代码 `0` 的空名称显示为未连接声明；缺失、不完整或冲突的归属以未知行及未知计数显示。这里统计的是文件字段归属，不代表电气连通或 DRC。
 
 Net 声明成员也可单独导出，未知归属保留在 `UNKNOWN` 行；这只汇总 `.kicad_pcb` 的声明字段，不代表电气连通或 DRC：

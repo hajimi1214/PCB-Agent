@@ -478,11 +478,14 @@ def parse_kicad_pcb(data: bytes) -> dict:
         if start is None or end is None:
             limitations.append("track_segment_with_unknown_coordinates_omitted")
             continue
+        widths = _forms(segment, "width")
+        width = _decimal(widths[0][1]) if len(widths) == 1 and len(widths[0]) == 2 else None
         preview_segments.append({
             "source_form_index": source_form_indexes[id(segment)],
             "start": {"x": _decimal_text(start[0]), "y": _decimal_text(start[1])},
             "end": {"x": _decimal_text(end[0]), "y": _decimal_text(end[1])},
             "layer": layer,
+            "width": _decimal_text(width) if width is not None and width > 0 else None,
             "declared_net": _preview_declared_net(segment, declarations_by_code),
         })
         bound_points.extend((start, end))
@@ -499,10 +502,13 @@ def parse_kicad_pcb(data: bytes) -> dict:
             limitations.append("via_with_incomplete_native_fields_omitted")
             continue
         center = {"x": _decimal_text(at[0]), "y": _decimal_text(at[1])}
+        drills = _forms(via, "drill")
+        drill = _decimal(drills[0][1]) if len(drills) == 1 and len(drills[0]) == 2 else None
         preview_vias.append({
             "source_form_index": source_form_indexes[id(via)],
             "center": center,
             "diameter": _decimal_text(diameter),
+            "drill": _decimal_text(drill) if drill is not None and drill > 0 else None,
             "layers": layers,
             "declared_net": _preview_declared_net(via, declarations_by_code),
         })

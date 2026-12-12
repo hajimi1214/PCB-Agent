@@ -53,26 +53,36 @@ class KicadPcbImportTests(unittest.TestCase):
         self.assertEqual(preview["unit"], "mm")
         self.assertEqual(preview["frame_id"], "kicad-board")
         self.assertEqual(preview["segments"], [{
+            "source_form_index": 4,
             "start": {"x": "1.25", "y": "2"},
             "end": {"x": "3", "y": "4.5"},
             "layer": "F.Cu",
+            "width": "0.2",
+            "declared_net": {"code": "1", "name": "SIG (A)", "status": "observed"},
         }])
         self.assertEqual(preview["outlines"], [{
+            "source_form_index": 7,
             "start": {"x": "0", "y": "0"},
             "end": {"x": "20", "y": "0"},
         }])
         self.assertEqual(preview["vias"], [{
+            "source_form_index": 6,
             "center": {"x": "3", "y": "4.5"},
             "diameter": "0.6",
+            "drill": "0.3",
             "layers": ["F.Cu", "B.Cu"],
+            "declared_net": {"code": "1", "name": "SIG (A)", "status": "observed"},
         }])
         self.assertEqual(preview["footprints"], [{
+            "source_form_index": 3,
             "reference": "R(1)",
             "at": {"x": "10.5", "y": "20.25"},
             "angle": "90",
             "side": "front",
         }])
         self.assertEqual(preview["pads"][0], {
+            "source_footprint_form_index": 3,
+            "source_pad_index": 0,
             "reference": "R(1)",
             "number": "1",
             "type": "smd",
