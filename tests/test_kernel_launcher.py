@@ -62,6 +62,9 @@ class KernelLauncherTests(unittest.TestCase):
         self.assertEqual(report["status"], "observed")
         self.assertEqual((report["board_count"], report["pcb_count"], report["schematic_count"]), (1, 1, 1))
         self.assertEqual(report["design_writes"], 0)
+        self.assertEqual(report["observed_fields"]["project_tree"], "observed")
+        self.assertEqual(report["observed_fields"]["components_pins_pads_nets"], "unknown")
+        self.assertIn("器件", report["limitation"])
         self.assertNotIn("private", json.dumps(report))
         runtime.invoke.assert_called_once_with("inspect_project", "active-user-session", {},
                                                allow_read_only_failure=True)

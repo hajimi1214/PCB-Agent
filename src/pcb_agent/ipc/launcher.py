@@ -302,7 +302,18 @@ def observe_unique_user_project(executable: str | Path | None = None) -> dict:
             "project_selected": isinstance(value.get("project"), dict),
             "current_document_selected": isinstance(value.get("current_document"), dict),
             "board_count": len(boards), "pcb_count": len(pcbs),
-            "schematic_count": len(schematics), "design_writes": 0}
+            "schematic_count": len(schematics),
+            "observed_fields": {
+                "project_tree": "observed",
+                "board_pcb_schematic_links": "observed",
+                "components_pins_pads_nets": "unknown",
+                "connectivity": "unknown",
+            },
+            "limitation": value.get(
+                "limitation",
+                "工程树只读观察；器件、Pin、Pad、Net 和连通性尚未从当前工程捕获。",
+            ),
+            "design_writes": 0}
 
 
 def save_cli_diagnostics_report(path: Path, report: dict) -> None:
@@ -847,7 +858,7 @@ class KernelLauncher:
         if report.get("status") == "observed":
             self.project_observation_status.set(
                 f"已只读读取当前工程：Board {report['board_count']}，PCB {report['pcb_count']}，"
-                f"原理图 {report['schematic_count']}；design_writes=0。"
+                f"原理图 {report['schematic_count']}；工程树已观察，器件/Pin/Pad/Net 未读取；design_writes=0。"
             )
         else:
             self.project_observation_status.set(
