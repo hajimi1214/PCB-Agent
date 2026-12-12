@@ -30,6 +30,7 @@ EXAMPLES = (
     "pcb-ir-measurement.json",
     "bom-cost-basic.json",
     "bom-cost-input.csv",
+    "kicad-pad-preview.kicad_pcb",
 )
 
 

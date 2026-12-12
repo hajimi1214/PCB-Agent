@@ -44,7 +44,7 @@ class PortableLauncherCliTests(unittest.TestCase):
             bundle = Path(summary["bundle_path"])
             self.assertEqual(bundle.parent, output_dir)
             self.assertEqual({path.name for path in bundle.iterdir()}, {
-                "analysis.json", "inventory.csv", "geometry.csv", "manifest.json",
+                "analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv", "manifest.json",
             })
 
     def test_offline_commands_delegate_without_gui(self):
@@ -52,6 +52,8 @@ class PortableLauncherCliTests(unittest.TestCase):
             ["analyze", "--input", "input.json", "--receipt", "local/result.json"],
             ["geometry-csv", "--input", "board.kicad_pcb", "--output", "local/geometry.csv",
              "--receipt", "local/geometry.json"],
+            ["pad-details-csv", "--input", "board.kicad_pcb", "--output", "local/pads.csv",
+             "--receipt", "local/pads.json"],
             ["export-kicad-bundle", "--input", "board.kicad_pcb", "--output-dir", "local/bundles"],
         )
         with patch("pcb_agent.__main__.main", return_value=7) as cli_main, \

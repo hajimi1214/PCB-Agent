@@ -39,6 +39,7 @@ OFFLINE_EXAMPLES = {
     "pcb-ir-valid.json",
     "pcb-ir-measurement.json",
     "bom-cost-input.csv",
+    "kicad-pad-preview.kicad_pcb",
 }
 
 PCB_IR_INVENTORY_LABELS = (
@@ -897,7 +898,7 @@ class KernelLauncher:
         self.analysis_bom_csv_button = ttk.Button(
             controls, text="导出 BOM 方案 CSV", command=self.export_bom_cost_csv, state="disabled",
         )
-        self.analysis_bom_csv_button.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=(8, 0))
+        self.analysis_bom_csv_button.grid(row=2, column=2, sticky="w", padx=(8, 0), pady=(8, 0))
         self.analysis_geometry_csv_button = ttk.Button(
             controls, text="导出 PCB 几何 CSV", command=self.export_geometry_csv, state="disabled",
         )
@@ -924,6 +925,9 @@ class KernelLauncher:
         ttk.Button(controls, text="运行 BOM 成本 CSV 示例", command=lambda: self.run_builtin_example("bom-cost-input.csv")).grid(
             row=2, column=1, sticky="w", padx=(8, 0), pady=(8, 0),
         )
+        ttk.Button(controls, text="运行 KiCad PCB 示例", command=lambda: self.run_builtin_example("kicad-pad-preview.kicad_pcb")).grid(
+            row=2, column=3, sticky="w", padx=(8, 0), pady=(8, 0),
+        )
         self.analysis_results = ttk.Notebook(frame)
         self.analysis_results.grid(sticky="nsew")
         self.inventory_tab = ttk.Frame(self.analysis_results, padding=12)
@@ -945,6 +949,47 @@ class KernelLauncher:
         self.inventory_status = tk.StringVar(value="运行并通过 PCB-IR 校验后显示。")
         ttk.Label(self.inventory_tab, textvariable=self.inventory_status, wraplength=650).grid(
             sticky="w", pady=(8, 0),
+        )
+        self.kicad_pads_tab = ttk.Frame(self.analysis_results, padding=8)
+        self.kicad_pads_tab.rowconfigure(1, weight=1)
+        self.kicad_pads_tab.columnconfigure(0, weight=1)
+        self.analysis_results.add(self.kicad_pads_tab, text="KiCad Pad 清单")
+        pad_search = ttk.Frame(self.kicad_pads_tab)
+        pad_search.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        ttk.Label(pad_search, text="搜索位号 / Pad / Net").pack(side="left", padx=(0, 6))
+        self.kicad_pad_search = tk.StringVar(value="")
+        self.kicad_pad_search_entry = ttk.Entry(pad_search, textvariable=self.kicad_pad_search)
+        self.kicad_pad_search_entry.pack(side="left", fill="x", expand=True)
+        self.kicad_pad_search_entry.bind("<KeyRelease>", lambda _event: self._display_kicad_pad_list())
+        pad_table = ttk.Frame(self.kicad_pads_tab)
+        pad_table.grid(row=1, column=0, sticky="nsew")
+        pad_table.rowconfigure(0, weight=1)
+        pad_table.columnconfigure(0, weight=1)
+        pad_columns = ("reference", "number", "type", "shape", "size", "layers", "net", "net_status",
+                       "coordinate_frame", "local_position", "geometry_status")
+        self.kicad_pad_tree = ttk.Treeview(pad_table, columns=pad_columns, show="headings", height=9)
+        pad_headings = {
+            "reference": "位号", "number": "Pad 号", "type": "类型", "shape": "形状",
+            "size": "尺寸", "layers": "图层", "net": "声明 Net", "net_status": "Net 状态",
+            "coordinate_frame": "坐标系", "local_position": "封装局部坐标", "geometry_status": "几何状态",
+        }
+        for column, heading in pad_headings.items():
+            self.kicad_pad_tree.heading(column, text=heading)
+            self.kicad_pad_tree.column(column, width=105, stretch=True)
+        self.kicad_pad_tree.column("reference", width=70, stretch=False)
+        self.kicad_pad_tree.column("number", width=60, stretch=False)
+        self.kicad_pad_tree.column("net_status", width=80, stretch=False)
+        self.kicad_pad_tree.column("coordinate_frame", width=90, stretch=False)
+        self.kicad_pad_tree.column("geometry_status", width=80, stretch=False)
+        pad_vertical = ttk.Scrollbar(pad_table, orient="vertical", command=self.kicad_pad_tree.yview)
+        pad_horizontal = ttk.Scrollbar(pad_table, orient="horizontal", command=self.kicad_pad_tree.xview)
+        self.kicad_pad_tree.configure(yscrollcommand=pad_vertical.set, xscrollcommand=pad_horizontal.set)
+        self.kicad_pad_tree.grid(row=0, column=0, sticky="nsew")
+        pad_vertical.grid(row=0, column=1, sticky="ns")
+        pad_horizontal.grid(row=1, column=0, sticky="ew")
+        self.kicad_pad_status = tk.StringVar(value="运行 KiCad PCB 只读解析后显示；Pad 坐标保持封装局部系。")
+        ttk.Label(self.kicad_pads_tab, textvariable=self.kicad_pad_status, wraplength=650).grid(
+            row=2, column=0, sticky="w", pady=(6, 0),
         )
         self.geometry_tab = ttk.Frame(self.analysis_results, padding=8)
         self.geometry_tab.columnconfigure(0, weight=1)
@@ -1057,6 +1102,7 @@ class KernelLauncher:
         self.analysis_path = None
         self.analysis_report = None
         self.ir_distance_source_report = None
+        self._display_kicad_pad_list(None, reset_search=True)
         self._update_ir_distance_controls(reset=True)
         self.analysis_file.set("手动坐标输入（未证明来自 EDA）")
         self.analysis_run_button.configure(state="disabled")
@@ -1105,6 +1151,7 @@ class KernelLauncher:
         self.analysis_path = Path(selected)
         self.analysis_report = None
         self.ir_distance_source_report = None
+        self._display_kicad_pad_list(None, reset_search=True)
         self._update_ir_distance_controls(reset=True)
         self.analysis_file.set(str(self.analysis_path))
         self.analysis_run_button.configure(state="normal")
@@ -1130,6 +1177,7 @@ class KernelLauncher:
         self.analysis_path = path
         self.analysis_report = None
         self.ir_distance_source_report = None
+        self._display_kicad_pad_list(None, reset_search=True)
         self.analysis_file.set(str(path))
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
@@ -1182,6 +1230,57 @@ class KernelLauncher:
                         coverage_labels.get(coverage, "未知")),
             )
         self.inventory_status.set("数量基于 PCB-IR 保留记录；只有 coverage 完整时，已捕获数才等于工程总数。")
+
+    def _display_kicad_pad_list(self, report=None, *, reset_search=False):
+        tree = getattr(self, "kicad_pad_tree", None)
+        search_var = getattr(self, "kicad_pad_search", None)
+        status_var = getattr(self, "kicad_pad_status", None)
+        if tree is None or search_var is None or status_var is None:
+            return
+        if reset_search:
+            search_var.set("")
+        if report is None:
+            report = getattr(self, "analysis_report", None) or {}
+        preview = report.get("preview") if report.get("analysis") == "kicad_pcb_import" else None
+        pads = preview.get("pads", []) if isinstance(preview, dict) else []
+        pads = [pad for pad in pads if isinstance(pad, dict)] if isinstance(pads, list) else []
+        query = search_var.get().strip().casefold()
+        for item in tree.get_children():
+            tree.delete(item)
+
+        def text(value):
+            return str(value) if isinstance(value, (str, int, float)) and value != "" else "未知"
+
+        def point(value):
+            if not isinstance(value, dict) or value.get("x") is None or value.get("y") is None:
+                return "未知"
+            return f"{text(value.get('x'))}, {text(value.get('y'))}"
+
+        visible = 0
+        for pad in pads:
+            net = pad.get("declared_net") if isinstance(pad.get("declared_net"), dict) else {}
+            net_status = net.get("status") if net.get("status") in {"observed", "unknown"} else "unknown"
+            net_name = net.get("name") if net_status == "observed" else None
+            search_fields = (pad.get("reference"), pad.get("number"), net_name)
+            if query and not any(query in str(value).casefold() for value in search_fields if value is not None):
+                continue
+            layers = pad.get("layers")
+            layer_text = ", ".join(str(layer) for layer in layers if isinstance(layer, str)) \
+                if isinstance(layers, list) and any(isinstance(layer, str) for layer in layers) else "未知"
+            frame = "封装局部" if pad.get("position_frame") == "footprint_local" else "未知"
+            tree.insert("", "end", values=(
+                text(pad.get("reference")), text(pad.get("number")), text(pad.get("type")),
+                text(pad.get("shape")), point(pad.get("size")), layer_text,
+                text(net_name) if net_status == "observed" else "未知",
+                "已观察" if net_status == "observed" else "未知",
+                frame, point(pad.get("at")),
+                "已观察" if pad.get("geometry_status") == "observed" else "未知",
+            ))
+            visible += 1
+        status = f"显示 {visible}/{len(pads)} 个 Pad；声明 Net 与缺失字段按原始 unknown 保留。"
+        if pads:
+            status += " 坐标仅为封装局部坐标，不转换为板坐标。"
+        status_var.set(status if pads else "当前结果没有可显示的 KiCad Pad 记录。")
 
     def _display_geometry_preview(self):
         self.geometry_canvas.delete("all")
@@ -1448,6 +1547,7 @@ class KernelLauncher:
         self.analysis_report = report
         self._display_analysis(json.dumps(report, ensure_ascii=False, indent=2))
         self._display_inventory(report.get("inventory"))
+        self._display_kicad_pad_list(report, reset_search=report.get("analysis") != "kicad_pcb_import")
         self._display_geometry_preview()
         self._display_ir_board_choices()
         self._display_ir_pose_preview()
@@ -1969,8 +2069,8 @@ class KernelLauncher:
 
 def main(argv=None):
     cli_commands = {
-        "analyze", "inventory-csv", "geometry-csv", "export-kicad-bundle", "bom-cost", "validate-ir", "geometry",
-        "capture-project", "observe",
+        "analyze", "inventory-csv", "geometry-csv", "pad-details-csv", "export-kicad-bundle", "bom-cost",
+        "validate-ir", "geometry", "capture-project", "observe",
     }
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments and arguments[0] in cli_commands:

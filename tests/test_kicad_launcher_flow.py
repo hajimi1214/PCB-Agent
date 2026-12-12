@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from pcb_agent.adapters.kicad.pcb_import import parse_kicad_pcb, read_kicad_pcb_file
-from pcb_agent.ipc.launcher import (KernelLauncher, analyze_offline_file,
+from pcb_agent.ipc.launcher import (OFFLINE_EXAMPLES, KernelLauncher, analyze_offline_file,
                                     kicad_geometry_csv, kicad_inventory_csv, kicad_pad_details_csv,
                                     save_offline_report,
                                     write_kicad_export_bundle)
@@ -190,6 +190,61 @@ class KicadLauncherFlowTests(unittest.TestCase):
         instance._display_inventory.assert_called_once_with(report["inventory"])
         instance.analysis_status.set.assert_called_once()
         self.assertIn("封装 1", instance.analysis_status.set.call_args.args[0])
+
+    def test_pad_list_search_preserves_unknown_local_data_and_builtin_input_clears_it(self):
+        class Variable:
+            def __init__(self, value=""):
+                self.value = value
+
+            def get(self):
+                return self.value
+
+            def set(self, value):
+                self.value = value
+
+        rows = {}
+        tree = Mock()
+        tree.get_children.side_effect = lambda: tuple(rows)
+        tree.delete.side_effect = lambda item: rows.pop(item)
+        tree.insert.side_effect = lambda _parent, _index, values: rows.setdefault(str(len(rows)), values)
+
+        report = parse_kicad_pcb(SYNTHETIC_BOARD)
+        report["analysis"] = "kicad_pcb_import"
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.analysis_report = report
+        instance.kicad_pad_tree = tree
+        instance.kicad_pad_search = Variable()
+        instance.kicad_pad_status = Mock()
+
+        instance._display_kicad_pad_list(report)
+        self.assertEqual(len(rows), 2)
+        instance.kicad_pad_search.set("SIG (A)")
+        instance._display_kicad_pad_list(report)
+        self.assertEqual(len(rows), 1)
+        signal_pad = next(iter(rows.values()))
+        self.assertEqual((signal_pad[0], signal_pad[1], signal_pad[6], signal_pad[7]),
+                         ("R1", "1", "SIG (A)", "已观察"))
+        self.assertEqual((signal_pad[8], signal_pad[9]), ("封装局部", "0, 0"))
+
+        instance.kicad_pad_search.set("2")
+        instance._display_kicad_pad_list(report)
+        unknown_pad = next(iter(rows.values()))
+        self.assertEqual((unknown_pad[1], unknown_pad[6], unknown_pad[7]), ("2", "未知", "未知"))
+        self.assertEqual((unknown_pad[8], unknown_pad[9]), ("封装局部", "1, 0"))
+
+        instance.analysis_file = Mock()
+        instance.analysis_run_button = Mock()
+        instance.analysis_export_button = Mock()
+        instance.analysis_status = Mock()
+        with patch("pcb_agent.ipc.launcher.offline_example_path", return_value=Path("sample.kicad_pcb")) as example, \
+                patch.object(instance, "run_analysis") as run_analysis:
+            self.assertIn("kicad-pad-preview.kicad_pcb", OFFLINE_EXAMPLES)
+            instance.run_builtin_example("kicad-pad-preview.kicad_pcb")
+
+        example.assert_called_once_with("kicad-pad-preview.kicad_pcb")
+        run_analysis.assert_called_once_with()
+        self.assertEqual(instance.kicad_pad_search.get(), "")
+        self.assertEqual(rows, {})
 
     def test_import_export_and_reopen_stays_partial_and_path_free(self):
         with tempfile.TemporaryDirectory() as folder:

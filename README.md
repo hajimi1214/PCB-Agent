@@ -17,7 +17,7 @@ python -m venv .venv
 
 ## 在原生面板中运行只读工程校验
 
-Windows 可交付预览包把 `.eext`、本地内核和启动入口放在同一 ZIP；解压后双击 `Start-PCB-Agent.cmd`，无需克隆仓库。便携启动器可运行几何与 PCB-IR 示例，绘制 A/B 几何输入，并在 PCB-IR 有同一 Board frame 和单位的 typed pose 时显示器件位置；未知坐标和不确定方向不会被猜测。PCB-IR 校验通过后还会显示 Board、器件、逻辑 Pin、物理 Pad、Net 和显式 NC 的已捕获数、预期总数及覆盖状态；unknown 不会被推断为工程总数。结果可导出为 JSON。具体步骤见[预览包快速开始](docs/preview-quickstart.md)。开发者先生成官方 SDK `.eext`，再运行 `python tools/build_preview_bundle.py`，产物位于忽略目录 `local/releases/`。包不会自动安装或控制 EDA；原生安装仍须负责人批准，真实宿主运行尚未验收。
+Windows 可交付预览包把 `.eext`、本地内核、KiCad 合成示例和启动入口放在同一 ZIP；解压后双击 `Start-PCB-Agent.cmd`，无需克隆仓库。便携启动器可只读导入 KiCad `.kicad_pcb`，搜索板上 Pad、查看形状/尺寸/图层/声明网络/封装局部坐标，并导出分析回执、器件清单、几何与 Pad CSV；源文件没有提供的 Net 等字段会保留为 unknown。它也可运行几何与 PCB-IR 示例、绘制 A/B 几何输入，并在 PCB-IR 有同一 Board frame 和单位的 typed pose 时显示器件位置。具体步骤见[预览包快速开始](docs/preview-quickstart.md)。开发者先生成官方 SDK `.eext`，再运行 `python tools/build_preview_bundle.py`，产物位于忽略目录 `local/releases/`。便携流程不修改输入或调用 EDA；插件的真实宿主运行尚未验收。
 
 首次运行时，启动器会自动在仓库 `.venv` 创建 Python 3.11+ 虚拟环境并安装项目依赖，不修改全局 Python；已有环境只做依赖检查。运行本地只读内核启动器：
 

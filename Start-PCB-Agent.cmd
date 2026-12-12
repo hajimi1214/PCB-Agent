@@ -11,6 +11,7 @@ if /i "%~1"=="kernel" goto kernel
 if /i "%~1"=="analyze" goto portable_cli
 if /i "%~1"=="inventory-csv" goto portable_cli
 if /i "%~1"=="geometry-csv" goto portable_cli
+if /i "%~1"=="pad-details-csv" goto portable_cli
 if /i "%~1"=="bom-cost" goto portable_cli
 if /i "%~1"=="validate-ir" goto portable_cli
 if /i "%~1"=="geometry" goto portable_cli

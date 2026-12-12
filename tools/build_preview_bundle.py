@@ -37,6 +37,9 @@ def build_bundle(eext: Path, output_dir: Path) -> Path:
     for name in ("valid-duplicate-pads", "wrong-pad-net", "missing-explicit-nc", "geometry-touching", "geometry-area", "geometry-point-distance", "pcb-ir-valid", "pcb-ir-measurement", "bom-cost-basic"):
         relative = f"examples/{name}.json"
         files[relative] = ROOT / relative
+    for name in ("bom-cost-input.csv", "kicad-pad-preview.kicad_pcb"):
+        relative = f"examples/{name}"
+        files[relative] = ROOT / relative
 
     output_dir.mkdir(parents=True, exist_ok=True)
     target = output_dir / f"pcb-agent-preview-{version}-windows.zip"

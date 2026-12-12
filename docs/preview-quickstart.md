@@ -18,7 +18,7 @@
 
 导入自己的数据时，在“离线工程分析”页点 **打开 PCB/JSON/BOM CSV** 选择 PCB-IR V1 文件，再点 **运行分析**。通过校验后，在 **几何示意** 页选 Board，再从 A/B 列表分别选择有 `observed` 或 `derived` 几何证据的走线端点或过孔/圆孔中心，点 **计算两个已知点的距离**。计算只接受同一 Board、frame 和单位；`unknown`、`candidate`、重复图元 ID 或不兼容坐标不会进入可选测点。它使用 PCB-IR 中记录的数值和单位，不能证明这些坐标的物理单位或工程来源身份，不代表焊盘边缘间距、DRC 或制造验证。
 
-便携版可在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 KiCad `.kicad_pcb` 文件，生成只读源文件摘要、器件/走线/过孔清单和板坐标几何示意，并导出 JSON 分析回执、清单 CSV 或几何 CSV。几何 CSV 保留可解析的板框直线、铜线段、过孔中心和封装位置；每行标记 `partial_preview`，不代表 PCB-IR 几何、网络连接或物理单位验证。Pad 明细随分析包导出，包含文件声明的 Pad 编号、形状、尺寸、图层、Net 名称和封装局部坐标；这些局部坐标不会变换到板坐标，也不用于预览绘制或推断连通。源文件未提供 Pad Net 字段时，CSV 保留空值并将状态标为 `unknown`。预览用深色直线显示可解析的 `Edge.Cuts`；曲线和复杂轮廓保持 unknown，不闭合补线。解析后可用 **导出 KiCad 分析包** 将当前结果写入所选目录下的新子目录，内含 `analysis.json`、`inventory.csv`、`geometry.csv`、`pad-details.csv` 和 `manifest.json`；已有结果不会覆盖。此操作只打包当前部分解析结果，不访问或修改 EDA。命令行也可运行：`Start-PCB-Agent.cmd analyze --input <设计板.kicad_pcb> --receipt local/<新回执.json>`、`Start-PCB-Agent.cmd inventory-csv --input <设计板.kicad_pcb> --output local/<新清单.csv> --receipt local/<清单回执.json>`，以及 `Start-PCB-Agent.cmd geometry-csv --input <设计板.kicad_pcb> --output local/<几何.csv> --receipt local/<几何回执.json>`。原始文件不会修改，回执不保留本机路径。该导入不提供原理图对照、DRC 或制造验收；未支持的对象保持未计入/unknown。`partial` 表示只解析了当前支持的源文件子集，不代表真实 EDA 验收。
+便携版可在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 KiCad `.kicad_pcb` 文件，生成只读源文件摘要、器件/走线/过孔清单和板坐标几何示意，并导出 JSON 分析回执、清单 CSV 或几何 CSV。几何 CSV 保留可解析的板框直线、铜线段、过孔中心和封装位置；每行标记 `partial_preview`，不代表 PCB-IR 几何、网络连接或物理单位验证。Pad 明细包含文件声明的 Pad 编号、形状、尺寸、图层、Net 名称和封装局部坐标；这些局部坐标不会变换到板坐标，也不用于预览绘制或推断连通。源文件未提供 Pad Net 字段时，CSV 保留空值并将状态标为 `unknown`。预览用深色直线显示可解析的 `Edge.Cuts`；曲线和复杂轮廓保持 unknown，不闭合补线。解析后可用 **导出 KiCad 分析包** 将当前结果写入所选目录下的新子目录，内含 `analysis.json`、`inventory.csv`、`geometry.csv`、`pad-details.csv` 和 `manifest.json`；已有结果不会覆盖。此操作只打包当前部分解析结果，不访问或修改 EDA。命令行也可运行：`Start-PCB-Agent.cmd analyze --input <设计板.kicad_pcb> --receipt local/<新回执.json>`、`Start-PCB-Agent.cmd inventory-csv --input <设计板.kicad_pcb> --output local/<新清单.csv> --receipt local/<清单回执.json>`、`Start-PCB-Agent.cmd geometry-csv --input <设计板.kicad_pcb> --output local/<几何.csv> --receipt local/<几何回执.json>`，以及 `Start-PCB-Agent.cmd pad-details-csv --input <设计板.kicad_pcb> --output local/<Pad清单.csv> --receipt local/<Pad回执.json>`。原始文件不会修改，回执不保留本机路径。该导入不提供原理图对照、DRC 或制造验收；未支持的对象保持未计入/unknown。`partial` 表示只解析了当前支持的源文件子集，不代表真实 EDA 验收。
 
 也可用一个命令把 KiCad 导入、清单与几何 CSV、分析回执打成同一分析包。便携包根目录打开 PowerShell，先创建一个新的输出目录（必须位于 `local/` 下且导出时已存在）：
 
@@ -89,7 +89,7 @@ CLI 只读诊断还会显示 **“PCB-Agent 扩展=已识别 / 未识别 / 未�
 
 成功捕获时，终端和指定回执只保留脱敏摘要：实际器件、Pin、Pad、Net、显式 NC 数量，声明比较和来源链状态，及四条固定限制说明。原始 action 证据仍留在 `local/`，不会通过终端输出路径、会话 ID 或工程 UUID。捕获数量按当前工程实际值记录，不套用 G0 固定工程的 14/84/96/19/8 门槛。
 
-源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。便携包中的 `PCB-Agent.exe` 与 `Start-PCB-Agent.cmd` 支持 `capture-project` 和 `observe inspect_project` 这两项固定只读 CLI 命令，以及 `analyze`、`inventory-csv`、`geometry-csv`、`bom-cost`、`validate-ir`、`geometry` 六项离线命令。其它 CLI 子命令仍需源码 Python 环境。
+源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。便携包中的 `PCB-Agent.exe` 与 `Start-PCB-Agent.cmd` 支持 `capture-project` 和 `observe inspect_project` 这两项固定只读 CLI 命令，以及 `analyze`、`inventory-csv`、`geometry-csv`、`pad-details-csv`、`export-kicad-bundle`、`bom-cost`、`validate-ir`、`geometry` 八项离线命令。KiCad 导入展示和 Pad CSV 导出不访问 EDA、不修改源板；其它 CLI 子命令仍需源码 Python 环境。
 
 停止内核或关闭其窗口不会关闭 EDA。
 
@@ -127,7 +127,7 @@ py -3 -m venv .venv
 
 `analyze` 可读取 PCB-IR、`pcb-agent-analysis-report/1`、`pcb-agent-offline-analysis/1` 或几何 JSON。第一条命令生成保留 PCB-IR 的统一分析回执，第二条命令重新校验其中模型并生成工程清单 CSV。启动器也可选择该回执继续分析和导出。两条命令都只写 `local/`，不访问 EDA；unknown coverage 会保留为 `UNKNOWN`。分析回执含工程模型，请按私有 CAD 管理；旧版未保存 `pcb_ir` 的回执需从原输入重新生成。
 
-便携包中的 `PCB-Agent.exe` 可直接执行上述五种离线命令，也可以用 `Start-PCB-Agent.cmd analyze ...` 转发，无需 Python。
+便携包中的 `PCB-Agent.exe` 可直接执行上述离线命令，也可以用 `Start-PCB-Agent.cmd analyze ...` 转发，无需 Python。
 
 BOM 成本优化也有一个公开合成案例：
 
