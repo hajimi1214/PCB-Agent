@@ -440,15 +440,29 @@ def main(argv=None) -> int:
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
             return 0 if report.get("status") in {"valid", "complete", "partial"} else 1
         if args.command == "bom-cost":
-            input_artifact = read_json_artifact(args.input)
             try:
-                result = run_bom_cost_task(input_artifact.value)
+                if args.input.suffix.lower() == ".csv":
+                    from pcb_agent.ipc.bom_cost_csv import parse_bom_cost_input_csv
+
+                    with args.input.open("rb") as stream:
+                        csv_bytes = stream.read(4 * 1024 * 1024 + 1)
+                    if len(csv_bytes) > 4 * 1024 * 1024:
+                        raise ValueError("csv_size_limit")
+                    input_value = parse_bom_cost_input_csv(csv_bytes.decode("utf-8-sig"))
+                    input_sha256 = hashlib.sha256(csv_bytes).hexdigest()
+                    input_size = len(csv_bytes)
+                else:
+                    input_artifact = read_json_artifact(args.input)
+                    input_value = input_artifact.value
+                    input_sha256 = input_artifact.sha256
+                    input_size = input_artifact.size
+                result = run_bom_cost_task(input_value)
             except (TypeError, ValueError, KeyError) as exc:
                 raise CaptureError(f"bom_cost_{exc}") from None
             receipt = {
                 "schema_version": "pcb-agent-bom-cost-result/1", "status": "complete",
-                "recorded_at": started_at, "input_sha256": input_artifact.sha256,
-                "result": result, "eda_access": False, "design_writes": 0,
+                "recorded_at": started_at, "input_sha256": input_sha256, "input_size": input_size,
+                "input": input_value, "result": result, "eda_access": False, "design_writes": 0,
                 "verification_scope": "deterministic BOM candidate and price evidence optimization; no EDA or live pricing access",
             }
             digest = _write_new_local(args.receipt, receipt)
@@ -456,7 +470,7 @@ def main(argv=None) -> int:
             scenario_count = sum(name in result for name in ("original", "economic", "stable_supply"))
             if args.csv_output is not None:
                 csv_sha256 = _write_new_local_bytes(args.csv_output, _bom_cost_csv(result))
-            print(json.dumps({"status": "complete", "input_sha256": input_artifact.sha256,
+            print(json.dumps({"status": "complete", "input_sha256": input_sha256,
                               "receipt_sha256": digest, "csv_sha256": csv_sha256,
                               "scenario_count": scenario_count,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))

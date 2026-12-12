@@ -6,6 +6,7 @@ import csv
 from collections import Counter
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import hashlib
 import io
 import json
 import math
@@ -307,7 +308,33 @@ def offline_example_path(filename: str) -> Path | None:
 
 
 def analyze_offline_file(path: Path) -> dict:
-    """Run the existing deterministic core on a user-selected, bounded JSON file."""
+    """Run the deterministic core on a user-selected, bounded offline input file."""
+    if path.suffix.lower() == ".csv":
+        report = {
+            "schema_version": "pcb-agent-bom-cost-result/1",
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "analysis": "bom_cost_optimization",
+            "status": "invalid",
+            "eda_access": False,
+            "design_writes": 0,
+            "input_project_identity_authenticated": False,
+        }
+        try:
+            from pcb_agent.ipc.bom_cost_csv import parse_bom_cost_input_csv
+            from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
+
+            with path.open("rb") as stream:
+                raw = stream.read(4 * 1024 * 1024 + 1)
+            if len(raw) > 4 * 1024 * 1024:
+                raise ValueError("invalid_csv_size")
+            report["input_sha256"] = hashlib.sha256(raw).hexdigest()
+            report["input_size"] = len(raw)
+            bom_input = parse_bom_cost_input_csv(raw.decode("utf-8-sig"))
+            result = run_bom_cost_task(bom_input)
+            report.update(status="complete", input=bom_input, result=result)
+        except (OSError, UnicodeError, TypeError, ValueError, KeyError, RecursionError):
+            report["reason_code"] = "bom_cost_csv_import_invalid"
+        return report
     if path.suffix.lower() == ".kicad_pcb":
         report = {
             "schema_version": "pcb-agent-kicad-pcb-import/1",
@@ -343,6 +370,16 @@ def analyze_offline_file(path: Path) -> dict:
         report.update(input_sha256=artifact.sha256, input_size=artifact.size)
         payload = artifact.value
         source_report = None
+        if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-bom-cost-result/1":
+            from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
+
+            bom_input = payload.get("input")
+            result = run_bom_cost_task(bom_input)
+            report.update(
+                schema_version="pcb-agent-bom-cost-result/1", analysis="bom_cost_optimization",
+                status="complete", input=bom_input, result=result, report_reopened=True,
+            )
+            return report
         if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-kicad-pcb-import/1":
             report = dict(payload)
             report["analysis"] = "kicad_pcb_import"
@@ -794,13 +831,13 @@ class KernelLauncher:
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(4, weight=1)
         ttk.Label(frame, text="打开文件 → 运行分析 → 导出结果", font=("Microsoft YaHei UI", 14, "bold")).grid(sticky="w")
-        ttk.Label(frame, text="支持原生捕获对照 JSON、PCB-IR V1、工程分析报告、几何关系、点间距离与多边形面积 JSON；无需 EDA、Origin 或网络连接。",
+        ttk.Label(frame, text="支持只读 KiCad PCB、PCB-IR、分析报告、几何 JSON，以及原生面板导出的 BOM 成本草稿 CSV；无需 EDA、Origin 或网络连接。",
                   wraplength=650).grid(sticky="w", pady=(8, 12))
         self.analysis_file = tk.StringVar(value="尚未选择输入文件")
         ttk.Label(frame, textvariable=self.analysis_file, wraplength=650).grid(sticky="w")
         controls = ttk.Frame(frame)
         controls.grid(sticky="w", pady=12)
-        ttk.Button(controls, text="打开 PCB/JSON 文件", command=self.open_analysis_file).grid(row=0, column=0, padx=(0, 8))
+        ttk.Button(controls, text="打开 PCB/JSON/BOM CSV", command=self.open_analysis_file).grid(row=0, column=0, padx=(0, 8))
         self.analysis_run_button = ttk.Button(controls, text="运行分析", command=self.run_analysis, state="disabled")
         self.analysis_run_button.grid(row=0, column=1, padx=(0, 8))
         self.analysis_export_button = ttk.Button(controls, text="导出结果 JSON", command=self.export_analysis, state="disabled")
@@ -809,6 +846,10 @@ class KernelLauncher:
             controls, text="导出工程清单 CSV", command=self.export_inventory_csv, state="disabled",
         )
         self.analysis_inventory_csv_button.grid(row=0, column=3, padx=(8, 0))
+        self.analysis_bom_csv_button = ttk.Button(
+            controls, text="导出 BOM 方案 CSV", command=self.export_bom_cost_csv, state="disabled",
+        )
+        self.analysis_bom_csv_button.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=(8, 0))
         self.analysis_geometry_csv_button = ttk.Button(
             controls, text="导出 PCB 几何 CSV", command=self.export_geometry_csv, state="disabled",
         )
@@ -1004,9 +1045,9 @@ class KernelLauncher:
         from tkinter import filedialog
 
         selected = filedialog.askopenfilename(
-            parent=self.root, title="选择 KiCad PCB、PCB-IR、原生捕获或几何 JSON",
-            filetypes=[("PCB 与 JSON", ("*.kicad_pcb", "*.json")),
-                       ("KiCad PCB", "*.kicad_pcb"), ("JSON 文件", "*.json")],
+            parent=self.root, title="选择 KiCad PCB、分析 JSON 或 BOM 成本草稿 CSV",
+            filetypes=[("PCB、JSON 与 BOM CSV", ("*.kicad_pcb", "*.json", "*.csv")),
+                       ("KiCad PCB", "*.kicad_pcb"), ("JSON 文件", "*.json"), ("BOM 草稿 CSV", "*.csv")],
         )
         if not selected:
             return
@@ -1018,6 +1059,7 @@ class KernelLauncher:
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
         self.analysis_inventory_csv_button.configure(state="disabled")
+        self.analysis_bom_csv_button.configure(state="disabled")
         if hasattr(self, "analysis_geometry_csv_button"):
             self.analysis_geometry_csv_button.configure(state="disabled")
         if hasattr(self, "analysis_bundle_button"):
@@ -1357,7 +1399,7 @@ class KernelLauncher:
         self._display_ir_pose_preview()
         if not keep_measurement_source:
             self._update_ir_distance_controls(reset=True)
-        if report.get("input") or report.get("analysis") == "kicad_pcb_import" or \
+        if report.get("analysis", "").startswith("geometry_") or report.get("analysis") == "kicad_pcb_import" or \
                 (report.get("status") == "valid" and len(self.ir_distance_points) >= 2):
             self.analysis_results.select(self.geometry_tab)
         elif report.get("inventory"):
@@ -1367,6 +1409,12 @@ class KernelLauncher:
         else:
             self.analysis_results.select(self.analysis_json_tab)
         self.analysis_export_button.configure(state="normal")
+        bom_csv_button = getattr(self, "analysis_bom_csv_button", None)
+        if bom_csv_button is not None:
+            bom_csv_button.configure(
+                state="normal" if report.get("analysis") == "bom_cost_optimization" and
+                report.get("status") == "complete" and isinstance(report.get("result"), dict) else "disabled",
+            )
         self.analysis_inventory_csv_button.configure(
             state="normal" if isinstance(report.get("inventory"), dict) and (
                 (report.get("analysis") == "kicad_pcb_import" and report.get("status") == "partial") or
@@ -1412,6 +1460,20 @@ class KernelLauncher:
             )
         elif report["analysis"] == "kicad_pcb_import":
             self.analysis_status.set(f"KiCad PCB 尚无法解析：{report.get('reason_code', 'unknown')}。未修改源文件。")
+        elif report.get("analysis") == "bom_cost_optimization" and report.get("status") == "complete":
+            result = report["result"]
+
+            def total_text(name):
+                total = result.get(name, {}).get("total_cost", {})
+                amount = total.get("total")
+                if total.get("status") == "unknown" or amount is None:
+                    return "成本未知"
+                return f"{total.get('currency') or '未知币种'} {amount}"
+
+            self.analysis_status.set(
+                f"BOM 成本方案：原始 {total_text('original')} · 经济 {total_text('economic')} · "
+                f"稳定供应 {total_text('stable_supply')}。导入价格未经联网核实；替换仍需用户确认。"
+            )
         elif report["status"] == "complete":
             result = report["result"]
             if "area" in result:
@@ -1474,6 +1536,34 @@ class KernelLauncher:
             self.analysis_status.set("无法导出工程清单；请选择可写的新文件。")
         else:
             self.analysis_status.set(f"已导出脱敏工程清单 CSV：{selected}")
+
+    def export_bom_cost_csv(self):
+        from tkinter import filedialog
+
+        report = self.analysis_report or {}
+        result = report.get("result")
+        if report.get("analysis") != "bom_cost_optimization" or report.get("status") != "complete" or \
+                not isinstance(result, dict):
+            self.analysis_status.set("请先导入 BOM 成本草稿 CSV 并完成方案计算。")
+            return
+        selected = filedialog.asksaveasfilename(
+            parent=self.root, title="导出 BOM 成本方案 CSV（新文件）", defaultextension=".csv",
+            initialfile=f"{self.analysis_path.stem}-bom-cost.csv" if self.analysis_path else "bom-cost.csv",
+            filetypes=[("CSV 文件", "*.csv")],
+        )
+        if not selected:
+            return
+        try:
+            from pcb_agent.__main__ import _bom_cost_csv
+
+            with Path(selected).open("xb") as stream:
+                stream.write(_bom_cost_csv(result))
+        except FileExistsError:
+            self.analysis_status.set("导出文件已存在；请选择新文件名，原文件未覆盖。")
+        except (OSError, TypeError, ValueError):
+            self.analysis_status.set("无法导出 BOM 成本方案；请选择可写的新文件。")
+        else:
+            self.analysis_status.set(f"已导出 BOM 三方案与价格证据 CSV：{selected}")
 
     def export_geometry_csv(self):
         from tkinter import filedialog

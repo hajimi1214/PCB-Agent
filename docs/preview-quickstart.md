@@ -140,6 +140,17 @@ BOM 成本优化也有一个公开合成案例：
 
 该案例只演示确定性候选筛选和价格计算；它不访问器件在线库，不代表真实报价，也不会修改原理图。CSV 展示三种方案的总价、明细、价格来源与替换确认标记，适合表格中比较；unknown 价格保留为空值及状态。
 
+嘉立创 EDA 插件可导出 schema `/1` BOM 成本草稿 CSV。便携版在“离线工程分析”页选择它并运行分析，即可查看原始、经济和稳定供应三种方案，再导出 JSON 回执或 BOM 方案 CSV；也可用命令行完成同一确定性计算：
+
+```powershell
+.\Start-PCB-Agent.cmd bom-cost `
+  --input "D:\采购评估\bom-cost-input.csv" `
+  --receipt local\bom-cost-import.json `
+  --csv-output local\bom-cost-import.csv
+```
+
+导入的报价和兼容性事实来自 CSV，程序不联网核实；unknown 不会通过替代器件的硬约束，计算不会改写原理图。成本优化输入也支持原有 JSON 格式。
+
 安装完成后可以直接运行离线命令，例如：
 
 ```powershell
