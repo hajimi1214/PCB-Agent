@@ -247,8 +247,9 @@ class OfficialCli:
     def read_only_extension_status(self) -> dict[str, Any]:
         """Summarize whether the CLI sees PCB-Agent without returning session identities."""
         sessions = self.read_only_sessions_value()
-        inspected = sessions[:MAX_DIAGNOSTIC_SESSIONS]
-        complete = len(sessions) <= MAX_DIAGNOSTIC_SESSIONS
+        queryable_sessions = [row for row in sessions if row.get("status") != "closed"]
+        inspected = queryable_sessions[:MAX_DIAGNOSTIC_SESSIONS]
+        complete = len(queryable_sessions) <= MAX_DIAGNOSTIC_SESSIONS
         failed = False
         recognized = False
         requests = []

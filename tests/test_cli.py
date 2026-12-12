@@ -123,6 +123,23 @@ class CliContractTests(unittest.TestCase):
         })
         functions.assert_not_called()
 
+    def test_read_only_extension_status_skips_closed_sessions(self):
+        client = OfficialCli("synthetic-cli.exe")
+        sessions = [{"sessionId": "active-session", "status": "active"}]
+        sessions.extend({
+            "sessionId": f"closed-session-{index}",
+            "status": "closed",
+            "functions": [{"extensionUuid": "fc2772281b9343f9ad5a1fdcf366c810"}],
+        } for index in range(8))
+        with patch.object(client, "read_only_sessions_value", return_value=sessions), \
+                patch.object(client, "functions_for_session", return_value={"ok": True, "value": []}) as functions:
+            status = client.read_only_extension_status()
+
+        self.assertEqual(status, {
+            "recognized": False, "session_count": 9, "inspected_sessions": 1, "complete": True,
+        })
+        functions.assert_called_once_with("active-session")
+
     def test_read_only_extension_status_keeps_bad_ids_and_cli_failures_unknown(self):
         client = OfficialCli("synthetic-cli.exe")
         sessions = [
