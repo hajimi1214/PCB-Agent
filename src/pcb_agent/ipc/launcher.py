@@ -1083,12 +1083,21 @@ class KernelLauncher:
 
 
 def main(argv=None):
+    cli_commands = {"analyze", "inventory-csv", "bom-cost", "validate-ir", "geometry"}
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments and arguments[0] in cli_commands:
+        # Keep the portable executable's GUI entry point, while exposing the
+        # existing bounded offline CLI without importing it during module load.
+        from pcb_agent.__main__ import main as cli_main
+
+        return cli_main(arguments)
+
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-check", action="store_true", help="Run a headless deterministic core check")
     parser.add_argument("--self-check-output", type=Path, help="Write a new self-check result JSON file")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
     if args.self_check:
         result = evaluate_geometry({
             "operation": "relation",

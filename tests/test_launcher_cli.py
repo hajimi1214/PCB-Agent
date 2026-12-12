@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from unittest.mock import patch
+
+from pcb_agent.ipc.launcher import main
+
+
+class PortableLauncherCliTests(unittest.TestCase):
+    def test_known_offline_command_delegates_without_gui(self):
+        with patch("pcb_agent.__main__.main", return_value=7) as cli_main, \
+                patch("pcb_agent.ipc.launcher.KernelLauncher") as gui:
+            result = main(["analyze", "--input", "input.json", "--receipt", "local/result.json"])
+
+        self.assertEqual(result, 7)
+        cli_main.assert_called_once_with(
+            ["analyze", "--input", "input.json", "--receipt", "local/result.json"]
+        )
+        gui.assert_not_called()
+
+    def test_self_check_remains_headless_without_importing_tk(self):
+        with patch.dict(sys.modules, {"tkinter": None}), \
+                patch("pcb_agent.ipc.launcher.KernelLauncher") as gui:
+            result = main(["--self-check"])
+
+        self.assertEqual(result, 0)
+        gui.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

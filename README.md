@@ -201,6 +201,8 @@ PCB 图层区显示 API 原始 Layer ID、名称、类型与状态；缺失 ID �
 
 该命令按当前工程实际数量运行，不套用 G0 固定工程门槛；可选 `--ir-output` 将捕获声明转换并校验为 PCB-IR，供启动器直接打开。已有六字段 `comparison-input.json` 也可由“离线工程分析”或 `analyze` 读取。独立 Pad、重复编号、网络与显式 NC 会保留，未知几何、原生文档身份和 Pin→Pad 绑定不会猜测补齐。输出属于 CLI 只读声明捕获，不能替代原生插件宿主读取、保存重开或写入验收。模型和原始证据仅保存在 `local/`，按私有 CAD 管理。
 
+便携包的 `PCB-Agent.exe` 也直接支持 `analyze`、`inventory-csv`、`bom-cost`、`validate-ir` 和 `geometry`；在包目录运行 `Start-PCB-Agent.cmd analyze ...` 即可，不需要安装 Python。`capture-project` 和 `observe` 仍需要源码预览环境中的 Python CLI，因为它们调用受限的 EDA CLI。
+
 真实工程操作经内部 `FixedRuntime` 的固定动作、精确目标、副本登记、任务会话和持久化围栏执行；当前 G0 成功仅适用于本次核验的目标与参数，不承诺任意工程兼容。不要将私有工程、网表、真实 UUID、会话标识、账号信息或原始回执放入 tracked 文件；现场证据保存在 Git 忽略的 `local/`。
 
 ## 真实 G0 采集与旧格式兼容

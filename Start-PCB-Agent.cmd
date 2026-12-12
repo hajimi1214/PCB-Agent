@@ -8,6 +8,11 @@ if "%~1"=="" if exist "%~dp0PCB-Agent.exe" (
 
 if /i "%~1"=="offline" goto offline
 if /i "%~1"=="kernel" goto kernel
+if /i "%~1"=="analyze" goto portable_cli
+if /i "%~1"=="inventory-csv" goto portable_cli
+if /i "%~1"=="bom-cost" goto portable_cli
+if /i "%~1"=="validate-ir" goto portable_cli
+if /i "%~1"=="geometry" goto portable_cli
 
 echo PCB-Agent preview
 echo.
@@ -31,4 +36,12 @@ exit /b %result%
 :kernel
 powershell.exe -NoProfile -File "%~dp0tools\start-kernel.ps1"
 if errorlevel 1 pause
+exit /b %ERRORLEVEL%
+
+:portable_cli
+if not exist "%~dp0PCB-Agent.exe" (
+    echo This command requires the Windows portable package with PCB-Agent.exe.
+    exit /b 2
+)
+"%~dp0PCB-Agent.exe" %*
 exit /b %ERRORLEVEL%
