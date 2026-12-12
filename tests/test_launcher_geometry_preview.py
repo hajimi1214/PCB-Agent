@@ -161,15 +161,21 @@ class LauncherGeometryPreviewTests(unittest.TestCase):
         )
 
         instance = KernelLauncher.__new__(KernelLauncher)
-        instance.analysis_report = report
         instance.analysis_path = source
         instance.ir_distance_board_select = Selection(board_id)
         instance.ir_distance_point_a_select = Selection()
         instance.ir_distance_point_b_select = Selection()
         instance.ir_distance_button = Mock()
         instance.ir_distance_status = Selection()
-        instance._show_analysis_report = Mock(side_effect=lambda new_report: setattr(instance, "analysis_report", new_report))
-        instance._select_ir_distance_board()
+        for name in ("_display_analysis", "_display_inventory", "_display_geometry_preview",
+                     "_display_ir_board_choices", "_display_ir_pose_preview", "analysis_results",
+                     "analysis_export_button", "analysis_inventory_csv_button", "analysis_status"):
+            setattr(instance, name, Mock())
+        instance.geometry_tab = object()
+        instance.inventory_tab = object()
+        instance.ir_pose_tab = object()
+        instance.analysis_json_tab = object()
+        instance._show_analysis_report(report)
         instance.ir_distance_point_a_select.set(track_start["label"])
         instance._select_ir_distance_point_a()
         self.assertIn(via_center["label"], instance.ir_distance_point_b_select.options)
@@ -185,15 +191,50 @@ class LauncherGeometryPreviewTests(unittest.TestCase):
         self.assertFalse(measured["input_project_identity_authenticated"])
         self.assertFalse(measured["eda_access"])
         self.assertEqual(measured["design_writes"], 0)
+        self.assertIs(instance.ir_distance_source_report, report)
+        self.assertEqual(instance.ir_distance_point_a_select.get(), track_start["label"])
+        self.assertEqual(instance.ir_distance_point_b_select.get(), via_center["label"])
+
+        track_end = next(point for point in points
+                         if point["primitive_kind"] == "track" and point["endpoint"] == "end")
+        second_input, second_origin = pcb_ir_point_distance_input(
+            report["pcb_ir"], board_id, track_start["label"], track_end["label"],
+        )
+        instance.ir_distance_point_b_select.set(track_end["label"])
+        instance._update_ir_distance_button()
+        instance._run_ir_point_distance()
+        measured = instance.analysis_report
+        self.assertEqual(measured["input"], second_input)
+        self.assertEqual(measured["input_origin"], second_origin)
+        self.assertIs(instance.ir_distance_source_report, report)
+        self.assertEqual(instance.ir_distance_point_a_select.get(), track_start["label"])
+        self.assertEqual(instance.ir_distance_point_b_select.get(), track_end["label"])
 
         with tempfile.TemporaryDirectory() as directory:
             exported = Path(directory) / "pcb-ir-distance.json"
             save_offline_report(exported, measured, input_path=source)
             reopened = analyze_offline_file(exported)
         self.assertEqual(reopened["status"], "complete")
-        self.assertEqual(reopened["input"], expected_input)
+        self.assertEqual(reopened["input"], second_input)
         self.assertEqual(reopened["result"], measured["result"])
-        self.assertEqual(reopened["input_origin"], expected_origin)
+        self.assertEqual(reopened["input_origin"], second_origin)
+
+        instance._show_analysis_report(report)
+        self.assertIs(instance.ir_distance_source_report, report)
+        self.assertEqual(instance.ir_distance_point_a_select.get(), "")
+        self.assertEqual(instance.ir_distance_point_b_select.get(), "")
+
+        instance.manual_distance_values = {name: Selection(value) for name, value in {
+            "ax": "0", "ay": "0", "bx": "3", "by": "4",
+        }.items()}
+        instance.manual_distance_unit = Selection("mm")
+        instance.manual_distance_status = Selection()
+        instance.analysis_file = Selection()
+        instance.analysis_run_button = Mock()
+        instance._run_manual_point_distance()
+        self.assertIsNone(instance.ir_distance_source_report)
+        self.assertEqual(instance.ir_distance_point_a_select.options, ())
+        self.assertEqual(instance.ir_distance_point_b_select.options, ())
 
     def test_area_input_runs_analysis_and_projects_outer_ring_and_hole(self):
         source = Path(__file__).resolve().parents[1] / "examples/geometry-area.json"

@@ -618,6 +618,7 @@ class KernelLauncher:
 
         self.analysis_path = None
         self.analysis_report = None
+        self.ir_distance_source_report = None
         self.ir_distance_points = {}
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(4, weight=1)
@@ -784,7 +785,8 @@ class KernelLauncher:
         }
         self.analysis_path = None
         self.analysis_report = None
-        self._update_ir_distance_controls()
+        self.ir_distance_source_report = None
+        self._update_ir_distance_controls(reset=True)
         self.analysis_file.set("手动坐标输入（未证明来自 EDA）")
         self.analysis_run_button.configure(state="disabled")
         try:
@@ -824,7 +826,8 @@ class KernelLauncher:
             return
         self.analysis_path = Path(selected)
         self.analysis_report = None
-        self._update_ir_distance_controls()
+        self.ir_distance_source_report = None
+        self._update_ir_distance_controls(reset=True)
         self.analysis_file.set(str(self.analysis_path))
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
@@ -843,7 +846,7 @@ class KernelLauncher:
             return
         self.analysis_path = path
         self.analysis_report = None
-        self._update_ir_distance_controls()
+        self.ir_distance_source_report = None
         self.analysis_file.set(str(path))
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
@@ -959,8 +962,8 @@ class KernelLauncher:
             f"跳过 {scene['skipped_count']} 个 unknown/不匹配器件。仅为坐标示意，不表示捕获身份认证、DRC 或制造验证。"
         )
 
-    def _update_ir_distance_controls(self):
-        report = self.analysis_report or {}
+    def _update_ir_distance_controls(self, *, reset=False):
+        report = getattr(self, "ir_distance_source_report", None) or {}
         pcb_ir = report.get("pcb_ir")
         project = pcb_ir.get("project", {}) if isinstance(pcb_ir, dict) else {}
         boards = project.get("boards", []) if report.get("status") == "valid" and isinstance(project, dict) else []
@@ -969,13 +972,13 @@ class KernelLauncher:
         board_ids = tuple(board.get("board_id") for board in boards if isinstance(board.get("board_id"), str))
         self.ir_distance_board_select.configure(values=board_ids, state="readonly" if board_ids else "disabled")
         selected = self.ir_distance_board_select.get()
-        if selected not in board_ids:
+        if reset or selected not in board_ids:
             selected = board_ids[0] if len(board_ids) == 1 else ""
         self.ir_distance_board_select.set(selected)
         self._select_ir_distance_board()
 
     def _select_ir_distance_board(self, _event=None):
-        report = self.analysis_report or {}
+        report = getattr(self, "ir_distance_source_report", None) or {}
         pcb_ir = report.get("pcb_ir") if report.get("status") == "valid" else None
         board_id = self.ir_distance_board_select.get()
         points = pcb_ir_measurement_points(pcb_ir, board_id)
@@ -1019,7 +1022,7 @@ class KernelLauncher:
         self.ir_distance_button.configure(state="normal" if compatible else "disabled")
 
     def _run_ir_point_distance(self):
-        report = self.analysis_report or {}
+        report = getattr(self, "ir_distance_source_report", None) or {}
         if report.get("status") != "valid" or not isinstance(report.get("pcb_ir"), dict):
             self.ir_distance_status.set("请先打开并校验 PCB-IR。")
             return
@@ -1059,13 +1062,20 @@ class KernelLauncher:
             )
 
     def _show_analysis_report(self, report):
+        keep_measurement_source = report.get("analysis") == "geometry_point_distance_from_pcb_ir" and \
+            isinstance(getattr(self, "ir_distance_source_report", None), dict) and \
+            isinstance(self.ir_distance_source_report.get("pcb_ir"), dict)
+        if not keep_measurement_source:
+            self.ir_distance_source_report = report if report.get("status") == "valid" and \
+                isinstance(report.get("pcb_ir"), dict) else None
         self.analysis_report = report
         self._display_analysis(json.dumps(report, ensure_ascii=False, indent=2))
         self._display_inventory(report.get("inventory"))
         self._display_geometry_preview()
         self._display_ir_board_choices()
         self._display_ir_pose_preview()
-        self._update_ir_distance_controls()
+        if not keep_measurement_source:
+            self._update_ir_distance_controls(reset=True)
         if report.get("input") or (report.get("status") == "valid" and len(self.ir_distance_points) >= 2):
             self.analysis_results.select(self.geometry_tab)
         elif report.get("inventory"):
