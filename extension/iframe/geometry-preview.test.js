@@ -70,6 +70,53 @@ test('previews area input as one polygon with holes without claiming engineering
   assert.equal(svg.children.length, 0);
 });
 
+test('previews point-distance A/B markers and rejects malformed coordinates without changing decimal strings', () => {
+  const svg = new Element('svg');
+  const status = new Element('status');
+  const preview = createGeometryPreview({ svg, status, documentRef });
+  const input = {
+    operation: 'point_distance',
+    context: { board_id: 'user-board', frame_id: 'user-frame', unit: 'mm' },
+    precision: { quantum: '0.001', tolerance: '0', uncertainty: '0' },
+    points: [['0.10000000000000000000001', '+02.5000'], ['3.10000000000000000000001', '6.5000']],
+  };
+  const original = JSON.stringify(input);
+
+  assert.deepEqual(preview.render(input), { ok: true });
+  assert.equal(JSON.stringify(input), original);
+  const line = svg.children.find(child => child.name === 'line');
+  const markers = svg.children.filter(child => child.name === 'circle');
+  assert.equal(markers.length, 2);
+  assert.deepEqual(markers.map(marker => marker.getAttribute('aria-label')), ['点 A', '点 B']);
+  assert.notEqual(markers[0].getAttribute('stroke'), markers[1].getAttribute('stroke'));
+  assert.notEqual(markers[0].getAttribute('r'), markers[1].getAttribute('r'));
+  assert.deepEqual(markers.map(marker => [marker.getAttribute('cx'), marker.getAttribute('cy')]), [
+    [line.getAttribute('x1'), line.getAttribute('y1')],
+    [line.getAttribute('x2'), line.getAttribute('y2')],
+  ]);
+  assert.ok(Number(line.getAttribute('y1')) > Number(line.getAttribute('y2')), 'The shared projection keeps Y up.');
+  assert.deepEqual(svg.children.filter(child => child.name === 'text').slice(0, 2).map(label => label.textContent), ['A', 'B']);
+  assert.match(status.textContent, /点间几何距离，不代表焊盘边缘间距或DRC/);
+  assert.match(svg.getAttribute('aria-label'), /点间几何距离，不代表焊盘边缘间距或DRC/);
+
+  assert.deepEqual(preview.render({ ...input, points: [input.points[0], input.points[0]] }), { ok: true });
+  const coincident = svg.children.filter(child => child.name === 'circle');
+  assert.equal(coincident.length, 2);
+  assert.equal(coincident[0].getAttribute('cx'), coincident[1].getAttribute('cx'));
+  assert.equal(coincident[0].getAttribute('cy'), coincident[1].getAttribute('cy'));
+  for (const marker of coincident) {
+    for (const key of ['cx', 'cy', 'r']) assert.ok(Number.isFinite(Number(marker.getAttribute(key))));
+  }
+
+  for (const points of [null, [['0', '0']], [['0'], ['1', '2']], [['Infinity', '0'], ['1', '2']],
+    [['0', '0'], ['1e309', '2']], [[null, '0'], ['1', '2']]]) {
+    assert.equal(preview.render({ ...input, points }).ok, false);
+    assert.equal(svg.children.length, 0);
+    assert.equal(svg.getAttribute('viewBox'), null);
+    assert.match(status.textContent, /几何预览错误/);
+  }
+});
+
 test('renders a captured via circle beside a track capsule', () => {
   const svg = new Element('svg');
   const status = new Element('status');

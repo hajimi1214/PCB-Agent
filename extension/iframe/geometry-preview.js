@@ -5,6 +5,7 @@ const MARGIN = 38;
 const MAX_ABS_VALUE = 1e12;
 const NOTE = '几何示意，仅用于试算预览，不代表 DRC 或工程坐标验证。';
 const AREA_NOTE = '用户输入的多边形面积示意，不代表工程事实，不验证 DRC 或制造规则。';
+const POINT_DISTANCE_NOTE = '点间几何距离，不代表焊盘边缘间距或DRC。';
 
 function svgElement(documentRef, name, attributes = {}) {
   const element = documentRef.createElementNS(SVG_NS, name);
@@ -97,6 +98,15 @@ function shape(value, name) {
 }
 
 function parseInput(input) {
+  if (input?.operation === 'point_distance') {
+    if (!Array.isArray(input.points) || input.points.length !== 2) throw new Error('点距预览必须包含两个点。');
+    const [start, end] = input.points.map(point);
+    return [
+      { kind: 'segment', start, end },
+      { kind: 'point', center: start, label: 'A' },
+      { kind: 'point', center: end, label: 'B' },
+    ];
+  }
   if (input?.operation === 'area') {
     const polygon = shape(input.polygon, 'polygon');
     if (polygon.kind !== 'polygon') throw new Error('面积预览必须使用多边形。');
@@ -112,7 +122,7 @@ function parseInput(input) {
 
 function shapePoints(value) {
   if (value.kind === 'capsule' || value.kind === 'segment') return [value.start, value.end];
-  if (value.kind === 'circle' || value.kind === 'arc') return [value.center];
+  if (value.kind === 'circle' || value.kind === 'arc' || value.kind === 'point') return [value.center];
   if (value.kind === 'aabb') return [value.lower, value.upper];
   return [value.outer, ...value.holes].flat();
 }
@@ -151,6 +161,22 @@ function polygonPath(polygon, map) {
 }
 
 function drawShape(documentRef, svg, value, map, scale) {
+  if (value.kind === 'point') {
+    const center = map(value.center);
+    const isA = value.label === 'A';
+    svg.append(svgElement(documentRef, 'circle', {
+      cx: coordinateText(center.x), cy: coordinateText(center.y), r: isA ? 7 : 4,
+      class: 'geometry-point', 'aria-label': `点 ${value.label}`,
+      fill: isA ? 'none' : '#de7d2f', stroke: isA ? '#206f83' : '#de7d2f', 'stroke-width': 2,
+    }));
+    const label = svgElement(documentRef, 'text', {
+      x: coordinateText(center.x + (isA ? -12 : 12)), y: coordinateText(center.y + 18),
+      'text-anchor': isA ? 'end' : 'start', class: 'geometry-label',
+    });
+    label.textContent = value.label;
+    svg.append(label);
+    return;
+  }
   if (value.kind === 'arc') {
     const center = map(value.center);
     const radius = value.radius * scale;
@@ -238,7 +264,7 @@ export function createGeometryPreview({ svg, status, documentRef = globalThis.do
     clear('正在解析用户输入几何…');
     try {
       const shapes = parseInput(input);
-      const note = input.operation === 'area' ? AREA_NOTE : NOTE;
+      const note = input.operation === 'point_distance' ? POINT_DISTANCE_NOTE : input.operation === 'area' ? AREA_NOTE : NOTE;
       const { map, scale } = boundsFor(shapes);
       svg.setAttribute('viewBox', `0 0 ${WIDTH} ${HEIGHT}`);
       svg.setAttribute('aria-label', note);
