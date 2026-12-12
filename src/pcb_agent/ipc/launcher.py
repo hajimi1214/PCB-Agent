@@ -468,8 +468,10 @@ class KernelLauncher:
         root.columnconfigure(0, weight=1)
         root.protocol("WM_DELETE_WINDOW", self.close)
         notebook = ttk.Notebook(root)
+        self.notebook = notebook
         notebook.grid(sticky="nsew", padx=12, pady=12)
         offline = ttk.Frame(notebook, padding=16)
+        self.offline_analysis_tab = offline
         notebook.add(offline, text="离线工程分析")
         self._build_offline_analysis(offline)
         frame = ttk.Frame(notebook, padding=20)
@@ -506,35 +508,50 @@ class KernelLauncher:
         cli_frame = ttk.LabelFrame(frame, text="嘉立创 EDA CLI 只读诊断", padding=10)
         cli_frame.grid(sticky="ew", pady=(18, 0))
         cli_frame.columnconfigure(1, weight=1)
+        self.eda_executable = tk.StringVar(value="")
+        ttk.Button(cli_frame, text="选择 EDA 程序", command=self.choose_eda_executable).grid(
+            row=0, column=0, sticky="w", pady=(0, 10),
+        )
+        ttk.Entry(cli_frame, textvariable=self.eda_executable).grid(
+            row=0, column=1, columnspan=2, sticky="ew", pady=(0, 10),
+        )
         self.cli_diagnostics_button = ttk.Button(
             cli_frame, text="读取 CLI 诊断", command=self.query_cli_diagnostics,
         )
-        self.cli_diagnostics_button.grid(row=0, column=0, sticky="nw", padx=(0, 10))
+        self.cli_diagnostics_button.grid(row=1, column=0, sticky="nw", padx=(0, 10))
         self.cli_diagnostics_export_button = ttk.Button(
             cli_frame, text="导出诊断摘要 JSON", command=self.export_cli_diagnostics, state="disabled",
         )
-        self.cli_diagnostics_export_button.grid(row=0, column=1, sticky="nw")
+        self.cli_diagnostics_export_button.grid(row=1, column=1, sticky="nw")
         self.cli_diagnostics_status = tk.StringVar(value="尚未查询；只读检查不会修改 EDA。")
         ttk.Label(cli_frame, textvariable=self.cli_diagnostics_status, wraplength=480).grid(
-            row=0, column=2, sticky="w",
+            row=1, column=2, sticky="w",
         )
         self.cli_diagnostics_output = tk.StringVar(value="检测状态、Bridge 版本、运行模式和能力目录均未知。")
         self.cli_diagnostics_report = None
         ttk.Label(cli_frame, textvariable=self.cli_diagnostics_output, wraplength=650).grid(
-            row=1, column=0, columnspan=3, sticky="w", pady=(8, 0),
+            row=2, column=0, columnspan=3, sticky="w", pady=(8, 0),
         )
         self.project_observation_button = ttk.Button(
             cli_frame, text="只读读取唯一活动工程", command=self.observe_current_project,
         )
-        self.project_observation_button.grid(row=2, column=0, sticky="nw", pady=(10, 0))
+        self.project_observation_button.grid(row=3, column=0, sticky="nw", pady=(10, 0))
         self.project_observation_export_button = ttk.Button(
             cli_frame, text="导出工程观察 JSON", command=self.export_project_observation, state="disabled",
         )
-        self.project_observation_export_button.grid(row=2, column=1, sticky="nw", pady=(10, 0))
+        self.project_observation_export_button.grid(row=3, column=1, sticky="nw", pady=(10, 0))
         self.project_observation_status = tk.StringVar(value="工程信息尚未读取；仅唯一用户会话可执行固定只读检查。")
         self.project_observation_report = None
         ttk.Label(cli_frame, textvariable=self.project_observation_status, wraplength=650).grid(
-            row=3, column=0, columnspan=3, sticky="w", pady=(10, 0),
+            row=4, column=0, columnspan=3, sticky="w", pady=(10, 0),
+        )
+        self.live_capture_button = ttk.Button(
+            cli_frame, text="只读采集并分析当前工程", command=self.capture_current_project,
+        )
+        self.live_capture_button.grid(row=5, column=0, sticky="nw", pady=(10, 0))
+        self.live_capture_status = tk.StringVar(value="仅唯一用户 EDA 会话；关联文档可能切换焦点，不修改设计。")
+        ttk.Label(cli_frame, textvariable=self.live_capture_status, wraplength=650).grid(
+            row=6, column=0, columnspan=3, sticky="w", pady=(10, 0),
         )
         root.after(100, self.poll)
 
@@ -771,8 +788,10 @@ class KernelLauncher:
     def run_analysis(self):
         if self.analysis_path is None:
             return
-        self.analysis_report = analyze_offline_file(self.analysis_path)
-        report = self.analysis_report
+        self._show_analysis_report(analyze_offline_file(self.analysis_path))
+
+    def _show_analysis_report(self, report):
+        self.analysis_report = report
         self._display_analysis(json.dumps(report, ensure_ascii=False, indent=2))
         self._display_inventory(report.get("inventory"))
         self._display_geometry_preview()
@@ -847,11 +866,25 @@ class KernelLauncher:
             self.analysis_status.set(f"已导出脱敏工程清单 CSV：{selected}")
 
     def query_cli_diagnostics(self):
+        executable = self._selected_eda_executable()
         self._start_background_job(
             "cli-diagnostics", self.cli_diagnostics_button, self.cli_diagnostics_status,
             "正在查询 CLI 只读诊断…",
-            read_only_cli_diagnostics,
+            (lambda: read_only_cli_diagnostics(executable)) if executable else read_only_cli_diagnostics,
         )
+
+    def choose_eda_executable(self):
+        from tkinter import filedialog
+
+        selected = filedialog.askopenfilename(
+            parent=self.root, title="选择嘉立创 EDA Pro 程序", filetypes=[("EDA 程序", "*.exe")],
+        )
+        if selected:
+            self.eda_executable.set(selected)
+
+    def _selected_eda_executable(self):
+        field = getattr(self, "eda_executable", None)
+        return field.get().strip() or None if field is not None else None
 
     def _start_background_job(self, name, button, status, message, operation):
         if name in self.background_jobs:
@@ -892,6 +925,9 @@ class KernelLauncher:
             elif name == "project-observation":
                 self.project_observation_button.configure(state="normal")
                 self._show_project_observation(report)
+            elif name == "live-capture-analysis":
+                self.live_capture_button.configure(state="normal")
+                self._show_live_capture_analysis(report)
 
     def _show_cli_diagnostics(self, report):
         self.cli_diagnostics_report = report
@@ -953,11 +989,53 @@ class KernelLauncher:
             self.cli_diagnostics_status.set(f"已导出脱敏 CLI 诊断摘要：{selected}")
 
     def observe_current_project(self):
+        executable = self._selected_eda_executable()
         self._start_background_job(
             "project-observation", self.project_observation_button, self.project_observation_status,
             "正在只读检查唯一活动工程…",
-            observe_unique_user_project,
+            (lambda: observe_unique_user_project(executable)) if executable else observe_unique_user_project,
         )
+
+    def capture_current_project(self):
+        from pcb_agent.ipc.project_capture import capture_unique_user_project
+
+        executable = self._selected_eda_executable()
+        self._start_background_job(
+            "live-capture-analysis", self.live_capture_button, self.live_capture_status,
+            "正在通过固定 CLI 只读动作采集唯一活动工程…关联文档可能切换焦点。",
+            lambda: capture_unique_user_project(executable),
+        )
+
+    def _show_live_capture_analysis(self, report):
+        analysis = report.get("analysis") if isinstance(report, dict) else None
+        if isinstance(analysis, dict) and analysis.get("analysis") == "native_capture_conversion":
+            self.analysis_path = Path(report["analysis_path"])
+            self.analysis_file.set("当前工程固定 CLI 只读捕获（本机 local/）")
+            self.analysis_run_button.configure(state="normal")
+            self._show_analysis_report(analysis)
+            self.notebook.select(self.offline_analysis_tab)
+            summary = report.get("capture_summary", {})
+            counts = summary.get("counts", {}) if isinstance(summary, dict) else {}
+            details = " / ".join(
+                f"{label} {counts.get(key, '未知')}" for key, label in (
+                    ("components", "器件"), ("pins", "Pin"), ("pads", "Pad"),
+                    ("nets", "Net"), ("no_connects", "NC"),
+                )
+            )
+            self.live_capture_status.set(
+                f"PCB-IR 校验 {analysis.get('status', 'unknown')}；声明比较 "
+                f"{summary.get('comparison_status', 'unknown')}；{details}；设计写入 0。"
+            )
+            self.analysis_status.set(
+                self.analysis_status.get() + f" CLI 声明比较 {summary.get('comparison_status', 'unknown')}；"
+                "此读取路径不验证原生插件宿主运行。"
+            )
+        else:
+            status = report.get("status", "unknown") if isinstance(report, dict) else "unknown"
+            reason = report.get("reason", "unknown") if isinstance(report, dict) else "unknown"
+            self.live_capture_status.set(
+                f"采集状态 {status}（{reason}）；未切换或关闭会话，未执行设计写入。"
+            )
 
     def _show_project_observation(self, report):
         self.project_observation_report = report
@@ -1083,7 +1161,10 @@ class KernelLauncher:
 
 
 def main(argv=None):
-    cli_commands = {"analyze", "inventory-csv", "bom-cost", "validate-ir", "geometry"}
+    cli_commands = {
+        "analyze", "inventory-csv", "bom-cost", "validate-ir", "geometry",
+        "capture-project", "observe",
+    }
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments and arguments[0] in cli_commands:
         # Keep the portable executable's GUI entry point, while exposing the

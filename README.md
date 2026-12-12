@@ -189,6 +189,8 @@ PCB 图层区显示 API 原始 Layer ID、名称、类型与状态；缺失 ID �
 
 `observe` 只能调用仓库内哈希固定的只读动作 `inspect_environment` 或 `inspect_project`，控制台结果会去除工程 UUID、会话路径和其他私有身份，并始终标记 `design_writes=0`。当前没有选中工程时会返回 `status=unavailable`，这是真实业务结果，不会被解释成读取成功。
 
+无需手动复制 session ID，也可在本地启动器 GUI 中完成工程只读采集和分析：打开 **EDA 插件内核连接** 页的 **嘉立创 EDA CLI 只读诊断** 区，若 `lceda-pro.exe` 不在 PATH，先点 **选择 EDA 程序** 并选取本机 EDA 程序，再点 **只读采集并分析当前工程**。程序只处理唯一用户会话，且要求恰有一个 Board 和一个关联原理图页；多用户会话不会自动选择。成功后自动切到 **离线工程分析** 页，显示 PCB-IR 校验、清单和可用预览，并启用报告 JSON / 清单 CSV 导出。采集打开关联文档时可能切换 EDA 焦点，但不修改设计。该 GUI 路径仍调用本机 CLI 固定只读动作，不证明原生插件宿主运行或 IFrame 与工程可信绑定。
+
 在唯一完整 Board 已经打开时，`capture-project` 会沿用同一组固定只读动作，读取 PCB、原理图、Pin、Pad、Net 和库声明，并输出脱敏的实际计数、身份比较和来源链摘要：
 
 ```powershell
@@ -201,7 +203,26 @@ PCB 图层区显示 API 原始 Layer ID、名称、类型与状态；缺失 ID �
 
 该命令按当前工程实际数量运行，不套用 G0 固定工程门槛；可选 `--ir-output` 将捕获声明转换并校验为 PCB-IR，供启动器直接打开。已有六字段 `comparison-input.json` 也可由“离线工程分析”或 `analyze` 读取。独立 Pad、重复编号、网络与显式 NC 会保留，未知几何、原生文档身份和 Pin→Pad 绑定不会猜测补齐。输出属于 CLI 只读声明捕获，不能替代原生插件宿主读取、保存重开或写入验收。模型和原始证据仅保存在 `local/`，按私有 CAD 管理。
 
-便携包的 `PCB-Agent.exe` 也直接支持 `analyze`、`inventory-csv`、`bom-cost`、`validate-ir` 和 `geometry`；在包目录运行 `Start-PCB-Agent.cmd analyze ...` 即可，不需要安装 Python。`capture-project` 和 `observe` 仍需要源码预览环境中的 Python CLI，因为它们调用受限的 EDA CLI。
+Windows 便携包中的 `PCB-Agent.exe` 除 `analyze`、`inventory-csv`、`bom-cost`、`validate-ir` 和 `geometry` 外，也支持两个固定只读 CLI 命令。请先在便携包目录打开终端，并保持嘉立创 EDA Pro 正在运行。`observe inspect_project` 读取现有会话的当前工程摘要：
+
+```powershell
+.\Start-PCB-Agent.cmd observe inspect_project `
+  --session "<当前 CLI 会话 ID>" `
+  --executable "D:\嘉立创EDA\lceda-pro\lceda-pro.exe" `
+  --receipt local/runtime/observe-project.json
+```
+
+若当前会话有一个完整且唯一关联的 Board，可捕获只读声明并转换为 PCB-IR：
+
+```powershell
+.\Start-PCB-Agent.cmd capture-project `
+  --session "<当前 CLI 会话 ID>" `
+  --executable "D:\嘉立创EDA\lceda-pro\lceda-pro.exe" `
+  --receipt local/cli-capture/result.json `
+  --ir-output local/cli-capture/project-ir.json
+```
+
+两个命令都调用安装客户端 CLI 中固定的只读动作，结果与回执写在便携包 `local/` 下；`capture-project` 打开关联文档时可能改变 EDA 焦点，但不修改设计数据。工程摘要和 PCB-IR 含私有工程信息，请勿公开提交。它们是 CLI 只读读取与转换，不代表原生插件宿主运行、IFrame 工程身份绑定或保存重开验收。`doctor`、`help`、`sessions`、`capabilities`、`doc` 和 `compare` 仍可在源码 Python CLI 环境使用；此便携入口只额外开放上述两项真实工程读取命令。
 
 真实工程操作经内部 `FixedRuntime` 的固定动作、精确目标、副本登记、任务会话和持久化围栏执行；当前 G0 成功仅适用于本次核验的目标与参数，不承诺任意工程兼容。不要将私有工程、网表、真实 UUID、会话标识、账号信息或原始回执放入 tracked 文件；现场证据保存在 Git 忽略的 `local/`。
 

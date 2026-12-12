@@ -19,6 +19,22 @@ class PortableLauncherCliTests(unittest.TestCase):
         )
         gui.assert_not_called()
 
+    def test_fixed_read_only_eda_commands_delegate_without_gui(self):
+        commands = (
+            ["capture-project", "--session", "session-1", "--receipt", "local/capture.json",
+             "--ir-output", "local/project-ir.json"],
+            ["observe", "inspect_project", "--session", "session-1", "--receipt", "local/observe.json"],
+        )
+        with patch("pcb_agent.__main__.main") as cli_main, \
+                patch("pcb_agent.ipc.launcher.KernelLauncher") as gui:
+            for arguments in commands:
+                with self.subTest(command=arguments[0]):
+                    cli_main.reset_mock()
+                    self.assertEqual(main(arguments), cli_main.return_value)
+                    cli_main.assert_called_once_with(arguments)
+
+        gui.assert_not_called()
+
     def test_self_check_remains_headless_without_importing_tk(self):
         with patch.dict(sys.modules, {"tkinter": None}), \
                 patch("pcb_agent.ipc.launcher.KernelLauncher") as gui:

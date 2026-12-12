@@ -75,10 +75,19 @@ def _run_pyinstaller(python: Path, work_root: Path) -> Path:
         str(python), "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed",
         "--name", "PCB-Agent", "--paths", str(ROOT / "src"),
         "--distpath", str(dist), "--workpath", str(build), "--specpath", str(spec),
-        "--collect-data", "pcb_agent.core", "--collect-data", "pcb_agent.ipc",
-        "--collect-data", "pcb_agent.adapters.lceda",
-        str(entry),
     ]
+    # These resources are resolved relative to their modules at runtime.  The
+    # adapter packages are namespace packages, so PyInstaller's --collect-data
+    # may skip them; add the required files at their expected package paths.
+    # PyInstaller uses ';' between source and destination on Windows.
+    data_resources = (
+        (ROOT / "src/pcb_agent/core/schemas", "pcb_agent/core/schemas"),
+        (ROOT / "src/pcb_agent/ipc/protocol.schema.json", "pcb_agent/ipc"),
+        (ROOT / "src/pcb_agent/adapters/lceda/actions", "pcb_agent/adapters/lceda/actions"),
+    )
+    for source, destination in data_resources:
+        command.extend(("--add-data", f"{source};{destination}"))
+    command.append(str(entry))
     subprocess.run(command, cwd=ROOT, check=True)
     app = dist / "PCB-Agent"
     if not (app / "PCB-Agent.exe").is_file():

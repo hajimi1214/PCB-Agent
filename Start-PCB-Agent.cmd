@@ -13,6 +13,8 @@ if /i "%~1"=="inventory-csv" goto portable_cli
 if /i "%~1"=="bom-cost" goto portable_cli
 if /i "%~1"=="validate-ir" goto portable_cli
 if /i "%~1"=="geometry" goto portable_cli
+if /i "%~1"=="capture-project" goto portable_cli
+if /i "%~1"=="observe" goto portable_cli
 
 echo PCB-Agent preview
 echo.

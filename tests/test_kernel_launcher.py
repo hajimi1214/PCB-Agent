@@ -42,6 +42,45 @@ class FakeControl:
 
 
 class KernelLauncherTests(unittest.TestCase):
+    def test_live_capture_updates_analysis_from_background_queue(self):
+        instance = launcher.KernelLauncher.__new__(launcher.KernelLauncher)
+        instance.background_events = launcher.Queue()
+        instance.background_jobs = set()
+        instance.eda_executable = FakeValue("C:/EDA/lceda-pro.exe")
+        instance.live_capture_button = FakeControl()
+        instance.live_capture_status = FakeValue()
+        instance.analysis_file = FakeValue()
+        instance.analysis_status = FakeValue("模型校验通过")
+        instance.analysis_run_button = FakeControl()
+        instance._show_analysis_report = Mock()
+        instance.notebook = Mock()
+        instance.offline_analysis_tab = object()
+        report = {
+            "status": "captured", "analysis_path": "local/capture/analysis.json",
+            "analysis": {"analysis": "native_capture_conversion", "status": "valid"},
+            "capture_summary": {
+                "comparison_status": "fail", "counts": {"components": 14, "pins": 84,
+                    "pads": 96, "nets": 19, "no_connects": 8},
+            },
+        }
+        with patch.object(launcher.threading, "Thread") as thread, \
+                patch("pcb_agent.ipc.project_capture.capture_unique_user_project", return_value=report) as capture:
+            instance.capture_current_project()
+            capture.assert_not_called()
+            thread.call_args.kwargs["target"]()
+            capture.assert_called_once_with("C:/EDA/lceda-pro.exe")
+            instance._show_analysis_report.assert_not_called()
+            instance._drain_background_events()
+        instance._show_analysis_report.assert_called_once_with(report["analysis"])
+        instance.notebook.select.assert_called_once_with(instance.offline_analysis_tab)
+        self.assertEqual(instance.analysis_path.as_posix(), "local/capture/analysis.json")
+        self.assertIn("声明比较 fail", instance.analysis_status.get())
+        self.assertIn("Pad 96", instance.live_capture_status.get())
+        self.assertEqual(instance.background_jobs, set())
+        instance._show_live_capture_analysis({"status": "ambiguous", "reason": "multiple_active_user_sessions"})
+        instance._show_analysis_report.assert_called_once()
+        self.assertIn("ambiguous", instance.live_capture_status.get())
+
     def test_unique_user_session_project_observation_is_read_only_and_sanitized(self):
         client = Mock()
         client.executable = "lceda-pro.exe"

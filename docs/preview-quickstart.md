@@ -23,7 +23,9 @@ CLI 只读诊断还会显示 **“PCB-Agent 扩展=已识别 / 未识别 / 未�
 
 读取成功后可点击 **导出工程观察 JSON** 保存脱敏摘要；摘要明确区分已观察的工程树与尚未读取的器件、Pin、Pad、Net、连通性字段，不包含会话、路径或工程 UUID。
 
-如果需要对唯一完整 Board 做一次固定 CLI 只读捕获，可在源码预览包或仓库环境执行：
+想直接查看工程对象和 PCB-IR 结果时，在同一页点击 **只读采集并分析当前工程**。不需手动复制 session ID：程序只接受一个用户 EDA 会话、一个 Board 和一个关联原理图页。多个用户会话时不自动选择；若 EDA CLI 不在 PATH，点 **选择 EDA 程序** 并选本机 `lceda-pro.exe`。成功后自动跳至 **离线工程分析**，载入模型校验、清单、可用预览及报告/清单导出。关联文档可能因捕获而切换 EDA 焦点，但本流程不修改设计；它通过本机 CLI 固定只读动作实现，不等于原生插件宿主运行或可信 IFrame 工程绑定。
+
+如果需要对唯一完整 Board 做一次固定 CLI 只读捕获，可在源码预览包或 Windows 便携包中执行。便携包不需要另外安装 Python；先在包目录打开 PowerShell：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pcb_agent capture-project `
@@ -35,11 +37,32 @@ CLI 只读诊断还会显示 **“PCB-Agent 扩展=已识别 / 未识别 / 未�
 
 命令只接受一个完整的 Board→PCB→原理图→页面关系，结果和原始 action 回执写入 `local/`；多 Board、缺少关联文档或没有当前工程会返回明确的 unknown/ambiguous 状态。它是固定 CLI 的只读声明捕获，不是原生插件宿主验收，也不执行设计写入。
 
+在 Windows 便携包中可用随包入口执行同一捕获，不需要 Python：
+
+```powershell
+.\Start-PCB-Agent.cmd capture-project `
+  --session "<当前 CLI 会话 ID>" `
+  --executable "D:\嘉立创EDA\lceda-pro\lceda-pro.exe" `
+  --receipt local/cli-capture/result.json `
+  --ir-output local/cli-capture/project-ir.json
+```
+
 可选 `--ir-output` 会输出校验后的 PCB-IR，可在便携启动器“离线工程分析”中打开。已有六字段 `comparison-input.json` 也可直接打开，无需重新捕获。转换保留独立 Pad、重复编号、网络声明与显式 NC；未捕获的几何、原生文档身份和 Pin→Pad 绑定保持未知，coverage 保留 partial。输出包含私有工程数据，请勿公开提交。
+
+只需读取当前工程树摘要时，可执行固定动作 `inspect_project`：
+
+```powershell
+.\Start-PCB-Agent.cmd observe inspect_project `
+  --session "<当前 CLI 会话 ID>" `
+  --executable "D:/嘉立创EDA/lceda-pro/lceda-pro.exe" `
+  --receipt local/runtime/observe-project.json
+```
+
+`observe` 的终端摘要不会暴露会话和工程 UUID，回执保存在 `local/`；当当前会话没有选中工程时会返回 `unavailable`。`capture-project` 与 `observe` 都调用本机已运行的嘉立创 EDA CLI 固定只读动作，不修改工程设计；捕获关联文档可能切换 EDA 焦点。它们不等于 PCB-Agent 已在 EDA 中安装或运行，也不验证原生宿主通信、工程身份绑定或写入能力。`doctor`、`help`、`sessions`、`capabilities`、`doc` 与 `compare` 暂继续使用源码包 Python CLI。
 
 成功捕获时，终端和指定回执只保留脱敏摘要：实际器件、Pin、Pad、Net、显式 NC 数量，声明比较和来源链状态，及四条固定限制说明。原始 action 证据仍留在 `local/`，不会通过终端输出路径、会话 ID 或工程 UUID。捕获数量按当前工程实际值记录，不套用 G0 固定工程的 14/84/96/19/8 门槛。
 
-源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。
+源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。便携包中的 `PCB-Agent.exe` 与 `Start-PCB-Agent.cmd` 支持 `capture-project` 和 `observe inspect_project` 这两项固定只读 CLI 命令，以及 `analyze`、`inventory-csv`、`bom-cost`、`validate-ir`、`geometry` 五项离线命令。其它 CLI 子命令仍需源码 Python 环境。
 
 停止内核或关闭其窗口不会关闭 EDA。
 
@@ -77,7 +100,7 @@ py -3 -m venv .venv
 
 `analyze` 可读取 PCB-IR、`pcb-agent-analysis-report/1`、`pcb-agent-offline-analysis/1` 或几何 JSON。第一条命令生成保留 PCB-IR 的统一分析回执，第二条命令重新校验其中模型并生成工程清单 CSV。启动器也可选择该回执继续分析和导出。两条命令都只写 `local/`，不访问 EDA；unknown coverage 会保留为 `UNKNOWN`。分析回执含工程模型，请按私有 CAD 管理；旧版未保存 `pcb_ir` 的回执需从原输入重新生成。
 
-便携包中的 `PCB-Agent.exe` 可直接执行上述五种离线命令，也可以用 `Start-PCB-Agent.cmd analyze ...` 转发，无需 Python。`capture-project`、`observe` 等 EDA CLI 命令仍在源码预览环境中运行，不会由便携 GUI 代替。
+便携包中的 `PCB-Agent.exe` 可直接执行上述五种离线命令，也可以用 `Start-PCB-Agent.cmd analyze ...` 转发，无需 Python。
 
 BOM 成本优化也有一个公开合成案例：
 
