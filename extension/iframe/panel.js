@@ -6704,6 +6704,10 @@ function initializeModelTasks() {
     getKernel: () => kernel,
     store,
     onCapture: renderSnapshot,
+    onModelSubmitted: (model, fresh) => {
+      if (lastSnapshot !== fresh) return;
+      renderLocalPcbIr(model, '本次校验任务已接受；预览、PCB-IR JSON 和工程分析报告均复用实际提交的模型，没有重新读取或重建。unknown 与 partial 覆盖按提交模型保留；这不是 DRC 结果。');
+    },
     onUpdate: renderTaskState,
   });
   void modelTasks.initialize();
@@ -6776,14 +6780,7 @@ async function previewLocalPcbIr() {
     capturedFreshSnapshot = true;
     const target = await targetForSnapshot(snapshot);
     const model = await buildCapturePcbIrV1(snapshot, target);
-    currentPcbIr = model;
-    renderCapturedGeometryTrackOptions(model);
-    renderPcbIrCoverage(model);
-    exportIrButton.disabled = false;
-    exportAnalysisReportButton.disabled = false;
-    byId('ir-preview-json').textContent = JSON.stringify(model, null, 2);
-    byId('ir-preview-details').open = true;
-    byId('ir-preview-message').textContent = '本地 PCB-IR V1 已生成；unknown 与 partial 覆盖按捕获事实保留。没有连接内核或修改 EDA。';
+    renderLocalPcbIr(model, '本地 PCB-IR V1 已生成；unknown 与 partial 覆盖按捕获事实保留。没有连接内核或修改 EDA。');
   } catch (error) {
     if (!capturedFreshSnapshot) clearCapturedSnapshot('预览读取失败；旧工程预览和统计已清除。');
     byId('ir-preview-json').textContent = '预览生成失败。';
@@ -6796,6 +6793,17 @@ async function previewLocalPcbIr() {
     updateNetNameComparisonButton();
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
+}
+
+function renderLocalPcbIr(model, message) {
+  currentPcbIr = model;
+  renderCapturedGeometryTrackOptions(model);
+  renderPcbIrCoverage(model);
+  exportIrButton.disabled = false;
+  exportAnalysisReportButton.disabled = false;
+  byId('ir-preview-json').textContent = JSON.stringify(model, null, 2);
+  byId('ir-preview-details').open = true;
+  byId('ir-preview-message').textContent = message;
 }
 
 async function submitGeometryTask() {

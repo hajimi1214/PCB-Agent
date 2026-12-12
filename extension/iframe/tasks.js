@@ -102,12 +102,13 @@ export function isFinishedTask(status) {
  * after reconnecting rather than silently submitting a second computation.
  */
 export class ModelValidationTasks {
-  constructor({ capture, getKernel, store, onCapture = () => {}, onUpdate = () => {} }) {
+  constructor({ capture, getKernel, store, onCapture = () => {}, onUpdate = () => {}, onModelSubmitted = () => {} }) {
     this.capture = capture;
     this.getKernel = getKernel;
     this.store = store;
     this.onCapture = onCapture;
     this.onUpdate = onUpdate;
+    this.onModelSubmitted = onModelSubmitted;
     this.busy = false;
     this.active = null;
     this.error = null;
@@ -241,6 +242,7 @@ export class ModelValidationTasks {
         await this.persist(this.active);
         throw error;
       }
+      if (taskType === 'model.validate') this.onModelSubmitted(input, fresh);
       return this.active;
     });
   }

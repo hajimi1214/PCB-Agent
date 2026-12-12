@@ -1149,11 +1149,20 @@ test('task submission refreshes identity, preserves a stable task ID, and suppor
     async cancelTask(taskId, _target) { return { task_id: taskId, status: 'cancel_requested' }; },
   };
   const updates = [];
+  const fresh = captureSnapshot('pcb');
+  const previewed = [];
   const controller = new ModelValidationTasks({
-    capture: async () => captureSnapshot('pcb'), getKernel: () => kernel, store, onUpdate: value => updates.push(value),
+    capture: async () => fresh, getKernel: () => kernel, store, onUpdate: value => updates.push(value),
+    onModelSubmitted: (model, snapshot) => {
+      assert.equal(controller.active.status, 'accepted');
+      previewed.push({ model, snapshot });
+    },
   });
   const active = await controller.submit(shown);
   assert.equal(submitted.length, 1);
+  assert.equal(previewed.length, 1);
+  assert.strictEqual(previewed[0].model, submitted[0].input);
+  assert.strictEqual(previewed[0].snapshot, fresh);
   assert.equal(submitted[0].type, 'model.validate');
   assert.equal(submitted[0].taskId, active.taskId);
   assert.equal(active.target.target_sha256, submitted[0].target.target_sha256);
@@ -1216,7 +1225,8 @@ test('geometry task reuses fresh PCB target binding, durable task tracking, and 
         result, result_sha256: await sha256Hex(canonicalJson(result)) };
     },
   };
-  const controller = new ModelValidationTasks({ capture: async () => captureSnapshot('pcb'), getKernel: () => kernel, store });
+  const controller = new ModelValidationTasks({ capture: async () => captureSnapshot('pcb'), getKernel: () => kernel, store,
+    onModelSubmitted: () => assert.fail('Geometry input must not replace the submitted PCB-IR preview.') });
   const active = await controller.submitInput(displayed, 'geometry.evaluate', async (_fresh, target) => ({
     ...input, context: { ...input.context, board_id: target.board.native_id },
   }));

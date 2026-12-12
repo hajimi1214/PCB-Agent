@@ -794,6 +794,19 @@ test('authentication failure state callback immediately disables the real task c
     await nodes.get('submit-ir').click();
     await waitFor(() => nodes.get('task-conclusion').textContent === '结构/语义校验通过', 200);
     assert.equal(taskStatusRequests.length, 4, 'Model validation results also arrive without manual refresh.');
+    const submittedModel = submittedTasks.at(-1).payload.input;
+    assert.equal(submittedTasks.at(-1).payload.task_type, 'model.validate');
+    assert.deepEqual(JSON.parse(nodes.get('ir-preview-json').textContent), submittedModel,
+      'The accepted task immediately previews the exact PCB-IR object it submitted.');
+    assert.equal(nodes.get('export-ir').disabled, false);
+    assert.equal(nodes.get('export-analysis-report').disabled, false);
+    assert.match(nodes.get('ir-preview-message').textContent, /预览、PCB-IR JSON 和工程分析报告均复用实际提交的模型/);
+    await nodes.get('export-ir').click();
+    assert.deepEqual(JSON.parse(await exportedGeometryJson), submittedModel,
+      'The PCB-IR export uses the submitted model without rebuilding it.');
+    await nodes.get('export-analysis-report').click();
+    assert.deepEqual(JSON.parse(await exportedGeometryJson).pcb_ir, submittedModel,
+      'The analysis report embeds the same model submitted to the kernel.');
 
     tamperTaskResponse = true;
     await nodes.get('submit-ir').click();
