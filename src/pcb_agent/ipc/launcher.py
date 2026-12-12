@@ -5,6 +5,7 @@ import asyncio
 import csv
 from collections import Counter
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import io
 import json
 import math
@@ -83,6 +84,72 @@ def kicad_inventory_csv(inventory: object) -> str:
             "pcb-agent-kicad-inventory/1", object_type,
             count if isinstance(count, int) else "UNKNOWN", unknown, reason,
         )))
+    return output.getvalue()
+
+
+def kicad_geometry_csv(report: object) -> str:
+    """Export only the coordinate rows retained by the KiCad preview parser."""
+    report = report if isinstance(report, dict) else {}
+    preview = report.get("preview") if isinstance(report.get("preview"), dict) else {}
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow(("schema_id", "source_sha256", "object_type", "row_index", "frame_id", "unit",
+                     "evidence_scope", "layer", "layers", "reference", "side", "x", "y",
+                     "end_x", "end_y", "diameter", "angle"))
+
+    def text(value: object) -> str:
+        if not isinstance(value, str):
+            return ""
+        return "'" + value if value.lstrip("\t\r ").startswith(("=", "+", "-", "@")) else value
+
+    def number(value: object) -> str:
+        if not isinstance(value, str):
+            return ""
+        try:
+            return value if Decimal(value).is_finite() else ""
+        except InvalidOperation:
+            return ""
+
+    source_sha256 = text(report.get("source_sha256"))
+    frame_id = text(preview.get("frame_id"))
+    unit = text(preview.get("unit"))
+
+    def row(object_type: str, index: int, *, layer: str = "", layers: str = "", reference: str = "",
+            side: str = "", x: object = None, y: object = None, end_x: object = None,
+            end_y: object = None, diameter: object = None, angle: object = None) -> None:
+        writer.writerow(("pcb-agent-kicad-geometry/1", source_sha256, object_type, index, frame_id, unit,
+                         "partial_preview", text(layer), text(layers), text(reference), text(side),
+                         number(x), number(y), number(end_x), number(end_y), number(diameter), number(angle)))
+
+    def point(record: object, key: str) -> tuple[object, object]:
+        value = record.get(key) if isinstance(record, dict) else None
+        return (value.get("x"), value.get("y")) if isinstance(value, dict) else (None, None)
+
+    for key, object_type in (("outlines", "board_outline_segment"), ("segments", "track_segment")):
+        records = preview.get(key)
+        if not isinstance(records, list):
+            continue
+        for index, record in enumerate(records, 1):
+            start_x, start_y = point(record, "start")
+            end_x, end_y = point(record, "end")
+            row(object_type, index, layer="Edge.Cuts" if key == "outlines" else record.get("layer", "")
+                if isinstance(record, dict) else "", x=start_x, y=start_y, end_x=end_x, end_y=end_y)
+    records = preview.get("vias")
+    if isinstance(records, list):
+        for index, record in enumerate(records, 1):
+            x, y = point(record, "center")
+            layers = record.get("layers") if isinstance(record, dict) else None
+            layers_text = ";".join(text(value) for value in layers) if isinstance(layers, list) else ""
+            row("via", index, layers=layers_text, x=x, y=y,
+                diameter=record.get("diameter") if isinstance(record, dict) else None)
+    records = preview.get("footprints")
+    if isinstance(records, list):
+        for index, record in enumerate(records, 1):
+            x, y = point(record, "at")
+            row("footprint", index,
+                reference=record.get("reference", "") if isinstance(record, dict) else "",
+                side=record.get("side", "") if isinstance(record, dict) else "",
+                x=x, y=y, angle=record.get("angle") if isinstance(record, dict) else None)
     return output.getvalue()
 
 
@@ -696,6 +763,10 @@ class KernelLauncher:
             controls, text="导出工程清单 CSV", command=self.export_inventory_csv, state="disabled",
         )
         self.analysis_inventory_csv_button.grid(row=0, column=3, padx=(8, 0))
+        self.analysis_geometry_csv_button = ttk.Button(
+            controls, text="导出 PCB 几何 CSV", command=self.export_geometry_csv, state="disabled",
+        )
+        self.analysis_geometry_csv_button.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
         ttk.Button(controls, text="运行几何示例", command=lambda: self.run_builtin_example("geometry-touching.json")).grid(
             row=0, column=4, padx=(8, 0),
         )
@@ -853,6 +924,8 @@ class KernelLauncher:
             message = f"坐标输入无效，无法计算：{error}。请检查十进制坐标与单位。"
             self.analysis_export_button.configure(state="disabled")
             self.analysis_inventory_csv_button.configure(state="disabled")
+            if hasattr(self, "analysis_geometry_csv_button"):
+                self.analysis_geometry_csv_button.configure(state="disabled")
             self._display_analysis("")
             self._display_inventory(None)
             self._display_geometry_preview()
@@ -893,6 +966,8 @@ class KernelLauncher:
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
         self.analysis_inventory_csv_button.configure(state="disabled")
+        if hasattr(self, "analysis_geometry_csv_button"):
+            self.analysis_geometry_csv_button.configure(state="disabled")
         self._display_analysis("")
         self._display_inventory(None)
         self._display_geometry_preview()
@@ -1244,6 +1319,12 @@ class KernelLauncher:
                 (report.get("analysis") != "kicad_pcb_import" and report.get("status") == "valid")
             ) else "disabled",
         )
+        geometry_csv_button = getattr(self, "analysis_geometry_csv_button", None)
+        if geometry_csv_button is not None:
+            geometry_csv_button.configure(
+                state="normal" if report.get("analysis") == "kicad_pcb_import" and
+                report.get("status") == "partial" and isinstance(report.get("preview"), dict) else "disabled",
+            )
         if report["analysis"] in {"pcb_ir_validation", "pcb_analysis_report", "pcb_offline_analysis_report", "native_capture_conversion"} \
                 and report["status"] in {"valid", "invalid"}:
             if isinstance(report.get("capture_summary"), dict):
@@ -1328,6 +1409,30 @@ class KernelLauncher:
             self.analysis_status.set("无法导出工程清单；请选择可写的新文件。")
         else:
             self.analysis_status.set(f"已导出脱敏工程清单 CSV：{selected}")
+
+    def export_geometry_csv(self):
+        from tkinter import filedialog
+
+        report = self.analysis_report or {}
+        if report.get("analysis") != "kicad_pcb_import" or report.get("status") != "partial":
+            self.analysis_status.set("请先运行 KiCad 原生 PCB 的只读部分解析。")
+            return
+        selected = filedialog.asksaveasfilename(
+            parent=self.root, title="导出 KiCad 源几何 CSV（新文件）", defaultextension=".csv",
+            initialfile=f"{self.analysis_path.stem}-geometry.csv" if self.analysis_path else "kicad-pcb-geometry.csv",
+            filetypes=[("CSV 文件", "*.csv")],
+        )
+        if not selected:
+            return
+        try:
+            with Path(selected).open("x", encoding="utf-8", newline="") as stream:
+                stream.write(kicad_geometry_csv(report))
+        except FileExistsError:
+            self.analysis_status.set("导出文件已存在；请选择新文件名，原文件未覆盖。")
+        except OSError:
+            self.analysis_status.set("无法导出 KiCad 几何 CSV；请选择可写的新文件。")
+        else:
+            self.analysis_status.set(f"已导出部分解析的源几何 CSV：{selected}")
 
     def query_cli_diagnostics(self):
         executable = self._selected_eda_executable()
@@ -1634,7 +1739,7 @@ class KernelLauncher:
 
 def main(argv=None):
     cli_commands = {
-        "analyze", "inventory-csv", "bom-cost", "validate-ir", "geometry",
+        "analyze", "inventory-csv", "geometry-csv", "bom-cost", "validate-ir", "geometry",
         "capture-project", "observe",
     }
     arguments = list(sys.argv[1:] if argv is None else argv)

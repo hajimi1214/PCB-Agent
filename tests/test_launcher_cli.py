@@ -8,15 +8,20 @@ from pcb_agent.ipc.launcher import main
 
 
 class PortableLauncherCliTests(unittest.TestCase):
-    def test_known_offline_command_delegates_without_gui(self):
+    def test_offline_commands_delegate_without_gui(self):
+        commands = (
+            ["analyze", "--input", "input.json", "--receipt", "local/result.json"],
+            ["geometry-csv", "--input", "board.kicad_pcb", "--output", "local/geometry.csv",
+             "--receipt", "local/geometry.json"],
+        )
         with patch("pcb_agent.__main__.main", return_value=7) as cli_main, \
                 patch("pcb_agent.ipc.launcher.KernelLauncher") as gui:
-            result = main(["analyze", "--input", "input.json", "--receipt", "local/result.json"])
+            for arguments in commands:
+                with self.subTest(command=arguments[0]):
+                    cli_main.reset_mock()
+                    self.assertEqual(main(arguments), 7)
+                    cli_main.assert_called_once_with(arguments)
 
-        self.assertEqual(result, 7)
-        cli_main.assert_called_once_with(
-            ["analyze", "--input", "input.json", "--receipt", "local/result.json"]
-        )
         gui.assert_not_called()
 
     def test_fixed_read_only_eda_commands_delegate_without_gui(self):

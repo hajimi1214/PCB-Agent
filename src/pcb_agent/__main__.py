@@ -21,7 +21,7 @@ from pcb_agent.adapters.lceda.g0_runner import G0RunnerError, capture_g0
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
 from pcb_agent.ipc.launcher import (
-    analyze_offline_file, kicad_inventory_csv, pcb_ir_inventory_csv, pcb_ir_measurement_points,
+    analyze_offline_file, kicad_geometry_csv, kicad_inventory_csv, pcb_ir_inventory_csv, pcb_ir_measurement_points,
     pcb_ir_point_distance_input,
 )
 from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
@@ -368,6 +368,10 @@ def main(argv=None) -> int:
     inventory_csv.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or PCB-IR/report JSON")
     inventory_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
     inventory_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
+    geometry_csv = sub.add_parser("geometry-csv", help="Export supported KiCad preview geometry as CSV")
+    geometry_csv.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or analysis report JSON")
+    geometry_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
+    geometry_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
     analyze = sub.add_parser("analyze", help="Analyze a KiCad PCB file, PCB-IR, prior report, or geometry JSON offline")
     analyze.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or supported JSON input")
     analyze.add_argument("--receipt", type=Path, required=True, help="New analysis report under local/")
@@ -549,6 +553,29 @@ def main(argv=None) -> int:
                               "output_sha256": output_sha256, "receipt_sha256": receipt_sha256,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
             return 0
+        if args.command == "geometry-csv":
+            report = analyze_offline_file(args.input)
+            if report.get("analysis") != "kicad_pcb_import" or report.get("status") != "partial":
+                raise CaptureError("geometry_csv_requires_kicad_partial_import")
+            input_sha256 = (report.get("input_sha256") or report.get("report_sha256") or
+                            report.get("source_sha256"))
+            encoded = kicad_geometry_csv(report).encode("utf-8")
+            output_sha256 = _write_new_local_bytes(args.output, encoded)
+            preview = report.get("preview") if isinstance(report.get("preview"), dict) else {}
+            object_count = sum(len(preview.get(key, [])) for key in ("outlines", "segments", "vias", "footprints")
+                               if isinstance(preview.get(key), list))
+            receipt = {
+                "schema_version": "pcb-agent-kicad-geometry-csv/1", "status": "complete",
+                "recorded_at": started_at, "input_sha256": input_sha256,
+                "output_sha256": output_sha256, "input_analysis_status": report.get("status"),
+                "rows": object_count, "eda_access": False, "design_writes": 0,
+                "verification_scope": "partial KiCad source geometry preview; not PCB-IR, DRC, or EDA validation",
+            }
+            receipt_sha256 = _write_new_local(args.receipt, receipt)
+            print(json.dumps({"status": "complete", "input_sha256": input_sha256,
+                              "output_sha256": output_sha256, "receipt_sha256": receipt_sha256,
+                              "rows": object_count, "eda_access": False, "design_writes": 0}, sort_keys=True))
+            return 0
         if args.command == "observe":
             started = datetime.now(timezone.utc).isoformat()
             evidence = Path("local/cli-observe") / f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')}"
@@ -702,6 +729,19 @@ def main(argv=None) -> int:
         elif isinstance(exc, CaptureError) and args.command == "inventory-csv":
             failure = {
                 "schema_version": "pcb-agent-inventory-csv/1", "status": "unknown",
+                "reason_code": exc.code, "recorded_at": datetime.now(timezone.utc).isoformat(),
+                "eda_access": False, "design_writes": 0,
+            }
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+            summary["eda_access"] = False
+            print(json.dumps(summary, sort_keys=True))
+            return 1
+        elif isinstance(exc, CaptureError) and args.command == "geometry-csv":
+            failure = {
+                "schema_version": "pcb-agent-kicad-geometry-csv/1", "status": "unknown",
                 "reason_code": exc.code, "recorded_at": datetime.now(timezone.utc).isoformat(),
                 "eda_access": False, "design_writes": 0,
             }

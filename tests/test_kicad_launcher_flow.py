@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import csv
+import contextlib
+import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +11,8 @@ from unittest.mock import Mock, patch
 
 from pcb_agent.adapters.kicad.pcb_import import parse_kicad_pcb, read_kicad_pcb_file
 from pcb_agent.ipc.launcher import (KernelLauncher, analyze_offline_file,
-                                    kicad_inventory_csv, save_offline_report)
+                                    kicad_geometry_csv, kicad_inventory_csv, save_offline_report)
+from pcb_agent.__main__ import main as cli_main
 
 
 SYNTHETIC_BOARD = b'''(kicad_pcb
@@ -48,6 +52,45 @@ class KicadLauncherFlowTests(unittest.TestCase):
         self.assertIn("走线/圆弧 1", instance.geometry_preview_status.set.call_args.args[0])
         self.assertIn("板框直线段 1", instance.geometry_preview_status.set.call_args.args[0])
 
+    def test_native_geometry_csv_exports_only_preview_objects(self):
+        report = parse_kicad_pcb(SYNTHETIC_BOARD)
+        rows = list(csv.DictReader(kicad_geometry_csv(report).splitlines()))
+
+        self.assertEqual([row["object_type"] for row in rows], [
+            "board_outline_segment", "track_segment", "footprint",
+        ])
+        self.assertEqual(rows[0]["layer"], "Edge.Cuts")
+        self.assertEqual((rows[0]["x"], rows[0]["y"], rows[0]["end_x"], rows[0]["end_y"]),
+                         ("0", "0", "10", "0"))
+        self.assertEqual((rows[2]["reference"], rows[2]["side"], rows[2]["x"], rows[2]["y"]),
+                         ("R1", "front", "5", "7"))
+        self.assertEqual(rows[0]["evidence_scope"], "partial_preview")
+
+    def test_geometry_csv_cli_writes_preview_and_local_receipt(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "synthetic.kicad_pcb"
+            source.write_bytes(SYNTHETIC_BOARD)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = cli_main([
+                    "geometry-csv", "--input", str(source), "--output", "local/geometry.csv",
+                    "--receipt", "local/geometry-receipt.json",
+                ])
+
+            self.assertEqual(status, 0)
+            summary = json.loads(output.getvalue())
+            self.assertFalse(summary["eda_access"])
+            self.assertEqual(summary["design_writes"], 0)
+            rows = list(csv.DictReader((root / "local/geometry.csv").read_text(encoding="utf-8").splitlines()))
+            self.assertEqual([row["object_type"] for row in rows], [
+                "board_outline_segment", "track_segment", "footprint",
+            ])
+            receipt = json.loads((root / "local/geometry-receipt.json").read_bytes())
+            self.assertEqual(receipt["schema_version"], "pcb-agent-kicad-geometry-csv/1")
+            self.assertEqual(receipt["rows"], 3)
+            self.assertFalse(receipt["eda_access"])
+
     def test_native_inventory_csv_preserves_known_and_unknown_counts(self):
         inventory = {
             "footprints": {"count": 2, "unknown": False},
@@ -74,6 +117,7 @@ class KicadLauncherFlowTests(unittest.TestCase):
         instance.analysis_json_tab = object()
         instance.analysis_export_button = Mock()
         instance.analysis_inventory_csv_button = Mock()
+        instance.analysis_geometry_csv_button = Mock()
         instance.analysis_status = Mock()
         instance.ir_distance_points = {}
         for name in ("_display_analysis", "_display_inventory", "_display_geometry_preview",
@@ -84,6 +128,7 @@ class KicadLauncherFlowTests(unittest.TestCase):
 
         instance.analysis_results.select.assert_called_once_with(instance.geometry_tab)
         instance.analysis_inventory_csv_button.configure.assert_called_once_with(state="normal")
+        instance.analysis_geometry_csv_button.configure.assert_called_once_with(state="normal")
         instance._display_inventory.assert_called_once_with(report["inventory"])
         instance.analysis_status.set.assert_called_once()
         self.assertIn("封装 1", instance.analysis_status.set.call_args.args[0])

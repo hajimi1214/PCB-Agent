@@ -18,7 +18,7 @@
 
 导入自己的数据时，在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 PCB-IR V1 文件，再点 **运行分析**。通过校验后，在 **几何示意** 页选 Board，再从 A/B 列表分别选择有 `observed` 或 `derived` 几何证据的走线端点或过孔/圆孔中心，点 **计算两个已知点的距离**。计算只接受同一 Board、frame 和单位；`unknown`、`candidate`、重复图元 ID 或不兼容坐标不会进入可选测点。它使用 PCB-IR 中记录的数值和单位，不能证明这些坐标的物理单位或工程来源身份，不代表焊盘边缘间距、DRC 或制造验证。
 
-便携版可在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 KiCad `.kicad_pcb` 文件，生成只读源文件摘要、基本器件/走线/过孔清单和板坐标几何示意，并导出 JSON 分析回执或有限清单 CSV。预览用深色直线显示可解析的 `Edge.Cuts`；曲线和复杂轮廓保持 unknown，不闭合补线。命令行也可运行：`Start-PCB-Agent.cmd analyze --input <设计板.kicad_pcb> --receipt local/<新回执.json>`，以及 `Start-PCB-Agent.cmd inventory-csv --input <设计板.kicad_pcb> --output local/<新清单.csv> --receipt local/<新回执.json>`。原始文件不会修改，回执不保留本机路径。该导入显示 KiCad 原始语法中的部分可解析几何，不会伪装成 PCB-Agent PCB-IR，也不提供网络连通、原理图对照、DRC 或制造验收；未支持的对象保持未计入/unknown。`partial` 表示只解析了当前支持的源文件子集，不代表真实 EDA 验收。
+便携版可在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 KiCad `.kicad_pcb` 文件，生成只读源文件摘要、基本器件/走线/过孔清单和板坐标几何示意，并导出 JSON 分析回执、有限清单 CSV 或源几何 CSV。几何 CSV 保留可解析的板框直线、铜线段、过孔中心和封装位置；每行标记 `partial_preview`，不代表 PCB-IR 几何、网络连接或物理单位验证。预览用深色直线显示可解析的 `Edge.Cuts`；曲线和复杂轮廓保持 unknown，不闭合补线。命令行也可运行：`Start-PCB-Agent.cmd analyze --input <设计板.kicad_pcb> --receipt local/<新回执.json>`、`Start-PCB-Agent.cmd inventory-csv --input <设计板.kicad_pcb> --output local/<新清单.csv> --receipt local/<清单回执.json>`，以及 `Start-PCB-Agent.cmd geometry-csv --input <设计板.kicad_pcb> --output local/<几何.csv> --receipt local/<几何回执.json>`。原始文件不会修改，回执不保留本机路径。该导入不提供原理图对照、DRC 或制造验收；未支持的对象保持未计入/unknown。`partial` 表示只解析了当前支持的源文件子集，不代表真实 EDA 验收。
 
 试用合成数据时，点 **运行 PCB-IR 测距示例**，选择 Board `SYNTHETIC-BOARD`、A 点 `TRACK-1 · 走线终点`、B 点 `VIA-1 · 过孔中心`，计算得到 `5 mm`。这是合成样例，不是实际 EDA 工程验收。同一工程可继续计算其他点对；打开新输入文件会清除先前选点来源。点 **导出结果 JSON** 保存本次输入和结果；重新打开该报告会从保存的输入复算。
 
@@ -78,7 +78,7 @@ CLI 只读诊断还会显示 **“PCB-Agent 扩展=已识别 / 未识别 / 未�
 
 成功捕获时，终端和指定回执只保留脱敏摘要：实际器件、Pin、Pad、Net、显式 NC 数量，声明比较和来源链状态，及四条固定限制说明。原始 action 证据仍留在 `local/`，不会通过终端输出路径、会话 ID 或工程 UUID。捕获数量按当前工程实际值记录，不套用 G0 固定工程的 14/84/96/19/8 门槛。
 
-源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。便携包中的 `PCB-Agent.exe` 与 `Start-PCB-Agent.cmd` 支持 `capture-project` 和 `observe inspect_project` 这两项固定只读 CLI 命令，以及 `analyze`、`inventory-csv`、`bom-cost`、`validate-ir`、`geometry` 五项离线命令。其它 CLI 子命令仍需源码 Python 环境。
+源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。便携包中的 `PCB-Agent.exe` 与 `Start-PCB-Agent.cmd` 支持 `capture-project` 和 `observe inspect_project` 这两项固定只读 CLI 命令，以及 `analyze`、`inventory-csv`、`geometry-csv`、`bom-cost`、`validate-ir`、`geometry` 六项离线命令。其它 CLI 子命令仍需源码 Python 环境。
 
 停止内核或关闭其窗口不会关闭 EDA。
 
