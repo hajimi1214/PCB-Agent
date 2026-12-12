@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+import venv
+
+
+@unittest.skipUnless(os.name == "nt", "Windows batch entry point")
+class StartEntryTests(unittest.TestCase):
+    def test_source_cli_routes_arguments_and_preserves_exit_status(self):
+        with tempfile.TemporaryDirectory(prefix="pcb entry ") as directory:
+            root = Path(directory)
+            entry = root / "Start-PCB-Agent.cmd"
+            shutil.copy2(Path(__file__).resolve().parents[1] / entry.name, entry)
+            env = dict(os.environ)
+
+            def run(*args):
+                command = subprocess.list2cmdline([str(entry), *args])
+                return subprocess.run(
+                    f'cmd.exe /d /s /c "{command}"', cwd=root, env=env,
+                    capture_output=True, text=True, timeout=15,
+                )
+
+            missing = run("analyze", "--input", "board input.json")
+            self.assertEqual(missing.returncode, 2, missing.stdout + missing.stderr)
+            self.assertIn("py -3 -m venv .venv", missing.stdout)
+            unknown = run("not-a-command")
+            self.assertEqual(unknown.returncode, 2)
+            self.assertIn("Unsupported command", unknown.stdout)
+
+            venv.EnvBuilder(with_pip=False).create(root / ".venv")
+            package = root / "fixture" / "pcb_agent"
+            package.mkdir(parents=True)
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "__main__.py").write_text(
+                "import json, sys\nprint(json.dumps(sys.argv[1:]))\nsys.exit(7)\n",
+                encoding="utf-8",
+            )
+            env["PYTHONPATH"] = str(package.parent)
+            args = ["analyze", "--input", "board input.json", "--receipt", "local/result file.json"]
+            routed = run(*args)
+            self.assertEqual(routed.returncode, 7, routed.stdout + routed.stderr)
+            self.assertEqual(json.loads(routed.stdout), args)
+
+
+if __name__ == "__main__":
+    unittest.main()

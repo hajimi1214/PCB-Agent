@@ -21,6 +21,10 @@ if /i "%~1"=="export-kicad-ir" goto portable_cli
 if /i "%~1"=="capture-project" goto portable_cli
 if /i "%~1"=="observe" goto portable_cli
 if /i "%~1"=="extension-status" goto portable_cli
+if not "%~1"=="" (
+    echo Unsupported command. Use offline, kernel, or a supported PCB-Agent analysis command.
+    exit /b 2
+)
 
 echo PCB-Agent preview
 echo.
@@ -34,6 +38,7 @@ if errorlevel 1 goto offline
 exit /b 0
 
 :offline
+if exist "%~dp0PCB-Agent.exe" goto portable_gui
 powershell.exe -NoProfile -File "%~dp0tools\start-kernel.ps1" -OfflineDemo
 set "result=%ERRORLEVEL%"
 echo.
@@ -42,14 +47,26 @@ pause >nul
 exit /b %result%
 
 :kernel
+if exist "%~dp0PCB-Agent.exe" goto portable_gui
 powershell.exe -NoProfile -File "%~dp0tools\start-kernel.ps1"
 if errorlevel 1 pause
 exit /b %ERRORLEVEL%
 
+:portable_gui
+start "" "%~dp0PCB-Agent.exe"
+exit /b %ERRORLEVEL%
+
 :portable_cli
-if not exist "%~dp0PCB-Agent-CLI\PCB-Agent-CLI.exe" (
-    echo This command requires the Windows portable package with PCB-Agent-CLI.
+if exist "%~dp0PCB-Agent-CLI\PCB-Agent-CLI.exe" goto run_portable_cli
+if not exist "%~dp0.venv\Scripts\python.exe" (
+    echo Set up Python in the extracted source package directory first:
+    echo   py -3 -m venv .venv
+    echo   .venv\Scripts\python.exe -m pip install -e .
     exit /b 2
 )
+"%~dp0.venv\Scripts\python.exe" -m pcb_agent %*
+exit /b %ERRORLEVEL%
+
+:run_portable_cli
 "%~dp0PCB-Agent-CLI\PCB-Agent-CLI.exe" %*
 exit /b %ERRORLEVEL%

@@ -12,6 +12,17 @@
 
 ## 一键运行或启动
 
+### 从输入到可保存结果
+
+| 你手上的输入 | 界面操作 | 可保存的结果 |
+| --- | --- | --- |
+| KiCad `.kicad_pcb` | 打开 PCB/JSON/BOM CSV → 运行分析 → 查看 KiCad Net 清单及几何示意 | 导出 KiCad 分析包，一次保存清单、几何、Pad/Net CSV、分析 JSON 与 PCB-IR |
+| 插件导出的 PCB-IR JSON | 打开 PCB/JSON/BOM CSV → 运行分析 → 选择 Board | 工程清单 CSV、分析 JSON；已知测点可计算点距并导出结果 |
+| BOM 成本草稿 CSV | 打开 PCB/JSON/BOM CSV → 运行分析 | 原始、经济、稳定供应三方案的 CSV 和 JSON，未知价格保留未知 |
+| 暂时没有工程文件 | 点击运行带孔面积示例或运行点间距离示例 | 可保存并重新打开的几何分析 JSON |
+
+导出请选择新文件名；程序不覆盖输入和已有结果。再次打开 PCB-IR、几何或 BOM 分析 JSON 时会按其中保存的输入重新分析；KiCad 分析 JSON 恢复已保存的部分解析结果，不重新读取原始板文件。KiCad 的 `partial` 和字段 `unknown` 会保留，不表示已通过电气或制造验证。
+
 1. 完整解压 ZIP 到可写目录。若包内有 `PCB-Agent.exe`，它是便携启动器，双击 `Start-PCB-Agent.cmd` 会直接打开；没有该 EXE 时使用源码预览启动器。
 2. 便携启动器提供“离线工程分析”页：可点击“运行几何示例”、“运行 PCB-IR 示例”或“运行 BOM 成本 CSV 示例”直接试用，也可选择自己的 PCB-IR V1 JSON、几何关系 JSON 或插件导出的 BOM 成本草稿 CSV。有效 PCB-IR 会显示 Board、器件、逻辑 Pin、物理 Pad、Net 和显式 NC 的已捕获数、预期总数及覆盖状态；unknown 会显示为未知，不推断为工程总数。BOM 示例显示原始、经济、稳定供应方案，可导出方案 CSV。几何示意页用蓝色和棕色分别显示实际输入 A/B，支持圆、矩形包围盒和线段；PCB-IR 页只按经过模型校验且 frame/unit 一致的 typed pose 显示器件位置，方向箭头仅在顶面、镜像为 false、角度约定已知时显示。未知位置保留为 skipped，不读 `native_pose_json` 猜坐标；其它形状保留明确未支持提示，结果在“结果 JSON”页查看。分析结果可导出为新文件。它不访问 EDA，也不修改输入。
 3. 点击 **运行带孔面积示例**，可看到 10×10 mm 外环和 2×2 mm 孔洞的示意及 `96 mm²` 结果，再点击 **导出结果 JSON** 保存分析。
@@ -122,6 +133,8 @@ CLI 只读诊断还会显示 **“PCB-Agent 扩展=已识别 / 未识别 / 未�
 成功捕获时，终端和指定回执只保留脱敏摘要：实际器件、Pin、Pad、Net、显式 NC 数量，声明比较和来源链状态，及四条固定限制说明。原始 action 证据仍留在 `local/`，不会通过终端输出路径、会话 ID 或工程 UUID。捕获数量按当前工程实际值记录，不套用 G0 固定工程的 14/84/96/19/8 门槛。
 
 源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。便携包的控制台命令由 `PCB-Agent-CLI.exe` 提供，并经 `Start-PCB-Agent.cmd` 支持 `capture-project` 和 `observe inspect_project` 这两项固定只读 CLI 命令，以及 `analyze`、`inventory-csv`、`geometry-csv`、`pad-details-csv`、`net-inventory-csv`、`export-kicad-bundle`、`export-kicad-ir`、`bom-cost`、`validate-ir`、`geometry` 离线命令。KiCad 导入展示和 CSV/PCB-IR 导出不访问 EDA、不修改源板。
+
+便携包的 `offline` 和 `kernel` 均打开现有启动器窗口：离线示例在“离线工程分析”页手动运行，本地内核也需在窗口中点击启动，不会因命令名称自动连接 EDA。源码预览包的 `offline` 仍运行五项公开示例，`kernel` 打开启动器。两种包均可用 `Start-PCB-Agent.cmd analyze ...` 等命令；源码包须先完成 `.venv` 依赖安装，未安装时入口会给出安装步骤并返回失败，不自动改动全局 Python。请在解压目录运行命令，相对输入和 `local/` 输出均以当前目录为准。
 
 停止内核或关闭其窗口不会关闭 EDA。
 
