@@ -988,6 +988,13 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     assert.equal(globalThis.document.body.children.length, 0);
     assert.match(status.textContent, /已触发 PCB-IR JSON 本地下载.*来源 pcb \/ preview-pcb · 捕获 SHA-256 [0-9a-f]{12}…/);
     assert.match(status.textContent, /有界 API 捕获，不是原生工程文件字节/);
+    await panelNodes.get('export-analysis-report').click();
+    const analysisReport = JSON.parse(await exportedIrJson);
+    assert.equal(analysisReport.schema_version, 'pcb-agent-analysis-report/1');
+    assert.equal(analysisReport.design_writes, 0);
+    assert.equal(analysisReport.summary.board_count, 1);
+    assert.equal(analysisReport.pcb_ir.schema_id, 'pcb-agent-project-ir/1');
+    assert.equal(panelNodes.get('export-analysis-report').disabled, false);
     assert.equal(projectReads, 2);
     assert.match(readFileSync(new URL('./index.html', import.meta.url), 'utf8'), /id="submit-ir"[^>]*>提交校验任务/);
     assert.equal(button.disabled, false);

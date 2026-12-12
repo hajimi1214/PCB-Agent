@@ -52,6 +52,7 @@ const inventoryFilter = createInventoryFilter({
 });
 const netPadFilter = byId('net-pad-filter');
 const exportIrButton = byId('export-ir');
+const exportAnalysisReportButton = byId('export-analysis-report');
 const copperPrimitiveFilter = byId('copper-primitive-filter');
 const netFilter = byId('net-filter');
 const stageSchematicPinPadButton = byId('stage-schematic-pin-pad');
@@ -4730,6 +4731,7 @@ function clearIrPreview(message) {
   capturedGeometryTrackSelection = null;
   renderCapturedGeometryTrackOptions(null);
   exportIrButton.disabled = true;
+  exportAnalysisReportButton.disabled = true;
   byId('ir-preview-json').textContent = '尚未生成预览。';
   byId('ir-preview-details').open = false;
   byId('ir-preview-message').textContent = message;
@@ -6718,6 +6720,7 @@ async function previewLocalPcbIr() {
     renderCapturedGeometryTrackOptions(model);
     renderPcbIrCoverage(model);
     exportIrButton.disabled = false;
+    exportAnalysisReportButton.disabled = false;
     byId('ir-preview-json').textContent = JSON.stringify(model, null, 2);
     byId('ir-preview-details').open = true;
     byId('ir-preview-message').textContent = '本地 PCB-IR V1 已生成；unknown 与 partial 覆盖按捕获事实保留。没有连接内核或修改 EDA。';
@@ -6902,6 +6905,35 @@ function exportLocalPcbIr() {
     : '来源文档或捕获摘要不唯一，使用通用文件名';
   byId('ir-preview-message').textContent =
     `已触发 PCB-IR JSON 本地下载（${sourceText}）。这是有界 API 捕获，不是原生工程文件字节；unknown 与 partial 覆盖按事实保留，不修改 EDA。`;
+}
+
+function exportAnalysisReport() {
+  if (!currentPcbIr) return;
+  const project = currentPcbIr.project || {};
+  const boards = Array.isArray(project.boards) ? project.boards : [];
+  const board = boards.length === 1 ? boards[0] : null;
+  const report = {
+    schema_version: 'pcb-agent-analysis-report/1', generated_at: new Date().toISOString(),
+    scope: 'current_plugin_capture', read_only: true, design_writes: 0, eda_access: true,
+    summary: {
+      board_count: boards.length, component_count: board?.components?.length ?? null,
+      net_count: board?.nets?.length ?? null, primitive_count: board?.primitives?.length ?? null,
+      pad_count: board?.coverage?.pads?.observed ?? null,
+      explicit_nc_count: board?.no_connects?.length ?? null, coverage: project.coverage || {},
+    },
+    limitations: [
+      '报告来自当前插件 API 捕获，不是原生工程文件字节。',
+      'unknown、partial 和未读取对象保持原状，不推断为完整工程数量。',
+      '报告不证明电气连通、DRC、制造、功能或写入保存成功。',
+    ],
+    pcb_ir: currentPcbIr,
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url; link.download = 'pcb-agent-analysis-report.json';
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId('ir-preview-message').textContent = '已导出工程分析报告 JSON；报告保留 PCB-IR、覆盖状态和 unknown 限制，不修改 EDA。';
 }
 
 function pcbIrExportProvenance(model) {
@@ -7895,6 +7927,7 @@ byId('disconnect-kernel').addEventListener('click', () => {
 refreshButton.addEventListener('click', readCurrentDocument);
 byId('preview-ir').addEventListener('click', previewLocalPcbIr);
 exportIrButton.addEventListener('click', exportLocalPcbIr);
+exportAnalysisReportButton.addEventListener('click', exportAnalysisReport);
 byId('submit-ir').addEventListener('click', () => runTaskAction(() => modelTasks.submit(lastSnapshot)));
 byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTasks.refresh()));
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
