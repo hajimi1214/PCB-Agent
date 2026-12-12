@@ -155,6 +155,17 @@ PCB 图层区显示 API 原始 Layer ID、名称、类型与状态；缺失 ID �
 
 `observe` 只能调用仓库内哈希固定的只读动作 `inspect_environment` 或 `inspect_project`，控制台结果会去除工程 UUID、会话路径和其他私有身份，并始终标记 `design_writes=0`。当前没有选中工程时会返回 `status=unavailable`，这是真实业务结果，不会被解释成读取成功。
 
+在唯一完整 Board 已经打开时，`capture-project` 会沿用同一组固定只读动作，读取 PCB、原理图、Pin、Pad、Net 和库声明，并输出脱敏的实际计数、身份比较和来源链摘要：
+
+```powershell
+.\.venv\Scripts\python.exe -m pcb_agent capture-project `
+  --session "<当前 CLI 会话 ID>" `
+  --executable "D:/嘉立创EDA/lceda-pro/lceda-pro.exe" `
+  --receipt local/cli-capture/result.json
+```
+
+该命令按当前工程实际数量运行，不套用 G0 固定工程门槛；输出明确标记为 CLI 只读声明捕获，不能替代原生插件宿主读取、保存重开或写入验收。原始证据仅保存在 `local/`。
+
 真实工程操作经内部 `FixedRuntime` 的固定动作、精确目标、副本登记、任务会话和持久化围栏执行；当前 G0 成功仅适用于本次核验的目标与参数，不承诺任意工程兼容。不要将私有工程、网表、真实 UUID、会话标识、账号信息或原始回执放入 tracked 文件；现场证据保存在 Git 忽略的 `local/`。
 
 ## 真实 G0 采集与旧格式兼容
