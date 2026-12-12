@@ -38,6 +38,7 @@ OFFLINE_EXAMPLES = {
     "geometry-point-distance.json",
     "pcb-ir-valid.json",
     "pcb-ir-measurement.json",
+    "bom-cost-input.csv",
 }
 
 PCB_IR_INVENTORY_LABELS = (
@@ -873,6 +874,9 @@ class KernelLauncher:
         ttk.Button(controls, text="运行 PCB-IR 测距示例", command=lambda: self.run_builtin_example("pcb-ir-measurement.json")).grid(
             row=2, column=0, sticky="w", padx=(0, 8), pady=(8, 0),
         )
+        ttk.Button(controls, text="运行 BOM 成本 CSV 示例", command=lambda: self.run_builtin_example("bom-cost-input.csv")).grid(
+            row=2, column=1, sticky="w", padx=(8, 0), pady=(8, 0),
+        )
         self.analysis_results = ttk.Notebook(frame)
         self.analysis_results.grid(sticky="nsew")
         self.inventory_tab = ttk.Frame(self.analysis_results, padding=12)
@@ -1074,7 +1078,7 @@ class KernelLauncher:
     def run_builtin_example(self, filename: str):
         path = offline_example_path(filename)
         if path is None:
-            self.analysis_status.set("内置示例不可用；可直接打开自己的 JSON 文件。")
+            self.analysis_status.set("内置示例不可用；可直接打开支持的 PCB、JSON 或 BOM CSV 文件。")
             return
         self.analysis_path = path
         self.analysis_report = None

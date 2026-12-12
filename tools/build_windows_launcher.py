@@ -29,6 +29,7 @@ EXAMPLES = (
     "pcb-ir-valid.json",
     "pcb-ir-measurement.json",
     "bom-cost-basic.json",
+    "bom-cost-input.csv",
 )
 
 

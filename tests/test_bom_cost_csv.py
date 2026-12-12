@@ -12,6 +12,7 @@ from unittest.mock import patch
 from pcb_agent.__main__ import main as cli_main
 from pcb_agent.ipc.bom_cost_csv import parse_bom_cost_input_csv
 from pcb_agent.ipc.launcher import analyze_offline_file, save_offline_report
+from pcb_agent.ipc.launcher import offline_example_path
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,6 +111,15 @@ def cost_draft(*, numeric_tier_price: bool = False) -> dict:
 
 
 class BomCostCsvPipelineTests(unittest.TestCase):
+    def test_packaged_bom_csv_example_runs_as_builtin(self):
+        example = offline_example_path("bom-cost-input.csv")
+        self.assertIsNotNone(example)
+        report = analyze_offline_file(example)
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(report["result"]["economic"]["items"][0]["selected_part_number"], "ECONOMIC-RES")
+        self.assertFalse(report["eda_access"])
+        self.assertEqual(report["design_writes"], 0)
+
     def test_native_csv_runs_cost_optimizer_without_mutating_input_and_reopened_report_recomputes(self):
         draft = cost_draft()
         csv_text = native_csv(draft)

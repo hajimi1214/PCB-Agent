@@ -7,7 +7,7 @@
 ## 一键运行或启动
 
 1. 完整解压 ZIP 到可写目录。若包内有 `PCB-Agent.exe`，它是便携启动器，双击 `Start-PCB-Agent.cmd` 会直接打开；没有该 EXE 时使用源码预览启动器。
-2. 便携启动器提供“离线工程分析”页：可点击“运行几何示例”或“运行 PCB-IR 示例”直接试用，也可选择自己的 PCB-IR V1 JSON 或几何关系 JSON。有效 PCB-IR 会显示 Board、器件、逻辑 Pin、物理 Pad、Net 和显式 NC 的已捕获数、预期总数及覆盖状态；unknown 会显示为未知，不推断为工程总数。几何示意页用蓝色和棕色分别显示实际输入 A/B，支持圆、矩形包围盒和线段；PCB-IR 页只按经过模型校验且 frame/unit 一致的 typed pose 显示器件位置，方向箭头仅在顶面、镜像为 false、角度约定已知时显示。未知位置保留为 skipped，不读 `native_pose_json` 猜坐标；其它形状保留明确未支持提示，结果在“结果 JSON”页查看。分析结果可导出为新文件。它不访问 EDA，也不修改输入。
+2. 便携启动器提供“离线工程分析”页：可点击“运行几何示例”、“运行 PCB-IR 示例”或“运行 BOM 成本 CSV 示例”直接试用，也可选择自己的 PCB-IR V1 JSON、几何关系 JSON 或插件导出的 BOM 成本草稿 CSV。有效 PCB-IR 会显示 Board、器件、逻辑 Pin、物理 Pad、Net 和显式 NC 的已捕获数、预期总数及覆盖状态；unknown 会显示为未知，不推断为工程总数。BOM 示例显示原始、经济、稳定供应方案，可导出方案 CSV。几何示意页用蓝色和棕色分别显示实际输入 A/B，支持圆、矩形包围盒和线段；PCB-IR 页只按经过模型校验且 frame/unit 一致的 typed pose 显示器件位置，方向箭头仅在顶面、镜像为 false、角度约定已知时显示。未知位置保留为 skipped，不读 `native_pose_json` 猜坐标；其它形状保留明确未支持提示，结果在“结果 JSON”页查看。分析结果可导出为新文件。它不访问 EDA，也不修改输入。
 3. 点击 **运行带孔面积示例**，可看到 10×10 mm 外环和 2×2 mm 孔洞的示意及 `96 mm²` 结果，再点击 **导出结果 JSON** 保存分析。
    点击 **运行点间距离示例** 可测量同一板坐标系内 `(0, 0)` 与 `(3, 4)` 两点，显示 `5 mm`、两点和连线。也可在几何示意页手动填写两点坐标和单位后点 **计算并预览**；手动坐标明确标为用户输入，不证明来自 EDA。导出 JSON 保留提交坐标和实际计算结果，重新打开几何报告会从保存的输入重新计算。该值是点间几何距离，不表示焊盘边缘间距、DRC 或制造检查。
 4. 源码预览包双击 `Start-PCB-Agent.cmd`，选择 **1** 运行无需 EDA 的公开示例，或选择 **2** 打开本地内核窗口。首次启动会在包目录创建 `.venv` 并安装依赖；首次安装需要联网。
@@ -16,7 +16,7 @@
 
 多板 PCB-IR 校验通过后，在 **PCB-IR 元件位置** 页使用 **Board** 下拉框逐板查看。多板输入不会默认选板或混合坐标；单板输入自动选中。选中空板时旧位置图会清除，导出结果保留当前 Board 选择及其位置示意。
 
-导入自己的数据时，在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 PCB-IR V1 文件，再点 **运行分析**。通过校验后，在 **几何示意** 页选 Board，再从 A/B 列表分别选择有 `observed` 或 `derived` 几何证据的走线端点或过孔/圆孔中心，点 **计算两个已知点的距离**。计算只接受同一 Board、frame 和单位；`unknown`、`candidate`、重复图元 ID 或不兼容坐标不会进入可选测点。它使用 PCB-IR 中记录的数值和单位，不能证明这些坐标的物理单位或工程来源身份，不代表焊盘边缘间距、DRC 或制造验证。
+导入自己的数据时，在“离线工程分析”页点 **打开 PCB/JSON/BOM CSV** 选择 PCB-IR V1 文件，再点 **运行分析**。通过校验后，在 **几何示意** 页选 Board，再从 A/B 列表分别选择有 `observed` 或 `derived` 几何证据的走线端点或过孔/圆孔中心，点 **计算两个已知点的距离**。计算只接受同一 Board、frame 和单位；`unknown`、`candidate`、重复图元 ID 或不兼容坐标不会进入可选测点。它使用 PCB-IR 中记录的数值和单位，不能证明这些坐标的物理单位或工程来源身份，不代表焊盘边缘间距、DRC 或制造验证。
 
 便携版可在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 KiCad `.kicad_pcb` 文件，生成只读源文件摘要、基本器件/走线/过孔清单和板坐标几何示意，并导出 JSON 分析回执、有限清单 CSV 或源几何 CSV。几何 CSV 保留可解析的板框直线、铜线段、过孔中心和封装位置；每行标记 `partial_preview`，不代表 PCB-IR 几何、网络连接或物理单位验证。预览用深色直线显示可解析的 `Edge.Cuts`；曲线和复杂轮廓保持 unknown，不闭合补线。解析后可用 **导出 KiCad 分析包** 将当前结果写入所选目录下的新子目录，内含 `analysis.json`、`inventory.csv`、`geometry.csv` 和 `manifest.json`；已有结果不会覆盖。此操作只打包当前部分解析结果，不访问或修改 EDA。命令行也可运行：`Start-PCB-Agent.cmd analyze --input <设计板.kicad_pcb> --receipt local/<新回执.json>`、`Start-PCB-Agent.cmd inventory-csv --input <设计板.kicad_pcb> --output local/<新清单.csv> --receipt local/<清单回执.json>`，以及 `Start-PCB-Agent.cmd geometry-csv --input <设计板.kicad_pcb> --output local/<几何.csv> --receipt local/<几何回执.json>`。原始文件不会修改，回执不保留本机路径。该导入不提供原理图对照、DRC 或制造验收；未支持的对象保持未计入/unknown。`partial` 表示只解析了当前支持的源文件子集，不代表真实 EDA 验收。
 
