@@ -127,9 +127,11 @@ def capture_payload_to_ir(payload: dict, *, editor_version: str = "unknown") -> 
             matches = live_pin_rows.get((reference, number), ())
             nc_rows = [(i, item) for i, item in matches if type(item.get("no_connected")) is bool]
             nc = _unknown("explicit_nc_not_observed")
-            if nc_rows:
+            if len(matches) == 1 and len(nc_rows) == 1:
                 index, live = nc_rows[0]
                 nc = observed(live["no_connected"], f"/schematic_pins/{index}/no_connected", live.get("primitive_id"))
+            elif matches:
+                nc = _unknown("explicit_nc_pin_identity_ambiguous")
             pin = Pin(pin_id, logical_number, _unknown(), net_fact(pin_row, pin_path), nc,
                       (evidence(pin_path),))
             pins.append(pin)

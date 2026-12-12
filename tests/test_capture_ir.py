@@ -63,3 +63,16 @@ class CaptureIrTests(unittest.TestCase):
         payload["physical_pads"][1]["primitive_id"] = payload["physical_pads"][0]["primitive_id"]
         with self.assertRaises(CaptureError):
             capture_payload_to_ir(payload)
+
+    def test_ambiguous_schematic_pin_rows_do_not_choose_an_nc_marker(self):
+        example = Path(__file__).parents[1] / "examples/valid-duplicate-pads.json"
+        payload = json.loads(example.read_bytes())
+        payload["schematic_pins"].append({
+            **copy.deepcopy(payload["schematic_pins"][0]),
+            "primitive_id": "PIN-AMBIGUOUS",
+        })
+        ir = capture_payload_to_ir(payload)
+        pin = ir.project.schematics[0].pages[0].components[0].pins[0]
+        self.assertEqual(pin.explicit_no_connect.status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(pin.explicit_no_connect.limitation_codes, ("explicit_nc_pin_identity_ambiguous",))
+        self.assertNotIn(pin.pin_id, {marker.pin_id for marker in ir.project.boards[0].no_connects})
