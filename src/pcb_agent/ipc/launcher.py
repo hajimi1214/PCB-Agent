@@ -1005,11 +1005,13 @@ class KernelLauncher:
         if not isinstance(preview, dict):
             self.geometry_preview_status.set("PCB 文件预览不可用；请查看结果 JSON 中的解析限制。")
             return
+        outlines = preview.get("outlines", [])
         segments = preview.get("segments")
         vias = preview.get("vias")
         footprints = preview.get("footprints")
         bounds = preview.get("bounds")
-        if not all(isinstance(rows, list) for rows in (segments, vias, footprints)) or not isinstance(bounds, dict):
+        if not all(isinstance(rows, list) for rows in (outlines, segments, vias, footprints)) or \
+                not isinstance(bounds, dict):
             self.geometry_preview_status.set("KiCad 原生几何预览字段不完整；未知数据不会绘制。")
             return
         def xy(point):
@@ -1019,6 +1021,8 @@ class KernelLauncher:
             min_x, min_y, max_x, max_y = (float(bounds[key]) for key in ("min_x", "min_y", "max_x", "max_y"))
             coordinates = [coordinate for row in segments
                            for point in (row["start"], row["end"]) for coordinate in xy(point)]
+            coordinates += [coordinate for row in outlines
+                            for point in (row["start"], row["end"]) for coordinate in xy(point)]
             coordinates += [coordinate for row in vias + footprints
                             for point in ([row["center"]] if "center" in row else [row["at"]])
                             for coordinate in xy(point)]
@@ -1038,6 +1042,9 @@ class KernelLauncher:
             x, y = xy(point)
             return margin + (x - min_x) * scale, margin + (y - min_y) * scale
 
+        for row in outlines:
+            start, end = project(row["start"]), project(row["end"])
+            self.geometry_canvas.create_line(*start, *end, fill="#111827", width=2)
         for row in segments:
             start, end = project(row["start"]), project(row["end"])
             color = "#2563eb" if row.get("layer") == "F.Cu" else "#b45309"
@@ -1055,10 +1062,12 @@ class KernelLauncher:
         count = lambda key: inventory.get(key, {}).get("count") if isinstance(inventory.get(key), dict) else None
         labels = [f"{label} {value if isinstance(value, int) else '未知'}"
                   for key, label in (("tracks", "走线/圆弧"), ("vias", "过孔"),
-                                     ("footprints", "封装"), ("pads", "焊盘"))
+                                     ("footprints", "封装"), ("pads", "焊盘"),
+                                     ("board_outline_segments", "板框直线段"))
                   if key in inventory for value in (count(key),)]
         self.geometry_preview_status.set(
             f"KiCad 原始 PCB 几何示意：{' · '.join(labels)}；单位 {preview.get('unit', 'unknown')}。"
+            "深色线仅为源文件中的可解析 Edge.Cuts 直线，不闭合补线；曲线和复杂轮廓不显示。"
             "图形不显示 Pad 姿态或复杂区域；不代表 PCB-IR、DRC、电气、制造或嘉立创 EDA 验收。"
         )
 

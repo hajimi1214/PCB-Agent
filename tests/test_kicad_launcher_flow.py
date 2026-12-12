@@ -18,6 +18,7 @@ SYNTHETIC_BOARD = b'''(kicad_pcb
     (property "Reference" "R1")
     (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu")))
   (segment (start 1 2) (end 3 4) (width 0.2) (layer "F.Cu"))
+  (gr_line (start 0 0) (end 10 0) (stroke (width 0.05)) (layer "Edge.Cuts"))
 )
 '''
 
@@ -38,11 +39,14 @@ class KicadLauncherFlowTests(unittest.TestCase):
 
         instance._display_kicad_pcb_preview(report["preview"])
 
-        instance.geometry_canvas.create_line.assert_called_once()
-        coordinates = instance.geometry_canvas.create_line.call_args.args
+        self.assertEqual(instance.geometry_canvas.create_line.call_count, 2)
+        outline = instance.geometry_canvas.create_line.call_args_list[0]
+        coordinates = outline.args
+        self.assertEqual(outline.kwargs["fill"], "#111827")
         self.assertTrue(all(isinstance(value, (int, float)) for value in coordinates))
         self.assertEqual(len(coordinates), 4)
         self.assertIn("走线/圆弧 1", instance.geometry_preview_status.set.call_args.args[0])
+        self.assertIn("板框直线段 1", instance.geometry_preview_status.set.call_args.args[0])
 
     def test_native_inventory_csv_preserves_known_and_unknown_counts(self):
         inventory = {

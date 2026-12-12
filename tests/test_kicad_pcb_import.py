@@ -48,13 +48,17 @@ class KicadPcbImportTests(unittest.TestCase):
         self.assertEqual(result["inventory"]["zones"]["count"], 1)
         self.assertEqual(result["inventory"]["board_outline_segments"]["count"], 1)
         preview = result["preview"]
-        self.assertEqual(set(preview), {"unit", "frame_id", "bounds", "segments", "vias", "footprints"})
+        self.assertEqual(set(preview), {"unit", "frame_id", "bounds", "outlines", "segments", "vias", "footprints"})
         self.assertEqual(preview["unit"], "mm")
         self.assertEqual(preview["frame_id"], "kicad-board")
         self.assertEqual(preview["segments"], [{
             "start": {"x": "1.25", "y": "2"},
             "end": {"x": "3", "y": "4.5"},
             "layer": "F.Cu",
+        }])
+        self.assertEqual(preview["outlines"], [{
+            "start": {"x": "0", "y": "0"},
+            "end": {"x": "20", "y": "0"},
         }])
         self.assertEqual(preview["vias"], [{
             "center": {"x": "3", "y": "4.5"},

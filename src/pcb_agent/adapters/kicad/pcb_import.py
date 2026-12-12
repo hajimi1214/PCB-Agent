@@ -316,9 +316,23 @@ def parse_kicad_pcb(data: bytes) -> dict:
     ]
 
     preview_segments: list[dict] = []
+    preview_outlines: list[dict] = []
     preview_vias: list[dict] = []
     preview_footprints: list[dict] = []
     bound_points: list[tuple[Decimal, Decimal]] = []
+
+    for form in forms:
+        if _tag(form) not in {"gr_line", "segment"} or _layer(_field(form, "layer")) != "Edge.Cuts":
+            continue
+        start = _point(_field(form, "start"))
+        end = _point(_field(form, "end"))
+        if start is None or end is None:
+            continue
+        preview_outlines.append({
+            "start": {"x": _decimal_text(start[0]), "y": _decimal_text(start[1])},
+            "end": {"x": _decimal_text(end[0]), "y": _decimal_text(end[1])},
+        })
+        bound_points.extend((start, end))
 
     for segment in segment_forms:
         layer = _layer(_field(segment, "layer"))
@@ -426,6 +440,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
             "unit": "mm",
             "frame_id": "kicad-board",
             "bounds": bounds,
+            "outlines": preview_outlines,
             "segments": preview_segments,
             "vias": preview_vias,
             "footprints": preview_footprints,
