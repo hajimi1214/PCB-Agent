@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 from pcb_agent.adapters.lceda.cli import OfficialCli
 from pcb_agent.ipc import project_capture
+from pcb_agent.ipc.launcher import analyze_offline_file, pcb_ir_inventory_csv
 from tests.test_g0_runner import synthetic_fixture
 
 
@@ -30,8 +31,9 @@ class LauncherProjectCaptureTests(unittest.TestCase):
                                       "pages": [{"uuid": target["page_uuid"]}]}}],
         }
         capture_result = {
-            "status": "pass", "comparison_status": "pass",
+            "status": "fail", "comparison_status": "fail",
             "counts": {"components": 14, "pins": 84, "pads": 96, "nets": 19, "no_connects": 8},
+            "unresolved_library_getters": {"device": 1, "footprint": 2, "symbol": 0},
             "identity_verified": True, "source_chain_verified": True,
             "library_owner_authenticated": False, "native_save_verified": False,
             "independent_reopen_verified": False,
@@ -74,7 +76,8 @@ class LauncherProjectCaptureTests(unittest.TestCase):
             self.assertEqual(result["status"], "captured")
             self.assertTrue(result["eda_access"])
             self.assertEqual(result["design_writes"], 0)
-            self.assertEqual(result["capture_summary"]["status"], "pass")
+            self.assertEqual(result["capture_summary"]["status"], "fail")
+            self.assertEqual(result["capture_summary"]["comparison_status"], "fail")
             self.assertEqual(result["analysis"]["status"], "valid")
             self.assertEqual(
                 {name: metric["observed"] for name, metric in result["analysis"]["inventory"].items()},
@@ -85,6 +88,26 @@ class LauncherProjectCaptureTests(unittest.TestCase):
             self.assertTrue(analysis_path.is_relative_to(root / "local"))
             self.assertTrue(analysis_path.is_file())
             self.assertNotIn("private", json.dumps(result["capture_summary"]))
+
+            saved = json.loads(analysis_path.read_bytes())
+            self.assertFalse(saved["eda_access"])
+            self.assertEqual(saved["capture_summary"], result["capture_summary"])
+            self.assertNotIn("private", json.dumps(saved["capture_summary"]))
+
+            reopened = analyze_offline_file(analysis_path)
+            self.assertEqual(reopened["status"], "valid", reopened.get("diagnostics"))
+            self.assertEqual(reopened["capture_summary"]["status"], "fail")
+            self.assertEqual(reopened["capture_summary"]["comparison_status"], "fail")
+            self.assertEqual(reopened["capture_summary"]["counts"], result["capture_summary"]["counts"])
+            self.assertEqual(reopened["capture_summary"]["unresolved_library_getters"], {
+                "device": 1, "footprint": 2, "symbol": 0,
+            })
+            self.assertEqual(
+                reopened["inventory"]["physical_pads"]["observed"],
+                result["analysis"]["inventory"]["physical_pads"]["observed"],
+            )
+            csv_text = pcb_ir_inventory_csv(reopened["inventory"])
+            self.assertIn("pcb-agent-inventory/1,物理 Pad,96,UNKNOWN,partial", csv_text)
             runtime.invoke.assert_called_once_with("inspect_project", "u" * 32, {}, allow_read_only_failure=True)
 
     def test_no_or_multiple_user_sessions_do_not_start_runtime(self):

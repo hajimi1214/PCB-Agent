@@ -47,6 +47,7 @@ def capture_unique_user_project(executable: str | Path | None = None) -> dict:
 
         input_path = runtime.directory / "live-capture-comparison-input.json"
         report = analyze_offline_file(input_path)
+        report["capture_summary"] = capture_summary
         analysis_path = runtime.directory / "pcb-agent-offline-analysis.json"
         save_offline_report(analysis_path, report, input_path=input_path)
         return {

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -90,13 +91,43 @@ class KernelLauncherTests(unittest.TestCase):
         instance._show_analysis_report.assert_called_once_with(report["analysis"])
         instance.notebook.select.assert_called_once_with(instance.offline_analysis_tab)
         self.assertEqual(instance.analysis_path.as_posix(), "local/capture/analysis.json")
-        self.assertIn("声明比较 fail", instance.analysis_status.get())
+        self.assertNotIn("声明比较 fail", instance.analysis_status.get())
         self.assertIn("Pad 96", instance.live_capture_status.get())
-        self.assertIn("库查询未解析 Device 1 / Footprint 2 / Symbol 0", instance.live_capture_status.get())
+        self.assertIn("本次模型校验 valid；当前声明比较 fail", instance.live_capture_status.get())
+        self.assertIn("库查询未解析影响的器件数 Device 1 / Footprint 2 / Symbol 0", instance.live_capture_status.get())
         self.assertEqual(instance.background_jobs, set())
         instance._show_live_capture_analysis({"status": "ambiguous", "reason": "multiple_active_user_sessions"})
         instance._show_analysis_report.assert_called_once()
         self.assertIn("ambiguous", instance.live_capture_status.get())
+
+    def test_reopened_capture_shows_saved_comparison_separately(self):
+        instance = launcher.KernelLauncher.__new__(launcher.KernelLauncher)
+        instance.analysis_path = Path("capture-report.json")
+        instance.analysis_status = FakeValue()
+        instance.analysis_results = Mock()
+        instance.geometry_tab = object()
+        instance.inventory_tab = object()
+        instance.ir_pose_tab = object()
+        instance.analysis_json_tab = object()
+        instance.analysis_export_button = FakeControl()
+        instance.analysis_inventory_csv_button = FakeControl()
+        instance._display_analysis = Mock()
+        instance._display_inventory = Mock()
+        instance._display_geometry_preview = Mock()
+        instance._display_ir_board_choices = Mock()
+        instance._display_ir_pose_preview = Mock()
+        report = {
+            "analysis": "pcb_offline_analysis_report", "status": "valid",
+            "error_count": 0, "warning_count": 1,
+            "capture_summary": {"status": "fail", "comparison_status": "fail"},
+        }
+
+        with patch("pcb_agent.ipc.launcher.analyze_offline_file", return_value=report):
+            instance.run_analysis()
+
+        self.assertIn("本次模型校验通过", instance.analysis_status.get())
+        self.assertIn("保存时 CLI 声明比较 fail（未重新采集）", instance.analysis_status.get())
+        self.assertEqual(instance.analysis_report["capture_summary"]["comparison_status"], "fail")
 
     def test_unique_user_session_project_observation_is_read_only_and_sanitized(self):
         client = Mock()

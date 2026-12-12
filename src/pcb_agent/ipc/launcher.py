@@ -100,6 +100,10 @@ def analyze_offline_file(path: Path) -> dict:
                 "eda_access": source_report.get("eda_access"),
                 "design_writes": source_report.get("design_writes"),
             }
+        if isinstance(source_report, dict) and isinstance(source_report.get("capture_summary"), dict):
+            from pcb_agent.__main__ import _sanitize_capture_summary
+
+            report["capture_summary"] = _sanitize_capture_summary(source_report["capture_summary"])
         if isinstance(payload, dict) and all(name in payload for name in COMPARISON_FIELDS):
             from pcb_agent.adapters.lceda.capture_ir import capture_payload_to_ir
 
@@ -721,7 +725,14 @@ class KernelLauncher:
     def run_analysis(self):
         if self.analysis_path is None:
             return
-        self._show_analysis_report(analyze_offline_file(self.analysis_path))
+        report = analyze_offline_file(self.analysis_path)
+        self._show_analysis_report(report)
+        summary = report.get("capture_summary")
+        if isinstance(summary, dict) and isinstance(summary.get("comparison_status"), str):
+            self.analysis_status.set(
+                f"{self.analysis_status.get()} 保存时 CLI 声明比较 "
+                f"{summary['comparison_status']}（未重新采集）。"
+            )
 
     def _show_analysis_report(self, report):
         self.analysis_report = report
@@ -744,7 +755,10 @@ class KernelLauncher:
         )
         if report["analysis"] in {"pcb_ir_validation", "pcb_analysis_report", "pcb_offline_analysis_report", "native_capture_conversion"} \
                 and report["status"] in {"valid", "invalid"}:
-            state = "结构/语义校验通过" if report["status"] == "valid" else "结构/语义校验不通过"
+            if isinstance(report.get("capture_summary"), dict):
+                state = "本次模型校验通过" if report["status"] == "valid" else "本次模型校验不通过"
+            else:
+                state = "结构/语义校验通过" if report["status"] == "valid" else "结构/语义校验不通过"
             self.analysis_status.set(f"{state}：{report['error_count']} 个错误，{report['warning_count']} 个警告。")
         elif report["status"] == "complete":
             result = report["result"]
@@ -958,19 +972,18 @@ class KernelLauncher:
             unresolved = summary.get("unresolved_library_getters")
             if isinstance(unresolved, dict):
                 labels = (("device", "Device"), ("footprint", "Footprint"), ("symbol", "Symbol"))
-                unresolved_text = "库查询未解析 " + " / ".join(
+                unresolved_text = "库查询未解析影响的器件数 " + " / ".join(
                     f"{label} {unresolved.get(key, 0)}" for key, label in labels
                 )
             else:
                 unresolved_text = ""
             self.live_capture_status.set(
-                f"PCB-IR 校验 {analysis.get('status', 'unknown')}；声明比较 "
+                f"本次模型校验 {analysis.get('status', 'unknown')}；当前声明比较 "
                 f"{summary.get('comparison_status', 'unknown')}；{details}；"
                 f"{unresolved_text + '；' if unresolved_text else ''}设计写入 0。"
             )
             self.analysis_status.set(
-                self.analysis_status.get() + f" CLI 声明比较 {summary.get('comparison_status', 'unknown')}；"
-                "此读取路径不验证原生插件宿主运行。"
+                self.analysis_status.get() + " 此读取路径不验证原生插件宿主运行。"
             )
         else:
             status = report.get("status", "unknown") if isinstance(report, dict) else "unknown"
