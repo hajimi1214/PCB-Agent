@@ -23,6 +23,17 @@ CLI 只读诊断还会显示 **“PCB-Agent 扩展=已识别 / 未识别 / 未�
 
 读取成功后可点击 **导出工程观察 JSON** 保存脱敏摘要；摘要明确区分已观察的工程树与尚未读取的器件、Pin、Pad、Net、连通性字段，不包含会话、路径或工程 UUID。
 
+如果需要对唯一完整 Board 做一次固定 CLI 只读捕获，可在源码预览包或仓库环境执行：
+
+```powershell
+.\.venv\Scripts\python.exe -m pcb_agent capture-project `
+  --session "<当前 CLI 会话 ID>" `
+  --executable "D:/嘉立创EDA/lceda-pro/lceda-pro.exe" `
+  --receipt local/cli-capture/result.json
+```
+
+命令只接受一个完整的 Board→PCB→原理图→页面关系，结果和原始 action 回执写入 `local/`；多 Board、缺少关联文档或没有当前工程会返回明确的 unknown/ambiguous 状态。它是固定 CLI 的只读声明捕获，不是原生插件宿主验收，也不执行设计写入。
+
 源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。
 
 停止内核或关闭其窗口不会关闭 EDA。
