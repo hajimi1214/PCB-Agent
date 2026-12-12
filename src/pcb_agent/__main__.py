@@ -19,6 +19,7 @@ from pcb_agent.adapters.lceda.g0_runner import G0RunnerError, capture_g0
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
 from pcb_agent.ipc.launcher import analyze_offline_file, pcb_ir_inventory_csv
+from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
 
 
 def _linked_path(path: Path) -> bool:
@@ -244,6 +245,9 @@ def main(argv=None) -> int:
     analyze = sub.add_parser("analyze", help="Analyze a PCB-IR, analysis report, or geometry JSON offline")
     analyze.add_argument("--input", type=Path, required=True, help="Input JSON")
     analyze.add_argument("--receipt", type=Path, required=True, help="New analysis report under local/")
+    bom_cost = sub.add_parser("bom-cost", help="Run deterministic BOM cost optimization offline")
+    bom_cost.add_argument("--input", type=Path, required=True, help="BOM cost optimizer JSON input")
+    bom_cost.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
     args = parser.parse_args(argv)
     started_at = datetime.now(timezone.utc).isoformat()
     response, client, input_artifact, validation_receipt_path = None, None, None, None
@@ -258,6 +262,23 @@ def main(argv=None) -> int:
                               "input_sha256": report.get("input_sha256"), "receipt_sha256": digest,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
             return 0 if report.get("status") in {"valid", "complete"} else 1
+        if args.command == "bom-cost":
+            input_artifact = read_json_artifact(args.input)
+            try:
+                result = run_bom_cost_task(input_artifact.value)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise CaptureError(f"bom_cost_{exc}") from None
+            receipt = {
+                "schema_version": "pcb-agent-bom-cost-result/1", "status": "complete",
+                "recorded_at": started_at, "input_sha256": input_artifact.sha256,
+                "result": result, "eda_access": False, "design_writes": 0,
+                "verification_scope": "deterministic BOM candidate and price evidence optimization; no EDA or live pricing access",
+            }
+            digest = _write_new_local(args.receipt, receipt)
+            print(json.dumps({"status": "complete", "input_sha256": input_artifact.sha256,
+                              "receipt_sha256": digest, "scenario_count": len(result),
+                              "eda_access": False, "design_writes": 0}, sort_keys=True))
+            return 0
         if args.command == "compare":
             input_artifact = read_json_artifact(args.input)
             if args.input_sha256 is not None and args.input_sha256 != input_artifact.sha256:
@@ -491,6 +512,19 @@ def main(argv=None) -> int:
         elif isinstance(exc, CaptureError) and args.command == "inventory-csv":
             failure = {
                 "schema_version": "pcb-agent-inventory-csv/1", "status": "unknown",
+                "reason_code": exc.code, "recorded_at": datetime.now(timezone.utc).isoformat(),
+                "eda_access": False, "design_writes": 0,
+            }
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+            summary["eda_access"] = False
+            print(json.dumps(summary, sort_keys=True))
+            return 1
+        elif isinstance(exc, CaptureError) and args.command == "bom-cost":
+            failure = {
+                "schema_version": "pcb-agent-bom-cost-result/1", "status": "unknown",
                 "reason_code": exc.code, "recorded_at": datetime.now(timezone.utc).isoformat(),
                 "eda_access": False, "design_writes": 0,
             }

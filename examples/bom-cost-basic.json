@@ -1,0 +1,32 @@
+{
+  "order_quantity": 10,
+  "currency": "CNY",
+  "lines": [
+    {
+      "reference": "R1",
+      "original_part_number": "OLD-RES",
+      "quantity_per_board": 1,
+      "package": "0402",
+      "candidates": [
+        {
+          "part_number": "ECONOMIC-RES",
+          "package": "0402",
+          "brand": "Example",
+          "electrical_compatible": true,
+          "package_compatible": true,
+          "temperature_ok": true,
+          "power_ok": true,
+          "manufacturing_ok": true,
+          "price": {
+            "status": "estimated",
+            "currency": "CNY",
+            "quantity": 1,
+            "unit_price": "0.05",
+            "source": "synthetic-example",
+            "updated_at": "2026-12-12"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -13,6 +13,29 @@ from pcb_agent.adapters.lceda.g0_capture import CaptureError
 
 
 class ObserveCommandTests(unittest.TestCase):
+    def test_bom_cost_command_writes_deterministic_result(self):
+        value = {"order_quantity": 10, "currency": "CNY", "lines": [{
+            "reference": "R1", "original_part_number": "OLD", "quantity_per_board": 1,
+            "candidates": [{
+                "part_number": "NEW", "electrical_compatible": True, "package_compatible": True,
+                "temperature_ok": True, "power_ok": True, "manufacturing_ok": True,
+                "price": {"status": "observed", "currency": "CNY", "quantity": 1,
+                           "unit_price": "0.50", "source": "fixture", "updated_at": "2026-12-12"},
+            }],
+        }]}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "bom.json"
+            source.write_text(json.dumps(value), encoding="utf-8")
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["bom-cost", "--input", str(source), "--receipt", "local/bom-cost.json"])
+            self.assertEqual(status, 0)
+            printed = json.loads(output.getvalue())
+            self.assertFalse(printed["eda_access"])
+            result = json.loads((root / "local/bom-cost.json").read_bytes())
+            self.assertEqual(result["schema_version"], "pcb-agent-bom-cost-result/1")
+            self.assertEqual(result["result"]["economic"]["items"][0]["selected_part_number"], "NEW")
     def test_analyze_command_writes_complete_offline_report(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

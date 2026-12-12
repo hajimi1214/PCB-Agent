@@ -52,6 +52,16 @@ Windows 可交付预览包把 `.eext`、本地内核和启动入口放在同一 
 
 该命令支持 PCB-IR、`pcb-agent-analysis-report/1` 和几何 JSON；结果统一写入 `local/`，并明确 `eda_access=false`、`design_writes=0`。
 
+BOM Cost Optimizer 也可离线运行确定性候选筛选和成本计算：
+
+```powershell
+.\.venv\Scripts\python.exe -m pcb_agent bom-cost `
+  --input examples/bom-cost-basic.json `
+  --receipt local/bom-cost.json
+```
+
+它只使用输入中的价格证据和五项硬兼容事实；估算或未知价格会保留原状态，不访问在线器件库，也不会自动替换原理图器件。
+
 `geometry.evaluate` 也支持 `operation: "area"` 的单个 typed polygon 面积试算：先校验外环及孔环，再计算外环面积减去孔面积，返回十进制字符串 `area` 和输入单位平方 `area_unit`（例如 `mm^2`）。离线 JSON 与本地几何任务使用同一确定性核心；[快速开始](docs/preview-quickstart.md#无需-eda-的离线几何计算)提供带孔示例。它只度量提交的一个多边形，不合并多个独立轮廓，也不代表可制造板面积、DRC 或制造报价。
 
 当前焦点为 PCB 且字段可用时，面板会绘制已观测器件中心与旋转方向，可按位号搜索并高亮。具有唯一器件归属和唯一 Pad ID 的 Pad 可从 Net/Pad 或 DRC 行查看 API 原始 X/Y；官方 API 未明确 Pad 坐标与器件坐标的框架关系，也未说明 X/Y 是否为 Pad 几何中心，因此只以文本显示，不叠加到空间图或用于几何判定。Net 清单中的 Pad 还可定位所属器件中心示意；这不表示 EDA 中的实际选中状态。生成 PCB-IR V1 本地预览后，可手动导出 JSON 文件供离线检查；工程刷新会清除旧预览并禁用导出。PCB-IR 会把工程归属已确认的 Board 关系元数据单独保存在 `project.board_relations`；它不将未读取的其他 Board 对象伪装成空数据。缺少有效位置或角度的器件不会被猜测绘制，预览也不表示板框、封装轮廓、走线或真实设计写入。
