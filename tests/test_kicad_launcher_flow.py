@@ -11,7 +11,8 @@ from unittest.mock import Mock, patch
 
 from pcb_agent.adapters.kicad.pcb_import import parse_kicad_pcb, read_kicad_pcb_file
 from pcb_agent.ipc.launcher import (KernelLauncher, analyze_offline_file,
-                                    kicad_geometry_csv, kicad_inventory_csv, save_offline_report)
+                                    kicad_geometry_csv, kicad_inventory_csv, save_offline_report,
+                                    write_kicad_export_bundle)
 from pcb_agent.__main__ import main as cli_main
 
 
@@ -105,6 +106,41 @@ class KicadLauncherFlowTests(unittest.TestCase):
         self.assertEqual(rows[2], ["pcb-agent-kicad-inventory/1", "board_outline_segments", "UNKNOWN", "True",
                                    "unsupported_edge_cuts_primitive"])
         self.assertEqual(rows[3], ["pcb-agent-kicad-inventory/1", "'=@HYPERLINK(\"x\")", "UNKNOWN", "True", "'=2+2"])
+
+    def test_kicad_export_bundle_contains_path_free_analysis_and_preview_artifacts(self):
+        report = parse_kicad_pcb(SYNTHETIC_BOARD)
+        report["analysis"] = "kicad_pcb_import"
+        report["source_path"] = r"D:\private\customer-board.kicad_pcb"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            first = write_kicad_export_bundle(report, root)
+
+            self.assertEqual(first.name, f"pcb-agent-kicad-{report['source_sha256'][:12]}")
+            self.assertEqual({path.name for path in first.iterdir()}, {
+                "analysis.json", "inventory.csv", "geometry.csv", "manifest.json",
+            })
+            with self.assertRaises(FileExistsError):
+                write_kicad_export_bundle(report, root)
+            analysis_text = (first / "analysis.json").read_text(encoding="utf-8")
+            analysis = json.loads(analysis_text)
+            manifest = json.loads((first / "manifest.json").read_text(encoding="utf-8"))
+            geometry_rows = list(csv.DictReader((first / "geometry.csv").read_text(encoding="utf-8").splitlines()))
+
+        self.assertIsNone(analysis["source_path"])
+        self.assertNotIn("customer-board.kicad_pcb", analysis_text)
+        self.assertEqual(manifest["schema_version"], "pcb-agent-kicad-export-bundle/1")
+        self.assertEqual(manifest["files"], ["analysis.json", "inventory.csv", "geometry.csv"])
+        self.assertEqual(manifest["evidence_scope"], "partial_preview")
+        self.assertFalse(manifest["eda_access"])
+        self.assertEqual(manifest["design_writes"], 0)
+        self.assertEqual([row["object_type"] for row in geometry_rows], [
+            "board_outline_segment", "track_segment", "footprint",
+        ])
+
+    def test_kicad_export_bundle_rejects_non_kicad_analysis(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                write_kicad_export_bundle({"analysis": "pcb_ir", "status": "valid"}, Path(folder))
 
     def test_partial_import_shows_counts_and_enables_native_csv_export(self):
         report = parse_kicad_pcb(SYNTHETIC_BOARD)

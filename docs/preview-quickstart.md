@@ -2,7 +2,7 @@
 
 本包包含嘉立创 EDA 原生 `.eext`、本地 Python 计算内核、启动器和公开合成示例。便携 Windows 包自带运行时，解压后可直接启动；源码预览包仍需要 Windows 与 Python 3.11+（含 `venv`、`pip`）。不需要克隆 Git 仓库。
 
-这是只读工程分析与几何试算预览版。原生 EDA 安装、真实宿主通信与工程读写验收尚未完成；不能视为 G1 已通过。当前项目安装限制仍有效，需负责人明确批准后才能在 EDA 中导入插件；本包及启动器不会自动安装或控制 EDA。
+这是只读工程分析与几何试算预览版。原生 EDA 安装、真实宿主通信与工程读写验收尚未完成；不能视为 G1 已通过。负责人已授权安装本项目扩展并运行只读流程，但本包及启动器不会自动安装或控制 EDA。
 
 ## 一键运行或启动
 
@@ -18,7 +18,7 @@
 
 导入自己的数据时，在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 PCB-IR V1 文件，再点 **运行分析**。通过校验后，在 **几何示意** 页选 Board，再从 A/B 列表分别选择有 `observed` 或 `derived` 几何证据的走线端点或过孔/圆孔中心，点 **计算两个已知点的距离**。计算只接受同一 Board、frame 和单位；`unknown`、`candidate`、重复图元 ID 或不兼容坐标不会进入可选测点。它使用 PCB-IR 中记录的数值和单位，不能证明这些坐标的物理单位或工程来源身份，不代表焊盘边缘间距、DRC 或制造验证。
 
-便携版可在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 KiCad `.kicad_pcb` 文件，生成只读源文件摘要、基本器件/走线/过孔清单和板坐标几何示意，并导出 JSON 分析回执、有限清单 CSV 或源几何 CSV。几何 CSV 保留可解析的板框直线、铜线段、过孔中心和封装位置；每行标记 `partial_preview`，不代表 PCB-IR 几何、网络连接或物理单位验证。预览用深色直线显示可解析的 `Edge.Cuts`；曲线和复杂轮廓保持 unknown，不闭合补线。命令行也可运行：`Start-PCB-Agent.cmd analyze --input <设计板.kicad_pcb> --receipt local/<新回执.json>`、`Start-PCB-Agent.cmd inventory-csv --input <设计板.kicad_pcb> --output local/<新清单.csv> --receipt local/<清单回执.json>`，以及 `Start-PCB-Agent.cmd geometry-csv --input <设计板.kicad_pcb> --output local/<几何.csv> --receipt local/<几何回执.json>`。原始文件不会修改，回执不保留本机路径。该导入不提供原理图对照、DRC 或制造验收；未支持的对象保持未计入/unknown。`partial` 表示只解析了当前支持的源文件子集，不代表真实 EDA 验收。
+便携版可在“离线工程分析”页点 **打开 PCB/JSON 文件** 选择 KiCad `.kicad_pcb` 文件，生成只读源文件摘要、基本器件/走线/过孔清单和板坐标几何示意，并导出 JSON 分析回执、有限清单 CSV 或源几何 CSV。几何 CSV 保留可解析的板框直线、铜线段、过孔中心和封装位置；每行标记 `partial_preview`，不代表 PCB-IR 几何、网络连接或物理单位验证。预览用深色直线显示可解析的 `Edge.Cuts`；曲线和复杂轮廓保持 unknown，不闭合补线。解析后可用 **导出 KiCad 分析包** 将当前结果写入所选目录下的新子目录，内含 `analysis.json`、`inventory.csv`、`geometry.csv` 和 `manifest.json`；已有结果不会覆盖。此操作只打包当前部分解析结果，不访问或修改 EDA。命令行也可运行：`Start-PCB-Agent.cmd analyze --input <设计板.kicad_pcb> --receipt local/<新回执.json>`、`Start-PCB-Agent.cmd inventory-csv --input <设计板.kicad_pcb> --output local/<新清单.csv> --receipt local/<清单回执.json>`，以及 `Start-PCB-Agent.cmd geometry-csv --input <设计板.kicad_pcb> --output local/<几何.csv> --receipt local/<几何回执.json>`。原始文件不会修改，回执不保留本机路径。该导入不提供原理图对照、DRC 或制造验收；未支持的对象保持未计入/unknown。`partial` 表示只解析了当前支持的源文件子集，不代表真实 EDA 验收。
 
 试用合成数据时，点 **运行 PCB-IR 测距示例**，选择 Board `SYNTHETIC-BOARD`、A 点 `TRACK-1 · 走线终点`、B 点 `VIA-1 · 过孔中心`，计算得到 `5 mm`。这是合成样例，不是实际 EDA 工程验收。同一工程可继续计算其他点对；打开新输入文件会清除先前选点来源。点 **导出结果 JSON** 保存本次输入和结果；重新打开该报告会从保存的输入复算。
 
@@ -137,7 +137,7 @@ BOM 成本优化也有一个公开合成案例：
 
 这条路径不启动 GUI、不需要 EDA 或插件面板；CLI 的其它示例也可用同一虚拟环境运行。若 `py` 不可用，可用 Python 3.11+ 的完整安装替换该命令；启动 GUI 时还需要该安装包含 Tkinter。只有要让 EDA 插件连接本地计算内核时，才双击 `Start-PCB-Agent.cmd` 并提供插件当前的 IFrame Origin。Origin 无法从未安装的面板取得时，不要用手填地址代替。
 
-## 原生插件入口（安装获准后）
+## 原生插件入口
 
 通过嘉立创 EDA 专业版的扩展管理导入包内 `pcb-agent_v0.1.0.eext`，从 **PCB-Agent → 打开 PCB-Agent** 启动面板。具体导入步骤以当前客户端为准；本机尚未完成安装验收。
 

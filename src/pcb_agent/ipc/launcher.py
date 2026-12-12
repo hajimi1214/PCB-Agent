@@ -13,6 +13,7 @@ from pathlib import Path
 from queue import Empty, Queue
 import shutil
 import sys
+import tempfile
 import threading
 
 from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
@@ -151,6 +152,51 @@ def kicad_geometry_csv(report: object) -> str:
                 side=record.get("side", "") if isinstance(record, dict) else "",
                 x=x, y=y, angle=record.get("angle") if isinstance(record, dict) else None)
     return output.getvalue()
+
+
+def write_kicad_export_bundle(report: object, output_dir: str | Path) -> Path:
+    """Write a path-free partial KiCad analysis bundle without replacing files."""
+    if not isinstance(report, dict) or report.get("analysis") != "kicad_pcb_import" or \
+            report.get("status") != "partial" or not isinstance(report.get("inventory"), dict) or \
+            not isinstance(report.get("preview"), dict):
+        raise ValueError("partial_kicad_import_report_required")
+    digest = report.get("source_sha256")
+    if not isinstance(digest, str) or len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+        raise ValueError("valid_source_sha256_required")
+    root = Path(output_dir)
+    if not root.is_dir():
+        raise ValueError("existing_output_directory_required")
+
+    target = root / f"pcb-agent-kicad-{digest[:12]}"
+    if target.exists():
+        raise FileExistsError(target)
+
+    temporary = Path(tempfile.mkdtemp(prefix=f".{target.name}.", dir=root))
+    try:
+        export_report = dict(report)
+        export_report["source_path"] = None
+        files = ("analysis.json", "inventory.csv", "geometry.csv")
+        (temporary / files[0]).write_text(
+            json.dumps(export_report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8",
+        )
+        (temporary / files[1]).write_text(kicad_inventory_csv(report["inventory"]), encoding="utf-8-sig", newline="")
+        (temporary / files[2]).write_text(kicad_geometry_csv(report), encoding="utf-8-sig", newline="")
+        manifest = {
+            "schema_version": "pcb-agent-kicad-export-bundle/1",
+            "source_sha256": digest,
+            "evidence_scope": "partial_preview",
+            "files": list(files),
+            "eda_access": False,
+            "design_writes": 0,
+        }
+        (temporary / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8",
+        )
+        temporary.rename(target)
+    except BaseException:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
+    return target
 
 
 def pcb_ir_measurement_points(pcb_ir: object, board_id: str) -> list[dict]:
@@ -767,6 +813,10 @@ class KernelLauncher:
             controls, text="导出 PCB 几何 CSV", command=self.export_geometry_csv, state="disabled",
         )
         self.analysis_geometry_csv_button.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        self.analysis_bundle_button = ttk.Button(
+            controls, text="导出 KiCad 分析包", command=self.export_kicad_analysis_bundle, state="disabled",
+        )
+        self.analysis_bundle_button.grid(row=3, column=0, columnspan=3, sticky="w", pady=(8, 0))
         ttk.Button(controls, text="运行几何示例", command=lambda: self.run_builtin_example("geometry-touching.json")).grid(
             row=0, column=4, padx=(8, 0),
         )
@@ -926,6 +976,8 @@ class KernelLauncher:
             self.analysis_inventory_csv_button.configure(state="disabled")
             if hasattr(self, "analysis_geometry_csv_button"):
                 self.analysis_geometry_csv_button.configure(state="disabled")
+            if hasattr(self, "analysis_bundle_button"):
+                self.analysis_bundle_button.configure(state="disabled")
             self._display_analysis("")
             self._display_inventory(None)
             self._display_geometry_preview()
@@ -968,6 +1020,8 @@ class KernelLauncher:
         self.analysis_inventory_csv_button.configure(state="disabled")
         if hasattr(self, "analysis_geometry_csv_button"):
             self.analysis_geometry_csv_button.configure(state="disabled")
+        if hasattr(self, "analysis_bundle_button"):
+            self.analysis_bundle_button.configure(state="disabled")
         self._display_analysis("")
         self._display_inventory(None)
         self._display_geometry_preview()
@@ -1325,6 +1379,17 @@ class KernelLauncher:
                 state="normal" if report.get("analysis") == "kicad_pcb_import" and
                 report.get("status") == "partial" and isinstance(report.get("preview"), dict) else "disabled",
             )
+        bundle_button = getattr(self, "analysis_bundle_button", None)
+        if bundle_button is not None:
+            digest = report.get("source_sha256")
+            bundle_ready = isinstance(digest, str) and len(digest) == 64 and all(
+                char in "0123456789abcdef" for char in digest
+            )
+            bundle_button.configure(
+                state="normal" if report.get("analysis") == "kicad_pcb_import" and
+                report.get("status") == "partial" and isinstance(report.get("inventory"), dict) and
+                isinstance(report.get("preview"), dict) and bundle_ready else "disabled",
+            )
         if report["analysis"] in {"pcb_ir_validation", "pcb_analysis_report", "pcb_offline_analysis_report", "native_capture_conversion"} \
                 and report["status"] in {"valid", "invalid"}:
             if isinstance(report.get("capture_summary"), dict):
@@ -1433,6 +1498,27 @@ class KernelLauncher:
             self.analysis_status.set("无法导出 KiCad 几何 CSV；请选择可写的新文件。")
         else:
             self.analysis_status.set(f"已导出部分解析的源几何 CSV：{selected}")
+
+    def export_kicad_analysis_bundle(self):
+        from tkinter import filedialog
+
+        report = self.analysis_report or {}
+        if report.get("analysis") != "kicad_pcb_import" or report.get("status") != "partial":
+            self.analysis_status.set("请先运行 KiCad PCB 的只读部分解析。")
+            return
+        selected = filedialog.askdirectory(
+            parent=self.root, title="选择 KiCad 分析包的现有输出目录", mustexist=True,
+        )
+        if not selected:
+            return
+        try:
+            bundle_path = write_kicad_export_bundle(report, selected)
+        except FileExistsError:
+            self.analysis_status.set("该 KiCad 源文件已有分析包；请选其他输出目录。")
+        except (OSError, TypeError, ValueError):
+            self.analysis_status.set("无法导出 KiCad 分析包；请检查输出目录并确认分析报告有效。")
+        else:
+            self.analysis_status.set(f"已导出部分解析的 KiCad 分析包：{bundle_path}")
 
     def query_cli_diagnostics(self):
         executable = self._selected_eda_executable()
