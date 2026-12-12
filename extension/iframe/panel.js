@@ -7884,11 +7884,7 @@ async function connectKernel() {
     setKernelState('disconnected', '当前嘉立创 EDA 未提供 WebSocket 扩展 API；请检查客户端版本和外部交互权限。');
     return;
   }
-  if (!snapshotIdentityIsObserved(lastSnapshot)) {
-    kernel?.disconnect();
-    setKernelState('disconnected', '请先读取工程身份；当前项目、Board 或文档身份不完整。');
-    return;
-  }
+  // Pairing and CLI diagnostics don't require a project; task submission still does.
   if (!kernel) {
     kernel = new KernelConnection(api, kernelStateChanged);
     initializeModelTasks();
