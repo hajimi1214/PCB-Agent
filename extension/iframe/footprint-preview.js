@@ -1,6 +1,117 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const MAX_ABS_VALUE = 1e12;
+const MAX_DECIMAL_LENGTH = 48;
 const NOTE = '封装局部 mil；X 向右、Y 向下，SVG 直接使用原始旋转值，CAD 角度约定未验证；不代表 PCB 实例或 Pin→Pad 电气绑定。';
+const OFFSET_NOTE = '封装局部中心位移参考；不是 Pad 边缘间距、PCB 实例间距、DRC 或制造检查；封装 mil 单位基于当前 API 文档，非真机业务校准。';
+
+function normalizeDecimal(value) {
+  let { coefficient, scale } = value;
+  while (scale > 0 && coefficient % 10n === 0n) {
+    coefficient /= 10n;
+    scale -= 1;
+  }
+  return { coefficient, scale };
+}
+
+function decimalFromFact(fact) {
+  if (fact?.status !== 'observed') return null;
+  let value = fact.value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    value = String(value);
+  }
+  if (typeof value !== 'string' || value.length > MAX_DECIMAL_LENGTH) return null;
+  const match = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?$/.exec(value);
+  if (!match || (match[1] === '-' && match[2] === '0' && !match[3])) return null;
+  const fraction = match[3] || '';
+  const digits = `${match[2]}${fraction}`;
+  return normalizeDecimal({
+    coefficient: BigInt(`${match[1]}${digits}`),
+    scale: fraction.length,
+  });
+}
+
+function alignedCoefficients(left, right) {
+  const scale = Math.max(left.scale, right.scale);
+  return {
+    scale,
+    left: left.coefficient * (10n ** BigInt(scale - left.scale)),
+    right: right.coefficient * (10n ** BigInt(scale - right.scale)),
+  };
+}
+
+function subtractDecimal(left, right) {
+  const aligned = alignedCoefficients(left, right);
+  return normalizeDecimal({ coefficient: aligned.left - aligned.right, scale: aligned.scale });
+}
+
+function addDecimal(left, right) {
+  const aligned = alignedCoefficients(left, right);
+  return normalizeDecimal({ coefficient: aligned.left + aligned.right, scale: aligned.scale });
+}
+
+function multiplyDecimal(left, right) {
+  return normalizeDecimal({
+    coefficient: left.coefficient * right.coefficient,
+    scale: left.scale + right.scale,
+  });
+}
+
+function compareDecimal(left, right) {
+  const aligned = alignedCoefficients(left, right);
+  return aligned.left < aligned.right ? -1 : aligned.left > aligned.right ? 1 : 0;
+}
+
+function decimalText(value, signed = false) {
+  const normalized = normalizeDecimal(value);
+  const negative = normalized.coefficient < 0n;
+  const absolute = (negative ? -normalized.coefficient : normalized.coefficient).toString();
+  const sign = negative ? '-' : signed && normalized.coefficient > 0n ? '+' : '';
+  if (!normalized.scale) return `${sign}${absolute}`;
+  const padded = absolute.padStart(normalized.scale + 1, '0');
+  const splitAt = padded.length - normalized.scale;
+  return `${sign}${padded.slice(0, splitAt)}.${padded.slice(splitAt)}`;
+}
+
+function observedPadId(row) {
+  const fact = row?.padId;
+  return fact?.status === 'observed' && typeof fact.value === 'string' && fact.value.length > 0
+    ? fact.value : null;
+}
+
+function centerOffsetText(selectedRow, rows, idCounts) {
+  const selectedId = observedPadId(selectedRow);
+  if (!selectedId || idCounts.get(selectedId) !== 1) {
+    return `最近两个同封装 Pad 中心位移：未知（selected_pad_id_not_unique_or_unavailable）。${OFFSET_NOTE}`;
+  }
+  const selectedX = decimalFromFact(selectedRow.x);
+  const selectedY = decimalFromFact(selectedRow.y);
+  if (!selectedX || !selectedY) {
+    return `最近两个同封装 Pad 中心位移：未知（selected_pad_center_unavailable_or_invalid）。${OFFSET_NOTE}`;
+  }
+
+  const candidates = [];
+  for (const [index, row] of rows.entries()) {
+    const padId = observedPadId(row);
+    if (!padId || padId === selectedId || idCounts.get(padId) !== 1) continue;
+    const x = decimalFromFact(row.x);
+    const y = decimalFromFact(row.y);
+    if (!x || !y) continue;
+    const deltaX = subtractDecimal(x, selectedX);
+    const deltaY = subtractDecimal(y, selectedY);
+    const distanceSquared = addDecimal(multiplyDecimal(deltaX, deltaX), multiplyDecimal(deltaY, deltaY));
+    candidates.push({ padId, index, deltaX, deltaY, distanceSquared });
+  }
+  candidates.sort((left, right) => compareDecimal(left.distanceSquared, right.distanceSquared) ||
+    (left.padId < right.padId ? -1 : left.padId > right.padId ? 1 : left.index - right.index));
+  if (candidates.length < 2) {
+    return `最近两个同封装 Pad 中心位移：未知（two_unique_observed_neighbor_centers_required）。${OFFSET_NOTE}`;
+  }
+
+  const vectors = candidates.slice(0, 2).map(({ padId, deltaX, deltaY }) =>
+    `ID ${padId} ΔX ${decimalText(deltaX, true)} mil · ΔY ${decimalText(deltaY, true)} mil`);
+  return `同一封装局部坐标系内最近两个 Pad 中心位移（向量从所选 Pad 指向邻 Pad）：${vectors.join('；')}。${OFFSET_NOTE}`;
+}
 
 function svgElement(documentRef, name, attributes = {}) {
   const element = documentRef.createElementNS(SVG_NS, name);
@@ -61,6 +172,8 @@ function padGeometry(row) {
 
 export function createFootprintPreview({ svg, status, details, documentRef = globalThis.document }) {
   let pads = [];
+  let footprintRows = [];
+  let idCounts = new Map();
   let markers = [];
   let fullViewBox = null;
   let zoomed = false;
@@ -97,6 +210,9 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
     const nativeFacts = documentRef.createElement('p');
     nativeFacts.className = 'preview-facts';
     nativeFacts.textContent = `原始孔字段：${originalHoleText(pad.row)} · 层 ID：${originalLayerIdsText(pad.row.layerIds)}。仅显示 API 字段，不代表孔位验证。`;
+    const centerOffsets = documentRef.createElement('p');
+    centerOffsets.className = 'preview-facts';
+    centerOffsets.textContent = centerOffsetText(pad.row, footprintRows, idCounts);
     const zoomButton = documentRef.createElement('button');
     zoomButton.type = 'button';
     zoomButton.className = 'secondary footprint-pad-zoom-toggle';
@@ -108,7 +224,7 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
     const zoomNote = documentRef.createElement('p');
     zoomNote.className = 'message footprint-pad-zoom-note';
     zoomNote.textContent = '放大视图以当前 Pad 的旋转后尺寸包围框为范围；虚线仅表示尺寸包围框，不是真实轮廓，也不代表制造验证。';
-    details.append(heading, facts, nativeFacts, zoomButton, zoomNote);
+    details.append(heading, facts, nativeFacts, centerOffsets, zoomButton, zoomNote);
   }
 
   function indexFrom(target) {
@@ -145,6 +261,8 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
 
   function render(footprintRecord) {
     pads = [];
+    footprintRows = [];
+    idCounts = new Map();
     markers = [];
     fullViewBox = null;
     zoomed = false;
@@ -160,6 +278,11 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
       return;
     }
     const rows = padFacts.value;
+    footprintRows = rows;
+    for (const row of rows) {
+      const padId = observedPadId(row);
+      if (padId) idCounts.set(padId, (idCounts.get(padId) || 0) + 1);
+    }
     if (!rows.length) {
       status.textContent = `封装 API 返回 0 个 Pad。${NOTE}`;
       return;
@@ -238,8 +361,9 @@ export function createFootprintPreview({ svg, status, details, documentRef = glo
   }
 
   function selectByPadId(padId) {
+    if (idCounts.get(padId) !== 1) return false;
     const matches = pads.flatMap((pad, index) =>
-      pad.row.padId?.status === 'observed' && pad.row.padId.value === padId ? [index] : []);
+      observedPadId(pad.row) === padId ? [index] : []);
     if (matches.length !== 1) return false;
     select(matches[0]);
     return true;

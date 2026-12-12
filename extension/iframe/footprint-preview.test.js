@@ -209,6 +209,44 @@ test('selected Pad details show raw hole fields and layer IDs without implying h
   assert.match(details.textContent, /仅显示 API 字段，不代表孔位验证/);
 });
 
+test('selected Pad shows the two nearest exact local center vectors without a Euclidean distance', () => {
+  const { details, preview } = fixture();
+  preview.render(footprint([
+    pad({ padId: observed('origin'), x: observed(0), y: observed(0) }),
+    pad({ padId: observed('zeta'), x: observed(0.5), y: observed(0) }),
+    pad({ padId: observed('alpha'), x: observed('0.3000'), y: observed(0.4) }),
+    pad({ padId: observed('near'), x: observed(0.49999999999999994), y: observed(0) }),
+  ]));
+
+  assert.match(details.textContent,
+    /同一封装局部坐标系内最近两个 Pad 中心位移.*ID near ΔX \+0\.49999999999999994 mil · ΔY 0 mil；ID alpha ΔX \+0\.3 mil · ΔY \+0\.4 mil/);
+  assert.match(details.textContent, /ID alpha ΔX \+0\.3 mil/, 'Trailing fractional zeros normalize without changing the exact delta.');
+  assert.doesNotMatch(details.textContent, /ID zeta/);
+  assert.match(details.textContent,
+    /封装局部中心位移参考；不是 Pad 边缘间距、PCB 实例间距、DRC 或制造检查；封装 mil 单位基于当前 API 文档，非真机业务校准/);
+  assert.doesNotMatch(details.textContent, /欧氏净距|distance|√/);
+});
+
+test('duplicate or missing IDs and invalid coordinates yield unknown offsets without blocking the preview', () => {
+  const { svg, details, preview } = fixture();
+  preview.render(footprint([
+    pad({ padId: observed('origin'), x: observed(0), y: observed(0) }),
+    pad({ padId: observed('duplicate'), x: observed(1) }),
+    pad({ padId: observed('duplicate'), x: observed(2) }),
+    pad({ padId: unknown('pad_id_not_captured'), x: observed(3) }),
+    pad({ padId: observed('scientific'), x: observed('1e-7') }),
+    pad({ padId: observed('unknown-coordinate'), x: unknown('x_not_captured') }),
+  ]));
+
+  assert.equal(svg.children.length, 4, 'Invalid coordinate rows are skipped while drawable Pads remain available.');
+  assert.match(details.textContent, /最近两个同封装 Pad 中心位移：未知（two_unique_observed_neighbor_centers_required）/);
+  assert.match(details.textContent, /不是 Pad 边缘间距、PCB 实例间距、DRC 或制造检查/);
+
+  svg.listeners.get('click')({ target: svg.children[1] });
+  assert.match(details.textContent, /未知（selected_pad_id_not_unique_or_unavailable）/,
+    'A selected Pad with a duplicate ID cannot be used as a coordinate reference.');
+});
+
 test('reports skipped invalid geometry and clears stale drawing for unknown or empty Pad inventories', () => {
   const { svg, details, status, preview } = fixture();
   preview.render(footprint([
