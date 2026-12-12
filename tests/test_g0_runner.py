@@ -283,6 +283,77 @@ class G0RunnerTests(unittest.TestCase):
             capture_g0(rt, "SYNTHETIC-SESSION", rt.target)
         self.assertEqual(before, {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in rt.directory.iterdir()})
 
+    def test_non_strict_capture_preserves_explicit_unresolved_library_getter(self):
+        rt = self.runtime
+        lookup_errors = [{"name": "Error", "code": None}]
+        rt.libraries[0].update(device_found=False, device_lookup_errors=lookup_errors)
+
+        result = capture_g0(rt, "SYNTHETIC-SESSION", rt.target, strict_counts=False)
+
+        self.assertEqual(result["status"], "fail")
+        self.assertEqual(result["comparison_status"], "fail")
+        self.assertEqual(result["counts"], {
+            "components": 14, "pins": 84, "pads": 96, "nets": 19, "no_connects": 8,
+        })
+        self.assertEqual(result["unresolved_library_getters"], {
+            "device": 2, "footprint": 0, "symbol": 0,
+        })
+        receipt = json.loads(Path(result["receipt"]["path"]).read_text())
+        payload = json.loads(Path(receipt["evidence"]["comparison_input"]["path"]).read_text())
+        unresolved_binding = next(row for row in payload["library_bindings"]
+                                 if row["device_uuid"] == rt.libraries[0]["device_uuid"])
+        self.assertIs(unresolved_binding["device_found"], False)
+        self.assertEqual(unresolved_binding["device_lookup_errors"], lookup_errors)
+        comparison = json.loads(Path(receipt["evidence"]["comparison_receipt"]["path"]).read_text())
+        self.assertTrue(any(row["designator"] == "R1"
+                            for row in comparison["comparison"]["footprint_binding_anomalies"]))
+        provenance = json.loads(Path(receipt["evidence"]["library_provenance"]["path"]).read_text())
+        unresolved_provenance = next(row for row in provenance["rows"]
+                                     if row["device_uuid"] == rt.libraries[0]["device_uuid"])
+        self.assertEqual(unresolved_provenance["library_record_authentication"], "unknown")
+        self.assertEqual(unresolved_provenance["library_resolution_status"], "unresolved")
+        self.assertEqual(unresolved_provenance["unresolved_getters"], ["device"])
+
+        with tempfile.TemporaryDirectory() as directory:
+            strict_runtime = SyntheticRuntime(Path(directory))
+            strict_runtime.libraries[0].update(device_found=False, device_lookup_errors=lookup_errors)
+            with self.assertRaises(G0RunnerError) as raised:
+                capture_g0(strict_runtime, "SYNTHETIC-SESSION", strict_runtime.target)
+        self.assertEqual(raised.exception.code, "g0_exact_library_item_not_resolved")
+
+        with tempfile.TemporaryDirectory() as directory:
+            symbol_runtime = SyntheticRuntime(Path(directory))
+            symbol_runtime.libraries[0].update(symbol_found=False, symbol_lookup_errors=[])
+            symbol_result = capture_g0(symbol_runtime, "SYNTHETIC-SESSION",
+                                       symbol_runtime.target, strict_counts=False)
+            self.assertEqual(symbol_result["status"], "fail")
+            self.assertEqual(symbol_result["comparison_status"], "fail")
+            self.assertEqual(symbol_result["unresolved_library_getters"], {
+                "device": 0, "footprint": 0, "symbol": 2,
+            })
+            symbol_receipt = json.loads(Path(symbol_result["receipt"]["path"]).read_text())
+            symbol_payload = json.loads(Path(symbol_receipt["evidence"]["comparison_input"]["path"]).read_text())
+            unresolved_symbol = next(row for row in symbol_payload["library_bindings"]
+                                     if row["device_uuid"] == symbol_runtime.libraries[0]["device_uuid"])
+            self.assertIs(unresolved_symbol["symbol_found"], False)
+            self.assertEqual(unresolved_symbol["symbol_uuid"], symbol_runtime.libraries[0]["symbol_uuid"])
+            self.assertEqual(unresolved_symbol["symbol_lookup_errors"], [])
+            symbol_comparison = json.loads(Path(symbol_receipt["evidence"]["comparison_receipt"]["path"]).read_text())
+            self.assertTrue(any(row["designator"] == "R1"
+                                for row in symbol_comparison["comparison"]["footprint_binding_anomalies"]))
+            symbol_provenance = json.loads(Path(symbol_receipt["evidence"]["library_provenance"]["path"]).read_text())
+            unresolved_symbol_provenance = next(row for row in symbol_provenance["rows"]
+                                                if row["device_uuid"] == symbol_runtime.libraries[0]["device_uuid"])
+            self.assertEqual(unresolved_symbol_provenance["library_resolution_status"], "unresolved")
+            self.assertEqual(unresolved_symbol_provenance["unresolved_getters"], ["symbol"])
+
+        with tempfile.TemporaryDirectory() as directory:
+            strict_symbol_runtime = SyntheticRuntime(Path(directory))
+            strict_symbol_runtime.libraries[0].update(symbol_found=False, symbol_lookup_errors=[])
+            with self.assertRaises(G0RunnerError) as raised:
+                capture_g0(strict_symbol_runtime, "SYNTHETIC-SESSION", strict_symbol_runtime.target)
+        self.assertEqual(raised.exception.code, "g0_exact_symbol_item_not_resolved")
+
     def test_changed_capture_source_hash_stops_mixed_snapshot(self):
         rt = self.runtime
         rt.pins["source_document_sha256"] = "f" * 64

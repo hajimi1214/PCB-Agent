@@ -100,11 +100,13 @@ class ObserveCommandTests(unittest.TestCase):
             "identity_verified": True, "source_chain_verified": True,
             "library_owner_authenticated": False, "native_save_verified": False,
             "independent_reopen_verified": False,
+            "unresolved_library_getters": {"device": 1, "footprint": 2, "symbol": 0},
             "capture_result_sha256": "a" * 64, "input_sha256": "b" * 64,
             "receipt": {"path": "private/session/receipt.json", "session_id": "private"},
         })
         serialized = json.dumps(result, ensure_ascii=False)
         self.assertEqual(result["counts"]["components"], 2)
+        self.assertEqual(result["unresolved_library_getters"], {"device": 1, "footprint": 2, "symbol": 0})
         self.assertEqual(len(result["limitations"]), 4)
         self.assertNotIn("private", serialized)
         self.assertNotIn("receipt", result)

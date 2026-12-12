@@ -240,7 +240,8 @@ def _exact_library_pairs(target: dict[str, str], pcb_model: dict, sch_pins: dict
 
 
 def _binding_provenance(base: list[dict], resolved: dict,
-                        verified_device_files: VerifiedDeviceFileBindings | None = None) -> list[dict]:
+                        verified_device_files: VerifiedDeviceFileBindings | None = None,
+                        *, allow_unresolved: bool = False) -> list[dict]:
     if verified_device_files is not None and type(verified_device_files) is not VerifiedDeviceFileBindings:
         raise G0RunnerError("device_file_unverified_proof")
     rows = resolved.get("resolved_pairs")
@@ -262,14 +263,31 @@ def _binding_provenance(base: list[dict], resolved: dict,
     result = []
     for row in base:
         resolved_row = by_pair.get((row["device_uuid"], row["footprint_uuid"]))
+        if not resolved_row:
+            raise G0RunnerError("g0_exact_library_item_not_resolved")
         file_default = (verified_device_files.default_footprint(row["device_uuid"], row["footprint_uuid"])
                         if verified_device_files else None)
-        if not resolved_row or (resolved_row.get("device_found") is not True and not file_default) or resolved_row.get("footprint_found") is not True:
-            raise G0RunnerError("g0_exact_library_item_not_resolved")
-        if row["symbol_uuid"] and resolved_row.get("symbol_found") is not True:
-            raise G0RunnerError("g0_exact_symbol_item_not_resolved")
+        device_unresolved = resolved_row.get("device_found") is not True and not file_default
+        footprint_unresolved = resolved_row.get("footprint_found") is not True
+        symbol_unresolved = bool(row["symbol_uuid"] and resolved_row.get("symbol_found") is not True)
         if row["symbol_uuid"] and resolved_row.get("symbol_uuid") != row["symbol_uuid"]:
             raise G0RunnerError("g0_resolved_symbol_uuid_mismatch")
+        unresolved_getters = []
+        if device_unresolved:
+            if not (allow_unresolved and "device_found" in resolved_row
+                    and (resolved_row["device_found"] is False or resolved_row["device_found"] is None)):
+                raise G0RunnerError("g0_exact_library_item_not_resolved")
+            unresolved_getters.append("device")
+        if footprint_unresolved:
+            if not (allow_unresolved and "footprint_found" in resolved_row
+                    and (resolved_row["footprint_found"] is False or resolved_row["footprint_found"] is None)):
+                raise G0RunnerError("g0_exact_library_item_not_resolved")
+            unresolved_getters.append("footprint")
+        if symbol_unresolved:
+            if not (allow_unresolved and "symbol_found" in resolved_row
+                    and (resolved_row["symbol_found"] is False or resolved_row["symbol_found"] is None)):
+                raise G0RunnerError("g0_exact_symbol_item_not_resolved")
+            unresolved_getters.append("symbol")
         result.append({**row,
             "returned_actual_device_owner": resolved_row.get("device_library_uuid"),
             "returned_actual_symbol_owner": resolved_row.get("symbol_library_uuid"),
@@ -277,8 +295,12 @@ def _binding_provenance(base: list[dict], resolved: dict,
             "device_uuid_matches": resolved_row.get("device_uuid") == row["device_uuid"],
             "footprint_uuid_matches": resolved_row.get("footprint_uuid") == row["footprint_uuid"],
             "symbol_uuid_matches": (not row["symbol_uuid"] or resolved_row.get("symbol_uuid") == row["symbol_uuid"]),
-            "library_record_authentication": "exact-uuid-resolved-in-project-namespace",
+            "library_record_authentication": ("unknown" if unresolved_getters
+                                              else "exact-uuid-resolved-in-project-namespace"),
             "owner_authentication": "unknown"})
+        if unresolved_getters:
+            result[-1].update(library_resolution_status="unresolved",
+                unresolved_getters=unresolved_getters)
         if file_default:
             result[-1].update(device_resolution_route="device-file-index/1",
                 device_getter_resolution="resolved" if resolved_row.get("device_found") is True else "failed",
@@ -479,7 +501,8 @@ def capture_g0(runtime: Any, session: str, target: dict[str, str],
                 library_observation_reference=action_refs["verify_component_library_bindings"], workspace=workspace)
         except DeviceFileEvidenceError as exc:
             raise G0RunnerError(exc.code) from None
-    provenance = _binding_provenance(provenance, resolved, proof)
+    provenance = _binding_provenance(provenance, resolved, proof,
+                                     allow_unresolved=not strict_counts)
 
     # Preserve complete action outputs in the private, immutable evidence area.
     pcb_model_path = runtime.directory / (_capture_name(prefix, "pcb-live-model") + ".json")
@@ -565,8 +588,13 @@ def capture_g0(runtime: Any, session: str, target: dict[str, str],
     receipt_path = runtime.directory / (_capture_name(prefix, "receipt") + ".json")
     receipt_ref = _write_once(receipt_path, _json_bytes(receipt))
     # Return only a safe summary; target IDs and raw object lists stay in local/.
+    unresolved_library_getters = {
+        getter: sum(getter in row.get("unresolved_getters", []) for row in provenance)
+        for getter in ("device", "footprint", "symbol")
+    }
     summary = {"status": acceptance, "comparison_status": comparison["status"],
         "editor_version": receipt["editor_version"], "counts": observed,
+        "unresolved_library_getters": unresolved_library_getters,
         "identity_verified": receipt["identity_verified"],
         "library_owner_authenticated": False, "capture_result_sha256": comparison["result_sha256"],
         "input_sha256": comparison["input_sha256"], "source_chain_verified": True,

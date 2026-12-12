@@ -6,6 +6,7 @@ library identities. This is not generic package-owner or copper verification.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+import re
 from typing import Any
 
 from pcb_agent.adapters.lceda.device_file_evidence import (
@@ -214,6 +215,10 @@ def compare_native_connectivity(
                     "explanation": ("The exact Footprint UUID is explicitly stored on the schematic component and matches the PCB-native and live component instances. It differs from the verified Device file index default association."
                                     if file_default else "The exact Footprint UUID is explicitly stored on the schematic component and matches the PCB-native and live component instances. It differs from the legacy Device primary-footprint association exposed by this Pro 4.1.100 API."),
                 })
+            symbol_uuid = binding.get("symbol_uuid") if binding else None
+            if (isinstance(symbol_uuid, str) and re.fullmatch(r"[0-9a-f]{8,64}", symbol_uuid, re.IGNORECASE)
+                    and binding.get("symbol_found") is not True):
+                reasons.append("Declared Symbol library item did not resolve")
             if reasons:
                 result["footprint_binding_anomalies"].append({"designator": reference, "reasons": reasons})
 

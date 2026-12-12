@@ -83,6 +83,18 @@ class CaptureContractTests(unittest.TestCase):
             validate_comparison_input(values)
         self.assertEqual(raised.exception.code, "comparison_input_component_unique_id_mismatch")
 
+    def test_declared_unresolved_symbol_is_a_binding_anomaly(self):
+        values = json.loads(self.input_path.read_bytes())
+        binding = values["library_bindings"][0]
+        binding.update(symbol_uuid="12345678abcdef01", symbol_found=True)
+        self.assertEqual(compare_native_connectivity(*(values[name] for name in COMPARISON_FIELDS))["status"], "pass")
+
+        binding["symbol_found"] = False
+        result = compare_native_connectivity(*(values[name] for name in COMPARISON_FIELDS))
+        self.assertEqual(result["status"], "fail")
+        anomaly = next(item for item in result["footprint_binding_anomalies"] if item["designator"] == "R1")
+        self.assertIn("Declared Symbol library item did not resolve", anomaly["reasons"])
+
     def test_duplicate_pcb_native_designator_is_rejected_before_legacy_dict_fold(self):
         values = json.loads(self.input_path.read_bytes())
         values["pcb_netlist"]["components"]["SECOND-KEY"] = copy.deepcopy(values["pcb_netlist"]["components"]["R1"])

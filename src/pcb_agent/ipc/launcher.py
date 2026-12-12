@@ -955,9 +955,18 @@ class KernelLauncher:
                     ("nets", "Net"), ("no_connects", "NC"),
                 )
             )
+            unresolved = summary.get("unresolved_library_getters")
+            if isinstance(unresolved, dict):
+                labels = (("device", "Device"), ("footprint", "Footprint"), ("symbol", "Symbol"))
+                unresolved_text = "库查询未解析 " + " / ".join(
+                    f"{label} {unresolved.get(key, 0)}" for key, label in labels
+                )
+            else:
+                unresolved_text = ""
             self.live_capture_status.set(
                 f"PCB-IR 校验 {analysis.get('status', 'unknown')}；声明比较 "
-                f"{summary.get('comparison_status', 'unknown')}；{details}；设计写入 0。"
+                f"{summary.get('comparison_status', 'unknown')}；{details}；"
+                f"{unresolved_text + '；' if unresolved_text else ''}设计写入 0。"
             )
             self.analysis_status.set(
                 self.analysis_status.get() + f" CLI 声明比较 {summary.get('comparison_status', 'unknown')}；"

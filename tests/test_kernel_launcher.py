@@ -76,6 +76,7 @@ class KernelLauncherTests(unittest.TestCase):
             "capture_summary": {
                 "comparison_status": "fail", "counts": {"components": 14, "pins": 84,
                     "pads": 96, "nets": 19, "no_connects": 8},
+                "unresolved_library_getters": {"device": 1, "footprint": 2, "symbol": 0},
             },
         }
         with patch.object(launcher.threading, "Thread") as thread, \
@@ -91,6 +92,7 @@ class KernelLauncherTests(unittest.TestCase):
         self.assertEqual(instance.analysis_path.as_posix(), "local/capture/analysis.json")
         self.assertIn("声明比较 fail", instance.analysis_status.get())
         self.assertIn("Pad 96", instance.live_capture_status.get())
+        self.assertIn("库查询未解析 Device 1 / Footprint 2 / Symbol 0", instance.live_capture_status.get())
         self.assertEqual(instance.background_jobs, set())
         instance._show_live_capture_analysis({"status": "ambiguous", "reason": "multiple_active_user_sessions"})
         instance._show_analysis_report.assert_called_once()

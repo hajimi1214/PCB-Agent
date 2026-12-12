@@ -194,6 +194,14 @@ def _sanitize_capture_summary(value: object) -> dict:
                       "independent_reopen_verified")
     if any(type(value.get(key)) is not bool for key in boolean_fields):
         raise CaptureError("live_capture_summary_invalid")
+    unresolved_raw = value.get("unresolved_library_getters")
+    unresolved = None
+    if unresolved_raw is not None:
+        keys = {"device", "footprint", "symbol"}
+        if (not isinstance(unresolved_raw, dict) or set(unresolved_raw) != keys
+                or any(type(unresolved_raw[key]) is not int or unresolved_raw[key] < 0 for key in keys)):
+            raise CaptureError("live_capture_library_summary_invalid")
+        unresolved = dict(unresolved_raw)
     digest_fields = ("capture_result_sha256", "input_sha256")
     if any(not isinstance(value.get(key), str) or len(value[key]) != 64
            for key in digest_fields):
@@ -209,6 +217,7 @@ def _sanitize_capture_summary(value: object) -> dict:
         "status": value.get("status"),
         "comparison_status": value.get("comparison_status"),
         "counts": dict(counts),
+        **({"unresolved_library_getters": unresolved} if unresolved is not None else {}),
         **{key: value[key] for key in boolean_fields},
         **{key: value[key] for key in digest_fields},
         "limitations": limitations,
