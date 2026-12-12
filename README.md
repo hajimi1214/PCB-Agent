@@ -50,7 +50,7 @@ Windows 可交付预览包把 `.eext`、本地内核和启动入口放在同一 
   --receipt local/analysis.json
 ```
 
-该命令支持 PCB-IR、`pcb-agent-analysis-report/1` 和几何 JSON；结果统一写入 `local/`，并明确 `eda_access=false`、`design_writes=0`。PCB-IR 分析回执保留工程模型，启动器或 `inventory-csv` 可重新读取并重新校验，不信任旧摘要；这些文件包含工程数据，请按私有 CAD 管理。
+该命令支持 PCB-IR、`pcb-agent-analysis-report/1`、`pcb-agent-offline-analysis/1` 和几何 JSON；结果统一写入 `local/`，并明确 `eda_access=false`、`design_writes=0`。PCB-IR 分析回执保留工程模型，启动器或 `inventory-csv` 可重新读取并重新校验，不信任旧摘要；这些文件包含工程数据，请按私有 CAD 管理。
 
 BOM Cost Optimizer 也可离线运行确定性候选筛选和成本计算：
 

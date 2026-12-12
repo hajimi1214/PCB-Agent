@@ -72,7 +72,7 @@ py -3 -m venv .venv
   --receipt local/inventory-receipt.json
 ```
 
-第一条命令生成保留 PCB-IR 的统一分析回执，第二条命令重新校验其中模型并生成工程清单 CSV。启动器也可选择该回执继续分析和导出。两条命令都只写 `local/`，不访问 EDA；unknown coverage 会保留为 `UNKNOWN`。分析回执含工程模型，请按私有 CAD 管理；旧版未保存 `pcb_ir` 的回执需从原输入重新生成。
+`analyze` 可读取 PCB-IR、`pcb-agent-analysis-report/1`、`pcb-agent-offline-analysis/1` 或几何 JSON。第一条命令生成保留 PCB-IR 的统一分析回执，第二条命令重新校验其中模型并生成工程清单 CSV。启动器也可选择该回执继续分析和导出。两条命令都只写 `local/`，不访问 EDA；unknown coverage 会保留为 `UNKNOWN`。分析回执含工程模型，请按私有 CAD 管理；旧版未保存 `pcb_ir` 的回执需从原输入重新生成。
 
 BOM 成本优化也有一个公开合成案例：
 

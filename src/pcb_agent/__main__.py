@@ -276,7 +276,7 @@ def main(argv=None) -> int:
     inventory_csv.add_argument("--input", type=Path, required=True, help="PCB-IR or analysis report JSON")
     inventory_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
     inventory_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
-    analyze = sub.add_parser("analyze", help="Analyze a PCB-IR, analysis report, or geometry JSON offline")
+    analyze = sub.add_parser("analyze", help="Analyze PCB-IR, a prior report, or geometry JSON offline")
     analyze.add_argument("--input", type=Path, required=True, help="Input JSON")
     analyze.add_argument("--receipt", type=Path, required=True, help="New analysis report under local/")
     bom_cost = sub.add_parser("bom-cost", help="Run deterministic BOM cost optimization offline")
