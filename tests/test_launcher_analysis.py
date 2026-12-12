@@ -150,6 +150,36 @@ class LauncherAnalysisTests(unittest.TestCase):
         csv_text = pcb_ir_inventory_csv(reopened["inventory"])
         self.assertIn("pcb-agent-inventory/1,Board,1,1,complete", csv_text)
 
+    def test_saved_geometry_results_recompute_embedded_input(self):
+        source_payload = json.loads((EXAMPLES / "geometry-point-distance.json").read_bytes())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "point-distance.json"
+            source.write_text(json.dumps(source_payload), encoding="utf-8")
+            first = analyze_offline_file(source)
+            self.assertEqual(first["result"]["distance"], "5")
+
+            offline_report = dict(first, status="invalid", result={"distance": "999", "distance_unit": "mm"})
+            offline_path = root / "tampered-offline-report.json"
+            offline_path.write_text(json.dumps(offline_report), encoding="utf-8")
+            reopened_offline = analyze_offline_file(offline_path)
+
+            geometry_receipt = {
+                "schema_version": "pcb-agent-geometry-result/1",
+                "status": "unknown", "input": source_payload,
+                "result": {"distance": "999", "distance_unit": "mm"},
+                "eda_access": False, "design_writes": 0,
+            }
+            receipt_path = root / "tampered-geometry-receipt.json"
+            receipt_path.write_text(json.dumps(geometry_receipt), encoding="utf-8")
+            reopened_receipt = analyze_offline_file(receipt_path)
+
+        for report in (reopened_offline, reopened_receipt):
+            self.assertEqual(report["analysis"], "geometry_point_distance")
+            self.assertEqual(report["status"], "complete")
+            self.assertEqual(report["result"]["distance"], "5")
+            self.assertEqual(report["input"], source_payload)
+
     def test_synthetic_native_capture_converts_to_valid_offline_analysis(self):
         from tests.test_g0_runner import synthetic_fixture
 

@@ -95,9 +95,23 @@ def analyze_offline_file(path: Path) -> dict:
         elif isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-offline-analysis/1":
             source_report = payload
             payload = payload.get("pcb_ir")
+            if payload is None:
+                geometry_input = source_report.get("input")
+                if isinstance(geometry_input, dict) and geometry_input.get("operation") in (
+                    "relation", "area", "point_distance",
+                ):
+                    payload = geometry_input
             report["analysis"] = "pcb_offline_analysis_report"
             report["source_report"] = {
                 "analysis": source_report.get("analysis"),
+                "eda_access": source_report.get("eda_access"),
+                "design_writes": source_report.get("design_writes"),
+            }
+        elif isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-geometry-result/1":
+            source_report = payload
+            payload = source_report.get("input")
+            report["analysis"] = "pcb_geometry_result"
+            report["source_report"] = {
                 "eda_access": source_report.get("eda_access"),
                 "design_writes": source_report.get("design_writes"),
             }
