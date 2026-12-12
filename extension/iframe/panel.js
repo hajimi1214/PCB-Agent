@@ -8050,7 +8050,6 @@ function validateCliExtensionStatus(response) {
     !Number.isSafeInteger(status.session_count) || status.session_count < 0 ||
     !Number.isSafeInteger(status.inspected_sessions) || status.inspected_sessions < 0 ||
     status.inspected_sessions > status.session_count || typeof status.complete !== 'boolean' ||
-    (status.complete && status.inspected_sessions !== status.session_count) ||
     (status.complete && status.recognized === null) ||
     (status.recognized === true && status.inspected_sessions === 0)) {
     throw new Error('cli_extension_status_response_invalid');
@@ -8071,7 +8070,7 @@ function renderCliExtensionStatus(status) {
     recognition.className = 'pill neutral';
   }
   byId('cli-extension-status-message').textContent =
-    `已检查 ${status.inspected_sessions} / ${status.session_count} 个 CLI 会话，${status.complete ? '检查完整' : '检查不完整'}。` +
+    `已检查 ${status.inspected_sessions} / ${status.session_count} 个 CLI 会话（总清单包括已关闭会话），${status.complete ? '检查完整' : '检查不完整'}。` +
     '这只表示 CLI 注册表信息；未发现注册项不等于扩展未安装或不可用，也不证明面板正在运行、当前 IFrame 工程绑定或授权 EDA 写入。';
 }
 

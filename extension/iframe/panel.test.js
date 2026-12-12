@@ -373,21 +373,25 @@ test('authentication failure state callback immediately disables the real task c
     const queryCliExtensionStatus = nodes.get('query-cli-extension-status');
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-extension-recognition').textContent, 'CLI 发现 PCB-Agent 扩展注册项');
-    assert.match(nodes.get('cli-extension-status-message').textContent, /已检查 2 \/ 2 个 CLI 会话，检查完整/);
+    assert.match(nodes.get('cli-extension-status-message').textContent,
+      /已检查 2 \/ 2 个 CLI 会话（总清单包括已关闭会话），检查完整/);
     assert.match(nodes.get('cli-extension-status-message').textContent,
       /未发现注册项不等于扩展未安装或不可用.*不证明面板正在运行.*当前 IFrame 工程绑定或授权 EDA 写入/);
     assert.equal(cliExtensionStatusRequests[0].operation, 'eda.extension.status.get');
     assert.deepEqual(cliExtensionStatusRequests[0].payload, {});
     assert.equal(cliExtensionStatusRequests[0].target, null);
     assert.equal(cliExtensionStatusRequests[0].task_id, null);
-    cliExtensionStatusResult = { recognized: false, session_count: 2, inspected_sessions: 2, complete: true };
+    cliExtensionStatusResult = { recognized: false, session_count: 2, inspected_sessions: 1, complete: true };
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-extension-recognition').textContent, 'CLI 未发现 PCB-Agent 扩展注册项');
+    assert.match(nodes.get('cli-extension-status-message').textContent,
+      /已检查 1 \/ 2 个 CLI 会话（总清单包括已关闭会话），检查完整/);
     cliExtensionStatusResult = { recognized: false, session_count: 2, inspected_sessions: 1, complete: false };
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-extension-recognition').textContent, '未知',
       'An incomplete scan cannot claim the extension is not registered.');
-    assert.match(nodes.get('cli-extension-status-message').textContent, /已检查 1 \/ 2 个 CLI 会话，检查不完整/);
+    assert.match(nodes.get('cli-extension-status-message').textContent,
+      /已检查 1 \/ 2 个 CLI 会话（总清单包括已关闭会话），检查不完整/);
     cliExtensionStatusResult = { recognized: false, session_count: 2, inspected_sessions: 1,
       complete: false, private_path: 'C:/private/project.eprj3' };
     await queryCliExtensionStatus.click();
