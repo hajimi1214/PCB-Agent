@@ -368,8 +368,8 @@ def main(argv=None) -> int:
     inventory_csv.add_argument("--input", type=Path, required=True, help="PCB-IR or analysis report JSON")
     inventory_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
     inventory_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
-    analyze = sub.add_parser("analyze", help="Analyze PCB-IR, a prior report, or geometry JSON offline")
-    analyze.add_argument("--input", type=Path, required=True, help="Input JSON")
+    analyze = sub.add_parser("analyze", help="Analyze a KiCad PCB file, PCB-IR, prior report, or geometry JSON offline")
+    analyze.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or supported JSON input")
     analyze.add_argument("--receipt", type=Path, required=True, help="New analysis report under local/")
     analyze.add_argument("--board-id", help="PCB-IR board_id for point-distance analysis")
     analyze.add_argument("--point-a", help="Observed/derived reference: <primitive_id>:start|end|center")
@@ -410,7 +410,7 @@ def main(argv=None) -> int:
             print(json.dumps({"status": report.get("status"), "analysis": report.get("analysis"),
                               "input_sha256": report.get("input_sha256"), "receipt_sha256": digest,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
-            return 0 if report.get("status") in {"valid", "complete"} else 1
+            return 0 if report.get("status") in {"valid", "complete", "partial"} else 1
         if args.command == "bom-cost":
             input_artifact = read_json_artifact(args.input)
             try:

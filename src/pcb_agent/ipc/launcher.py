@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import datetime, timezone
 import io
 import json
+import math
 from pathlib import Path
 from queue import Empty, Queue
 import shutil
@@ -172,6 +173,29 @@ def offline_example_path(filename: str) -> Path | None:
 
 def analyze_offline_file(path: Path) -> dict:
     """Run the existing deterministic core on a user-selected, bounded JSON file."""
+    if path.suffix.lower() == ".kicad_pcb":
+        report = {
+            "schema_version": "pcb-agent-kicad-pcb-import/1",
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "analysis": "kicad_pcb_import",
+            "status": "unknown",
+            "eda_access": False,
+            "design_writes": 0,
+            "input_project_identity_authenticated": False,
+        }
+        try:
+            from pcb_agent.adapters.kicad.pcb_import import read_kicad_pcb_file
+
+            imported = read_kicad_pcb_file(path)
+        except (OSError, UnicodeError, ValueError, RecursionError) as error:
+            report["reason_code"] = getattr(error, "code", "kicad_pcb_import_invalid")
+            return report
+        if not isinstance(imported, dict) or imported.get("schema_version") != report["schema_version"]:
+            report["reason_code"] = "kicad_pcb_import_result_invalid"
+            return report
+        report.update(imported, recorded_at=report["recorded_at"], analysis="kicad_pcb_import",
+                      input_project_identity_authenticated=False)
+        return report
     report = {
         "schema_version": "pcb-agent-offline-analysis/1",
         "recorded_at": datetime.now(timezone.utc).isoformat(),
@@ -184,6 +208,18 @@ def analyze_offline_file(path: Path) -> dict:
         report.update(input_sha256=artifact.sha256, input_size=artifact.size)
         payload = artifact.value
         source_report = None
+        if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-kicad-pcb-import/1":
+            report = dict(payload)
+            report["analysis"] = "kicad_pcb_import"
+            report["status"] = "partial"
+            report["report_reopened"] = True
+            report["source_file_reloaded"] = False
+            report["report_sha256"] = artifact.sha256
+            report["source_path"] = None
+            report["eda_access"] = False
+            report["design_writes"] = 0
+            report["input_project_identity_authenticated"] = False
+            return report
         if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-analysis-report/1":
             source_report = payload
             payload = payload.get("pcb_ir")
@@ -629,7 +665,7 @@ class KernelLauncher:
         ttk.Label(frame, textvariable=self.analysis_file, wraplength=650).grid(sticky="w")
         controls = ttk.Frame(frame)
         controls.grid(sticky="w", pady=12)
-        ttk.Button(controls, text="打开 JSON 文件", command=self.open_analysis_file).grid(row=0, column=0, padx=(0, 8))
+        ttk.Button(controls, text="打开 PCB/JSON 文件", command=self.open_analysis_file).grid(row=0, column=0, padx=(0, 8))
         self.analysis_run_button = ttk.Button(controls, text="运行分析", command=self.run_analysis, state="disabled")
         self.analysis_run_button.grid(row=0, column=1, padx=(0, 8))
         self.analysis_export_button = ttk.Button(controls, text="导出结果 JSON", command=self.export_analysis, state="disabled")
@@ -820,8 +856,11 @@ class KernelLauncher:
     def open_analysis_file(self):
         from tkinter import filedialog
 
-        selected = filedialog.askopenfilename(parent=self.root, title="选择原生捕获、PCB-IR、工程报告或几何请求",
-                                               filetypes=[("JSON 文件", "*.json")])
+        selected = filedialog.askopenfilename(
+            parent=self.root, title="选择 KiCad PCB、PCB-IR、原生捕获或几何 JSON",
+            filetypes=[("PCB 与 JSON", ("*.kicad_pcb", "*.json")),
+                       ("KiCad PCB", "*.kicad_pcb"), ("JSON 文件", "*.json")],
+        )
         if not selected:
             return
         self.analysis_path = Path(selected)
@@ -864,6 +903,23 @@ class KernelLauncher:
         if not isinstance(inventory, dict):
             self.inventory_status.set("未通过 PCB-IR 校验，不显示工程统计。")
             return
+        if "footprints" in inventory:
+            for key, label in (("footprints", "封装"), ("pads", "焊盘"), ("nets", "网络"),
+                               ("tracks", "走线与圆弧"), ("vias", "过孔"), ("zones", "覆铜"),
+                               ("board_outline_segments", "板框直线段")):
+                metric = inventory.get(key)
+                if not isinstance(metric, dict):
+                    continue
+                count = metric.get("count")
+                self.inventory_tree.insert(
+                    "", "end", text=label,
+                    values=(count if isinstance(count, int) else "未知", "未知",
+                            "部分" if isinstance(count, int) else "未知"),
+                )
+            self.inventory_status.set(
+                "数量来自 KiCad 源文件的有限解析子集；不表示 PCB-IR 完整清单或工程验证。"
+            )
+            return
         coverage_labels = {
             "complete": "完整", "partial": "部分", "unknown": "未知",
             "unsupported": "不支持", "not_applicable": "不适用",
@@ -885,7 +941,11 @@ class KernelLauncher:
 
     def _display_geometry_preview(self):
         self.geometry_canvas.delete("all")
-        payload = (self.analysis_report or {}).get("input")
+        report = self.analysis_report or {}
+        if report.get("analysis") == "kicad_pcb_import":
+            self._display_kicad_pcb_preview(report.get("preview"))
+            return
+        payload = report.get("input")
         if payload is None:
             self.geometry_preview_status.set("尚无可预览的几何输入；支持点、圆、矩形包围盒、线段与多边形环。")
             return
@@ -917,6 +977,67 @@ class KernelLauncher:
             legend = "蓝色外环 · 虚线洞区" if payload.get("operation") == "area" else "A 蓝色 · B 棕色"
         self.geometry_preview_status.set(
             f"{legend}；输入单位 {unit}，Y 轴向上，统一缩放。仅为输入示意，不代表 DRC 或工程来源验证。"
+        )
+
+    def _display_kicad_pcb_preview(self, preview):
+        if not isinstance(preview, dict):
+            self.geometry_preview_status.set("PCB 文件预览不可用；请查看结果 JSON 中的解析限制。")
+            return
+        segments = preview.get("segments")
+        vias = preview.get("vias")
+        footprints = preview.get("footprints")
+        bounds = preview.get("bounds")
+        if not all(isinstance(rows, list) for rows in (segments, vias, footprints)) or not isinstance(bounds, dict):
+            self.geometry_preview_status.set("KiCad 原生几何预览字段不完整；未知数据不会绘制。")
+            return
+        def xy(point):
+            return float(point["x"]), float(point["y"])
+
+        try:
+            min_x, min_y, max_x, max_y = (float(bounds[key]) for key in ("min_x", "min_y", "max_x", "max_y"))
+            coordinates = [coordinate for row in segments
+                           for point in (row["start"], row["end"]) for coordinate in xy(point)]
+            coordinates += [coordinate for row in vias + footprints
+                            for point in ([row["center"]] if "center" in row else [row["at"]])
+                            for coordinate in xy(point)]
+            if not all(math.isfinite(value) for value in (min_x, min_y, max_x, max_y, *coordinates)) or \
+                    min_x > max_x or min_y > max_y:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            self.geometry_preview_status.set("KiCad 原生几何坐标无效；请查看结果 JSON。")
+            return
+        width = max(160, self.geometry_canvas.winfo_width())
+        height = max(160, self.geometry_canvas.winfo_height())
+        margin = 20
+        span_x, span_y = max(max_x - min_x, 1e-12), max(max_y - min_y, 1e-12)
+        scale = min((width - 2 * margin) / span_x, (height - 2 * margin) / span_y)
+
+        def project(point):
+            x, y = xy(point)
+            return margin + (x - min_x) * scale, margin + (y - min_y) * scale
+
+        for row in segments:
+            start, end = project(row["start"]), project(row["end"])
+            color = "#2563eb" if row.get("layer") == "F.Cu" else "#b45309"
+            self.geometry_canvas.create_line(*start, *end, fill=color, width=2)
+        for row in vias:
+            x, y = project(row["center"])
+            radius = min(8, max(2, float(row.get("diameter", 0)) * scale / 2))
+            self.geometry_canvas.create_oval(x - radius, y - radius, x + radius, y + radius,
+                                             fill="#fff", outline="#7c3aed", width=2)
+        for row in footprints:
+            x, y = project(row["at"])
+            color = "#0f766e" if row.get("side") == "front" else "#be123c" if row.get("side") == "back" else "#64748b"
+            self.geometry_canvas.create_oval(x - 2, y - 2, x + 2, y + 2, fill=color, outline=color)
+        inventory = (self.analysis_report or {}).get("inventory", {})
+        count = lambda key: inventory.get(key, {}).get("count") if isinstance(inventory.get(key), dict) else None
+        labels = [f"{label} {value if isinstance(value, int) else '未知'}"
+                  for key, label in (("tracks", "走线/圆弧"), ("vias", "过孔"),
+                                     ("footprints", "封装"), ("pads", "焊盘"))
+                  if key in inventory for value in (count(key),)]
+        self.geometry_preview_status.set(
+            f"KiCad 原始 PCB 几何示意：{' · '.join(labels)}；单位 {preview.get('unit', 'unknown')}。"
+            "图形不显示 Pad 姿态或复杂区域；不代表 PCB-IR、DRC、电气、制造或嘉立创 EDA 验收。"
         )
 
     def _display_ir_board_choices(self):
@@ -1076,7 +1197,8 @@ class KernelLauncher:
         self._display_ir_pose_preview()
         if not keep_measurement_source:
             self._update_ir_distance_controls(reset=True)
-        if report.get("input") or (report.get("status") == "valid" and len(self.ir_distance_points) >= 2):
+        if report.get("input") or report.get("analysis") == "kicad_pcb_import" or \
+                (report.get("status") == "valid" and len(self.ir_distance_points) >= 2):
             self.analysis_results.select(self.geometry_tab)
         elif report.get("inventory"):
             self.analysis_results.select(self.inventory_tab)
@@ -1086,7 +1208,8 @@ class KernelLauncher:
             self.analysis_results.select(self.analysis_json_tab)
         self.analysis_export_button.configure(state="normal")
         self.analysis_inventory_csv_button.configure(
-            state="normal" if isinstance(report.get("inventory"), dict) else "disabled",
+            state="normal" if isinstance(report.get("inventory"), dict) and
+            report.get("analysis") != "kicad_pcb_import" else "disabled",
         )
         if report["analysis"] in {"pcb_ir_validation", "pcb_analysis_report", "pcb_offline_analysis_report", "native_capture_conversion"} \
                 and report["status"] in {"valid", "invalid"}:
@@ -1095,6 +1218,21 @@ class KernelLauncher:
             else:
                 state = "结构/语义校验通过" if report["status"] == "valid" else "结构/语义校验不通过"
             self.analysis_status.set(f"{state}：{report['error_count']} 个错误，{report['warning_count']} 个警告。")
+        elif report["analysis"] == "kicad_pcb_import" and report["status"] == "partial":
+            inventory = report.get("inventory", {})
+            visible = " · ".join(
+                f"{name} {value if isinstance(value, int) else '未知'}"
+                for key, name in (("footprints", "封装"), ("pads", "焊盘"),
+                                  ("nets", "网络"), ("tracks", "走线/圆弧"),
+                                  ("vias", "过孔"), ("zones", "覆铜"))
+                if isinstance((metric := inventory.get(key)), dict)
+                for value in (metric.get("count"),)
+            )
+            self.analysis_status.set(
+                f"已只读导入 KiCad PCB（部分解析）：{visible}。这是源文件示意，不认证 EDA 来源/物理坐标或 DRC。"
+            )
+        elif report["analysis"] == "kicad_pcb_import":
+            self.analysis_status.set(f"KiCad PCB 尚无法解析：{report.get('reason_code', 'unknown')}。未修改源文件。")
         elif report["status"] == "complete":
             result = report["result"]
             if "area" in result:

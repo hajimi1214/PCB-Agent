@@ -1,0 +1,442 @@
+"""Bounded, read-only preview import for KiCad PCB S-expressions.
+
+This module preserves only facts that are directly represented by the input
+syntax. Its preview is a small file-coordinate illustration, not PCB-IR, DRC,
+connectivity analysis, or evidence that an EDA application opened the file.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+import hashlib
+from pathlib import Path
+from typing import Iterator, TypeAlias
+
+
+SCHEMA_VERSION = "pcb-agent-kicad-pcb-import/1"
+MAX_INPUT_BYTES = 32 * 1024 * 1024
+MAX_NODES = 250_000
+MAX_DEPTH = 128
+MAX_TOKEN_CHARS = 1_000_000
+MAX_NUMBER_DIGITS = 128
+MAX_ABS_EXPONENT = 4096
+
+_Token: TypeAlias = tuple[str, str]
+_Node: TypeAlias = _Token | list["_Node"]
+
+
+class KicadPcbImportError(ValueError):
+    """A safe, stable error for malformed or oversized KiCad input."""
+
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__(code)
+
+
+def _tokens(source: str) -> Iterator[_Token]:
+    index = 0
+    length = len(source)
+    while index < length:
+        char = source[index]
+        if char.isspace():
+            index += 1
+            continue
+        if char == ";":
+            newline = source.find("\n", index + 1)
+            index = length if newline < 0 else newline + 1
+            continue
+        if char == "(":
+            index += 1
+            yield ("open", char)
+            continue
+        if char == ")":
+            index += 1
+            yield ("close", char)
+            continue
+        if char == '"':
+            index += 1
+            value: list[str] = []
+            while index < length:
+                char = source[index]
+                index += 1
+                if char == '"':
+                    yield ("string", "".join(value))
+                    break
+                if char == "\\":
+                    if index >= length:
+                        raise KicadPcbImportError("sexpr_syntax_error")
+                    # KiCad strings escape quotes and backslashes. Preserve the
+                    # escaped character literally; this preview does not
+                    # interpret text formatting or other string semantics.
+                    value.append(source[index])
+                    index += 1
+                else:
+                    value.append(char)
+                if len(value) > MAX_TOKEN_CHARS:
+                    raise KicadPcbImportError("sexpr_token_limit_exceeded")
+            else:
+                raise KicadPcbImportError("sexpr_syntax_error")
+            continue
+
+        start = index
+        while index < length and not source[index].isspace() and source[index] not in "();":
+            index += 1
+        if index == start:
+            raise KicadPcbImportError("sexpr_syntax_error")
+        if index - start > MAX_TOKEN_CHARS:
+            raise KicadPcbImportError("sexpr_token_limit_exceeded")
+        yield ("atom", source[start:index])
+
+
+@dataclass
+class _Parser:
+    source: str
+    nodes_seen: int = 0
+
+    def __post_init__(self) -> None:
+        self._iterator = iter(_tokens(self.source))
+        self._lookahead: _Token | None = None
+        self._has_lookahead = False
+
+    def _peek(self) -> _Token | None:
+        if not self._has_lookahead:
+            self._lookahead = next(self._iterator, None)
+            self._has_lookahead = True
+        return self._lookahead
+
+    def _take(self) -> _Token | None:
+        token = self._peek()
+        self._lookahead = None
+        self._has_lookahead = False
+        return token
+
+    def _count_node(self) -> None:
+        self.nodes_seen += 1
+        if self.nodes_seen > MAX_NODES:
+            raise KicadPcbImportError("sexpr_node_limit_exceeded")
+
+    def _value(self, depth: int) -> _Node:
+        token = self._peek()
+        if token is None:
+            raise KicadPcbImportError("sexpr_syntax_error")
+        if token[0] == "close":
+            raise KicadPcbImportError("sexpr_syntax_error")
+        if token[0] == "open":
+            return self._list(depth)
+        self._count_node()
+        value = self._take()
+        assert value is not None
+        return value
+
+    def _list(self, depth: int) -> list[_Node]:
+        if depth > MAX_DEPTH:
+            raise KicadPcbImportError("sexpr_depth_limit_exceeded")
+        self._count_node()
+        self._take()  # opening parenthesis
+        result: list[_Node] = []
+        while True:
+            token = self._peek()
+            if token is None:
+                raise KicadPcbImportError("sexpr_syntax_error")
+            if token[0] == "close":
+                self._take()
+                return result
+            result.append(self._value(depth + 1))
+
+    def parse(self) -> _Node:
+        token = self._peek()
+        if token is None or token[0] != "open":
+            raise KicadPcbImportError("sexpr_root_invalid")
+        root = self._list(1)
+        if self._peek() is not None:
+            raise KicadPcbImportError("sexpr_trailing_data")
+        return root
+
+
+def _tag(node: _Node) -> str | None:
+    if isinstance(node, list) and node and isinstance(node[0], tuple) and node[0][0] == "atom":
+        return node[0][1]
+    return None
+
+
+def _forms(node: list[_Node], tag: str) -> list[list[_Node]]:
+    return [child for child in node[1:] if isinstance(child, list) and _tag(child) == tag]
+
+
+def _scalar(node: _Node) -> str | None:
+    if isinstance(node, tuple) and node[0] in {"atom", "string"}:
+        return node[1]
+    return None
+
+
+def _field(node: list[_Node], tag: str) -> list[_Node] | None:
+    matches = _forms(node, tag)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _decimal(value: _Node) -> Decimal | None:
+    if not isinstance(value, tuple) or value[0] != "atom":
+        return None
+    try:
+        result = Decimal(value[1])
+    except InvalidOperation:
+        return None
+    parts = result.as_tuple()
+    if (not result.is_finite() or len(parts.digits) > MAX_NUMBER_DIGITS or
+            abs(parts.exponent) > MAX_ABS_EXPONENT):
+        return None
+    return result
+
+
+def _decimal_text(value: Decimal) -> str:
+    if value == 0:
+        return "0"
+    # Avoid Decimal.normalize(), which can round values using the active
+    # decimal context when the source has more significant digits.
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    if len(text) > 8192:
+        raise KicadPcbImportError("numeric_value_limit_exceeded")
+    return text
+
+
+def _point(field: list[_Node] | None, *, allow_angle: bool = False) -> tuple[Decimal, Decimal] | None:
+    if field is None:
+        return None
+    values = field[1:]
+    valid_lengths = {2, 3} if allow_angle else {2}
+    if len(values) not in valid_lengths:
+        return None
+    x, y = _decimal(values[0]), _decimal(values[1])
+    if x is None or y is None:
+        return None
+    return x, y
+
+
+def _layer(node: list[_Node] | None) -> str | None:
+    if node is None or len(node) != 2:
+        return None
+    return _scalar(node[1])
+
+
+def _inventory(count: int | None, reason: str | None = None) -> dict:
+    result = {"count": count, "unknown": count is None}
+    if reason is not None:
+        result["reason"] = reason
+    return result
+
+
+def _reference(footprint: list[_Node]) -> str | None:
+    properties: list[str] = []
+    for prop in _forms(footprint, "property"):
+        if len(prop) >= 3 and _scalar(prop[1]) == "Reference":
+            value = prop[2]
+            if isinstance(value, tuple) and value[0] == "string":
+                properties.append(value[1])
+    if properties:
+        return properties[0] if len(properties) == 1 else None
+
+    text_refs: list[str] = []
+    for text in _forms(footprint, "fp_text"):
+        if len(text) >= 3 and _scalar(text[1]) == "reference":
+            value = text[2]
+            if isinstance(value, tuple) and value[0] == "string":
+                text_refs.append(value[1])
+    return text_refs[0] if len(text_refs) == 1 else None
+
+
+def _outline_inventory(forms: list[list[_Node]]) -> tuple[int | None, str | None]:
+    known_lines = 0
+    unsupported = False
+    geometry_tags = {"gr_line", "gr_rect", "gr_arc", "gr_circle", "gr_poly", "gr_curve", "gr_bbox", "segment", "arc"}
+    for form in forms:
+        tag = _tag(form)
+        if tag not in geometry_tags:
+            continue
+        layer = _layer(_field(form, "layer"))
+        if layer is None:
+            unsupported = True
+            continue
+        if layer != "Edge.Cuts":
+            continue
+        if tag in {"gr_line", "segment"}:
+            if _point(_field(form, "start")) is None or _point(_field(form, "end")) is None:
+                unsupported = True
+            else:
+                known_lines += 1
+        else:
+            unsupported = True
+    if unsupported:
+        return None, "unsupported_edge_cuts_primitive"
+    return known_lines, None
+
+
+def parse_kicad_pcb(data: bytes) -> dict:
+    """Parse bounded KiCad PCB bytes into an explicitly partial preview.
+
+    Only native S-expression fields are used. The returned frame is the file's
+    declared board coordinate frame; no transforms, pad poses, or connectivity
+    conclusions are inferred.
+    """
+    if not isinstance(data, bytes):
+        raise KicadPcbImportError("input_type_invalid")
+    if len(data) > MAX_INPUT_BYTES:
+        raise KicadPcbImportError("input_size_limit_exceeded")
+    digest = hashlib.sha256(data).hexdigest()
+    try:
+        source = data.decode("utf-8-sig", errors="strict")
+    except UnicodeDecodeError:
+        raise KicadPcbImportError("input_encoding_invalid") from None
+
+    root = _Parser(source).parse()
+    if not isinstance(root, list) or not root or _tag(root) != "kicad_pcb":
+        raise KicadPcbImportError("sexpr_root_invalid")
+    forms = [child for child in root[1:] if isinstance(child, list)]
+
+    footprints = [form for form in forms if _tag(form) == "footprint"]
+    pads_count = sum(len(_forms(footprint, "pad")) for footprint in footprints)
+    net_count = len([form for form in forms if _tag(form) == "net"])
+    track_forms = [form for form in forms if _tag(form) in {"segment", "arc"}]
+    segment_forms = [form for form in forms if _tag(form) == "segment"]
+    via_forms = [form for form in forms if _tag(form) == "via"]
+    zone_forms = [form for form in forms if _tag(form) == "zone"]
+    outline_count, outline_reason = _outline_inventory(forms)
+
+    limitations: list[str] = [
+        "preview_is_an_illustrative_file_derived_subset_not_eda_validation",
+        "no_pcb_ir_drc_connectivity_or_net_membership_claims",
+        "source_path_is_intentionally_omitted",
+        "pad_geometry_and_pad_pose_are_not_interpreted",
+        "bounds_cover_preview_centers_and_endpoints_only_not_object_extents",
+    ]
+
+    preview_segments: list[dict] = []
+    preview_vias: list[dict] = []
+    preview_footprints: list[dict] = []
+    bound_points: list[tuple[Decimal, Decimal]] = []
+
+    for segment in segment_forms:
+        layer = _layer(_field(segment, "layer"))
+        if layer not in {"F.Cu", "B.Cu"}:
+            if layer is None:
+                limitations.append("track_segment_with_unknown_layer_omitted")
+            else:
+                limitations.append("non_front_back_track_segment_omitted")
+            continue
+        start = _point(_field(segment, "start"))
+        end = _point(_field(segment, "end"))
+        if start is None or end is None:
+            limitations.append("track_segment_with_unknown_coordinates_omitted")
+            continue
+        preview_segments.append({
+            "start": {"x": _decimal_text(start[0]), "y": _decimal_text(start[1])},
+            "end": {"x": _decimal_text(end[0]), "y": _decimal_text(end[1])},
+            "layer": layer,
+        })
+        bound_points.extend((start, end))
+    if any(_tag(track) == "arc" for track in track_forms):
+        limitations.append("track_arcs_are_counted_but_not_previewed")
+
+    for via in via_forms:
+        at = _point(_field(via, "at"))
+        size_field = _field(via, "size")
+        diameter = _decimal(size_field[1]) if size_field is not None and len(size_field) == 2 else None
+        layers_field = _field(via, "layers")
+        layers = None if layers_field is None else [_scalar(value) for value in layers_field[1:]]
+        if at is None or diameter is None or not layers or any(layer is None for layer in layers):
+            limitations.append("via_with_incomplete_native_fields_omitted")
+            continue
+        center = {"x": _decimal_text(at[0]), "y": _decimal_text(at[1])}
+        preview_vias.append({
+            "center": center,
+            "diameter": _decimal_text(diameter),
+            "layers": layers,
+        })
+        bound_points.append(at)
+
+    for footprint in footprints:
+        at_field = _field(footprint, "at")
+        at = _point(at_field, allow_angle=True)
+        reference = _reference(footprint)
+        if at is None or reference is None:
+            limitations.append("footprint_with_unknown_reference_or_position_omitted")
+            continue
+        angle: str | None = None
+        if at_field is not None and len(at_field) == 4:
+            angle_value = _decimal(at_field[3])
+            if angle_value is not None:
+                angle = _decimal_text(angle_value)
+            else:
+                limitations.append("footprint_angle_unknown")
+        else:
+            limitations.append("footprint_angle_missing")
+        layer = _layer(_field(footprint, "layer"))
+        side = "front" if layer == "F.Cu" else "back" if layer == "B.Cu" else None
+        if side is None:
+            limitations.append("footprint_side_unknown")
+        preview_footprints.append({
+            "reference": reference,
+            "at": {"x": _decimal_text(at[0]), "y": _decimal_text(at[1])},
+            "angle": angle,
+            "side": side,
+        })
+        bound_points.append(at)
+
+    if zone_forms:
+        limitations.append("zones_are_counted_but_their_geometry_is_not_previewed")
+    if outline_reason:
+        limitations.append("board_outline_segments_unknown_due_to_unsupported_edge_cuts_geometry")
+
+    bounds = None
+    if bound_points:
+        xs, ys = [point[0] for point in bound_points], [point[1] for point in bound_points]
+        bounds = {
+            "min_x": _decimal_text(min(xs)),
+            "min_y": _decimal_text(min(ys)),
+            "max_x": _decimal_text(max(xs)),
+            "max_y": _decimal_text(max(ys)),
+        }
+
+    # Keep the returned limitation list stable and concise when multiple
+    # objects share the same unsupported condition.
+    limitations = list(dict.fromkeys(limitations))
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": "partial",
+        "format": "kicad_pcb_sexpr",
+        "source_sha256": digest,
+        "eda_access": False,
+        "design_writes": 0,
+        "source_path": None,
+        "inventory": {
+            "footprints": _inventory(len(footprints)),
+            "pads": _inventory(pads_count),
+            "nets": _inventory(net_count),
+            "tracks": _inventory(len(track_forms)),
+            "vias": _inventory(len(via_forms)),
+            "zones": _inventory(len(zone_forms)),
+            "board_outline_segments": _inventory(outline_count, outline_reason),
+        },
+        "preview": {
+            "unit": "mm",
+            "frame_id": "kicad-board",
+            "bounds": bounds,
+            "segments": preview_segments,
+            "vias": preview_vias,
+            "footprints": preview_footprints,
+        },
+        "limitations": limitations,
+    }
+
+
+def read_kicad_pcb_file(path: str | Path) -> dict:
+    """Read a user-selected local file with a byte cap and omit its path."""
+    try:
+        with Path(path).open("rb") as source_file:
+            data = source_file.read(MAX_INPUT_BYTES + 1)
+    except (OSError, TypeError, ValueError):
+        raise KicadPcbImportError("source_read_failed") from None
+    if len(data) > MAX_INPUT_BYTES:
+        raise KicadPcbImportError("input_size_limit_exceeded")
+    return parse_kicad_pcb(data)
