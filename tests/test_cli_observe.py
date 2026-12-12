@@ -77,6 +77,52 @@ class ObserveCommandTests(unittest.TestCase):
             csv_text = (root / "local/inventory.csv").read_text(encoding="utf-8")
             self.assertIn("pcb-agent-inventory/1,Board,1,1,complete", csv_text)
 
+    def test_analyze_pcb_ir_point_distance_from_synthetic_example(self):
+        source = Path(__file__).parents[1] / "examples/pcb-ir-measurement.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main([
+                    "analyze", "--input", str(source), "--receipt", "local/point-distance.json",
+                    "--board-id", "SYNTHETIC-BOARD", "--point-a", "TRACK-1:end",
+                    "--point-b", "VIA-1:center",
+                ])
+            self.assertEqual(status, 0)
+            printed = json.loads(output.getvalue())
+            self.assertEqual(printed["distance"], "5")
+            self.assertEqual(printed["distance_unit"], "mm")
+            self.assertFalse(printed["eda_access"])
+            self.assertEqual(printed["design_writes"], 0)
+
+            receipt_path = root / "local/point-distance.json"
+            receipt = json.loads(receipt_path.read_bytes())
+            self.assertEqual(receipt["schema_version"], "pcb-agent-offline-analysis/1")
+            self.assertEqual(receipt["input_origin"]["kind"], "pcb_ir_measurement_points")
+            self.assertEqual(receipt["input_origin"]["pcb_ir_board_id"], "SYNTHETIC-BOARD")
+            self.assertEqual(receipt["input_origin"]["unit"], "mm")
+            self.assertEqual(
+                [(point["primitive_id"], point["endpoint"], point["evidence_status"])
+                 for point in receipt["input_origin"]["points"]],
+                [("TRACK-1", "end", "derived"), ("VIA-1", "center", "derived")],
+            )
+            self.assertEqual(receipt["result"]["distance"], "5")
+            portable_receipt = json.dumps(receipt, ensure_ascii=False)
+            self.assertNotIn(str(root), portable_receipt)
+            self.assertNotIn(str(source.resolve()), portable_receipt)
+            self.assertNotIn("session", portable_receipt.lower())
+
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as reopen_output:
+                reopen_status = main([
+                    "analyze", "--input", str(receipt_path), "--receipt", "local/reopened.json",
+                ])
+            self.assertEqual(reopen_status, 0)
+            reopened = json.loads((root / "local/reopened.json").read_bytes())
+            self.assertEqual(reopened["analysis"], "geometry_point_distance")
+            self.assertEqual(reopened["result"]["distance"], receipt["result"]["distance"])
+            self.assertEqual(reopened["input_origin"], receipt["input_origin"])
+
     def test_inventory_csv_command_writes_csv_and_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

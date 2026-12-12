@@ -16,7 +16,18 @@
 
 多板 PCB-IR 校验通过后，在 **PCB-IR 元件位置** 页使用 **Board** 下拉框逐板查看。多板输入不会默认选板或混合坐标；单板输入自动选中。选中空板时旧位置图会清除，导出结果保留当前 Board 选择及其位置示意。
 
-同一输入通过 PCB-IR 校验后，可在 **几何示意** 页按 Board、图元端点选择两个有 observed/derived 证据的走线端点或过孔/圆孔中心，点 **计算两个已知点的距离**；也可以直接点 **运行 PCB-IR 测距示例** 试跑 5 mm 合成案例。工具只比较同 frame、同单位的已知点；unknown、candidate、重复图元 ID 和不兼容坐标会排除。单位与输入来源身份未认证，结果不代表物理间距、焊盘边缘间距或 DRC。示例工程是合成数据，不是实际 EDA 工程验收。
+导入自己的数据时，在“离线工程分析”页点 **打开 JSON 文件** 选择 PCB-IR V1 文件，再点 **运行分析**。通过校验后，在 **几何示意** 页选 Board，再从 A/B 列表分别选择有 `observed` 或 `derived` 几何证据的走线端点或过孔/圆孔中心，点 **计算两个已知点的距离**。计算只接受同一 Board、frame 和单位；`unknown`、`candidate`、重复图元 ID 或不兼容坐标不会进入可选测点。它使用 PCB-IR 中记录的数值和单位，不能证明这些坐标的物理单位或工程来源身份，不代表焊盘边缘间距、DRC 或制造验证。
+
+试用合成数据时，点 **运行 PCB-IR 测距示例**，选择 Board `SYNTHETIC-BOARD`、A 点 `TRACK-1 · 走线终点`、B 点 `VIA-1 · 过孔中心`，计算得到 `5 mm`。这是合成样例，不是实际 EDA 工程验收。同一工程可继续计算其他点对；打开新输入文件会清除先前选点来源。点 **导出结果 JSON** 保存本次输入和结果；重新打开该报告会从保存的输入复算。
+
+也可在便携包根目录打开 PowerShell，按图元 ID 直接运行，无需手工提取坐标：
+
+```powershell
+.\Start-PCB-Agent.cmd analyze --input examples\pcb-ir-measurement.json --board-id SYNTHETIC-BOARD --point-a TRACK-1:end --point-b VIA-1:center --receipt local\distance.json
+.\Start-PCB-Agent.cmd analyze --input local\distance.json --receipt local\distance-recomputed.json
+```
+
+`--board-id` 使用 PCB-IR 的 `board_id`，`--point-a` 与 `--point-b` 使用 `图元ID:start`、`图元ID:end` 或 `图元ID:center` 格式；三项须同时提供。图元必须在指定 Board 中唯一，并有可用的已知几何证据；坐标 frame 或单位不一致时拒绝计算。省略这三项时保留原有分析行为。所有输出文件须为 `local/` 下的新文件。第二条命令会重新打开第一条生成的回执，并按其中保存的输入复算。
 
 在“EDA 插件内核连接”页点击 **读取 CLI 诊断**，可查看本机嘉立创 EDA CLI 的连接、版本匹配、运行模式和文档化能力；点击 **导出诊断摘要 JSON** 可保存脱敏摘要。摘要不含会话 ID、工程 UUID 或路径，并标记 `design_writes=0`。该诊断只证明 CLI/文档状态，不证明插件已安装或当前工程已读取。
 

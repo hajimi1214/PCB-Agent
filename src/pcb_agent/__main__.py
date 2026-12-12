@@ -19,8 +19,11 @@ from pcb_agent.adapters.lceda.g0_capture import (
 )
 from pcb_agent.adapters.lceda.g0_runner import G0RunnerError, capture_g0
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
-from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
-from pcb_agent.ipc.launcher import analyze_offline_file, pcb_ir_inventory_csv
+from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
+from pcb_agent.ipc.launcher import (
+    analyze_offline_file, pcb_ir_inventory_csv, pcb_ir_measurement_points,
+    pcb_ir_point_distance_input,
+)
 from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
 
 
@@ -113,6 +116,85 @@ def _bom_cost_csv(result: dict) -> bytes:
                              cost.get("updated_at") or "", item.get("reason") or "",
                              item.get("requires_user_confirmation", False))))
     return output.getvalue().encode("utf-8")
+
+
+def _validated_point_distance_ir(value: object) -> dict:
+    if not isinstance(value, dict):
+        raise CaptureError("point_distance_requires_pcb_ir")
+    if value.get("schema_id") == "pcb-agent-project-ir/1":
+        pcb_ir = value
+    elif value.get("schema_version") in {
+        "pcb-agent-analysis-report/1", "pcb-agent-offline-analysis/1",
+    } and isinstance(value.get("pcb_ir"), dict):
+        pcb_ir = value["pcb_ir"]
+    else:
+        raise CaptureError("point_distance_requires_pcb_ir_or_analysis_report")
+
+    try:
+        model = decode_ir(json.dumps(pcb_ir, ensure_ascii=False, allow_nan=False), validate=False)
+    except (TypeError, ValueError, RecursionError):
+        raise CaptureError("point_distance_pcb_ir_invalid") from None
+    if any(item.level == DiagnosticLevel.ERROR for item in validate_ir(model)):
+        raise CaptureError("point_distance_pcb_ir_invalid")
+    return to_dict(model)
+
+
+def _parse_measurement_reference(value: str) -> tuple[str, str]:
+    primitive_id, separator, endpoint = value.rpartition(":")
+    if not separator or not primitive_id or endpoint not in {"start", "end", "center"}:
+        raise CaptureError("point_distance_reference_invalid")
+    return primitive_id, endpoint
+
+
+def _pcb_ir_point_distance(input_artifact, board_id: str, point_a_ref: str,
+                           point_b_ref: str, recorded_at: str) -> dict:
+    pcb_ir = _validated_point_distance_ir(input_artifact.value)
+    try:
+        model = decode_ir(json.dumps(pcb_ir, ensure_ascii=False, allow_nan=False), validate=False)
+    except (TypeError, ValueError, RecursionError):
+        raise CaptureError("point_distance_pcb_ir_invalid") from None
+    board_matches = [board for board in model.project.boards if board.board_id == board_id]
+    if not board_matches:
+        raise CaptureError("point_distance_board_not_found")
+    if len(board_matches) != 1:
+        raise CaptureError("point_distance_board_ambiguous")
+
+    requested = (_parse_measurement_reference(point_a_ref), _parse_measurement_reference(point_b_ref))
+    points = pcb_ir_measurement_points(pcb_ir, board_id)
+    selected = []
+    for primitive_id, endpoint in requested:
+        matches = [point for point in points
+                   if point["primitive_id"] == primitive_id and point["endpoint"] == endpoint]
+        if not matches:
+            raise CaptureError("point_distance_reference_unknown_or_unobserved")
+        if len(matches) != 1:
+            raise CaptureError("point_distance_reference_ambiguous")
+        selected.append(matches[0])
+
+    try:
+        geometry_input, origin = pcb_ir_point_distance_input(
+            pcb_ir, board_id, selected[0]["label"], selected[1]["label"],
+        )
+        result = evaluate_geometry(geometry_input)
+    except GeometryError as error:
+        raise CaptureError(f"point_distance_geometry_{error}") from None
+    except ValueError:
+        raise CaptureError("point_distance_frame_or_unit_mismatch") from None
+
+    return {
+        "schema_version": "pcb-agent-offline-analysis/1",
+        "recorded_at": recorded_at,
+        "analysis": "geometry_point_distance_from_pcb_ir",
+        "status": "complete",
+        "input_sha256": input_artifact.sha256,
+        "input_size": input_artifact.size,
+        "eda_access": False,
+        "design_writes": 0,
+        "input_project_identity_authenticated": False,
+        "input": geometry_input,
+        "input_origin": origin,
+        "result": result,
+    }
 
 
 def _read_comparison_input(path: Path) -> dict:
@@ -289,11 +371,19 @@ def main(argv=None) -> int:
     analyze = sub.add_parser("analyze", help="Analyze PCB-IR, a prior report, or geometry JSON offline")
     analyze.add_argument("--input", type=Path, required=True, help="Input JSON")
     analyze.add_argument("--receipt", type=Path, required=True, help="New analysis report under local/")
+    analyze.add_argument("--board-id", help="PCB-IR board_id for point-distance analysis")
+    analyze.add_argument("--point-a", help="Observed/derived reference: <primitive_id>:start|end|center")
+    analyze.add_argument("--point-b", help="Observed/derived reference: <primitive_id>:start|end|center")
     bom_cost = sub.add_parser("bom-cost", help="Run deterministic BOM cost optimization offline")
     bom_cost.add_argument("--input", type=Path, required=True, help="BOM cost optimizer JSON input")
     bom_cost.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
     bom_cost.add_argument("--csv-output", type=Path, help="Optional scenario/item CSV output under local/")
     args = parser.parse_args(argv)
+    if args.command == "analyze":
+        point_distance_options = (args.board_id, args.point_a, args.point_b)
+        if any(value is not None for value in point_distance_options) and not all(
+                value is not None for value in point_distance_options):
+            parser.error("--board-id, --point-a, and --point-b must be provided together")
     started_at = datetime.now(timezone.utc).isoformat()
     response, client, input_artifact, validation_receipt_path = None, None, None, None
     query = ({"kind": args.kind, "class_name": args.class_name, "method_name": args.method_name}
@@ -301,6 +391,20 @@ def main(argv=None) -> int:
              {"scope": "fixed_read_only_api_capabilities"} if args.command == "capabilities" else {})
     try:
         if args.command == "analyze":
+            if args.board_id is not None:
+                input_artifact = read_json_artifact(args.input)
+                report = _pcb_ir_point_distance(
+                    input_artifact, args.board_id, args.point_a, args.point_b, started_at,
+                )
+                digest = _write_new_local(args.receipt, report)
+                print(json.dumps({
+                    "status": report["status"], "analysis": report["analysis"],
+                    "distance": report["result"]["distance"],
+                    "distance_unit": report["result"]["distance_unit"],
+                    "input_sha256": input_artifact.sha256, "receipt_sha256": digest,
+                    "eda_access": False, "design_writes": 0,
+                }, ensure_ascii=False, sort_keys=True))
+                return 0
             report = analyze_offline_file(args.input)
             digest = _write_new_local(args.receipt, report)
             print(json.dumps({"status": report.get("status"), "analysis": report.get("analysis"),
@@ -529,6 +633,26 @@ def main(argv=None) -> int:
                 summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
             except (OSError, ValueError):
                 summary["evidence_write_confirmed"] = False
+        elif isinstance(exc, CaptureError) and args.command == "analyze" and args.board_id is not None:
+            failure = {
+                "schema_version": "pcb-agent-offline-analysis/1",
+                "recorded_at": started_at,
+                "analysis": "geometry_point_distance_from_pcb_ir",
+                "status": "invalid",
+                "reason_code": exc.code,
+                "input_sha256": input_artifact.sha256 if input_artifact else None,
+                "input_size": input_artifact.size if input_artifact else None,
+                "eda_access": False,
+                "design_writes": 0,
+                "input_project_identity_authenticated": False,
+            }
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+            summary.update({"status": "invalid", "analysis": failure["analysis"], "eda_access": False})
+            print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+            return 1
         elif isinstance(exc, CaptureError) and args.command == "geometry":
             failure = {"schema_version": "pcb-agent-geometry-result/1", "status": "unknown",
                        "reason_code": exc.code, "input_sha256": input_artifact.sha256 if input_artifact else None,
