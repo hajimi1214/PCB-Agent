@@ -311,7 +311,8 @@ def parse_kicad_pcb(data: bytes) -> dict:
         "preview_is_an_illustrative_file_derived_subset_not_eda_validation",
         "no_pcb_ir_drc_connectivity_or_net_membership_claims",
         "source_path_is_intentionally_omitted",
-        "pad_geometry_and_pad_pose_are_not_interpreted",
+        "pad_geometry_is_footprint_local_not_transformed_to_board_coordinates",
+        "pad_shape_is_recorded_but_not_rendered",
         "bounds_cover_preview_centers_and_endpoints_only_not_object_extents",
     ]
 
@@ -319,6 +320,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
     preview_outlines: list[dict] = []
     preview_vias: list[dict] = []
     preview_footprints: list[dict] = []
+    preview_pads: list[dict] = []
     bound_points: list[tuple[Decimal, Decimal]] = []
 
     for form in forms:
@@ -374,9 +376,49 @@ def parse_kicad_pcb(data: bytes) -> dict:
         bound_points.append(at)
 
     for footprint in footprints:
+        reference = _reference(footprint)
+        for pad in _forms(footprint, "pad"):
+            number = _scalar(pad[1]) if len(pad) > 1 else None
+            pad_type = _scalar(pad[2]) if len(pad) > 2 else None
+            shape = _scalar(pad[3]) if len(pad) > 3 else None
+            at_field = _field(pad, "at")
+            at = _point(at_field, allow_angle=True)
+            angle = None
+            if at_field is not None and len(at_field) == 4:
+                angle_value = _decimal(at_field[3])
+                angle = _decimal_text(angle_value) if angle_value is not None else None
+            size_field = _field(pad, "size")
+            size = _point(size_field)
+            layers_field = _field(pad, "layers")
+            layers = None if layers_field is None else [_scalar(value) for value in layers_field[1:]]
+            net_field = _field(pad, "net")
+            net_code = _scalar(net_field[1]) if net_field is not None and len(net_field) > 1 else None
+            net_name = _scalar(net_field[2]) if net_field is not None and len(net_field) > 2 else None
+            net_known = net_code is not None and net_name is not None
+            net = {
+                "code": net_code,
+                "name": net_name,
+                "status": "observed" if net_known else "unknown",
+                "reason": None if net_known else "pad_net_field_missing_or_incomplete",
+            }
+            geometry_known = at is not None and size is not None and pad_type is not None and shape is not None
+            preview_pads.append({
+                "reference": reference,
+                "number": number,
+                "type": pad_type,
+                "shape": shape,
+                "position_frame": "footprint_local",
+                "at": None if at is None else {"x": _decimal_text(at[0]), "y": _decimal_text(at[1])},
+                "angle": angle,
+                "size": None if size is None else {"x": _decimal_text(size[0]), "y": _decimal_text(size[1])},
+                "layers": layers,
+                "declared_net": net,
+                "geometry_status": "observed" if geometry_known else "unknown",
+                "reason": None if geometry_known else "pad_local_geometry_incomplete",
+            })
+
         at_field = _field(footprint, "at")
         at = _point(at_field, allow_angle=True)
-        reference = _reference(footprint)
         if at is None or reference is None:
             limitations.append("footprint_with_unknown_reference_or_position_omitted")
             continue
@@ -444,6 +486,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
             "segments": preview_segments,
             "vias": preview_vias,
             "footprints": preview_footprints,
+            "pads": preview_pads,
         },
         "limitations": limitations,
     }

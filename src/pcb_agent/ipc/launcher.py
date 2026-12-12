@@ -90,6 +90,52 @@ def kicad_inventory_csv(inventory: object) -> str:
     return output.getvalue()
 
 
+def kicad_pad_details_csv(report: object) -> str:
+    """Export source-declared pad geometry in its footprint-local frame."""
+    report = report if isinstance(report, dict) else {}
+    preview = report.get("preview") if isinstance(report.get("preview"), dict) else {}
+    records = preview.get("pads") if isinstance(preview.get("pads"), list) else []
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow(("schema_id", "source_sha256", "row_index", "footprint_reference", "pad_number",
+                     "pad_type", "shape", "coordinate_frame", "unit", "local_x", "local_y", "local_angle",
+                     "width", "height", "layers", "declared_net_code", "declared_net_name",
+                     "declared_net_status", "declared_net_reason", "geometry_status", "reason", "evidence_scope"))
+
+    def text(value: object) -> str:
+        if not isinstance(value, str):
+            return ""
+        return "'" + value if value.lstrip("\t\r ").startswith(("=", "+", "-", "@")) else value
+
+    def number(value: object) -> str:
+        if not isinstance(value, str):
+            return ""
+        try:
+            return value if Decimal(value).is_finite() else ""
+        except InvalidOperation:
+            return ""
+
+    source_sha256 = text(report.get("source_sha256"))
+    for index, record in enumerate(records, 1):
+        if not isinstance(record, dict):
+            continue
+        at = record.get("at") if isinstance(record.get("at"), dict) else {}
+        size = record.get("size") if isinstance(record.get("size"), dict) else {}
+        net = record.get("declared_net") if isinstance(record.get("declared_net"), dict) else {}
+        layers = record.get("layers")
+        writer.writerow((
+            "pcb-agent-kicad-pad-details/1", source_sha256, index,
+            text(record.get("reference")), text(record.get("number")), text(record.get("type")),
+            text(record.get("shape")), text(record.get("position_frame")), text(preview.get("unit")),
+            number(at.get("x")), number(at.get("y")), number(record.get("angle")),
+            number(size.get("x")), number(size.get("y")),
+            ";".join(text(layer) for layer in layers) if isinstance(layers, list) else "",
+            text(net.get("code")), text(net.get("name")), text(net.get("status")), text(net.get("reason")),
+            text(record.get("geometry_status")), text(record.get("reason")), "partial_preview",
+        ))
+    return output.getvalue()
+
+
 def kicad_geometry_csv(report: object) -> str:
     """Export only the coordinate rows retained by the KiCad preview parser."""
     report = report if isinstance(report, dict) else {}
@@ -177,12 +223,13 @@ def write_kicad_export_bundle(report: object, output_dir: str | Path) -> Path:
     try:
         export_report = dict(report)
         export_report["source_path"] = None
-        files = ("analysis.json", "inventory.csv", "geometry.csv")
+        files = ("analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv")
         (temporary / files[0]).write_text(
             json.dumps(export_report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8",
         )
         (temporary / files[1]).write_text(kicad_inventory_csv(report["inventory"]), encoding="utf-8-sig", newline="")
         (temporary / files[2]).write_text(kicad_geometry_csv(report), encoding="utf-8-sig", newline="")
+        (temporary / files[3]).write_text(kicad_pad_details_csv(report), encoding="utf-8-sig", newline="")
         manifest = {
             "schema_version": "pcb-agent-kicad-export-bundle/1",
             "source_sha256": digest,
@@ -1184,9 +1231,10 @@ class KernelLauncher:
         segments = preview.get("segments")
         vias = preview.get("vias")
         footprints = preview.get("footprints")
+        pads = preview.get("pads", [])
         bounds = preview.get("bounds")
         if not all(isinstance(rows, list) for rows in (outlines, segments, vias, footprints)) or \
-                not isinstance(bounds, dict):
+                not isinstance(pads, list) or not isinstance(bounds, dict):
             self.geometry_preview_status.set("KiCad 原生几何预览字段不完整；未知数据不会绘制。")
             return
         def xy(point):
@@ -1240,10 +1288,12 @@ class KernelLauncher:
                                      ("footprints", "封装"), ("pads", "焊盘"),
                                      ("board_outline_segments", "板框直线段"))
                   if key in inventory for value in (count(key),)]
+        observed_pads = sum(1 for row in pads if isinstance(row, dict) and row.get("geometry_status") == "observed")
         self.geometry_preview_status.set(
             f"KiCad 原始 PCB 几何示意：{' · '.join(labels)}；单位 {preview.get('unit', 'unknown')}。"
             "深色线仅为源文件中的可解析 Edge.Cuts 直线，不闭合补线；曲线和复杂轮廓不显示。"
-            "图形不显示 Pad 姿态或复杂区域；不代表 PCB-IR、DRC、电气、制造或嘉立创 EDA 验收。"
+            f"Pad 局部几何可导出 {observed_pads}/{len(pads)} 条；不转换到板坐标或绘制在图中。"
+            "未解析姿态和复杂区域；不代表 PCB-IR、DRC、电气、制造或嘉立创 EDA 验收。"
         )
 
     def _display_ir_board_choices(self):

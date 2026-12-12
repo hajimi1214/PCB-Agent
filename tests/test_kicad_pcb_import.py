@@ -48,7 +48,7 @@ class KicadPcbImportTests(unittest.TestCase):
         self.assertEqual(result["inventory"]["zones"]["count"], 1)
         self.assertEqual(result["inventory"]["board_outline_segments"]["count"], 1)
         preview = result["preview"]
-        self.assertEqual(set(preview), {"unit", "frame_id", "bounds", "outlines", "segments", "vias", "footprints"})
+        self.assertEqual(set(preview), {"unit", "frame_id", "bounds", "outlines", "segments", "vias", "footprints", "pads"})
         self.assertEqual(preview["unit"], "mm")
         self.assertEqual(preview["frame_id"], "kicad-board")
         self.assertEqual(preview["segments"], [{
@@ -71,6 +71,20 @@ class KicadPcbImportTests(unittest.TestCase):
             "angle": "90",
             "side": "front",
         }])
+        self.assertEqual(preview["pads"][0], {
+            "reference": "R(1)",
+            "number": "1",
+            "type": "smd",
+            "shape": "rect",
+            "position_frame": "footprint_local",
+            "at": {"x": "-0.5", "y": "0"},
+            "angle": None,
+            "size": {"x": "0.8", "y": "0.9"},
+            "layers": ["F.Cu", "F.Paste", "F.Mask"],
+            "declared_net": {"code": "1", "name": "SIG (A)", "status": "observed", "reason": None},
+            "geometry_status": "observed",
+            "reason": None,
+        })
 
     def test_complex_edge_outline_is_unknown_instead_of_guessed(self):
         source = b'(kicad_pcb (gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (layer "Edge.Cuts")))'

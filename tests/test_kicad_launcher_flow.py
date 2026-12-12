@@ -11,17 +11,20 @@ from unittest.mock import Mock, patch
 
 from pcb_agent.adapters.kicad.pcb_import import parse_kicad_pcb, read_kicad_pcb_file
 from pcb_agent.ipc.launcher import (KernelLauncher, analyze_offline_file,
-                                    kicad_geometry_csv, kicad_inventory_csv, save_offline_report,
+                                    kicad_geometry_csv, kicad_inventory_csv, kicad_pad_details_csv,
+                                    save_offline_report,
                                     write_kicad_export_bundle)
 from pcb_agent.__main__ import main as cli_main
 
 
 SYNTHETIC_BOARD = b'''(kicad_pcb
   (net 0 "")
+  (net 1 "SIG (A)")
   (footprint "Resistor_SMD:R_0603"
     (layer "F.Cu") (at 5 7 0)
     (property "Reference" "R1")
-    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu")))
+    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "SIG (A)"))
+    (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu")))
   (segment (start 1 2) (end 3 4) (width 0.2) (layer "F.Cu"))
   (gr_line (start 0 0) (end 10 0) (stroke (width 0.05)) (layer "Edge.Cuts"))
 )
@@ -52,6 +55,7 @@ class KicadLauncherFlowTests(unittest.TestCase):
         self.assertEqual(len(coordinates), 4)
         self.assertIn("走线/圆弧 1", instance.geometry_preview_status.set.call_args.args[0])
         self.assertIn("板框直线段 1", instance.geometry_preview_status.set.call_args.args[0])
+        self.assertIn("Pad 局部几何可导出 2/2 条", instance.geometry_preview_status.set.call_args.args[0])
 
     def test_native_geometry_csv_exports_only_preview_objects(self):
         report = parse_kicad_pcb(SYNTHETIC_BOARD)
@@ -107,6 +111,22 @@ class KicadLauncherFlowTests(unittest.TestCase):
                                    "unsupported_edge_cuts_primitive"])
         self.assertEqual(rows[3], ["pcb-agent-kicad-inventory/1", "'=@HYPERLINK(\"x\")", "UNKNOWN", "True", "'=2+2"])
 
+    def test_pad_details_csv_keeps_footprint_local_frame_and_declared_net(self):
+        report = parse_kicad_pcb(SYNTHETIC_BOARD)
+        rows = list(csv.DictReader(kicad_pad_details_csv(report).splitlines()))
+
+        self.assertEqual(len(rows), 2)
+        self.assertEqual((rows[0]["footprint_reference"], rows[0]["pad_number"], rows[0]["shape"]),
+                         ("R1", "1", "rect"))
+        self.assertEqual((rows[0]["coordinate_frame"], rows[0]["local_x"], rows[0]["local_y"]),
+                         ("footprint_local", "0", "0"))
+        self.assertEqual((rows[0]["width"], rows[0]["height"], rows[0]["declared_net_name"]),
+                         ("1", "1", "SIG (A)"))
+        self.assertEqual(rows[0]["declared_net_status"], "observed")
+        self.assertEqual(rows[0]["evidence_scope"], "partial_preview")
+        self.assertEqual((rows[1]["pad_number"], rows[1]["declared_net_name"], rows[1]["declared_net_status"]),
+                         ("2", "", "unknown"))
+
     def test_kicad_export_bundle_contains_path_free_analysis_and_preview_artifacts(self):
         report = parse_kicad_pcb(SYNTHETIC_BOARD)
         report["analysis"] = "kicad_pcb_import"
@@ -117,7 +137,7 @@ class KicadLauncherFlowTests(unittest.TestCase):
 
             self.assertEqual(first.name, f"pcb-agent-kicad-{report['source_sha256'][:12]}")
             self.assertEqual({path.name for path in first.iterdir()}, {
-                "analysis.json", "inventory.csv", "geometry.csv", "manifest.json",
+                "analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv", "manifest.json",
             })
             with self.assertRaises(FileExistsError):
                 write_kicad_export_bundle(report, root)
@@ -125,14 +145,16 @@ class KicadLauncherFlowTests(unittest.TestCase):
             analysis = json.loads(analysis_text)
             manifest = json.loads((first / "manifest.json").read_text(encoding="utf-8"))
             geometry_rows = list(csv.DictReader((first / "geometry.csv").read_text(encoding="utf-8").splitlines()))
+            pad_rows = list(csv.DictReader((first / "pad-details.csv").read_text(encoding="utf-8").splitlines()))
 
         self.assertIsNone(analysis["source_path"])
         self.assertNotIn("customer-board.kicad_pcb", analysis_text)
         self.assertEqual(manifest["schema_version"], "pcb-agent-kicad-export-bundle/1")
-        self.assertEqual(manifest["files"], ["analysis.json", "inventory.csv", "geometry.csv"])
+        self.assertEqual(manifest["files"], ["analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv"])
         self.assertEqual(manifest["evidence_scope"], "partial_preview")
         self.assertFalse(manifest["eda_access"])
         self.assertEqual(manifest["design_writes"], 0)
+        self.assertEqual((pad_rows[0]["footprint_reference"], pad_rows[0]["pad_number"]), ("R1", "1"))
         self.assertEqual([row["object_type"] for row in geometry_rows], [
             "board_outline_segment", "track_segment", "footprint",
         ])
