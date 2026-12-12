@@ -126,6 +126,30 @@ class LauncherAnalysisTests(unittest.TestCase):
         self.assertEqual(report["source_report"]["design_writes"], 0)
         self.assertEqual(report["inventory"]["boards"]["observed"], 1)
 
+    def test_offline_analysis_report_round_trip_revalidates_embedded_pcb_ir(self):
+        payload = json.loads((EXAMPLES / "pcb-ir-valid.json").read_bytes())
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "pcb-ir.json"
+            source.write_text(json.dumps(payload), encoding="utf-8")
+            first = analyze_offline_file(source)
+            self.assertEqual(first["pcb_ir"], payload)
+
+            report_path = Path(directory) / "analysis.json"
+            save_offline_report(report_path, first, input_path=source)
+            saved = json.loads(report_path.read_bytes())
+            saved["status"] = "invalid"
+            saved["inventory"] = {"boards": {"observed": 999, "status": "complete"}}
+            report_path.write_text(json.dumps(saved), encoding="utf-8")
+
+            reopened = analyze_offline_file(report_path)
+
+        self.assertEqual(reopened["analysis"], "pcb_offline_analysis_report")
+        self.assertEqual(reopened["status"], "valid", reopened.get("diagnostics"))
+        self.assertEqual(reopened["inventory"]["boards"]["observed"], 1)
+        self.assertEqual(reopened["pcb_ir"], payload)
+        csv_text = pcb_ir_inventory_csv(reopened["inventory"])
+        self.assertIn("pcb-agent-inventory/1,Board,1,1,complete", csv_text)
+
     def test_offline_files_produce_real_results_and_preserve_inputs(self):
         geometry = analyze_offline_file(EXAMPLES / "geometry-touching.json")
         self.assertEqual(geometry["result"]["relation"], "touching")

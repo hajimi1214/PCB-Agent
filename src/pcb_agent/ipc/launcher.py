@@ -16,7 +16,7 @@ from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
 from pcb_agent.adapters.lceda.runtime import FixedRuntime
 from pcb_agent.adapters.lceda.g0_capture import CaptureError, read_json_artifact
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
-from pcb_agent.core.pcb_ir_v1 import CoverageStatus, DiagnosticLevel, decode_ir, validate_ir
+from pcb_agent.core.pcb_ir_v1 import CoverageStatus, DiagnosticLevel, decode_ir, to_dict, validate_ir
 
 from .geometry_canvas import geometry_canvas_scene
 from .service import KernelServer, KernelTaskError
@@ -160,6 +160,15 @@ def analyze_offline_file(path: Path) -> dict:
                 "design_writes": source_report.get("design_writes"),
                 "limitations": source_report.get("limitations", []),
             }
+        elif isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-offline-analysis/1":
+            source_report = payload
+            payload = payload.get("pcb_ir")
+            report["analysis"] = "pcb_offline_analysis_report"
+            report["source_report"] = {
+                "analysis": source_report.get("analysis"),
+                "eda_access": source_report.get("eda_access"),
+                "design_writes": source_report.get("design_writes"),
+            }
         if isinstance(payload, dict) and payload.get("schema_id") == "pcb-agent-project-ir/1":
             if source_report is None:
                 report["analysis"] = "pcb_ir_validation"
@@ -181,6 +190,7 @@ def analyze_offline_file(path: Path) -> dict:
                              for board in model.project.boards] if errors == 0 else []
             report.update(
                 status="invalid" if errors else "valid", error_count=errors, warning_count=warnings,
+                pcb_ir=to_dict(model),
                 inventory=inventory,
                 pose_preview=pose_preview,
                 pose_previews=pose_previews,
@@ -766,7 +776,8 @@ class KernelLauncher:
         self.analysis_inventory_csv_button.configure(
             state="normal" if isinstance(report.get("inventory"), dict) else "disabled",
         )
-        if report["analysis"] == "pcb_ir_validation" and report["status"] in {"valid", "invalid"}:
+        if report["analysis"] in {"pcb_ir_validation", "pcb_analysis_report", "pcb_offline_analysis_report"} \
+                and report["status"] in {"valid", "invalid"}:
             state = "结构/语义校验通过" if report["status"] == "valid" else "结构/语义校验不通过"
             self.analysis_status.set(f"{state}：{report['error_count']} 个错误，{report['warning_count']} 个警告。")
         elif report["status"] == "complete":

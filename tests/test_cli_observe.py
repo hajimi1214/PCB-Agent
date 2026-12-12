@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import json
 from pathlib import Path
@@ -15,12 +16,12 @@ from pcb_agent.adapters.lceda.g0_capture import CaptureError
 class ObserveCommandTests(unittest.TestCase):
     def test_bom_cost_command_writes_deterministic_result(self):
         value = {"order_quantity": 10, "currency": "CNY", "lines": [{
-            "reference": "R1", "original_part_number": "OLD", "quantity_per_board": 1,
+            "reference": "=R1", "original_part_number": "OLD", "quantity_per_board": 1,
             "candidates": [{
                 "part_number": "NEW", "electrical_compatible": True, "package_compatible": True,
                 "temperature_ok": True, "power_ok": True, "manufacturing_ok": True,
                 "price": {"status": "observed", "currency": "CNY", "quantity": 1,
-                           "unit_price": "0.50", "source": "fixture", "updated_at": "2026-12-12"},
+                           "unit_price": "0.50", "source": " @fixture", "updated_at": "2026-12-12"},
             }],
         }]}
         with tempfile.TemporaryDirectory() as directory:
@@ -29,27 +30,52 @@ class ObserveCommandTests(unittest.TestCase):
             source.write_text(json.dumps(value), encoding="utf-8")
             with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
                     contextlib.redirect_stdout(io.StringIO()) as output:
-                status = main(["bom-cost", "--input", str(source), "--receipt", "local/bom-cost.json"])
+                status = main(["bom-cost", "--input", str(source), "--receipt", "local/bom-cost.json",
+                               "--csv-output", "local/bom-cost.csv"])
             self.assertEqual(status, 0)
             printed = json.loads(output.getvalue())
             self.assertFalse(printed["eda_access"])
+            self.assertEqual(printed["scenario_count"], 3)
             result = json.loads((root / "local/bom-cost.json").read_bytes())
             self.assertEqual(result["schema_version"], "pcb-agent-bom-cost-result/1")
             self.assertEqual(result["result"]["economic"]["items"][0]["selected_part_number"], "NEW")
+            csv_text = (root / "local/bom-cost.csv").read_text(encoding="utf-8")
+            rows = list(csv.DictReader(io.StringIO(csv_text)))
+            self.assertEqual(len(rows), 6)
+            summary = next(row for row in rows if row["scenario"] == "economic" and row["row_type"] == "summary")
+            item = next(row for row in rows if row["scenario"] == "economic" and row["row_type"] == "item")
+            self.assertEqual(summary["total"], "5.00")
+            self.assertEqual(item["requires_user_confirmation"], "True")
+            self.assertEqual(item["reference"], "'=R1")
+            self.assertEqual(item["source"], "' @fixture")
+            self.assertEqual(result["result"]["economic"]["items"][0]["reference"], "=R1")
+
     def test_analyze_command_writes_complete_offline_report(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
                     contextlib.redirect_stdout(io.StringIO()) as output:
-                status = main(["analyze", "--input", str(Path(__file__).parents[1] / "examples/geometry-touching.json"),
+                status = main(["analyze", "--input", str(Path(__file__).parents[1] / "examples/pcb-ir-valid.json"),
                                "--receipt", "local/analysis.json"])
             self.assertEqual(status, 0)
             printed = json.loads(output.getvalue())
-            self.assertEqual(printed["analysis"], "geometry_relation")
+            self.assertEqual(printed["analysis"], "pcb_ir_validation")
             report = json.loads((root / "local/analysis.json").read_bytes())
-            self.assertEqual(report["result"]["relation"], "touching")
+            self.assertEqual(report["status"], "valid")
             self.assertFalse(report["eda_access"])
             self.assertEqual(report["design_writes"], 0)
+
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["inventory-csv", "--input", str(root / "local/analysis.json"),
+                               "--output", "local/inventory.csv", "--receipt", "local/inventory.json"])
+            self.assertEqual(status, 0)
+            export = json.loads(output.getvalue())
+            self.assertEqual(export["status"], "complete")
+            receipt = json.loads((root / "local/inventory.json").read_bytes())
+            self.assertEqual(receipt["input_analysis"], "pcb_offline_analysis_report")
+            csv_text = (root / "local/inventory.csv").read_text(encoding="utf-8")
+            self.assertIn("pcb-agent-inventory/1,Board,1,1,complete", csv_text)
 
     def test_inventory_csv_command_writes_csv_and_receipt(self):
         with tempfile.TemporaryDirectory() as directory:

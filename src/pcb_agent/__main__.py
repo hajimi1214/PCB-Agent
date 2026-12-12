@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import csv
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -79,6 +81,38 @@ def _write_new_local_bytes(path: Path, encoded: bytes) -> str:
         stream.flush()
         os.fsync(stream.fileno())
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _bom_cost_csv(result: dict) -> bytes:
+    def safe(value):
+        if isinstance(value, str) and value.lstrip("\t\r ").startswith(("=", "+", "-", "@")):
+            return "'" + value
+        return value
+
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow(("schema_id", "scenario", "row_type", "reference", "original_part_number",
+                     "selected_part_number", "quantity", "currency", "price_status", "unit_price",
+                     "total", "source", "updated_at", "reason", "requires_user_confirmation"))
+    for scenario_name in ("original", "economic", "stable_supply"):
+        scenario = result.get(scenario_name) if isinstance(result, dict) else None
+        if not isinstance(scenario, dict):
+            continue
+        total = scenario.get("total_cost") if isinstance(scenario.get("total_cost"), dict) else {}
+        writer.writerow(tuple(safe(value) for value in ("pcb-agent-bom-cost/1", scenario_name, "summary", "", "", "",
+                         "", total.get("currency") or "UNKNOWN", total.get("status", "unknown"),
+                         "", total.get("total") or "", "", "", total.get("reason") or "",
+                         scenario.get("requires_user_confirmation", False))))
+        for item in scenario.get("items", ()):
+            cost = item.get("cost") if isinstance(item.get("cost"), dict) else {}
+            writer.writerow(tuple(safe(value) for value in ("pcb-agent-bom-cost/1", scenario_name, "item", item.get("reference", ""),
+                             item.get("original_part_number", ""), item.get("selected_part_number", ""),
+                             item.get("quantity", ""), cost.get("currency") or "UNKNOWN",
+                             cost.get("status", "unknown"), cost.get("unit_price") or "",
+                             cost.get("total") or "", cost.get("source") or "",
+                             cost.get("updated_at") or "", item.get("reason") or "",
+                             item.get("requires_user_confirmation", False))))
+    return output.getvalue().encode("utf-8")
 
 
 def _read_comparison_input(path: Path) -> dict:
@@ -248,6 +282,7 @@ def main(argv=None) -> int:
     bom_cost = sub.add_parser("bom-cost", help="Run deterministic BOM cost optimization offline")
     bom_cost.add_argument("--input", type=Path, required=True, help="BOM cost optimizer JSON input")
     bom_cost.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
+    bom_cost.add_argument("--csv-output", type=Path, help="Optional scenario/item CSV output under local/")
     args = parser.parse_args(argv)
     started_at = datetime.now(timezone.utc).isoformat()
     response, client, input_artifact, validation_receipt_path = None, None, None, None
@@ -275,8 +310,13 @@ def main(argv=None) -> int:
                 "verification_scope": "deterministic BOM candidate and price evidence optimization; no EDA or live pricing access",
             }
             digest = _write_new_local(args.receipt, receipt)
+            csv_sha256 = None
+            scenario_count = sum(name in result for name in ("original", "economic", "stable_supply"))
+            if args.csv_output is not None:
+                csv_sha256 = _write_new_local_bytes(args.csv_output, _bom_cost_csv(result))
             print(json.dumps({"status": "complete", "input_sha256": input_artifact.sha256,
-                              "receipt_sha256": digest, "scenario_count": len(result),
+                              "receipt_sha256": digest, "csv_sha256": csv_sha256,
+                              "scenario_count": scenario_count,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
             return 0
         if args.command == "compare":

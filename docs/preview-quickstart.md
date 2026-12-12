@@ -72,17 +72,18 @@ py -3 -m venv .venv
   --receipt local/inventory-receipt.json
 ```
 
-第一条命令生成统一分析回执，第二条命令只接受有效 PCB-IR 或分析报告并生成工程清单 CSV。两条命令都只写 `local/`，不访问 EDA；unknown coverage 会保留为 `UNKNOWN`。
+第一条命令生成保留 PCB-IR 的统一分析回执，第二条命令重新校验其中模型并生成工程清单 CSV。启动器也可选择该回执继续分析和导出。两条命令都只写 `local/`，不访问 EDA；unknown coverage 会保留为 `UNKNOWN`。分析回执含工程模型，请按私有 CAD 管理；旧版未保存 `pcb_ir` 的回执需从原输入重新生成。
 
 BOM 成本优化也有一个公开合成案例：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pcb_agent bom-cost `
   --input examples/bom-cost-basic.json `
-  --receipt local/bom-cost.json
+  --receipt local/bom-cost.json `
+  --csv-output local/bom-cost.csv
 ```
 
-该案例只演示确定性候选筛选和价格计算；它不访问器件在线库，不代表真实报价，也不会修改原理图。
+该案例只演示确定性候选筛选和价格计算；它不访问器件在线库，不代表真实报价，也不会修改原理图。CSV 展示三种方案的总价、明细、价格来源与替换确认标记，适合表格中比较；unknown 价格保留为空值及状态。
 
 安装完成后可以直接运行离线命令，例如：
 

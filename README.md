@@ -50,17 +50,18 @@ Windows 可交付预览包把 `.eext`、本地内核和启动入口放在同一 
   --receipt local/analysis.json
 ```
 
-该命令支持 PCB-IR、`pcb-agent-analysis-report/1` 和几何 JSON；结果统一写入 `local/`，并明确 `eda_access=false`、`design_writes=0`。
+该命令支持 PCB-IR、`pcb-agent-analysis-report/1` 和几何 JSON；结果统一写入 `local/`，并明确 `eda_access=false`、`design_writes=0`。PCB-IR 分析回执保留工程模型，启动器或 `inventory-csv` 可重新读取并重新校验，不信任旧摘要；这些文件包含工程数据，请按私有 CAD 管理。
 
 BOM Cost Optimizer 也可离线运行确定性候选筛选和成本计算：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pcb_agent bom-cost `
   --input examples/bom-cost-basic.json `
-  --receipt local/bom-cost.json
+  --receipt local/bom-cost.json `
+  --csv-output local/bom-cost.csv
 ```
 
-它只使用输入中的价格证据和五项硬兼容事实；估算或未知价格会保留原状态，不访问在线器件库，也不会自动替换原理图器件。
+它只使用输入中的价格证据和五项硬兼容事实；估算或未知价格会保留原状态，不访问在线器件库，也不会自动替换原理图器件。可选 CSV 输出包含原始、经济、稳定供应三种方案的总价、逐项成本、价格来源及替换确认标记。
 
 `geometry.evaluate` 也支持 `operation: "area"` 的单个 typed polygon 面积试算：先校验外环及孔环，再计算外环面积减去孔面积，返回十进制字符串 `area` 和输入单位平方 `area_unit`（例如 `mm^2`）。离线 JSON 与本地几何任务使用同一确定性核心；[快速开始](docs/preview-quickstart.md#无需-eda-的离线几何计算)提供带孔示例。它只度量提交的一个多边形，不合并多个独立轮廓，也不代表可制造板面积、DRC 或制造报价。
 
