@@ -241,6 +241,9 @@ def main(argv=None) -> int:
     inventory_csv.add_argument("--input", type=Path, required=True, help="PCB-IR or analysis report JSON")
     inventory_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
     inventory_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
+    analyze = sub.add_parser("analyze", help="Analyze a PCB-IR, analysis report, or geometry JSON offline")
+    analyze.add_argument("--input", type=Path, required=True, help="Input JSON")
+    analyze.add_argument("--receipt", type=Path, required=True, help="New analysis report under local/")
     args = parser.parse_args(argv)
     started_at = datetime.now(timezone.utc).isoformat()
     response, client, input_artifact, validation_receipt_path = None, None, None, None
@@ -248,6 +251,13 @@ def main(argv=None) -> int:
              if args.command == "doc" else
              {"scope": "fixed_read_only_api_capabilities"} if args.command == "capabilities" else {})
     try:
+        if args.command == "analyze":
+            report = analyze_offline_file(args.input)
+            digest = _write_new_local(args.receipt, report)
+            print(json.dumps({"status": report.get("status"), "analysis": report.get("analysis"),
+                              "input_sha256": report.get("input_sha256"), "receipt_sha256": digest,
+                              "eda_access": False, "design_writes": 0}, sort_keys=True))
+            return 0 if report.get("status") in {"valid", "complete"} else 1
         if args.command == "compare":
             input_artifact = read_json_artifact(args.input)
             if args.input_sha256 is not None and args.input_sha256 != input_artifact.sha256:

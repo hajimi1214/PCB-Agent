@@ -13,6 +13,21 @@ from pcb_agent.adapters.lceda.g0_capture import CaptureError
 
 
 class ObserveCommandTests(unittest.TestCase):
+    def test_analyze_command_writes_complete_offline_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["analyze", "--input", str(Path(__file__).parents[1] / "examples/geometry-touching.json"),
+                               "--receipt", "local/analysis.json"])
+            self.assertEqual(status, 0)
+            printed = json.loads(output.getvalue())
+            self.assertEqual(printed["analysis"], "geometry_relation")
+            report = json.loads((root / "local/analysis.json").read_bytes())
+            self.assertEqual(report["result"]["relation"], "touching")
+            self.assertFalse(report["eda_access"])
+            self.assertEqual(report["design_writes"], 0)
+
     def test_inventory_csv_command_writes_csv_and_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
