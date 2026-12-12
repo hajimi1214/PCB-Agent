@@ -130,8 +130,20 @@ def analyze_offline_file(path: Path) -> dict:
         artifact = read_json_artifact(path)
         report.update(input_sha256=artifact.sha256, input_size=artifact.size)
         payload = artifact.value
+        source_report = None
+        if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-analysis-report/1":
+            source_report = payload
+            payload = payload.get("pcb_ir")
+            report["analysis"] = "pcb_analysis_report"
+            report["source_report"] = {
+                "scope": source_report.get("scope"),
+                "read_only": source_report.get("read_only"),
+                "design_writes": source_report.get("design_writes"),
+                "limitations": source_report.get("limitations", []),
+            }
         if isinstance(payload, dict) and payload.get("schema_id") == "pcb-agent-project-ir/1":
-            report["analysis"] = "pcb_ir_validation"
+            if source_report is None:
+                report["analysis"] = "pcb_ir_validation"
             try:
                 model = decode_ir(json.dumps(payload, ensure_ascii=False, allow_nan=False), validate=False)
             except (TypeError, ValueError, RecursionError):

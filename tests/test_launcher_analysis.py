@@ -102,6 +102,21 @@ class LauncherAnalysisTests(unittest.TestCase):
             "observed": 1, "expected": 3, "status": "partial",
         })
 
+    def test_analysis_report_reopens_embedded_pcb_ir(self):
+        payload = json.loads((EXAMPLES / "pcb-ir-valid.json").read_bytes())
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "analysis-report.json"
+            source.write_text(json.dumps({
+                "schema_version": "pcb-agent-analysis-report/1",
+                "scope": "current_plugin_capture", "read_only": True,
+                "design_writes": 0, "limitations": ["unknown preserved"], "pcb_ir": payload,
+            }), encoding="utf-8")
+            report = analyze_offline_file(source)
+        self.assertEqual(report["analysis"], "pcb_analysis_report")
+        self.assertEqual(report["status"], "valid", report.get("diagnostics"))
+        self.assertEqual(report["source_report"]["design_writes"], 0)
+        self.assertEqual(report["inventory"]["boards"]["observed"], 1)
+
     def test_offline_files_produce_real_results_and_preserve_inputs(self):
         geometry = analyze_offline_file(EXAMPLES / "geometry-touching.json")
         self.assertEqual(geometry["result"]["relation"], "touching")
