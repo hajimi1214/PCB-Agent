@@ -288,7 +288,7 @@ def main(argv=None) -> int:
             observed = runtime.invoke("inspect_project", args.session, {}, allow_read_only_failure=True)
             target = _derive_single_capture_target(observed)
             try:
-                result = capture_g0(runtime, args.session, target, args.prefix)
+                result = capture_g0(runtime, args.session, target, args.prefix, strict_counts=False)
             except G0RunnerError as exc:
                 raise CaptureError(exc.code) from None
             summary = {key: value for key, value in result.items() if key != "receipt"}

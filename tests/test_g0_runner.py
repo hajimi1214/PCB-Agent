@@ -233,6 +233,11 @@ class G0RunnerTests(unittest.TestCase):
         self.assertEqual(_acceptance_status(counts, 18, 8, comparison)[0], "fail")
         self.assertEqual(_acceptance_status(counts, 19, 7, comparison)[0], "fail")
         self.assertEqual(_acceptance_status(counts, 19, 8, {"status": "fail", "identity_checks": {"identity_verified": True}})[0], "fail")
+        self.assertEqual(
+            _acceptance_status({"expected_board_components": 2, "schematic_pin_entries": 6,
+                                "live_physical_pads": 5, "explicit_no_connect_pins": 1},
+                               2, 1, comparison, strict_counts=False)[0], "pass",
+        )
 
     def test_all_board_live_pins_match_native_component_pin_numbers_and_unique_ids(self):
         target, native, _model, pins, _libraries = synthetic_fixture()

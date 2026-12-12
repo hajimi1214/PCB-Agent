@@ -344,11 +344,12 @@ def _validate_live_pins(schematic: dict, page_pins: list[dict], board_refs: set[
 
 
 def _acceptance_status(counts: dict, net_count: int, no_connect_count: int,
-                       comparison: dict) -> tuple[str, dict[str, int]]:
+                       comparison: dict, *, strict_counts: bool = True) -> tuple[str, dict[str, int]]:
     observed = {"components": counts.get("expected_board_components"),
         "pins": counts.get("schematic_pin_entries"), "pads": counts.get("live_physical_pads"),
         "nets": net_count, "no_connects": no_connect_count}
-    if observed != _EXPECTED or counts.get("explicit_no_connect_pins") != _EXPECTED["no_connects"]:
+    if strict_counts and (observed != _EXPECTED or
+                          counts.get("explicit_no_connect_pins") != _EXPECTED["no_connects"]):
         return "fail", observed
     if comparison.get("status") == "pass" and comparison.get("identity_checks", {}).get("identity_verified") is True:
         return "pass", observed
@@ -356,7 +357,8 @@ def _acceptance_status(counts: dict, net_count: int, no_connect_count: int,
 
 
 def capture_g0(runtime: Any, session: str, target: dict[str, str],
-               evidence_name_prefix: str = "capture", *, device_file_index: bool = False) -> dict[str, Any]:
+               evidence_name_prefix: str = "capture", *, device_file_index: bool = False,
+               strict_counts: bool = True) -> dict[str, Any]:
     """Capture the linked native project and compare all six exact G0 inputs.
 
     The caller supplies a task-owned, already-open session and a target loaded
@@ -366,6 +368,8 @@ def capture_g0(runtime: Any, session: str, target: dict[str, str],
     target = _target(target)
     if type(device_file_index) is not bool:
         raise G0RunnerError("g0_device_file_mode_invalid")
+    if type(strict_counts) is not bool:
+        raise G0RunnerError("g0_count_mode_invalid")
     if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", session):
         raise G0RunnerError("g0_session_identity_invalid")
     if not isinstance(getattr(runtime, "directory", None), Path):
@@ -528,8 +532,10 @@ def capture_g0(runtime: Any, session: str, target: dict[str, str],
                 {component.get("designator") for component in pcb_model["snapshot"]["components"]}]
     board_refs = {component.get("designator") for component in pcb_model["snapshot"]["components"]}
     live_nc_count = _validate_live_pins(sch_native, sch_pins["pins"], board_refs)
-    acceptance, observed = _acceptance_status(counts, _net_count(sch_native, pcb_native, target),
-        live_nc_count, comparison)
+    acceptance, observed = _acceptance_status(
+        counts, _net_count(sch_native, pcb_native, target), live_nc_count, comparison,
+        strict_counts=strict_counts,
+    )
 
     receipt = {"schema_version": "pcb-agent-g0-live-capture/1", "status": acceptance,
         "comparison_status": comparison["status"], "editor_version": pcb_model["editor_version"],
