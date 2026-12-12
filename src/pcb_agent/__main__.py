@@ -18,6 +18,7 @@ from pcb_agent.adapters.lceda.g0_capture import (
 from pcb_agent.adapters.lceda.g0_runner import G0RunnerError, capture_g0
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
+from pcb_agent.ipc.launcher import analyze_offline_file, pcb_ir_inventory_csv
 
 
 def _linked_path(path: Path) -> bool:
@@ -48,6 +49,30 @@ def _write_new_local(path: Path, value: dict) -> str:
         raise ValueError("evidence_resolved_outside_local")
     target.parent.mkdir(parents=True, exist_ok=True)
     encoded = (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False) + "\n").encode()
+    with target.open("xb") as stream:
+        stream.write(encoded)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _write_new_local_bytes(path: Path, encoded: bytes) -> str:
+    """Write a non-JSON artifact under local/ once, using the same boundary."""
+    workspace = Path.cwd().resolve(strict=True)
+    local_lexical = workspace / "local"
+    local = local_lexical.resolve()
+    candidate = Path(os.path.abspath(path if path.is_absolute() else workspace / path))
+    if _linked_path(local_lexical) or not candidate.is_relative_to(local_lexical):
+        raise ValueError("evidence_must_remain_under_local")
+    for parent in (candidate, *candidate.parents):
+        if _linked_path(parent):
+            raise ValueError("linked_evidence_path")
+        if parent == workspace:
+            break
+    target = candidate.resolve()
+    if not target.is_relative_to(local):
+        raise ValueError("evidence_resolved_outside_local")
+    target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("xb") as stream:
         stream.write(encoded)
         stream.flush()
@@ -212,6 +237,10 @@ def main(argv=None) -> int:
     validate.add_argument("--input", type=Path, required=True, help="PCB-IR V1 JSON file")
     validate.add_argument("--receipt", type=Path,
                           help="New result receipt under local/ (default: local/ir-validation/<timestamp>.json)")
+    inventory_csv = sub.add_parser("inventory-csv", help="Export a validated PCB-IR inventory as CSV")
+    inventory_csv.add_argument("--input", type=Path, required=True, help="PCB-IR or analysis report JSON")
+    inventory_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
+    inventory_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
     args = parser.parse_args(argv)
     started_at = datetime.now(timezone.utc).isoformat()
     response, client, input_artifact, validation_receipt_path = None, None, None, None
@@ -309,6 +338,25 @@ def main(argv=None) -> int:
                               "receipt_sha256": digest, "eda_access": False, "design_writes": 0},
                              ensure_ascii=False, sort_keys=True))
             return 1 if errors else 0
+        if args.command == "inventory-csv":
+            input_artifact = read_json_artifact(args.input)
+            report = analyze_offline_file(args.input)
+            inventory = report.get("inventory") if isinstance(report, dict) else None
+            if not isinstance(inventory, dict) or report.get("status") != "valid":
+                raise CaptureError("inventory_requires_valid_pcb_ir")
+            csv_bytes = pcb_ir_inventory_csv(inventory).encode("utf-8")
+            output_sha256 = _write_new_local_bytes(args.output, csv_bytes)
+            receipt = {
+                "schema_version": "pcb-agent-inventory-csv/1", "status": "complete",
+                "recorded_at": started_at, "input_sha256": input_artifact.sha256,
+                "output_sha256": output_sha256, "input_analysis": report.get("analysis"),
+                "rows": len(inventory), "eda_access": False, "design_writes": 0,
+            }
+            receipt_sha256 = _write_new_local(args.receipt, receipt)
+            print(json.dumps({"status": "complete", "input_sha256": input_artifact.sha256,
+                              "output_sha256": output_sha256, "receipt_sha256": receipt_sha256,
+                              "eda_access": False, "design_writes": 0}, sort_keys=True))
+            return 0
         if args.command == "observe":
             started = datetime.now(timezone.utc).isoformat()
             evidence = Path("local/cli-observe") / f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')}"
@@ -428,6 +476,19 @@ def main(argv=None) -> int:
             except (OSError, ValueError):
                 summary["evidence_write_confirmed"] = False
             summary.update({"read_only": True, "eda_access": True})
+            print(json.dumps(summary, sort_keys=True))
+            return 1
+        elif isinstance(exc, CaptureError) and args.command == "inventory-csv":
+            failure = {
+                "schema_version": "pcb-agent-inventory-csv/1", "status": "unknown",
+                "reason_code": exc.code, "recorded_at": datetime.now(timezone.utc).isoformat(),
+                "eda_access": False, "design_writes": 0,
+            }
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+            summary["eda_access"] = False
             print(json.dumps(summary, sort_keys=True))
             return 1
         elif isinstance(exc, CaptureError):

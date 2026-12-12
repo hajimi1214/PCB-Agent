@@ -31,6 +31,17 @@ Windows 可交付预览包把 `.eext`、本地内核和启动入口放在同一 
 
 生成本地 PCB-IR 预览后，还可以导出 **工程分析报告 JSON**。报告把当前捕获的 PCB-IR、对象统计、coverage 和限制说明放在同一文件中，固定标记 `read_only=true`、`design_writes=0`；它方便提交评审和复核，但不把 unknown 当成完整工程数据，也不证明 DRC、制造或保存重开通过。
 
+同一套离线分析也提供脚本化清单导出：
+
+```powershell
+.\.venv\Scripts\python.exe -m pcb_agent inventory-csv `
+  --input examples/pcb-ir-valid.json `
+  --output local/inventory.csv `
+  --receipt local/inventory-receipt.json
+```
+
+命令先执行 PCB-IR V1 校验，再写出工程清单 CSV 和脱敏 JSON 回执；输入无效时不会生成 CSV，unknown coverage 不会被转换成零值。
+
 `geometry.evaluate` 也支持 `operation: "area"` 的单个 typed polygon 面积试算：先校验外环及孔环，再计算外环面积减去孔面积，返回十进制字符串 `area` 和输入单位平方 `area_unit`（例如 `mm^2`）。离线 JSON 与本地几何任务使用同一确定性核心；[快速开始](docs/preview-quickstart.md#无需-eda-的离线几何计算)提供带孔示例。它只度量提交的一个多边形，不合并多个独立轮廓，也不代表可制造板面积、DRC 或制造报价。
 
 当前焦点为 PCB 且字段可用时，面板会绘制已观测器件中心与旋转方向，可按位号搜索并高亮。具有唯一器件归属和唯一 Pad ID 的 Pad 可从 Net/Pad 或 DRC 行查看 API 原始 X/Y；官方 API 未明确 Pad 坐标与器件坐标的框架关系，也未说明 X/Y 是否为 Pad 几何中心，因此只以文本显示，不叠加到空间图或用于几何判定。Net 清单中的 Pad 还可定位所属器件中心示意；这不表示 EDA 中的实际选中状态。生成 PCB-IR V1 本地预览后，可手动导出 JSON 文件供离线检查；工程刷新会清除旧预览并禁用导出。PCB-IR 会把工程归属已确认的 Board 关系元数据单独保存在 `project.board_relations`；它不将未读取的其他 Board 对象伪装成空数据。缺少有效位置或角度的器件不会被猜测绘制，预览也不表示板框、封装轮廓、走线或真实设计写入。

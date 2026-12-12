@@ -13,6 +13,22 @@ from pcb_agent.adapters.lceda.g0_capture import CaptureError
 
 
 class ObserveCommandTests(unittest.TestCase):
+    def test_inventory_csv_command_writes_csv_and_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["inventory-csv", "--input", str(Path(__file__).parents[1] / "examples/pcb-ir-valid.json"),
+                               "--output", "local/inventory.csv", "--receipt", "local/inventory.json"])
+            self.assertEqual(status, 0)
+            printed = json.loads(output.getvalue())
+            self.assertFalse(printed["eda_access"])
+            self.assertEqual(printed["design_writes"], 0)
+            csv_text = (root / "local/inventory.csv").read_text(encoding="utf-8")
+            self.assertIn("pcb-agent-inventory/1,Board,1,1,complete", csv_text)
+            receipt = json.loads((root / "local/inventory.json").read_bytes())
+            self.assertEqual(receipt["schema_version"], "pcb-agent-inventory-csv/1")
+
     def test_capture_summary_drops_private_evidence_references(self):
         result = _sanitize_capture_summary({
             "status": "pass", "comparison_status": "pass",
