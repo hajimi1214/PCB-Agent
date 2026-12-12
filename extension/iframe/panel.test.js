@@ -611,6 +611,29 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(costInputCsv, /temperature_ok.*price_tiers_json/);
     assert.match(costInputCsv, /user_quote_10_updated/);
     assert.match(nodes.get('bom-cost-input-export-status').textContent, /已导出成本草稿 CSV.*unknown 保持为 unknown/);
+    const importBomCostInputCsv = nodes.get('import-bom-cost-input-csv');
+    const bomCostInputCsvFile = nodes.get('bom-cost-input-csv-file');
+    bomCostInputCsvFile.files = [{ name: 'roundtrip.csv', text: async () => costInputCsv }];
+    await importBomCostInputCsv.click();
+    assert.equal(bomCostInputCsvFile.clickCount, 1,
+      'The visible import action opens the CSV file picker.');
+    await bomCostInputCsvFile.listeners.get('change')();
+    const importedBomDraft = JSON.parse(bomCostInput.value);
+    assert.equal(importedBomDraft.order_quantity, 2);
+    assert.deepEqual(importedBomDraft.budget, { currency: 'CNY', amount: '15.00' });
+    assert.deepEqual(importedBomDraft.preferred_brands, ['NXP']);
+    assert.equal(importedBomDraft.lines[0].candidates[1].price.source, 'user_quote_10_updated');
+    assert.deepEqual(importedBomDraft.lines[0].candidates[1].price_tiers.map(({ quantity, unit_price }) => [quantity, unit_price]), [
+      [10, '6.10'], [100, '5.50'],
+    ]);
+    assert.equal(nodes.get('bom-budget-amount').value, '15.00');
+    assert.equal(nodes.get('bom-preferred-brands').value, 'NXP');
+    assert.match(nodes.get('bom-cost-input-export-status').textContent, /已导入 roundtrip\.csv.*未修改原理图/);
+    const validImportedDraft = bomCostInput.value;
+    bomCostInputCsvFile.files = [{ name: 'invalid.csv', text: async () => 'incorrect,header\n1,2\n' }];
+    await bomCostInputCsvFile.listeners.get('change')();
+    assert.equal(bomCostInput.value, validImportedDraft, 'An invalid file cannot discard the existing draft.');
+    assert.match(nodes.get('bom-cost-input-export-status').textContent, /无法导入.*草稿未修改/);
     const draftBeforeCandidateRemoval = JSON.parse(bomCostInput.value);
     nodes.get('bom-candidate-reference').value = 'U1';
     nodes.get('bom-candidate-remove-part-number').value = 'MCU-1';

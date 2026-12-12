@@ -30,7 +30,7 @@ import { downloadSchematicBom } from './bom-export.js';
 import { buildBomCaptureCoverageCsv } from './bom-capture-coverage.js';
 import { compareFootprintPadDefinitions } from './bom-footprint-compare.js';
 import { buildBomCostCsv } from './bom-cost-csv.js';
-import { buildBomCostInputCsv } from './bom-cost-input-csv.js';
+import { buildBomCostInputCsv, parseBomCostInputCsv } from './bom-cost-input-csv.js';
 import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
 
@@ -112,6 +112,8 @@ const exportBomCaptureCoverageButton = byId('export-bom-capture-coverage');
 const captureBomCostInputButton = byId('capture-bom-cost-input');
 const submitBomCostButton = byId('submit-bom-cost');
 const exportBomCostInputCsvButton = byId('export-bom-cost-input-csv');
+const importBomCostInputCsvButton = byId('import-bom-cost-input-csv');
+const bomCostInputCsvFile = byId('bom-cost-input-csv-file');
 const bomCostInputExportStatus = byId('bom-cost-input-export-status');
 const bomCostInput = byId('bom-cost-input');
 const bomBudgetCurrencyInput = byId('bom-budget-currency');
@@ -6408,6 +6410,32 @@ function exportBomCostInputCsv() {
   }
 }
 
+async function importBomCostInputCsv() {
+  const file = bomCostInputCsvFile.files?.[0];
+  if (!file || typeof file.text !== 'function') return;
+  const draftBeforeRead = bomCostInput.value;
+  try {
+    if (file.size > 4 * 1024 * 1024) throw new Error('bom_cost_csv_too_large');
+    const input = parseBomCostInputCsv(await file.text());
+    if (bomCostInput.value !== draftBeforeRead) {
+      bomCostInputExportStatus.textContent = '读取文件期间成本草稿已修改；本次未覆盖，请重新导入。';
+      return;
+    }
+    bomCostInput.value = JSON.stringify(input, null, 2);
+    bomBudgetCurrencyInput.value = input.budget?.currency || 'CNY';
+    bomBudgetAmountInput.value = input.budget?.amount || '';
+    bomPreferredBrandsInput.value = Array.isArray(input.preferred_brands) ? input.preferred_brands.join(', ') : '';
+    preferredBrandsEdited = true;
+    updateBomCostInputCsvAvailability();
+    updateBomPriceTiersStatus();
+    bomCostInputExportStatus.textContent = `已导入 ${file.name || '成本草稿 CSV'}：${input.lines.length} 条 BOM 行。未修改原理图；导入事实由用户提供，未联网核验，unknown 保持为待补事实。`;
+  } catch {
+    bomCostInputExportStatus.textContent = '成本草稿 CSV 无法导入；当前成本草稿未修改。请使用 PCB-Agent 导出的 schema /1 CSV。';
+  } finally {
+    bomCostInputCsvFile.value = '';
+  }
+}
+
 function applyBomCompatibilityFacts() {
   const message = byId('bom-compat-message');
   const reference = bomCompatibilityReferenceInput.value.trim();
@@ -6989,6 +7017,8 @@ async function submitGeometryTask() {
 submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostTask));
 captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
 exportBomCostInputCsvButton.addEventListener('click', exportBomCostInputCsv);
+importBomCostInputCsvButton.addEventListener('click', () => bomCostInputCsvFile.click());
+bomCostInputCsvFile.addEventListener('change', importBomCostInputCsv);
 searchBomCandidateButton.addEventListener('click', () => runTaskAction(searchBomLibraryCandidate));
 loadMoreBomCandidateButton.addEventListener('click', () => runTaskAction(loadMoreBomLibraryCandidates));
 addBomManualCandidateButton.addEventListener('click', addBomManualCandidate);
