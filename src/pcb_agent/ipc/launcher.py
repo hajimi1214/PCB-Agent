@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 from datetime import datetime, timezone
+import io
 import json
 from pathlib import Path
 from queue import Empty, Queue
@@ -105,6 +107,23 @@ def pcb_ir_inventory(model) -> dict[str, dict[str, int | str | None]]:
             [row.get("no_connects") for row in board_coverages],
         ),
     }
+
+
+def pcb_ir_inventory_csv(inventory: object) -> str:
+    """Serialize the bounded inventory table without turning unknown into zero."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow(("schema_id", "object_type", "observed", "expected", "coverage"))
+    labels = dict(PCB_IR_INVENTORY_LABELS)
+    rows = inventory if isinstance(inventory, dict) else {}
+    for key, label in PCB_IR_INVENTORY_LABELS:
+        metric = rows.get(key) if isinstance(rows, dict) else None
+        metric = metric if isinstance(metric, dict) else {}
+        observed = metric.get("observed") if isinstance(metric.get("observed"), int) else "UNKNOWN"
+        expected = metric.get("expected") if isinstance(metric.get("expected"), int) else "UNKNOWN"
+        coverage = metric.get("status") if isinstance(metric.get("status"), str) else "unknown"
+        writer.writerow(("pcb-agent-inventory/1", label, observed, expected, coverage))
+    return output.getvalue()
 
 
 def offline_example_path(filename: str) -> Path | None:
@@ -516,11 +535,15 @@ class KernelLauncher:
         self.analysis_run_button.grid(row=0, column=1, padx=(0, 8))
         self.analysis_export_button = ttk.Button(controls, text="导出结果 JSON", command=self.export_analysis, state="disabled")
         self.analysis_export_button.grid(row=0, column=2)
+        self.analysis_inventory_csv_button = ttk.Button(
+            controls, text="导出工程清单 CSV", command=self.export_inventory_csv, state="disabled",
+        )
+        self.analysis_inventory_csv_button.grid(row=0, column=3, padx=(8, 0))
         ttk.Button(controls, text="运行几何示例", command=lambda: self.run_builtin_example("geometry-touching.json")).grid(
-            row=0, column=3, padx=(8, 0),
+            row=0, column=4, padx=(8, 0),
         )
         ttk.Button(controls, text="运行 PCB-IR 示例", command=lambda: self.run_builtin_example("pcb-ir-valid.json")).grid(
-            row=0, column=4, padx=(8, 0),
+            row=0, column=5, padx=(8, 0),
         )
         ttk.Button(controls, text="运行带孔面积示例", command=lambda: self.run_builtin_example("geometry-area.json")).grid(
             row=1, column=3, columnspan=2, sticky="w", padx=(8, 0), pady=(8, 0),
@@ -599,6 +622,7 @@ class KernelLauncher:
         self.analysis_file.set(str(self.analysis_path))
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
+        self.analysis_inventory_csv_button.configure(state="disabled")
         self._display_analysis("")
         self._display_inventory(None)
         self._display_geometry_preview()
@@ -739,6 +763,9 @@ class KernelLauncher:
         else:
             self.analysis_results.select(self.analysis_json_tab)
         self.analysis_export_button.configure(state="normal")
+        self.analysis_inventory_csv_button.configure(
+            state="normal" if isinstance(report.get("inventory"), dict) else "disabled",
+        )
         if report["analysis"] == "pcb_ir_validation" and report["status"] in {"valid", "invalid"}:
             state = "结构/语义校验通过" if report["status"] == "valid" else "结构/语义校验不通过"
             self.analysis_status.set(f"{state}：{report['error_count']} 个错误，{report['warning_count']} 个警告。")
@@ -770,6 +797,29 @@ class KernelLauncher:
             self.analysis_status.set("无法导出；请选择可写的新文件，且不要选择输入文件。")
         else:
             self.analysis_status.set(f"已导出分析结果：{selected}")
+
+    def export_inventory_csv(self):
+        from tkinter import filedialog
+
+        inventory = (self.analysis_report or {}).get("inventory")
+        if not isinstance(inventory, dict):
+            self.analysis_status.set("请先运行有效 PCB-IR 或工程分析报告。")
+            return
+        selected = filedialog.asksaveasfilename(
+            parent=self.root, title="导出工程清单 CSV（新文件）", defaultextension=".csv",
+            initialfile="pcb-agent-inventory.csv", filetypes=[("CSV 文件", "*.csv")],
+        )
+        if not selected:
+            return
+        try:
+            with Path(selected).open("x", encoding="utf-8", newline="") as stream:
+                stream.write(pcb_ir_inventory_csv(inventory))
+        except FileExistsError:
+            self.analysis_status.set("导出文件已存在；请选择新文件名，原文件未覆盖。")
+        except OSError:
+            self.analysis_status.set("无法导出工程清单；请选择可写的新文件。")
+        else:
+            self.analysis_status.set(f"已导出脱敏工程清单 CSV：{selected}")
 
     def query_cli_diagnostics(self):
         self._start_background_job(

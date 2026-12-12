@@ -11,13 +11,22 @@ from unittest.mock import patch
 
 from pcb_agent.core.pcb_ir_v1 import CoverageStatus, build_ir, decode_ir, to_dict
 from pcb_agent.ipc.launcher import (analyze_offline_file, main, pcb_ir_inventory,
-                                    read_only_cli_diagnostics, save_offline_report)
+                                    pcb_ir_inventory_csv, read_only_cli_diagnostics, save_offline_report)
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
 class LauncherAnalysisTests(unittest.TestCase):
+    def test_inventory_csv_preserves_unknown_coverage(self):
+        csv_text = pcb_ir_inventory_csv({
+            "boards": {"observed": 1, "expected": None, "status": "unknown"},
+            "components": {"observed": 2, "expected": 2, "status": "complete"},
+        })
+        self.assertIn("pcb-agent-inventory/1,Board,1,UNKNOWN,unknown", csv_text)
+        self.assertIn("pcb-agent-inventory/1,器件,2,2,complete", csv_text)
+        self.assertEqual(csv_text.count("pcb-agent-inventory/1"), 6)
+
     def test_cli_diagnostics_keeps_extension_recognition_path_free(self):
         client = type("Client", (), {
             "read_only_status": lambda self: {
