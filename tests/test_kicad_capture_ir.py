@@ -100,6 +100,42 @@ class KicadCaptureIrTests(unittest.TestCase):
                             for ref in ir.project.boards[0].primitives[0].evidence_refs))
         self.assertFalse([item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR])
 
+    def test_track_and_via_keep_declared_net_without_claiming_connectivity(self):
+        source = b'''(kicad_pcb
+          (net 0 "") (net 1 "SIG")
+          (segment (start 0 0) (end 2 0) (width 0.2) (layer "F.Cu") (net 1 "SIG"))
+          (via (at 2 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))
+          (via (at 3 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 0))
+        )'''
+        ir = parse_kicad_pcb_to_ir(source)
+        primitives = ir.project.boards[0].primitives
+
+        self.assertEqual([primitive.net_id.status for primitive in primitives], [
+            EvidenceStatus.OBSERVED, EvidenceStatus.OBSERVED, EvidenceStatus.OBSERVED,
+        ])
+        self.assertEqual([primitive.net_id.value.net_id for primitive in primitives], [
+            "kicad-net:1", "kicad-net:1", None,
+        ])
+        self.assertTrue(all(primitive.net_id.evidence_refs[0].field_path.endswith("/net")
+                            for primitive in primitives))
+        self.assertFalse([item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR])
+
+    def test_primitive_net_conflicts_and_missing_declarations_remain_unknown(self):
+        source = b'''(kicad_pcb
+          (net 1 "SIG")
+          (segment (start 0 0) (end 2 0) (width 0.2) (layer "F.Cu") (net 1 "OTHER"))
+          (via (at 2 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 8))
+          (via (at 3 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu"))
+        )'''
+        report = parse_kicad_pcb(source)
+        self.assertEqual([row["declared_net"]["status"] for row in report["preview"]["segments"]], ["unknown"])
+        self.assertEqual([row["declared_net"]["status"] for row in report["preview"]["vias"]], [
+            "unknown", "unknown",
+        ])
+        ir = parse_kicad_pcb_to_ir(source)
+        self.assertTrue(all(primitive.net_id.status == EvidenceStatus.UNKNOWN
+                            for primitive in ir.project.boards[0].primitives))
+
 
 if __name__ == "__main__":
     unittest.main()

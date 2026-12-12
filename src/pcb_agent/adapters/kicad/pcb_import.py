@@ -371,6 +371,29 @@ def _declared_net_inventory(forms: list[list[_Node]], footprints: list[list[_Nod
     return rows
 
 
+def _preview_declared_net(obj: list[_Node], declarations: dict[str, dict]) -> dict:
+    net_forms = _forms(obj, "net")
+    if len(net_forms) != 1 or len(net_forms[0]) not in {2, 3}:
+        return {"code": None, "name": None, "status": "unknown", "reason": "net_assignment_missing_or_ambiguous"}
+    form = net_forms[0]
+    code = _net_code(form[1])
+    inline_name = _scalar(form[2]) if len(form) == 3 else None
+    if code is None or (len(form) == 3 and inline_name is None):
+        return {"code": None, "name": None, "status": "unknown", "reason": "net_assignment_invalid"}
+    code_text = str(code)
+    declaration = declarations.get(code_text)
+    if declaration is None or declaration.get("status") != "observed":
+        return {"code": code_text, "name": None, "status": "unknown", "reason": "net_declaration_missing_or_conflicting"}
+    name = declaration.get("declared_name")
+    if not isinstance(name, str) or (inline_name is not None and inline_name != name):
+        return {"code": code_text, "name": None, "status": "unknown", "reason": "net_name_conflicts_with_declaration"}
+    if code == 0:
+        if name == "":
+            return {"code": code_text, "name": name, "status": "unconnected"}
+        return {"code": code_text, "name": None, "status": "unknown", "reason": "net_code_zero_has_nonempty_name"}
+    return {"code": code_text, "name": name, "status": "observed"}
+
+
 def parse_kicad_pcb(data: bytes) -> dict:
     """Parse bounded KiCad PCB bytes into an explicitly partial preview.
 
@@ -407,6 +430,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
     limitations: list[str] = [
         "preview_is_an_illustrative_file_derived_subset_not_eda_validation",
         "no_pcb_ir_drc_connectivity_or_net_membership_claims",
+        "primitive_net_assignments_are_source_declared_not_geometric_connectivity",
         "source_path_is_intentionally_omitted",
         "pad_geometry_is_footprint_local_not_transformed_to_board_coordinates",
         "pad_shape_is_recorded_but_not_rendered",
@@ -419,6 +443,13 @@ def parse_kicad_pcb(data: bytes) -> dict:
     preview_footprints: list[dict] = []
     preview_pads: list[dict] = []
     bound_points: list[tuple[Decimal, Decimal]] = []
+    net_inventory = _declared_net_inventory(
+        forms, footprints, segment_forms, arc_forms, via_forms, source_form_indexes,
+    )
+    declarations_by_code = {
+        row["net_code"]: row for row in net_inventory
+        if isinstance(row.get("net_code"), str)
+    }
 
     for form in forms:
         if _tag(form) not in {"gr_line", "segment"} or _layer(_field(form, "layer")) != "Edge.Cuts":
@@ -452,6 +483,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
             "start": {"x": _decimal_text(start[0]), "y": _decimal_text(start[1])},
             "end": {"x": _decimal_text(end[0]), "y": _decimal_text(end[1])},
             "layer": layer,
+            "declared_net": _preview_declared_net(segment, declarations_by_code),
         })
         bound_points.extend((start, end))
     if any(_tag(track) == "arc" for track in track_forms):
@@ -472,6 +504,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
             "center": center,
             "diameter": _decimal_text(diameter),
             "layers": layers,
+            "declared_net": _preview_declared_net(via, declarations_by_code),
         })
         bound_points.append(at)
 
@@ -546,10 +579,6 @@ def parse_kicad_pcb(data: bytes) -> dict:
             "side": side,
         })
         bound_points.append(at)
-
-    net_inventory = _declared_net_inventory(
-        forms, footprints, segment_forms, arc_forms, via_forms, source_form_indexes,
-    )
 
     if zone_forms:
         limitations.append("zones_are_counted_but_their_geometry_is_not_previewed")

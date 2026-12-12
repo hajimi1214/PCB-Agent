@@ -311,6 +311,17 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
             return None
         return Point2D(Quantity(x, LengthUnit.MM), Quantity(y, LengthUnit.MM), board_frame_id)
 
+    def primitive_net(row: dict, source_path: str) -> Fact[NetReference]:
+        declaration = row.get("declared_net") if isinstance(row.get("declared_net"), dict) else {}
+        code, name, status = declaration.get("code"), declaration.get("name"), declaration.get("status")
+        if status == "unconnected" and code == "0" and name == "":
+            return observed(NetReference(None), f"{source_path}/net")
+        if status == "observed" and isinstance(code, str) and code != "0" and isinstance(name, str) \
+                and code in net_by_code and net_by_code[code][1] == name:
+            return observed(NetReference(net_by_code[code][0]), f"{source_path}/net")
+        return _unknown(declaration.get("reason") if isinstance(declaration.get("reason"), str)
+                        else "primitive_net_unknown_or_declaration_conflict")
+
     def add_segment(row: dict, kind: PrimitiveKind, source_path: str, index: int, layer_name: str) -> None:
         start, end = board_point(row.get("start")), board_point(row.get("end"))
         if start is None or end is None or layer_name not in layer_ids:
@@ -318,9 +329,11 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
         primitive_id = f"{board_id}:{kind.value}:{index}"
         geometry = Geometry(ShapeKind.SEGMENT, board_frame_id, (start, end),
                             width=_unknown("segment_width_not_imported"))
+        net_fact = primitive_net(row, source_path) if kind == PrimitiveKind.TRACK \
+            else _unknown("board_outline_has_no_net_assignment")
         primitives.append(BoardPrimitive(
             primitive_id, kind, observed(geometry, source_path), observed((layer_ids[layer_name],), source_path + "/layer"),
-            _unknown("primitive_net_not_retained_by_partial_parser"), (evidence(source_path, primitive_id),),
+            net_fact, (evidence(source_path, primitive_id),),
         ))
 
     for row in segments:
@@ -351,7 +364,7 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
                                         (evidence(f"{source_path}/size"),)))
         primitives.append(BoardPrimitive(
             primitive_id, PrimitiveKind.VIA, observed(geometry, source_path), via_layers,
-            _unknown("primitive_net_not_retained_by_partial_parser"),
+            primitive_net(row, source_path),
             (evidence(source_path, primitive_id),),
         ))
 

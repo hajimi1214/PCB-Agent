@@ -92,6 +92,21 @@ class KicadLauncherFlowTests(unittest.TestCase):
                          ("R1", "front", "5", "7"))
         self.assertEqual(rows[0]["evidence_scope"], "partial_preview")
 
+    def test_geometry_csv_exports_declared_track_and_via_nets_as_non_connectivity_facts(self):
+        source = b'''(kicad_pcb
+          (net 0 "") (net 1 "SIG")
+          (segment (start 0 0) (end 2 0) (width 0.2) (layer "F.Cu") (net 1 "SIG"))
+          (via (at 2 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))
+        )'''
+        rows = list(csv.DictReader(kicad_geometry_csv(parse_kicad_pcb(source)).splitlines()))
+
+        self.assertEqual([(row["net_code"], row["net_name"], row["net_status"], row["net_semantics"])
+                          for row in rows], [
+            ("1", "SIG", "observed", "declared_assignment_not_connectivity"),
+            ("1", "SIG", "observed", "declared_assignment_not_connectivity"),
+        ])
+        self.assertTrue(all(row["schema_id"] == "pcb-agent-kicad-geometry/2" for row in rows))
+
     def test_geometry_csv_cli_writes_preview_and_local_receipt(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -113,7 +128,7 @@ class KicadLauncherFlowTests(unittest.TestCase):
                 "board_outline_segment", "track_segment", "footprint",
             ])
             receipt = json.loads((root / "local/geometry-receipt.json").read_bytes())
-            self.assertEqual(receipt["schema_version"], "pcb-agent-kicad-geometry-csv/1")
+            self.assertEqual(receipt["schema_version"], "pcb-agent-kicad-geometry-csv/2")
             self.assertEqual(receipt["rows"], 3)
             self.assertFalse(receipt["eda_access"])
 

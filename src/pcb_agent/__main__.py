@@ -615,7 +615,7 @@ def main(argv=None) -> int:
             object_count = sum(len(preview.get(key, [])) for key in ("outlines", "segments", "vias", "footprints")
                                if isinstance(preview.get(key), list))
             receipt = {
-                "schema_version": "pcb-agent-kicad-geometry-csv/1", "status": "complete",
+                "schema_version": "pcb-agent-kicad-geometry-csv/2", "status": "complete",
                 "recorded_at": started_at, "input_sha256": input_sha256,
                 "output_sha256": output_sha256, "input_analysis_status": report.get("status"),
                 "rows": object_count, "eda_access": False, "design_writes": 0,
@@ -900,7 +900,7 @@ def main(argv=None) -> int:
             return 1
         elif isinstance(exc, CaptureError) and args.command == "geometry-csv":
             failure = {
-                "schema_version": "pcb-agent-kicad-geometry-csv/1", "status": "unknown",
+                "schema_version": "pcb-agent-kicad-geometry-csv/2", "status": "unknown",
                 "reason_code": exc.code, "recorded_at": datetime.now(timezone.utc).isoformat(),
                 "eda_access": False, "design_writes": 0,
             }

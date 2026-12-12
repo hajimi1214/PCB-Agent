@@ -145,7 +145,8 @@ def kicad_geometry_csv(report: object) -> str:
     writer = csv.writer(output, lineterminator="\r\n")
     writer.writerow(("schema_id", "source_sha256", "object_type", "row_index", "frame_id", "unit",
                      "evidence_scope", "layer", "layers", "reference", "side", "x", "y",
-                     "end_x", "end_y", "diameter", "angle"))
+                     "end_x", "end_y", "diameter", "angle", "net_code", "net_name",
+                     "net_status", "net_semantics"))
 
     def text(value: object) -> str:
         if not isinstance(value, str):
@@ -166,10 +167,14 @@ def kicad_geometry_csv(report: object) -> str:
 
     def row(object_type: str, index: int, *, layer: str = "", layers: str = "", reference: str = "",
             side: str = "", x: object = None, y: object = None, end_x: object = None,
-            end_y: object = None, diameter: object = None, angle: object = None) -> None:
-        writer.writerow(("pcb-agent-kicad-geometry/1", source_sha256, object_type, index, frame_id, unit,
+            end_y: object = None, diameter: object = None, angle: object = None, net: object = None) -> None:
+        net = net if isinstance(net, dict) else {}
+        net_status = net.get("status") if net.get("status") in {"observed", "unconnected", "unknown"} else ""
+        semantics = "declared_assignment_not_connectivity" if net_status else ""
+        writer.writerow(("pcb-agent-kicad-geometry/2", source_sha256, object_type, index, frame_id, unit,
                          "partial_preview", text(layer), text(layers), text(reference), text(side),
-                         number(x), number(y), number(end_x), number(end_y), number(diameter), number(angle)))
+                         number(x), number(y), number(end_x), number(end_y), number(diameter), number(angle),
+                         text(net.get("code")), text(net.get("name")), text(net_status), semantics))
 
     def point(record: object, key: str) -> tuple[object, object]:
         value = record.get(key) if isinstance(record, dict) else None
@@ -183,7 +188,8 @@ def kicad_geometry_csv(report: object) -> str:
             start_x, start_y = point(record, "start")
             end_x, end_y = point(record, "end")
             row(object_type, index, layer="Edge.Cuts" if key == "outlines" else record.get("layer", "")
-                if isinstance(record, dict) else "", x=start_x, y=start_y, end_x=end_x, end_y=end_y)
+                if isinstance(record, dict) else "", x=start_x, y=start_y, end_x=end_x, end_y=end_y,
+                net=record.get("declared_net") if key == "segments" and isinstance(record, dict) else None)
     records = preview.get("vias")
     if isinstance(records, list):
         for index, record in enumerate(records, 1):
@@ -191,7 +197,8 @@ def kicad_geometry_csv(report: object) -> str:
             layers = record.get("layers") if isinstance(record, dict) else None
             layers_text = ";".join(text(value) for value in layers) if isinstance(layers, list) else ""
             row("via", index, layers=layers_text, x=x, y=y,
-                diameter=record.get("diameter") if isinstance(record, dict) else None)
+                diameter=record.get("diameter") if isinstance(record, dict) else None,
+                net=record.get("declared_net") if isinstance(record, dict) else None)
     records = preview.get("footprints")
     if isinstance(records, list):
         for index, record in enumerate(records, 1):
