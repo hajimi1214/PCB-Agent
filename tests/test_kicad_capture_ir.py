@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import json
+import hashlib
+from pathlib import Path
+import unittest
+
+from pcb_agent.adapters.kicad.capture_ir import parse_kicad_pcb_to_ir
+from pcb_agent.adapters.kicad.pcb_import import parse_kicad_pcb, KicadPcbImportError
+from pcb_agent.core.model import EvidenceStatus
+from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
+
+
+EXAMPLE = Path(__file__).parents[1] / "examples/kicad-pad-preview.kicad_pcb"
+
+
+class KicadCaptureIrTests(unittest.TestCase):
+    def test_converts_declared_board_data_and_keeps_unresolved_facts_unknown(self):
+        source = EXAMPLE.read_bytes()
+        report = parse_kicad_pcb(source)
+        ir = parse_kicad_pcb_to_ir(source)
+
+        errors = [item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR]
+        self.assertEqual(errors, [])
+        self.assertEqual(ir.adapter.adapter_id, "kicad-pcb-import")
+        board = ir.project.boards[0]
+        self.assertEqual(len(board.components), 2)
+        self.assertEqual(sum(len(row.pads) for row in board.components), 4)
+        self.assertEqual(len(board.nets), 1)
+        self.assertEqual(len(board.bindings), 0)
+        self.assertEqual(len(board.schematic_document_ids), 0)
+        self.assertEqual(len(board.primitives), 7)
+        self.assertEqual(board.pcb_document.status, EvidenceStatus.OBSERVED)
+        self.assertTrue(all(component.pose.status == EvidenceStatus.UNKNOWN for component in board.components))
+        self.assertTrue(all(pad.local_position.status == EvidenceStatus.OBSERVED
+                            for component in board.components for pad in component.pads))
+        self.assertTrue(all(pad.net_id.status in (EvidenceStatus.OBSERVED, EvidenceStatus.UNKNOWN)
+                            for component in board.components for pad in component.pads))
+        self.assertTrue(any(pad.net_id.value is not None and pad.net_id.value.net_id is None
+                            for component in board.components for pad in component.pads))
+        self.assertTrue(all(frame.to_parent.status == EvidenceStatus.UNKNOWN
+                            for frame in board.frames if frame.parent_id is not None))
+        self.assertEqual(board.pcb_document.value.native_id, f"sha256:{hashlib.sha256(source).hexdigest()}")
+        self.assertEqual(decode_ir(json.dumps(to_dict(ir))), ir)
+
+    def test_conversion_rejects_mutable_preview_reports(self):
+        report = parse_kicad_pcb(EXAMPLE.read_bytes())
+        report["source_sha256"] = "0" * 64
+        report["preview"]["pads"][0]["number"] = "FAKE"
+        with self.assertRaisesRegex(KicadPcbImportError, "input_type_invalid"):
+            parse_kicad_pcb_to_ir(report)
+
+    def test_duplicate_reference_does_not_attach_pad_to_different_footprint(self):
+        source = b'''(kicad_pcb
+          (footprint "MissingPosition" (property "Reference" "R1")
+            (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu")))
+          (footprint "Positioned" (at 10 20 0) (layer "F.Cu")
+            (property "Reference" "R1")
+            (pad "1" smd rect (at 1 2 30) (size 1 1) (layers "F.Cu")))
+        )'''
+        report = parse_kicad_pcb(source)
+        ir = parse_kicad_pcb_to_ir(source)
+        board = ir.project.boards[0]
+
+        self.assertEqual(len(report["preview"]["footprints"]), 1)
+        self.assertEqual(len(board.components), 1)
+        self.assertEqual(len(board.components[0].pads), 1)
+        self.assertEqual(len(board.unassigned_pads), 1)
+        self.assertNotEqual(board.components[0].pads[0].pad_id, board.unassigned_pads[0].pad.pad_id)
+        self.assertFalse([item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR])
+
+    def test_evidence_uses_original_form_and_pad_indexes_and_keeps_angle_raw(self):
+        source = b'''(kicad_pcb
+          (version 20240108)
+          (net 1 "SIG")
+          (footprint "R" (at 3 4 15) (layer "F.Cu") (property "Reference" "R1")
+            (pad "1" smd rect (at 1 2 30) (size 1 2) (layers "F.Cu")))
+          (gr_line (start 0 0) (end 10 0) (stroke (width 0.05) (type default))
+            (layer "Edge.Cuts"))
+        )'''
+        report = parse_kicad_pcb(source)
+        pad_row = report["preview"]["pads"][0]
+        expected_pad_path = (
+            f"/kicad_pcb/forms/{pad_row['source_footprint_form_index']}"
+            f"/pad[{pad_row['source_pad_index']}]"
+        )
+        ir = parse_kicad_pcb_to_ir(source)
+        pad = ir.project.boards[0].components[0].pads[0]
+
+        self.assertEqual(pad.local_angle_degrees.status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(json.loads(pad.native_pose_json.value)["angle"], "30")
+        self.assertEqual(pad.local_position.evidence_refs[0].field_path, f"{expected_pad_path}/at")
+        self.assertEqual(pad.shape.kind.evidence_refs[0].field_path, f"{expected_pad_path}/shape")
+        net = ir.project.boards[0].nets[0]
+        net_path = f"/kicad_pcb/forms/{report['preview']['net_inventory'][0]['source_form_index']}"
+        self.assertEqual(net.name.evidence_refs[0].field_path, f"{net_path}/name")
+        self.assertTrue(all(ref.artifact_sha256 == hashlib.sha256(source).hexdigest()
+                            for ref in pad.evidence_refs))
+        self.assertTrue(all(ref.field_path.startswith("/kicad_pcb")
+                            for ref in ir.project.boards[0].primitives[0].evidence_refs))
+        self.assertFalse([item for item in validate_ir(ir) if item.level == DiagnosticLevel.ERROR])
+
+
+if __name__ == "__main__":
+    unittest.main()

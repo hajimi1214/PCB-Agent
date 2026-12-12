@@ -17,6 +17,7 @@ if /i "%~1"=="bom-cost" goto portable_cli
 if /i "%~1"=="validate-ir" goto portable_cli
 if /i "%~1"=="geometry" goto portable_cli
 if /i "%~1"=="export-kicad-bundle" goto portable_cli
+if /i "%~1"=="export-kicad-ir" goto portable_cli
 if /i "%~1"=="capture-project" goto portable_cli
 if /i "%~1"=="observe" goto portable_cli
 
@@ -45,9 +46,9 @@ if errorlevel 1 pause
 exit /b %ERRORLEVEL%
 
 :portable_cli
-if not exist "%~dp0PCB-Agent.exe" (
-    echo This command requires the Windows portable package with PCB-Agent.exe.
+if not exist "%~dp0PCB-Agent-CLI\PCB-Agent-CLI.exe" (
+    echo This command requires the Windows portable package with PCB-Agent-CLI.
     exit /b 2
 )
-"%~dp0PCB-Agent.exe" %*
+"%~dp0PCB-Agent-CLI\PCB-Agent-CLI.exe" %*
 exit /b %ERRORLEVEL%

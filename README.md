@@ -17,7 +17,7 @@ python -m venv .venv
 
 ## 在原生面板中运行只读工程校验
 
-Windows 可交付预览包把 `.eext`、本地内核、KiCad 合成示例和启动入口放在同一 ZIP；解压后双击 `Start-PCB-Agent.cmd`，无需克隆仓库。便携启动器可只读导入 KiCad `.kicad_pcb`，搜索板上 Pad、查看形状/尺寸/图层/声明网络/封装局部坐标，并在 **KiCad Net 清单** 页检查每个声明 Net 的 Pad、走线段、圆弧和过孔计数；可导出分析回执、器件清单、几何、Pad 明细和 Net 成员 CSV。源文件没有提供的 Net 等字段会保留为 unknown。Net 摘要只统计源文件声明的对象归属，不计算电气连通或 DRC。它也可运行几何与 PCB-IR 示例、绘制 A/B 几何输入，并在 PCB-IR 有同一 Board frame 和单位的 typed pose 时显示器件位置。具体步骤见[预览包快速开始](docs/preview-quickstart.md)。开发者先生成官方 SDK `.eext`，再运行 `python tools/build_preview_bundle.py`，产物位于忽略目录 `local/releases/`。便携流程不修改输入或调用 EDA；插件的真实宿主运行尚未验收。
+Windows 可交付预览包把 `.eext`、本地内核、KiCad 合成示例和启动入口放在同一 ZIP；解压后双击 `Start-PCB-Agent.cmd`，无需克隆仓库。便携启动器可只读导入 KiCad `.kicad_pcb`，搜索板上 Pad、查看形状/尺寸/图层/声明网络/封装局部坐标，并在 **KiCad Net 清单** 页检查每个声明 Net 的 Pad、走线段、圆弧和过孔计数；可导出分析回执、器件清单、几何、Pad 明细和 Net 成员 CSV，也能从面板按钮或 `export-kicad-ir` 命令导出经 PCB-IR V1 校验的 partial JSON。源文件没有提供的字段会保留为 unknown；Net 摘要只统计源文件声明的对象归属，不计算电气连通或 DRC。KiCad 转换器只解析支持的 `.kicad_pcb` 子集，不读取原理图、不验证电气连通、DRC、制造或 EDA 工程身份。它也可运行几何与 PCB-IR 示例、绘制 A/B 几何输入，并在 PCB-IR 有同一 Board frame 和单位的 typed pose 时显示器件位置。具体步骤见[预览包快速开始](docs/preview-quickstart.md)。开发者先生成官方 SDK `.eext`，再运行 `python tools/build_preview_bundle.py`，产物位于忽略目录 `local/releases/`。便携流程不修改输入或调用 EDA；插件的真实宿主运行尚未验收。
 
 首次运行时，启动器会自动在仓库 `.venv` 创建 Python 3.11+ 虚拟环境并安装项目依赖，不修改全局 Python；已有环境只做依赖检查。运行本地只读内核启动器：
 
@@ -158,6 +158,17 @@ PCB 图层区显示 API 原始 Layer ID、名称、类型与状态；缺失 ID �
 ```
 
 `pcb-ir-valid.json` 完全由合成测试数据生成，工程身份和证据引用都是虚构声明。有效模型返回 `valid`、退出码 0；语义错误返回 `invalid`、退出码 1；读取或解码错误返回 `unknown`、退出码 2。控制台及新建的 `local/` 回执包含诊断，回执绑定输入字节 SHA-256，并明确未访问 EDA、未写设计、未认证工程身份。该校验不证明证据来源、电气、DRC、制造或功能通过。
+
+`pcb-agent export-kicad-ir` 可把原始 KiCad PCB 字节转换为经过 PCB-IR V1 模型校验的 partial JSON。转换直接解析原始文件并对同一字节生成 SHA-256；unknown 与 partial 状态会保留：
+
+```powershell
+.\.venv\Scripts\pcb-agent.exe export-kicad-ir `
+  --input "D:\boards\controller.kicad_pcb" `
+  --output local\controller-pcb-ir.json `
+  --receipt local\controller-pcb-ir-receipt.json
+```
+
+JSON 与回执均为 `local/` 下的新文件，已存在时拒绝覆盖。回执记录输入/输出哈希、导出对象数量和 `partial` 范围。此转换不读取原理图、不验证网络电气连通、DRC、制造或 EDA 工程身份，也不访问 EDA；便携版命令和界面入口见[预览包快速开始](docs/preview-quickstart.md)。
 
 `pcb-agent compare` 对一个离线捕获进行受限读取、哈希记录、身份预检和声明比较。可用 `--capture-manifest` 绑定输入来源文件的路径、大小、SHA-256 和可选 JSON pointer；`pcb-agent-g0-capture/2` 显式增加 Device 文件证据路线，验证器重读原始库观察、文件动作与归档并重算关联。manifest 只证明这些字节之间的对应关系，调用者填写的“来源”标签不证明文件由 EDA 实时产生；离线比较也不自行认证保存或独立重开。`--expected-replay` 用于对比一个已经登记的历史结果回执。
 

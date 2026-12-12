@@ -55,7 +55,7 @@ def _validate_eext(eext: Path) -> None:
                     raise ValueError(f"extension_package_resource_stale:{member}")
 
 
-def _run_pyinstaller(python: Path, work_root: Path) -> Path:
+def _run_pyinstaller(python: Path, work_root: Path, *, cli: bool = False) -> Path:
     dist = work_root / "dist"
     build = work_root / "build"
     spec = work_root / "spec"
@@ -70,14 +70,16 @@ def _run_pyinstaller(python: Path, work_root: Path) -> Path:
     # Package import entry point instead of the module file itself.  Running a
     # package module as a PyInstaller script loses ``pcb_agent.ipc``'s parent
     # package and breaks its relative service import at startup.
+    name = "PCB-Agent-CLI" if cli else "PCB-Agent"
     entry = work_root / "entry.py"
     entry.write_text(
-        "from pcb_agent.ipc.launcher import main\n\nraise SystemExit(main())\n",
+        ("from pcb_agent.__main__ import main\n" if cli else
+         "from pcb_agent.ipc.launcher import main\n") + "\nraise SystemExit(main())\n",
         encoding="utf-8",
     )
     command = [
-        str(python), "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed",
-        "--name", "PCB-Agent", "--paths", str(ROOT / "src"),
+        str(python), "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir",
+        "--console" if cli else "--windowed", "--name", name, "--paths", str(ROOT / "src"),
         "--distpath", str(dist), "--workpath", str(build), "--specpath", str(spec),
     ]
     # These resources are resolved relative to their modules at runtime.  The
@@ -93,8 +95,8 @@ def _run_pyinstaller(python: Path, work_root: Path) -> Path:
         command.extend(("--add-data", f"{source};{destination}"))
     command.append(str(entry))
     subprocess.run(command, cwd=ROOT, check=True)
-    app = dist / "PCB-Agent"
-    if not (app / "PCB-Agent.exe").is_file():
+    app = dist / name
+    if not (app / f"{name}.exe").is_file():
         raise FileNotFoundError("pyinstaller_output_missing")
     return app
 
@@ -129,8 +131,9 @@ def build(python: Path, output_dir: Path, eext: Path) -> Path:
         raise ValueError("output_must_be_under_local")
     eext = eext.resolve(strict=True)
     _validate_eext(eext)
-    work_root = local_root / "windows-build/pyinstaller"
-    app = _run_pyinstaller(python, work_root)
+    work_root = local_root / "windows-build"
+    app = _run_pyinstaller(python, work_root / "pyinstaller-gui")
+    cli_app = _run_pyinstaller(python, work_root / "pyinstaller-cli", cli=True)
 
     target = output_dir / f"pcb-agent-portable-{VERSION}-windows"
     if target.exists():
@@ -138,6 +141,7 @@ def build(python: Path, output_dir: Path, eext: Path) -> Path:
             raise ValueError("portable_target_outside_local")
         shutil.rmtree(target)
     shutil.copytree(app, target)
+    shutil.copytree(cli_app, target / "PCB-Agent-CLI")
     _copy_file(ROOT / "docs/preview-quickstart.md", target / "README.md")
     _copy_file(ROOT / "Start-PCB-Agent.cmd", target / "Start-PCB-Agent.cmd")
     _copy_file(eext, target / eext.name)

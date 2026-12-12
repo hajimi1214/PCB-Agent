@@ -285,8 +285,9 @@ def _net_code(node: _Node | None) -> int | None:
 
 def _declared_net_inventory(forms: list[list[_Node]], footprints: list[list[_Node]],
                             segments: list[list[_Node]], arcs: list[list[_Node]],
-                            vias: list[list[_Node]]) -> list[dict]:
+                            vias: list[list[_Node]], source_form_indexes: dict[int, int]) -> list[dict]:
     declarations: dict[int, list[str]] = {}
+    declaration_indexes: dict[int, list[int]] = {}
     invalid_codes: set[int] = set()
     invalid_declaration = False
     for form in forms:
@@ -300,6 +301,7 @@ def _declared_net_inventory(forms: list[list[_Node]], footprints: list[list[_Nod
                 invalid_codes.add(code)
             continue
         declarations.setdefault(code, []).append(name)
+        declaration_indexes.setdefault(code, []).append(source_form_indexes[id(form)])
 
     for code, names in declarations.items():
         if len(names) != 1:
@@ -350,6 +352,7 @@ def _declared_net_inventory(forms: list[list[_Node]], footprints: list[list[_Nod
     for code in sorted(counts):
         rows.append({
             "net_code": str(code), "declared_name": declarations[code][0], "status": "observed",
+            "source_form_index": declaration_indexes[code][0],
             **counts[code],
         })
     for code in sorted(invalid_codes | (unknown_codes - declarations.keys())):
@@ -389,6 +392,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
     if not isinstance(root, list) or not root or _tag(root) != "kicad_pcb":
         raise KicadPcbImportError("sexpr_root_invalid")
     forms = [child for child in root[1:] if isinstance(child, list)]
+    source_form_indexes = {id(form): index for index, form in enumerate(forms)}
 
     footprints = [form for form in forms if _tag(form) == "footprint"]
     pads_count = sum(len(_forms(footprint, "pad")) for footprint in footprints)
@@ -424,6 +428,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
         if start is None or end is None:
             continue
         preview_outlines.append({
+            "source_form_index": source_form_indexes[id(form)],
             "start": {"x": _decimal_text(start[0]), "y": _decimal_text(start[1])},
             "end": {"x": _decimal_text(end[0]), "y": _decimal_text(end[1])},
         })
@@ -443,6 +448,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
             limitations.append("track_segment_with_unknown_coordinates_omitted")
             continue
         preview_segments.append({
+            "source_form_index": source_form_indexes[id(segment)],
             "start": {"x": _decimal_text(start[0]), "y": _decimal_text(start[1])},
             "end": {"x": _decimal_text(end[0]), "y": _decimal_text(end[1])},
             "layer": layer,
@@ -462,6 +468,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
             continue
         center = {"x": _decimal_text(at[0]), "y": _decimal_text(at[1])}
         preview_vias.append({
+            "source_form_index": source_form_indexes[id(via)],
             "center": center,
             "diameter": _decimal_text(diameter),
             "layers": layers,
@@ -469,8 +476,9 @@ def parse_kicad_pcb(data: bytes) -> dict:
         bound_points.append(at)
 
     for footprint in footprints:
+        footprint_index = source_form_indexes[id(footprint)]
         reference = _reference(footprint)
-        for pad in _forms(footprint, "pad"):
+        for pad_index, pad in enumerate(_forms(footprint, "pad")):
             number = _scalar(pad[1]) if len(pad) > 1 else None
             pad_type = _scalar(pad[2]) if len(pad) > 2 else None
             shape = _scalar(pad[3]) if len(pad) > 3 else None
@@ -496,6 +504,8 @@ def parse_kicad_pcb(data: bytes) -> dict:
             }
             geometry_known = at is not None and size is not None and pad_type is not None and shape is not None
             preview_pads.append({
+                "source_footprint_form_index": footprint_index,
+                "source_pad_index": pad_index,
                 "reference": reference,
                 "number": number,
                 "type": pad_type,
@@ -529,6 +539,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
         if side is None:
             limitations.append("footprint_side_unknown")
         preview_footprints.append({
+            "source_form_index": footprint_index,
             "reference": reference,
             "at": {"x": _decimal_text(at[0]), "y": _decimal_text(at[1])},
             "angle": angle,
@@ -536,7 +547,9 @@ def parse_kicad_pcb(data: bytes) -> dict:
         })
         bound_points.append(at)
 
-    net_inventory = _declared_net_inventory(forms, footprints, segment_forms, arc_forms, via_forms)
+    net_inventory = _declared_net_inventory(
+        forms, footprints, segment_forms, arc_forms, via_forms, source_form_indexes,
+    )
 
     if zone_forms:
         limitations.append("zones_are_counted_but_their_geometry_is_not_previewed")

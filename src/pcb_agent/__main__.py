@@ -400,6 +400,10 @@ def main(argv=None) -> int:
     net_inventory_csv.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or analysis report JSON")
     net_inventory_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
     net_inventory_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
+    kicad_ir = sub.add_parser("export-kicad-ir", help="Convert a KiCad PCB source file to partial PCB-IR V1")
+    kicad_ir.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb source file")
+    kicad_ir.add_argument("--output", type=Path, required=True, help="New PCB-IR JSON output under local/")
+    kicad_ir.add_argument("--receipt", type=Path, required=True, help="New conversion receipt under local/")
     kicad_bundle = sub.add_parser("export-kicad-bundle", help="Export a partial KiCad analysis bundle offline")
     kicad_bundle.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb file")
     kicad_bundle.add_argument("--output-dir", type=Path, required=True,
@@ -670,6 +674,49 @@ def main(argv=None) -> int:
                               "rows": len(nets), "evidence_scope": "partial_preview",
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
             return 0
+        if args.command == "export-kicad-ir":
+            from pcb_agent.adapters.kicad.capture_ir import parse_kicad_pcb_to_ir
+
+            source = args.input.read_bytes()
+            try:
+                model = parse_kicad_pcb_to_ir(source)
+            except ValueError as exc:
+                raise CaptureError(getattr(exc, "code", "kicad_pcb_ir_conversion_failed")) from None
+            diagnostics = validate_ir(model)
+            errors = [item for item in diagnostics if item.level == DiagnosticLevel.ERROR]
+            if errors:
+                raise CaptureError("kicad_pcb_ir_validation_failed")
+            encoded = (json.dumps(to_dict(model), ensure_ascii=False, indent=2, sort_keys=True,
+                                  allow_nan=False) + "\n").encode("utf-8")
+            output_sha256 = _write_new_local_bytes(args.output, encoded)
+            source_sha256 = hashlib.sha256(source).hexdigest()
+            receipt = {
+                "schema_version": "pcb-agent-kicad-ir-export/1",
+                "status": "partial",
+                "recorded_at": started_at,
+                "source_sha256": source_sha256,
+                "output_sha256": output_sha256,
+                "pcb_ir_schema_id": model.schema_id,
+                "pcb_ir_schema_version": model.schema_version,
+                "board_count": len(model.project.boards),
+                "component_count": sum(len(board.components) for board in model.project.boards),
+                "pad_count": sum(sum(len(component.pads) for component in board.components) +
+                                  len(board.unassigned_pads) for board in model.project.boards),
+                "net_count": sum(len(board.nets) for board in model.project.boards),
+                "diagnostic_count": len(diagnostics),
+                "error_count": 0,
+                "verification_scope": "partial KiCad source conversion to PCB-IR V1; no schematic, DRC, connectivity, or EDA validation",
+                "input_project_identity_authenticated": False,
+                "eda_access": False,
+                "design_writes": 0,
+            }
+            receipt_sha256 = _write_new_local(args.receipt, receipt)
+            print(json.dumps({"status": "partial", "source_sha256": source_sha256,
+                              "output_sha256": output_sha256, "receipt_sha256": receipt_sha256,
+                              "board_count": receipt["board_count"], "component_count": receipt["component_count"],
+                              "pad_count": receipt["pad_count"], "net_count": receipt["net_count"],
+                              "eda_access": False, "design_writes": 0}, sort_keys=True))
+            return 0
         if args.command == "export-kicad-bundle":
             report = analyze_offline_file(args.input)
             if report.get("analysis") != "kicad_pcb_import" or report.get("status") != "partial":
@@ -711,7 +758,6 @@ def main(argv=None) -> int:
             summary = _sanitize_capture_summary(result)
             if args.ir_output is not None:
                 from pcb_agent.adapters.lceda.capture_ir import capture_payload_to_ir
-                from pcb_agent.core.pcb_ir_v1 import to_dict
 
                 artifact = read_json_artifact(runtime.directory / f"{args.prefix}-comparison-input.json")
                 model = capture_payload_to_ir(artifact.value, editor_version=result.get("editor_version", "unknown"))
@@ -765,6 +811,8 @@ def main(argv=None) -> int:
         summary = {"status": "unknown", "reason_code": code, "design_writes": 0,
                    **({"eda_access": False, "input_project_identity_authenticated": False}
                       if args.command == "validate-ir" else {}),
+                   **({"eda_access": False, "input_project_identity_authenticated": False}
+                      if args.command == "export-kicad-ir" else {}),
                    **({"eda_access": False} if args.command == "export-kicad-bundle" else {})}
         if args.command == "validate-ir" and validation_receipt_path is not None:
             summary["receipt_path"] = str(validation_receipt_path)
@@ -891,6 +939,23 @@ def main(argv=None) -> int:
             return 1
         elif isinstance(exc, CaptureError) and args.command == "export-kicad-bundle":
             summary.update({"status": "invalid", "eda_access": False})
+            print(json.dumps(summary, sort_keys=True))
+            return 1
+        elif isinstance(exc, CaptureError) and args.command == "export-kicad-ir":
+            failure = {
+                "schema_version": "pcb-agent-kicad-ir-export/1",
+                "status": "unknown",
+                "reason_code": exc.code,
+                "recorded_at": started_at,
+                "input_project_identity_authenticated": False,
+                "eda_access": False,
+                "design_writes": 0,
+            }
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+            summary.update({"status": "unknown", "eda_access": False})
             print(json.dumps(summary, sort_keys=True))
             return 1
         elif isinstance(exc, CaptureError) and args.command == "bom-cost":

@@ -252,6 +252,32 @@ def write_kicad_export_bundle(report: object, output_dir: str | Path) -> Path:
     return target
 
 
+def kicad_pcb_ir_v1_json(source_path: str | Path, expected_source_sha256: str) -> str:
+    """Re-read an unchanged KiCad source and serialize its partial typed PCB-IR."""
+    if not isinstance(expected_source_sha256, str) or len(expected_source_sha256) != 64 or \
+            any(char not in "0123456789abcdef" for char in expected_source_sha256):
+        raise ValueError("valid_source_sha256_required")
+
+    from pcb_agent.adapters.kicad.pcb_import import MAX_INPUT_BYTES
+
+    try:
+        with Path(source_path).open("rb") as stream:
+            source = stream.read(MAX_INPUT_BYTES + 1)
+    except (OSError, TypeError, ValueError):
+        raise ValueError("kicad_source_unavailable") from None
+    if len(source) > MAX_INPUT_BYTES:
+        raise ValueError("kicad_source_size_limit_exceeded")
+    if hashlib.sha256(source).hexdigest() != expected_source_sha256:
+        raise ValueError("source_changed_since_import")
+
+    from pcb_agent.adapters.kicad.capture_ir import parse_kicad_pcb_to_ir
+
+    model = parse_kicad_pcb_to_ir(source)
+    if any(item.level == DiagnosticLevel.ERROR for item in validate_ir(model)):
+        raise ValueError("kicad_pcb_ir_v1_invalid")
+    return json.dumps(to_dict(model), ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+
+
 def pcb_ir_measurement_points(pcb_ir: object, board_id: str) -> list[dict]:
     """Return typed, evidence-backed track endpoints and via centers for one Board."""
     if not isinstance(pcb_ir, dict) or not isinstance(board_id, str):
@@ -910,6 +936,10 @@ class KernelLauncher:
             controls, text="导出 KiCad 分析包", command=self.export_kicad_analysis_bundle, state="disabled",
         )
         self.analysis_bundle_button.grid(row=3, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        self.analysis_ir_button = ttk.Button(
+            controls, text="导出 KiCad → PCB-IR V1", command=self.export_kicad_pcb_ir_v1, state="disabled",
+        )
+        self.analysis_ir_button.grid(row=3, column=3, columnspan=3, sticky="w", padx=(8, 0), pady=(8, 0))
         ttk.Button(controls, text="运行几何示例", command=lambda: self.run_builtin_example("geometry-touching.json")).grid(
             row=0, column=4, padx=(8, 0),
         )
@@ -1189,6 +1219,8 @@ class KernelLauncher:
             self.analysis_geometry_csv_button.configure(state="disabled")
         if hasattr(self, "analysis_bundle_button"):
             self.analysis_bundle_button.configure(state="disabled")
+        if hasattr(self, "analysis_ir_button"):
+            self.analysis_ir_button.configure(state="disabled")
         self._display_analysis("")
         self._display_inventory(None)
         self._display_geometry_preview()
@@ -1678,6 +1710,15 @@ class KernelLauncher:
                 report.get("status") == "partial" and isinstance(report.get("inventory"), dict) and
                 isinstance(report.get("preview"), dict) and bundle_ready else "disabled",
             )
+        ir_button = getattr(self, "analysis_ir_button", None)
+        if ir_button is not None:
+            source_path = getattr(self, "analysis_path", None)
+            ir_button.configure(
+                state="normal" if report.get("analysis") == "kicad_pcb_import" and
+                report.get("status") == "partial" and isinstance(report.get("source_sha256"), str) and
+                isinstance(source_path, Path) and source_path.suffix.lower() == ".kicad_pcb"
+                else "disabled",
+            )
         if report["analysis"] in {"pcb_ir_validation", "pcb_analysis_report", "pcb_offline_analysis_report", "native_capture_conversion"} \
                 and report["status"] in {"valid", "invalid"}:
             if isinstance(report.get("capture_summary"), dict):
@@ -1849,6 +1890,41 @@ class KernelLauncher:
             self.analysis_status.set("无法导出 KiCad 分析包；请检查输出目录并确认分析报告有效。")
         else:
             self.analysis_status.set(f"已导出部分解析的 KiCad 分析包：{bundle_path}")
+
+    def export_kicad_pcb_ir_v1(self):
+        from tkinter import filedialog
+
+        report = self.analysis_report or {}
+        source_path = self.analysis_path
+        digest = report.get("source_sha256")
+        if report.get("analysis") != "kicad_pcb_import" or report.get("status") != "partial" or \
+                not isinstance(source_path, Path) or source_path.suffix.lower() != ".kicad_pcb" or \
+                not isinstance(digest, str):
+            self.analysis_status.set("请先对原始 KiCad PCB 文件运行只读分析。")
+            return
+        selected = filedialog.asksaveasfilename(
+            parent=self.root, title="导出部分 PCB-IR V1（新文件）", defaultextension=".json",
+            initialfile=f"{source_path.stem}-pcb-ir-v1.json", filetypes=[("JSON 文件", "*.json")],
+        )
+        if not selected:
+            return
+        try:
+            payload = kicad_pcb_ir_v1_json(source_path, digest)
+            with Path(selected).open("x", encoding="utf-8", newline="") as stream:
+                stream.write(payload)
+        except FileExistsError:
+            self.analysis_status.set("导出文件已存在；请选择新文件名，原文件未覆盖。")
+        except ValueError as error:
+            if str(error) == "source_changed_since_import":
+                self.analysis_status.set("KiCad 源文件在导入后已变更；请重新运行分析再导出。")
+            else:
+                self.analysis_status.set("无法生成 PCB-IR V1；请确认原始 KiCad 文件仍可读取且转换结果有效。")
+        except OSError:
+            self.analysis_status.set("无法写入 PCB-IR V1；请选择可写的新文件。")
+        else:
+            self.analysis_status.set(
+                f"已导出 PCB-IR V1（partial）；未捕获字段保留 unknown，不代表 EDA/DRC/制造验证：{selected}"
+            )
 
     def query_cli_diagnostics(self):
         executable = self._selected_eda_executable()

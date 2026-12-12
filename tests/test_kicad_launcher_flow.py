@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 from pcb_agent.adapters.kicad.pcb_import import parse_kicad_pcb, read_kicad_pcb_file
 from pcb_agent.ipc.launcher import (OFFLINE_EXAMPLES, KernelLauncher, analyze_offline_file,
                                     kicad_geometry_csv, kicad_inventory_csv, kicad_pad_details_csv,
-                                    save_offline_report,
+                                    kicad_pcb_ir_v1_json, save_offline_report,
                                     write_kicad_export_bundle)
 from pcb_agent.__main__ import main as cli_main
 
@@ -188,6 +188,40 @@ class KicadLauncherFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(ValueError):
                 write_kicad_export_bundle({"analysis": "pcb_ir", "status": "valid"}, Path(folder))
+
+    def test_kicad_ir_export_builds_partial_typed_model_from_unchanged_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "synthetic.kicad_pcb"
+            output = Path(folder) / "synthetic-pcb-ir-v1.json"
+            source.write_bytes(SYNTHETIC_BOARD)
+            report = parse_kicad_pcb(SYNTHETIC_BOARD)
+            instance = KernelLauncher.__new__(KernelLauncher)
+            instance.root = None
+            instance.analysis_path = source
+            instance.analysis_report = {**report, "analysis": "kicad_pcb_import", "status": "partial"}
+            instance.analysis_status = Mock()
+
+            with patch("tkinter.filedialog.asksaveasfilename", return_value=str(output)):
+                instance.export_kicad_pcb_ir_v1()
+
+            exported = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(exported["schema_id"], "pcb-agent-project-ir/1")
+            self.assertEqual(exported["adapter"]["adapter_id"], "kicad-pcb-import")
+            self.assertEqual(len(exported["project"]["boards"]), 1)
+            self.assertEqual(exported["project"]["boards"][0]["coverage"]["primitives"]["status"], "partial")
+            self.assertIn("partial", instance.analysis_status.set.call_args.args[0])
+            self.assertNotIn(str(source), output.read_text(encoding="utf-8"))
+            with self.assertRaises(FileExistsError):
+                output.open("x", encoding="utf-8")
+
+    def test_kicad_ir_export_rejects_source_changed_since_import(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "synthetic.kicad_pcb"
+            source.write_bytes(SYNTHETIC_BOARD + b"\n")
+            prior_digest = parse_kicad_pcb(SYNTHETIC_BOARD)["source_sha256"]
+
+            with self.assertRaisesRegex(ValueError, "source_changed_since_import"):
+                kicad_pcb_ir_v1_json(source, prior_digest)
 
     def test_partial_import_shows_counts_and_enables_native_csv_export(self):
         report = parse_kicad_pcb(SYNTHETIC_BOARD)
