@@ -8,10 +8,27 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from pcb_agent.__main__ import main
+from pcb_agent.__main__ import _derive_single_capture_target, main
+from pcb_agent.adapters.lceda.g0_capture import CaptureError
 
 
 class ObserveCommandTests(unittest.TestCase):
+    def test_capture_target_requires_one_complete_board_without_losing_identity(self):
+        value = {
+            "ok": True,
+            "project": {"uuid": "a" * 32},
+            "boards": [{
+                "name": "Board-1", "pcb": {"uuid": "b" * 32},
+                "schematic": {"uuid": "c" * 32, "pages": [{"uuid": "d" * 32}]},
+            }],
+        }
+        target = _derive_single_capture_target(value)
+        self.assertEqual(target["board_name"], "Board-1")
+        self.assertEqual(set(target), {"project_uuid", "board_name", "pcb_uuid", "schematic_uuid", "page_uuid"})
+        with self.assertRaises(CaptureError) as raised:
+            _derive_single_capture_target({**value, "boards": [*value["boards"], value["boards"][0]]})
+        self.assertEqual(raised.exception.code, "live_capture_board_ambiguous")
+
     def test_observe_sanitizes_environment_and_writes_receipt(self):
         value = {
             "ok": True, "status": "observed", "read_only": True, "version": "4.1.126",

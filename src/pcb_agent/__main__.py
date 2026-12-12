@@ -15,6 +15,7 @@ from pcb_agent.adapters.lceda.g0_capture import (
     CaptureError, cli_audit_receipt, compare_capture, read_json_artifact,
     read_replay_reference, validate_comparison_input,
 )
+from pcb_agent.adapters.lceda.g0_runner import G0RunnerError, capture_g0
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, validate_ir
 
@@ -92,6 +93,33 @@ def _sanitize_observation(action: str, value: object) -> dict:
     }
 
 
+def _derive_single_capture_target(value: object) -> dict[str, str]:
+    """Derive one complete Board target without exposing its identities."""
+    if not isinstance(value, dict) or value.get("ok") is not True:
+        raise CaptureError("live_capture_project_unavailable")
+    project = value.get("project")
+    boards = value.get("boards")
+    if not isinstance(project, dict) or not isinstance(project.get("uuid"), str):
+        raise CaptureError("live_capture_project_identity_missing")
+    if not isinstance(boards, list) or len(boards) != 1:
+        raise CaptureError("live_capture_board_ambiguous")
+    board = boards[0]
+    pcb = board.get("pcb") if isinstance(board, dict) else None
+    schematic = board.get("schematic") if isinstance(board, dict) else None
+    pages = schematic.get("pages") if isinstance(schematic, dict) else None
+    if (not isinstance(board, dict) or not isinstance(board.get("name"), str) or
+            not isinstance(pcb, dict) or not isinstance(pcb.get("uuid"), str) or
+            not isinstance(schematic, dict) or not isinstance(schematic.get("uuid"), str) or
+            not isinstance(pages, list) or len(pages) != 1 or
+            not isinstance(pages[0], dict) or not isinstance(pages[0].get("uuid"), str)):
+        raise CaptureError("live_capture_target_incomplete")
+    return {
+        "project_uuid": project["uuid"], "board_name": board["name"],
+        "pcb_uuid": pcb["uuid"], "schematic_uuid": schematic["uuid"],
+        "page_uuid": pages[0]["uuid"],
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -109,6 +137,13 @@ def main(argv=None) -> int:
     observe.add_argument("--session", required=True)
     observe.add_argument("--executable", type=Path)
     observe.add_argument("--receipt", type=Path, required=True)
+    capture = sub.add_parser(
+        "capture-project", help="Capture one uniquely linked current project through fixed read-only CLI actions"
+    )
+    capture.add_argument("--session", required=True)
+    capture.add_argument("--executable", type=Path)
+    capture.add_argument("--receipt", type=Path, required=True)
+    capture.add_argument("--prefix", default="live-capture")
     capabilities = sub.add_parser(
         "capabilities", help="Query the fixed read-only API capabilities documented by the installed EDA CLI"
     )
@@ -246,6 +281,25 @@ def main(argv=None) -> int:
             digest = _write_new_local(args.receipt, receipt)
             print(json.dumps({**summary, "receipt_sha256": digest}, ensure_ascii=False, sort_keys=True))
             return 0 if summary.get("status") in {"observed", "unavailable", "unsupported"} else 2
+        if args.command == "capture-project":
+            started = datetime.now(timezone.utc).isoformat()
+            evidence = Path("local/cli-capture") / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+            runtime = FixedRuntime(args.executable or "lceda-pro", evidence)
+            observed = runtime.invoke("inspect_project", args.session, {}, allow_read_only_failure=True)
+            target = _derive_single_capture_target(observed)
+            try:
+                result = capture_g0(runtime, args.session, target, args.prefix)
+            except G0RunnerError as exc:
+                raise CaptureError(exc.code) from None
+            summary = {key: value for key, value in result.items() if key != "receipt"}
+            summary.update({"read_only": True, "eda_access": True, "design_writes": 0,
+                            "verification_scope": "fixed CLI live declaration capture; not native plugin host acceptance"})
+            receipt = {"schema_version": "pcb-agent-cli-live-capture/1", "status": result["status"],
+                       "recorded_at": started, "summary": summary, "design_writes": 0,
+                       "eda_access": True}
+            digest = _write_new_local(args.receipt, receipt)
+            print(json.dumps({**summary, "receipt_sha256": digest}, ensure_ascii=False, sort_keys=True))
+            return 0 if result.get("status") == "pass" else 1
         client = OfficialCli(args.executable)
         response = (client.doctor() if args.command == "doctor" else client.help() if args.command == "help" else
                     client.sessions() if args.command == "sessions" else
