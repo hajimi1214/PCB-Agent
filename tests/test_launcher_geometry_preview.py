@@ -6,7 +6,36 @@ from unittest.mock import Mock
 
 from pcb_agent.ipc.geometry_canvas import geometry_canvas_scene
 from pcb_agent.ipc.launcher import (KernelLauncher, analyze_offline_file,
-                                    offline_example_path, save_offline_report)
+                                    offline_example_path, pcb_ir_measurement_points,
+                                    pcb_ir_point_distance_input, save_offline_report)
+
+
+class Selection:
+    def __init__(self, value=""):
+        self.value = value
+        self.options = ()
+        self.state = "disabled"
+
+    def get(self):
+        return self.value
+
+    def set(self, value):
+        self.value = value
+
+    def configure(self, *, values=None, state=None):
+        if values is not None:
+            self.options = tuple(values)
+        if state is not None:
+            self.state = state
+
+
+def stub_ir_distance_controls(instance):
+    instance.ir_distance_board_select = Mock()
+    instance.ir_distance_point_a_select = Mock()
+    instance.ir_distance_point_b_select = Mock()
+    instance.ir_distance_button = Mock()
+    instance.ir_distance_status = Mock()
+    instance.ir_distance_points = {}
 
 
 class LauncherGeometryPreviewTests(unittest.TestCase):
@@ -35,6 +64,7 @@ class LauncherGeometryPreviewTests(unittest.TestCase):
         instance.analysis_export_button = Mock()
         instance.analysis_inventory_csv_button = Mock()
         instance.analysis_results = Mock()
+        stub_ir_distance_controls(instance)
         instance.geometry_tab = object()
         instance.inventory_tab = object()
         instance.ir_pose_tab = object()
@@ -93,6 +123,7 @@ class LauncherGeometryPreviewTests(unittest.TestCase):
         self.assertLess(second["coordinates"][1], first["coordinates"][1])
 
         instance = KernelLauncher.__new__(KernelLauncher)
+        stub_ir_distance_controls(instance)
         for name in ("_display_analysis", "_display_inventory", "_display_ir_board_choices",
                      "_display_ir_pose_preview", "analysis_results", "analysis_export_button",
                      "analysis_inventory_csv_button", "analysis_status", "geometry_preview_status"):
@@ -113,6 +144,56 @@ class LauncherGeometryPreviewTests(unittest.TestCase):
         self.assertEqual(saved["input"], report["input"])
         self.assertEqual(saved["result"], report["result"])
         self.assertEqual(source.read_bytes(), original)
+
+    def test_valid_pcb_ir_selects_typed_track_endpoint_and_via_center_for_distance(self):
+        source = offline_example_path("pcb-ir-measurement.json")
+        self.assertIsNotNone(source)
+        report = analyze_offline_file(source)
+        self.assertEqual(report["status"], "valid", report.get("diagnostics"))
+        board_id = report["pcb_ir"]["project"]["boards"][0]["board_id"]
+        points = pcb_ir_measurement_points(report["pcb_ir"], board_id)
+        track_start = next(point for point in points
+                           if point["primitive_kind"] == "track" and point["endpoint"] == "start")
+        via_center = next(point for point in points
+                          if point["primitive_kind"] == "via" and point["endpoint"] == "center")
+        expected_input, expected_origin = pcb_ir_point_distance_input(
+            report["pcb_ir"], board_id, track_start["label"], via_center["label"],
+        )
+
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.analysis_report = report
+        instance.analysis_path = source
+        instance.ir_distance_board_select = Selection(board_id)
+        instance.ir_distance_point_a_select = Selection()
+        instance.ir_distance_point_b_select = Selection()
+        instance.ir_distance_button = Mock()
+        instance.ir_distance_status = Selection()
+        instance._show_analysis_report = Mock(side_effect=lambda new_report: setattr(instance, "analysis_report", new_report))
+        instance._select_ir_distance_board()
+        instance.ir_distance_point_a_select.set(track_start["label"])
+        instance._select_ir_distance_point_a()
+        self.assertIn(via_center["label"], instance.ir_distance_point_b_select.options)
+        instance.ir_distance_point_b_select.set(via_center["label"])
+        instance._update_ir_distance_button()
+        instance.ir_distance_button.configure.assert_called_with(state="normal")
+
+        instance._run_ir_point_distance()
+        measured = instance.analysis_report
+        self.assertEqual(measured["analysis"], "geometry_point_distance_from_pcb_ir")
+        self.assertEqual(measured["input"], expected_input)
+        self.assertEqual(measured["input_origin"], expected_origin)
+        self.assertFalse(measured["input_project_identity_authenticated"])
+        self.assertFalse(measured["eda_access"])
+        self.assertEqual(measured["design_writes"], 0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            exported = Path(directory) / "pcb-ir-distance.json"
+            save_offline_report(exported, measured, input_path=source)
+            reopened = analyze_offline_file(exported)
+        self.assertEqual(reopened["status"], "complete")
+        self.assertEqual(reopened["input"], expected_input)
+        self.assertEqual(reopened["result"], measured["result"])
+        self.assertEqual(reopened["input_origin"], expected_origin)
 
     def test_area_input_runs_analysis_and_projects_outer_ring_and_hole(self):
         source = Path(__file__).resolve().parents[1] / "examples/geometry-area.json"

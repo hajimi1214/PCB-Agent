@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+from collections import Counter
 from datetime import datetime, timezone
 import io
 import json
@@ -17,7 +18,10 @@ from pcb_agent.adapters.lceda.runtime import FixedRuntime
 from pcb_agent.adapters.lceda.g0_capture import COMPARISON_FIELDS, CaptureError, read_json_artifact
 from pcb_agent.core.ir_inventory import pcb_ir_inventory
 from pcb_agent.core.geometry import GeometryError, UNITS, evaluate_geometry
-from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
+from pcb_agent.core.model import EvidenceStatus
+from pcb_agent.core.pcb_ir_v1 import (
+    DiagnosticLevel, PrimitiveKind, ShapeKind, decode_ir, to_dict, validate_ir,
+)
 
 from .geometry_canvas import geometry_canvas_scene
 from .service import KernelServer, KernelTaskError
@@ -29,6 +33,7 @@ OFFLINE_EXAMPLES = {
     "geometry-area.json",
     "geometry-point-distance.json",
     "pcb-ir-valid.json",
+    "pcb-ir-measurement.json",
 }
 
 PCB_IR_INVENTORY_LABELS = (
@@ -56,6 +61,103 @@ def pcb_ir_inventory_csv(inventory: object) -> str:
         coverage = metric.get("status") if isinstance(metric.get("status"), str) else "unknown"
         writer.writerow(("pcb-agent-inventory/1", label, observed, expected, coverage))
     return output.getvalue()
+
+
+def pcb_ir_measurement_points(pcb_ir: object, board_id: str) -> list[dict]:
+    """Return typed, evidence-backed track endpoints and via centers for one Board."""
+    if not isinstance(pcb_ir, dict) or not isinstance(board_id, str):
+        return []
+    try:
+        model = decode_ir(json.dumps(pcb_ir, ensure_ascii=False, allow_nan=False), validate=False)
+    except (TypeError, ValueError, RecursionError):
+        return []
+    boards = [board for board in model.project.boards if board.board_id == board_id]
+    if len(boards) != 1:
+        return []
+    board = boards[0]
+    frames = {frame.frame_id: frame for frame in board.frames}
+    primitive_counts: dict[str, int] = {}
+    for primitive in board.primitives:
+        primitive_counts[primitive.primitive_id] = primitive_counts.get(primitive.primitive_id, 0) + 1
+
+    points = []
+    for primitive in board.primitives:
+        fact = primitive.geometry
+        if primitive_counts[primitive.primitive_id] != 1 or fact is None or \
+                fact.status not in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) or \
+                fact.value is None or not fact.evidence_refs:
+            continue
+        geometry = fact.value
+        frame = frames.get(geometry.frame_id)
+        if frame is None:
+            continue
+
+        locations = []
+        if primitive.kind == PrimitiveKind.TRACK and geometry.kind == ShapeKind.SEGMENT and len(geometry.points) == 2:
+            locations = [("start", "走线起点", geometry.points[0]), ("end", "走线终点", geometry.points[1])]
+        elif (primitive.kind == PrimitiveKind.VIA and geometry.kind in (ShapeKind.VIA, ShapeKind.CIRCLE)) or \
+                (primitive.kind == PrimitiveKind.HOLE and geometry.kind == ShapeKind.CIRCLE):
+            center = geometry.center
+            if center is not None and center.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) and \
+                    center.value is not None and center.evidence_refs:
+                center_label = "过孔中心" if primitive.kind == PrimitiveKind.VIA else "圆形孔中心"
+                locations = [("center", center_label, center.value)]
+
+        for endpoint, endpoint_label, point in locations:
+            if point.frame_id != geometry.frame_id or point.x.unit != point.y.unit or \
+                    point.x.unit != frame.unit or not point.x.value.is_finite() or not point.y.value.is_finite():
+                continue
+            label = f"{primitive.primitive_id} · {endpoint_label}"
+            points.append({
+                "label": label,
+                "primitive_id": primitive.primitive_id,
+                "primitive_kind": primitive.kind.value,
+                "endpoint": endpoint,
+                "evidence_status": fact.status.value,
+                "frame_id": geometry.frame_id,
+                "unit": point.x.unit.value,
+                "x": format(point.x.value, "f"),
+                "y": format(point.y.value, "f"),
+                "board_id": board.identity.native_id,
+                "pcb_ir_board_id": board.board_id,
+            })
+
+    # Avoid presenting ambiguous choices if malformed input repeated a display label.
+    labels = Counter(point["label"] for point in points)
+    return [point for point in points if labels[point["label"]] == 1]
+
+
+def pcb_ir_point_distance_input(pcb_ir: object, board_id: str, point_a_label: str,
+                                point_b_label: str) -> tuple[dict, dict]:
+    """Build the exact point-distance request and a compact, honest source note."""
+    points = pcb_ir_measurement_points(pcb_ir, board_id)
+    a = [point for point in points if point["label"] == point_a_label]
+    b = [point for point in points if point["label"] == point_b_label]
+    if len(a) != 1 or len(b) != 1:
+        raise ValueError("请从同一已校验 Board 选择两个已知测量点。")
+    first, second = a[0], b[0]
+    if first["frame_id"] != second["frame_id"] or first["unit"] != second["unit"]:
+        raise ValueError("两个测量点的坐标框架或单位不同，不能直接计算。")
+    payload = {
+        "operation": "point_distance",
+        "context": {"board_id": first["board_id"], "frame_id": first["frame_id"], "unit": first["unit"]},
+        "precision": {"quantum": "0.001", "tolerance": "0", "uncertainty": "0"},
+        "points": [[first["x"], first["y"]], [second["x"], second["y"]]],
+    }
+    origin = {
+        "kind": "pcb_ir_measurement_points",
+        "pcb_ir_board_id": first["pcb_ir_board_id"],
+        "board_id": first["board_id"],
+        "frame_id": first["frame_id"],
+        "unit": first["unit"],
+        "physical_unit_verified": False,
+        "points": [{key: point[key] for key in (
+            "primitive_id", "primitive_kind", "endpoint", "evidence_status",
+        )} for point in (first, second)],
+    }
+    if isinstance(pcb_ir.get("payload_sha256"), str):
+        origin["pcb_ir_payload_sha256"] = pcb_ir["payload_sha256"]
+    return payload, origin
 
 
 def offline_example_path(filename: str) -> Path | None:
@@ -119,6 +221,8 @@ def analyze_offline_file(path: Path) -> dict:
             from pcb_agent.__main__ import _sanitize_capture_summary
 
             report["capture_summary"] = _sanitize_capture_summary(source_report["capture_summary"])
+        if isinstance(source_report, dict) and isinstance(source_report.get("input_origin"), dict):
+            report["input_origin"] = source_report["input_origin"]
         if isinstance(payload, dict) and all(name in payload for name in COMPARISON_FIELDS):
             from pcb_agent.adapters.lceda.capture_ir import capture_payload_to_ir
 
@@ -514,6 +618,7 @@ class KernelLauncher:
 
         self.analysis_path = None
         self.analysis_report = None
+        self.ir_distance_points = {}
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(4, weight=1)
         ttk.Label(frame, text="打开文件 → 运行分析 → 导出结果", font=("Microsoft YaHei UI", 14, "bold")).grid(sticky="w")
@@ -543,6 +648,9 @@ class KernelLauncher:
         )
         ttk.Button(controls, text="运行点间距离示例", command=lambda: self.run_builtin_example("geometry-point-distance.json")).grid(
             row=1, column=5, sticky="w", padx=(8, 0), pady=(8, 0),
+        )
+        ttk.Button(controls, text="运行 PCB-IR 测距示例", command=lambda: self.run_builtin_example("pcb-ir-measurement.json")).grid(
+            row=2, column=0, sticky="w", padx=(0, 8), pady=(8, 0),
         )
         self.analysis_results = ttk.Notebook(frame)
         self.analysis_results.grid(sticky="nsew")
@@ -596,13 +704,42 @@ class KernelLauncher:
         ttk.Label(self.geometry_tab, textvariable=self.manual_distance_status, wraplength=650).grid(
             row=2, column=0, sticky="w", pady=(0, 4),
         )
-        self.geometry_tab.rowconfigure(3, weight=1)
+        self.ir_distance_frame = ttk.LabelFrame(
+            self.geometry_tab, text="从已校验 PCB-IR 选择测量点", padding=6,
+        )
+        self.ir_distance_frame.grid(row=3, column=0, sticky="ew", pady=(4, 8))
+        self.ir_distance_frame.columnconfigure(1, weight=1)
+        ttk.Label(self.ir_distance_frame, text="Board").grid(row=0, column=0, sticky="w", padx=(0, 6))
+        self.ir_distance_board_select = ttk.Combobox(self.ir_distance_frame, state="disabled", width=28)
+        self.ir_distance_board_select.grid(row=0, column=1, sticky="ew")
+        ttk.Label(self.ir_distance_frame, text="点 A").grid(row=1, column=0, sticky="w", padx=(0, 6), pady=(4, 0))
+        self.ir_distance_point_a_select = ttk.Combobox(self.ir_distance_frame, state="disabled")
+        self.ir_distance_point_a_select.grid(row=1, column=1, sticky="ew", pady=(4, 0))
+        ttk.Label(self.ir_distance_frame, text="点 B").grid(row=2, column=0, sticky="w", padx=(0, 6), pady=(4, 0))
+        self.ir_distance_point_b_select = ttk.Combobox(self.ir_distance_frame, state="disabled")
+        self.ir_distance_point_b_select.grid(row=2, column=1, sticky="ew", pady=(4, 0))
+        self.ir_distance_button = ttk.Button(
+            self.ir_distance_frame, text="计算两个已知点的距离", command=self._run_ir_point_distance,
+            state="disabled",
+        )
+        self.ir_distance_button.grid(row=0, column=2, rowspan=3, padx=(8, 0))
+        self.ir_distance_status = tk.StringVar(
+            value="仅使用同一 Board/frame/unit 的 observed/derived 走线端点或圆心；坐标物理单位与 EDA 来源仍未验证。",
+        )
+        ttk.Label(self.ir_distance_frame, textvariable=self.ir_distance_status, wraplength=620).grid(
+            row=3, column=0, columnspan=3, sticky="w", pady=(6, 0),
+        )
+        self.ir_distance_board_select.bind("<<ComboboxSelected>>", self._select_ir_distance_board)
+        self.ir_distance_point_a_select.bind("<<ComboboxSelected>>", self._select_ir_distance_point_a)
+        self.ir_distance_point_b_select.bind("<<ComboboxSelected>>", lambda _event: self._update_ir_distance_button())
+
+        self.geometry_tab.rowconfigure(5, weight=1)
         self.geometry_canvas = tk.Canvas(self.geometry_tab, width=640, height=260,
                                          background="#f8fafc", highlightthickness=0)
-        self.geometry_canvas.grid(row=3, column=0, sticky="nsew")
+        self.geometry_canvas.grid(row=5, column=0, sticky="nsew")
         self.geometry_preview_status = tk.StringVar(value="运行几何分析后显示输入图形；支持点、圆、矩形包围盒、线段与多边形环。")
         ttk.Label(self.geometry_tab, textvariable=self.geometry_preview_status,
-                  wraplength=650).grid(row=4, column=0, sticky="w", pady=(8, 0))
+                  wraplength=650).grid(row=6, column=0, sticky="w", pady=(8, 0))
         self.geometry_canvas.bind("<Configure>", lambda _event: self._display_geometry_preview())
         self.ir_pose_tab = ttk.Frame(self.analysis_results, padding=8)
         self.ir_pose_tab.rowconfigure(1, weight=1)
@@ -647,6 +784,7 @@ class KernelLauncher:
         }
         self.analysis_path = None
         self.analysis_report = None
+        self._update_ir_distance_controls()
         self.analysis_file.set("手动坐标输入（未证明来自 EDA）")
         self.analysis_run_button.configure(state="disabled")
         try:
@@ -686,6 +824,7 @@ class KernelLauncher:
             return
         self.analysis_path = Path(selected)
         self.analysis_report = None
+        self._update_ir_distance_controls()
         self.analysis_file.set(str(self.analysis_path))
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
@@ -704,6 +843,7 @@ class KernelLauncher:
             return
         self.analysis_path = path
         self.analysis_report = None
+        self._update_ir_distance_controls()
         self.analysis_file.set(str(path))
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
@@ -819,6 +959,93 @@ class KernelLauncher:
             f"跳过 {scene['skipped_count']} 个 unknown/不匹配器件。仅为坐标示意，不表示捕获身份认证、DRC 或制造验证。"
         )
 
+    def _update_ir_distance_controls(self):
+        report = self.analysis_report or {}
+        pcb_ir = report.get("pcb_ir")
+        project = pcb_ir.get("project", {}) if isinstance(pcb_ir, dict) else {}
+        boards = project.get("boards", []) if report.get("status") == "valid" and isinstance(project, dict) else []
+        if not isinstance(boards, list):
+            boards = []
+        board_ids = tuple(board.get("board_id") for board in boards if isinstance(board.get("board_id"), str))
+        self.ir_distance_board_select.configure(values=board_ids, state="readonly" if board_ids else "disabled")
+        selected = self.ir_distance_board_select.get()
+        if selected not in board_ids:
+            selected = board_ids[0] if len(board_ids) == 1 else ""
+        self.ir_distance_board_select.set(selected)
+        self._select_ir_distance_board()
+
+    def _select_ir_distance_board(self, _event=None):
+        report = self.analysis_report or {}
+        pcb_ir = report.get("pcb_ir") if report.get("status") == "valid" else None
+        board_id = self.ir_distance_board_select.get()
+        points = pcb_ir_measurement_points(pcb_ir, board_id)
+        labels = tuple(point["label"] for point in points)
+        self.ir_distance_points = {point["label"]: point for point in points}
+        self.ir_distance_point_a_select.configure(values=labels, state="readonly" if labels else "disabled")
+        self.ir_distance_point_b_select.configure(values=labels, state="readonly" if labels else "disabled")
+        self.ir_distance_point_a_select.set("")
+        self.ir_distance_point_b_select.set("")
+        self._update_ir_distance_button()
+        if not board_id:
+            message = "请先选择一个 PCB-IR Board；多板坐标不会合并。"
+        elif points:
+            message = (
+                f"Board {board_id}：找到 {len(points)} 个有证据的走线端点/圆心。"
+                "只比较相同 frame/unit；坐标物理单位和来源身份仍未验证，不代表板边间距或 DRC。"
+            )
+        else:
+            message = "当前 Board 没有可用的 observed/derived 走线端点或圆心；未知、候选、重复 ID 和 frame/unit 不一致的数据不会用于计算。"
+        self.ir_distance_status.set(message)
+
+    def _select_ir_distance_point_a(self, _event=None):
+        first = getattr(self, "ir_distance_points", {}).get(self.ir_distance_point_a_select.get())
+        compatible = tuple(
+            point["label"] for point in getattr(self, "ir_distance_points", {}).values()
+            if first is not None and point["label"] != first["label"] and
+            point["frame_id"] == first["frame_id"] and point["unit"] == first["unit"]
+        )
+        previous = self.ir_distance_point_b_select.get()
+        self.ir_distance_point_b_select.configure(values=compatible, state="readonly" if compatible else "disabled")
+        self.ir_distance_point_b_select.set(previous if previous in compatible else "")
+        self._update_ir_distance_button()
+
+    def _update_ir_distance_button(self):
+        points = getattr(self, "ir_distance_points", {})
+        first = points.get(self.ir_distance_point_a_select.get())
+        second = points.get(self.ir_distance_point_b_select.get())
+        compatible = first is not None and second is not None and \
+            first["label"] != second["label"] and first["frame_id"] == second["frame_id"] and \
+            first["unit"] == second["unit"]
+        self.ir_distance_button.configure(state="normal" if compatible else "disabled")
+
+    def _run_ir_point_distance(self):
+        report = self.analysis_report or {}
+        if report.get("status") != "valid" or not isinstance(report.get("pcb_ir"), dict):
+            self.ir_distance_status.set("请先打开并校验 PCB-IR。")
+            return
+        try:
+            payload, origin = pcb_ir_point_distance_input(
+                report["pcb_ir"], self.ir_distance_board_select.get(),
+                self.ir_distance_point_a_select.get(), self.ir_distance_point_b_select.get(),
+            )
+            result = evaluate_geometry(payload)
+        except (GeometryError, ValueError) as error:
+            self.ir_distance_status.set(f"点距计算未完成：{error}。请重新选择同一 Board/frame/unit 的已知点。")
+            return
+        self.analysis_report = {
+            "schema_version": "pcb-agent-offline-analysis/1",
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "analysis": "geometry_point_distance_from_pcb_ir",
+            "status": "complete",
+            "eda_access": False,
+            "design_writes": 0,
+            "input_project_identity_authenticated": False,
+            "input": payload,
+            "input_origin": origin,
+            "result": result,
+        }
+        self._show_analysis_report(self.analysis_report)
+
     def run_analysis(self):
         if self.analysis_path is None:
             return
@@ -838,7 +1065,8 @@ class KernelLauncher:
         self._display_geometry_preview()
         self._display_ir_board_choices()
         self._display_ir_pose_preview()
-        if report.get("input"):
+        self._update_ir_distance_controls()
+        if report.get("input") or (report.get("status") == "valid" and len(self.ir_distance_points) >= 2):
             self.analysis_results.select(self.geometry_tab)
         elif report.get("inventory"):
             self.analysis_results.select(self.inventory_tab)
@@ -862,7 +1090,13 @@ class KernelLauncher:
             if "area" in result:
                 self.analysis_status.set(f"单多边形面积：{result['area']} {result['area_unit']}（外环减孔），不是制造报价。")
             elif "distance" in result:
-                self.analysis_status.set(f"点间距离：{result['distance']} {result['distance_unit']}；仅几何测量，不是 DRC 或边缘间距。")
+                if report.get("input_origin", {}).get("kind") == "pcb_ir_measurement_points":
+                    self.analysis_status.set(
+                        f"PCB-IR 已知点距离：{result['distance']} {result['distance_unit']}；"
+                        "坐标物理单位/来源身份未验证，不是边缘间距或 DRC。"
+                    )
+                else:
+                    self.analysis_status.set(f"点间距离：{result['distance']} {result['distance_unit']}；仅几何测量，不是 DRC 或边缘间距。")
             else:
                 self.analysis_status.set(f"几何计算完成：关系 {result['relation']}。")
         else:

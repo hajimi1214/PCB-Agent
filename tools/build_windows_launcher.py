@@ -27,6 +27,7 @@ EXAMPLES = (
     "geometry-area.json",
     "geometry-point-distance.json",
     "pcb-ir-valid.json",
+    "pcb-ir-measurement.json",
     "bom-cost-basic.json",
 )
 

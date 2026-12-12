@@ -1,0 +1,476 @@
+{
+  "schema_id": "pcb-agent-project-ir/1",
+  "schema_version": "1",
+  "adapter": {
+    "adapter_id": "synthetic-example",
+    "editor_version": "synthetic-fixture-v1",
+    "api_version": null,
+    "sdk_version": null
+  },
+  "payload_sha256": "a27cfab36b0056d8672f890b59d9f4ec228817da738eeb1c98b228f01323d75c",
+  "project": {
+    "project_id": "SYNTHETIC-PROJECT",
+    "identity": {
+      "adapter_id": "synthetic-example",
+      "document_type": "project",
+      "native_id": "SYNTHETIC-PROJECT"
+    },
+    "title": {
+      "status": "observed",
+      "value": "SYNTHETIC measurement example — not captured from an EDA project.",
+      "evidence_refs": [
+        {
+          "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+          "adapter_id": "synthetic-example",
+          "editor_version": "synthetic-fixture-v1",
+          "capture_id": "synthetic-measurement-example",
+          "native_document": {
+            "adapter_id": "synthetic-example",
+            "document_type": "PCB",
+            "native_id": "SYNTHETIC-PCB"
+          },
+          "field_path": "/project/title",
+          "native_object_id": null
+        }
+      ],
+      "limitation_codes": []
+    },
+    "boards": [
+      {
+        "board_id": "SYNTHETIC-BOARD",
+        "identity": {
+          "adapter_id": "synthetic-example",
+          "document_type": "BOARD",
+          "native_id": "SYNTHETIC-BOARD"
+        },
+        "pcb_document": {
+          "status": "observed",
+          "value": {
+            "adapter_id": "synthetic-example",
+            "document_type": "PCB",
+            "native_id": "SYNTHETIC-PCB"
+          },
+          "evidence_refs": [
+            {
+              "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+              "adapter_id": "synthetic-example",
+              "editor_version": "synthetic-fixture-v1",
+              "capture_id": "synthetic-measurement-example",
+              "native_document": {
+                "adapter_id": "synthetic-example",
+                "document_type": "PCB",
+                "native_id": "SYNTHETIC-PCB"
+              },
+              "field_path": "/board/pcb_document",
+              "native_object_id": null
+            }
+          ],
+          "limitation_codes": []
+        },
+        "schematic_document_ids": [],
+        "frames": [
+          {
+            "frame_id": "BOARD-FRAME",
+            "kind": "board",
+            "unit": "mm",
+            "handedness": {
+              "status": "observed",
+              "value": "right",
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+                  "adapter_id": "synthetic-example",
+                  "editor_version": "synthetic-fixture-v1",
+                  "capture_id": "synthetic-measurement-example",
+                  "native_document": {
+                    "adapter_id": "synthetic-example",
+                    "document_type": "PCB",
+                    "native_id": "SYNTHETIC-PCB"
+                  },
+                  "field_path": "/frame/handedness",
+                  "native_object_id": null
+                }
+              ],
+              "limitation_codes": []
+            },
+            "parent_id": null,
+            "to_parent": null,
+            "evidence_refs": [
+              {
+                "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+                "adapter_id": "synthetic-example",
+                "editor_version": "synthetic-fixture-v1",
+                "capture_id": "synthetic-measurement-example",
+                "native_document": {
+                  "adapter_id": "synthetic-example",
+                  "document_type": "PCB",
+                  "native_id": "SYNTHETIC-PCB"
+                },
+                "field_path": "/frame/handedness",
+                "native_object_id": null
+              }
+            ]
+          }
+        ],
+        "components": [],
+        "nets": [],
+        "layers": [],
+        "stackup": [],
+        "primitives": [
+          {
+            "primitive_id": "TRACK-1",
+            "kind": "track",
+            "geometry": {
+              "status": "derived",
+              "value": {
+                "kind": "segment",
+                "frame_id": "BOARD-FRAME",
+                "points": [
+                  {
+                    "x": {
+                      "value": "1",
+                      "unit": "mm"
+                    },
+                    "y": {
+                      "value": "1",
+                      "unit": "mm"
+                    },
+                    "frame_id": "BOARD-FRAME"
+                  },
+                  {
+                    "x": {
+                      "value": "4",
+                      "unit": "mm"
+                    },
+                    "y": {
+                      "value": "1",
+                      "unit": "mm"
+                    },
+                    "frame_id": "BOARD-FRAME"
+                  }
+                ],
+                "center": null,
+                "width": {
+                  "status": "derived",
+                  "value": {
+                    "value": "0.2",
+                    "unit": "mm"
+                  },
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+                      "adapter_id": "synthetic-example",
+                      "editor_version": "synthetic-fixture-v1",
+                      "capture_id": "synthetic-measurement-example",
+                      "native_document": {
+                        "adapter_id": "synthetic-example",
+                        "document_type": "PCB",
+                        "native_id": "SYNTHETIC-PCB"
+                      },
+                      "field_path": "/primitives/TRACK-1/width",
+                      "native_object_id": "TRACK-1"
+                    }
+                  ],
+                  "limitation_codes": []
+                },
+                "height": null,
+                "radius": null,
+                "opaque_payload": null
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+                  "adapter_id": "synthetic-example",
+                  "editor_version": "synthetic-fixture-v1",
+                  "capture_id": "synthetic-measurement-example",
+                  "native_document": {
+                    "adapter_id": "synthetic-example",
+                    "document_type": "PCB",
+                    "native_id": "SYNTHETIC-PCB"
+                  },
+                  "field_path": "/primitives/TRACK-1/geometry",
+                  "native_object_id": "TRACK-1"
+                }
+              ],
+              "limitation_codes": []
+            },
+            "layer_ids": {
+              "status": "unknown",
+              "evidence_refs": [],
+              "limitation_codes": [
+                "not_in_example_scope"
+              ]
+            },
+            "net_id": {
+              "status": "unknown",
+              "evidence_refs": [],
+              "limitation_codes": [
+                "not_in_example_scope"
+              ]
+            },
+            "evidence_refs": [
+              {
+                "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+                "adapter_id": "synthetic-example",
+                "editor_version": "synthetic-fixture-v1",
+                "capture_id": "synthetic-measurement-example",
+                "native_document": {
+                  "adapter_id": "synthetic-example",
+                  "document_type": "PCB",
+                  "native_id": "SYNTHETIC-PCB"
+                },
+                "field_path": "/primitives/TRACK-1/geometry",
+                "native_object_id": "TRACK-1"
+              }
+            ]
+          },
+          {
+            "primitive_id": "VIA-1",
+            "kind": "via",
+            "geometry": {
+              "status": "derived",
+              "value": {
+                "kind": "via",
+                "frame_id": "BOARD-FRAME",
+                "points": [],
+                "center": {
+                  "status": "derived",
+                  "value": {
+                    "x": {
+                      "value": "7",
+                      "unit": "mm"
+                    },
+                    "y": {
+                      "value": "5",
+                      "unit": "mm"
+                    },
+                    "frame_id": "BOARD-FRAME"
+                  },
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+                      "adapter_id": "synthetic-example",
+                      "editor_version": "synthetic-fixture-v1",
+                      "capture_id": "synthetic-measurement-example",
+                      "native_document": {
+                        "adapter_id": "synthetic-example",
+                        "document_type": "PCB",
+                        "native_id": "SYNTHETIC-PCB"
+                      },
+                      "field_path": "/primitives/VIA-1/geometry",
+                      "native_object_id": "VIA-1"
+                    }
+                  ],
+                  "limitation_codes": []
+                },
+                "width": null,
+                "height": null,
+                "radius": {
+                  "status": "derived",
+                  "value": {
+                    "value": "0.4",
+                    "unit": "mm"
+                  },
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+                      "adapter_id": "synthetic-example",
+                      "editor_version": "synthetic-fixture-v1",
+                      "capture_id": "synthetic-measurement-example",
+                      "native_document": {
+                        "adapter_id": "synthetic-example",
+                        "document_type": "PCB",
+                        "native_id": "SYNTHETIC-PCB"
+                      },
+                      "field_path": "/primitives/VIA-1/radius",
+                      "native_object_id": "VIA-1"
+                    }
+                  ],
+                  "limitation_codes": []
+                },
+                "opaque_payload": null
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+                  "adapter_id": "synthetic-example",
+                  "editor_version": "synthetic-fixture-v1",
+                  "capture_id": "synthetic-measurement-example",
+                  "native_document": {
+                    "adapter_id": "synthetic-example",
+                    "document_type": "PCB",
+                    "native_id": "SYNTHETIC-PCB"
+                  },
+                  "field_path": "/primitives/VIA-1/geometry",
+                  "native_object_id": "VIA-1"
+                }
+              ],
+              "limitation_codes": []
+            },
+            "layer_ids": {
+              "status": "unknown",
+              "evidence_refs": [],
+              "limitation_codes": [
+                "not_in_example_scope"
+              ]
+            },
+            "net_id": {
+              "status": "unknown",
+              "evidence_refs": [],
+              "limitation_codes": [
+                "not_in_example_scope"
+              ]
+            },
+            "evidence_refs": [
+              {
+                "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+                "adapter_id": "synthetic-example",
+                "editor_version": "synthetic-fixture-v1",
+                "capture_id": "synthetic-measurement-example",
+                "native_document": {
+                  "adapter_id": "synthetic-example",
+                  "document_type": "PCB",
+                  "native_id": "SYNTHETIC-PCB"
+                },
+                "field_path": "/primitives/VIA-1/geometry",
+                "native_object_id": "VIA-1"
+              }
+            ]
+          }
+        ],
+        "bindings": [],
+        "no_connects": [],
+        "constraints": [],
+        "coverage": {
+          "frames": {
+            "status": "complete",
+            "expected": 1,
+            "observed": 1,
+            "omitted_reason": null
+          },
+          "components": {
+            "status": "complete",
+            "expected": 0,
+            "observed": 0,
+            "omitted_reason": null
+          },
+          "nets": {
+            "status": "complete",
+            "expected": 0,
+            "observed": 0,
+            "omitted_reason": null
+          },
+          "layers": {
+            "status": "complete",
+            "expected": 0,
+            "observed": 0,
+            "omitted_reason": null
+          },
+          "stackup": {
+            "status": "complete",
+            "expected": 0,
+            "observed": 0,
+            "omitted_reason": null
+          },
+          "primitives": {
+            "status": "complete",
+            "expected": 2,
+            "observed": 2,
+            "omitted_reason": null
+          },
+          "bindings": {
+            "status": "complete",
+            "expected": 0,
+            "observed": 0,
+            "omitted_reason": null
+          },
+          "no_connects": {
+            "status": "complete",
+            "expected": 0,
+            "observed": 0,
+            "omitted_reason": null
+          },
+          "constraints": {
+            "status": "complete",
+            "expected": 0,
+            "observed": 0,
+            "omitted_reason": null
+          },
+          "pads": {
+            "status": "complete",
+            "expected": 0,
+            "observed": 0,
+            "omitted_reason": null
+          }
+        },
+        "evidence_refs": [
+          {
+            "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+            "adapter_id": "synthetic-example",
+            "editor_version": "synthetic-fixture-v1",
+            "capture_id": "synthetic-measurement-example",
+            "native_document": {
+              "adapter_id": "synthetic-example",
+              "document_type": "PCB",
+              "native_id": "SYNTHETIC-PCB"
+            },
+            "field_path": "/board",
+            "native_object_id": null
+          }
+        ],
+        "unassigned_pads": []
+      }
+    ],
+    "schematics": [],
+    "symbols": [],
+    "devices": [],
+    "footprints": [],
+    "coverage": {
+      "boards": {
+        "status": "complete",
+        "expected": 1,
+        "observed": 1,
+        "omitted_reason": null
+      },
+      "schematics": {
+        "status": "complete",
+        "expected": 0,
+        "observed": 0,
+        "omitted_reason": null
+      },
+      "symbols": {
+        "status": "complete",
+        "expected": 0,
+        "observed": 0,
+        "omitted_reason": null
+      },
+      "devices": {
+        "status": "complete",
+        "expected": 0,
+        "observed": 0,
+        "omitted_reason": null
+      },
+      "footprints": {
+        "status": "complete",
+        "expected": 0,
+        "observed": 0,
+        "omitted_reason": null
+      }
+    },
+    "evidence_refs": [
+      {
+        "artifact_sha256": "1963fe1b4f6a5bdac87d3e214bb79ce1f614cb922c5e5d6df5ab401e3e7cbc6a",
+        "adapter_id": "synthetic-example",
+        "editor_version": "synthetic-fixture-v1",
+        "capture_id": "synthetic-measurement-example",
+        "native_document": {
+          "adapter_id": "synthetic-example",
+          "document_type": "PCB",
+          "native_id": "SYNTHETIC-PCB"
+        },
+        "field_path": "/project",
+        "native_object_id": null
+      }
+    ]
+  }
+}
