@@ -34,6 +34,8 @@ CLI 只读诊断还会显示 **“PCB-Agent 扩展=已识别 / 未识别 / 未�
 
 命令只接受一个完整的 Board→PCB→原理图→页面关系，结果和原始 action 回执写入 `local/`；多 Board、缺少关联文档或没有当前工程会返回明确的 unknown/ambiguous 状态。它是固定 CLI 的只读声明捕获，不是原生插件宿主验收，也不执行设计写入。
 
+成功捕获时，终端和指定回执只保留脱敏摘要：实际器件、Pin、Pad、Net、显式 NC 数量，声明比较和来源链状态，及四条固定限制说明。原始 action 证据仍留在 `local/`，不会通过终端输出路径、会话 ID 或工程 UUID。捕获数量按当前工程实际值记录，不套用 G0 固定工程的 14/84/96/19/8 门槛。
+
 源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。
 
 停止内核或关闭其窗口不会关闭 EDA。
