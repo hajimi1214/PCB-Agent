@@ -8,11 +8,63 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from pcb_agent.__main__ import _derive_single_capture_target, main
+from pcb_agent.__main__ import _derive_single_capture_target, _sanitize_capture_summary, main
 from pcb_agent.adapters.lceda.g0_capture import CaptureError
 
 
 class ObserveCommandTests(unittest.TestCase):
+    def test_capture_summary_drops_private_evidence_references(self):
+        result = _sanitize_capture_summary({
+            "status": "pass", "comparison_status": "pass",
+            "counts": {"components": 2, "pins": 6, "pads": 5, "nets": 2, "no_connects": 1},
+            "identity_verified": True, "source_chain_verified": True,
+            "library_owner_authenticated": False, "native_save_verified": False,
+            "independent_reopen_verified": False,
+            "capture_result_sha256": "a" * 64, "input_sha256": "b" * 64,
+            "receipt": {"path": "private/session/receipt.json", "session_id": "private"},
+        })
+        serialized = json.dumps(result, ensure_ascii=False)
+        self.assertEqual(result["counts"]["components"], 2)
+        self.assertEqual(len(result["limitations"]), 4)
+        self.assertNotIn("private", serialized)
+        self.assertNotIn("receipt", result)
+
+    def test_capture_project_writes_sanitized_summary_receipt(self):
+        observed = {
+            "ok": True, "project": {"uuid": "a" * 32},
+            "boards": [{"name": "Board-1", "pcb": {"uuid": "b" * 32},
+                        "schematic": {"uuid": "c" * 32, "pages": [{"uuid": "d" * 32}]}}],
+        }
+        captured = {
+            "status": "pass", "comparison_status": "pass",
+            "counts": {"components": 2, "pins": 6, "pads": 5, "nets": 2, "no_connects": 1},
+            "identity_verified": True, "source_chain_verified": True,
+            "library_owner_authenticated": False, "native_save_verified": False,
+            "independent_reopen_verified": False,
+            "capture_result_sha256": "a" * 64, "input_sha256": "b" * 64,
+            "receipt": {"path": "private/session/receipt.json"},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch("pcb_agent.__main__.FixedRuntime") as runtime_factory, \
+                    patch("pcb_agent.__main__.capture_g0", return_value=captured) as capture, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                runtime_factory.return_value.invoke.return_value = observed
+                status = main(["capture-project", "--session", "private-session",
+                               "--executable", "lceda-pro.exe", "--receipt", "local/result.json"])
+            self.assertEqual(status, 0)
+            printed = json.loads(output.getvalue())
+            receipt = json.loads((root / "local/result.json").read_bytes())
+            self.assertEqual(printed["counts"], captured["counts"])
+            self.assertEqual(receipt["summary"]["limitations"], printed["limitations"])
+            self.assertNotIn("private", json.dumps(receipt, ensure_ascii=False))
+            self.assertNotIn("session", json.dumps(receipt, ensure_ascii=False))
+            capture.assert_called_once_with(runtime_factory.return_value, "private-session", {
+                "project_uuid": "a" * 32, "board_name": "Board-1", "pcb_uuid": "b" * 32,
+                "schematic_uuid": "c" * 32, "page_uuid": "d" * 32,
+            }, "live-capture", strict_counts=False)
+
     def test_capture_target_requires_one_complete_board_without_losing_identity(self):
         value = {
             "ok": True,

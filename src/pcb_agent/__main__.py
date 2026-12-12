@@ -120,6 +120,46 @@ def _derive_single_capture_target(value: object) -> dict[str, str]:
     }
 
 
+def _sanitize_capture_summary(value: object) -> dict:
+    """Keep the public capture result useful without exposing private evidence refs."""
+    if not isinstance(value, dict):
+        raise CaptureError("live_capture_summary_invalid")
+    counts = value.get("counts")
+    if not isinstance(counts, dict) or any(
+            not isinstance(key, str) or type(item) is not int or item < 0
+            for key, item in counts.items()):
+        raise CaptureError("live_capture_counts_invalid")
+    boolean_fields = ("identity_verified", "source_chain_verified",
+                      "library_owner_authenticated", "native_save_verified",
+                      "independent_reopen_verified")
+    if any(type(value.get(key)) is not bool for key in boolean_fields):
+        raise CaptureError("live_capture_summary_invalid")
+    digest_fields = ("capture_result_sha256", "input_sha256")
+    if any(not isinstance(value.get(key), str) or len(value[key]) != 64
+           for key in digest_fields):
+        raise CaptureError("live_capture_summary_invalid")
+    limitations = [
+        "固定 CLI 只读声明捕获；不代表嘉立创 EDA 原生插件宿主验收。",
+        "未执行设计写入、原生保存或独立会话重开。",
+        "本地证据链证明被比较字节的来源关系，不认证当前 EDA 会话身份。",
+        "器件库所有权、铜连通、DRC、制造和功能结果不在本次捕获范围内。",
+    ]
+    summary = {
+        "schema_version": "pcb-agent-cli-live-capture-summary/1",
+        "status": value.get("status"),
+        "comparison_status": value.get("comparison_status"),
+        "counts": dict(counts),
+        **{key: value[key] for key in boolean_fields},
+        **{key: value[key] for key in digest_fields},
+        "limitations": limitations,
+        "design_writes": 0,
+        "eda_access": True,
+    }
+    if not isinstance(summary["status"], str) or not isinstance(summary["comparison_status"], str):
+        raise CaptureError("live_capture_summary_invalid")
+    return summary
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -291,9 +331,7 @@ def main(argv=None) -> int:
                 result = capture_g0(runtime, args.session, target, args.prefix, strict_counts=False)
             except G0RunnerError as exc:
                 raise CaptureError(exc.code) from None
-            summary = {key: value for key, value in result.items() if key != "receipt"}
-            summary.update({"read_only": True, "eda_access": True, "design_writes": 0,
-                            "verification_scope": "fixed CLI live declaration capture; not native plugin host acceptance"})
+            summary = _sanitize_capture_summary(result)
             receipt = {"schema_version": "pcb-agent-cli-live-capture/1", "status": result["status"],
                        "recorded_at": started, "summary": summary, "design_writes": 0,
                        "eda_access": True}
