@@ -141,6 +141,7 @@ test('authentication failure state callback immediately disables the real task c
   };
   const storageValues = new Map();
   let focusedDocumentType = 3;
+  let projectUnavailable = false;
   let geometryTrackOrigin = 0;
   let geometryTracks = [];
   let geometryViaX = 21;
@@ -156,7 +157,9 @@ test('authentication failure state callback immediately disables the real task c
     receive({ data: JSON.stringify(response) });
   };
   const api = {
-    dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' }; } },
+    dmt_Project: { async getCurrentProjectInfo() {
+      return projectUnavailable ? null : { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' };
+    } },
     dmt_SelectControl: { async getCurrentDocumentInfo() { return {
       uuid: focusedDocumentType === 3 ? 'panel-pcb' : 'panel-schematic-page',
       documentType: focusedDocumentType, parentProjectUuid: 'panel-project',
@@ -283,6 +286,12 @@ test('authentication failure state callback immediately disables the real task c
     const panel = await import('./panel.js');
     importedPanel = panel;
     panelNodes = nodes;
+    await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    projectUnavailable = true;
+    await nodes.get('refresh').click();
+    assert.equal(nodes.get('message').textContent, '请先在嘉立创 EDA 中打开并选中工程，再点击“读取当前文档”。');
+    projectUnavailable = false;
+    await nodes.get('refresh').click();
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     assert.equal(nodes.get('board-outline-preview').children.length, 1);
     assert.equal(nodes.get('board-outline-preview').children[0].getAttribute('d'),
