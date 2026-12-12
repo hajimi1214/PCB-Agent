@@ -78,6 +78,57 @@ class KicadLauncherFlowTests(unittest.TestCase):
         self.assertIn("封装 R1 的中心已高亮", instance.geometry_preview_status.set.call_args.args[0])
         self.assertIn("Pad 坐标仍为封装局部系", instance.geometry_preview_status.set.call_args.args[0])
 
+    def test_selected_net_highlights_only_declared_tracks_and_vias(self):
+        report = parse_kicad_pcb(b'''(kicad_pcb
+          (net 0 "") (net 1 "SIG") (net 2 "GND")
+          (segment (start 0 0) (end 2 0) (width 0.25) (layer "F.Cu") (net 1))
+          (segment (start 0 1) (end 2 1) (width 0.25) (layer "F.Cu") (net 2))
+          (segment (start 0 2) (end 2 2) (width 0.25) (layer "F.Cu"))
+          (via (at 2 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))
+          (via (at 2 1) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 0))
+        )''')
+        report["analysis"] = "kicad_pcb_import"
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.analysis_report = report
+        instance.kicad_net_tree = Mock()
+        instance.kicad_net_tree.selection.return_value = ("net-row-1",)
+        instance.kicad_net_tree.item.return_value = (1, "SIG", "已观察")
+        instance.geometry_canvas = Mock()
+        instance.geometry_canvas.winfo_width.return_value = 640
+        instance.geometry_canvas.winfo_height.return_value = 260
+        instance.geometry_preview_status = Mock()
+        instance.analysis_results = Mock()
+        instance.geometry_tab = object()
+
+        instance._show_kicad_net_geometry()
+
+        lines = instance.geometry_canvas.create_line.call_args_list
+        self.assertEqual([line.kwargs["fill"] for line in lines], ["#f59e0b", "#cbd5e1", "#cbd5e1"])
+        self.assertEqual([line.kwargs["width"] for line in lines], [4, 2, 2])
+        vias = instance.geometry_canvas.create_oval.call_args_list
+        self.assertEqual([via.kwargs["outline"] for via in vias], ["#f59e0b", "#cbd5e1"])
+        self.assertIn("高亮 1 段走线、1 个过孔", instance.geometry_preview_status.set.call_args.args[0])
+        instance.analysis_results.select.assert_called_once_with(instance.geometry_tab)
+
+        instance.kicad_net_tree.selection.return_value = ()
+        instance._clear_kicad_net_highlight()
+        self.assertEqual(instance.geometry_canvas.create_line.call_args_list[-1].kwargs["fill"], "#2563eb")
+
+    def test_unknown_or_unconnected_net_does_not_jump_to_highlight(self):
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.kicad_net_tree = Mock()
+        instance.kicad_net_tree.selection.return_value = ("net-row-1",)
+        instance.kicad_net_status = Mock()
+        instance.analysis_results = Mock()
+        instance._display_geometry_preview = Mock()
+
+        for values in (("0", "（未连接声明）", "已观察"), ("1", "未知", "未知")):
+            instance.kicad_net_tree.item.return_value = values
+            instance._show_kicad_net_geometry()
+        instance._display_geometry_preview.assert_not_called()
+        instance.analysis_results.select.assert_not_called()
+        self.assertIn("非零 Net", instance.kicad_net_status.set.call_args.args[0])
+
     def test_native_geometry_csv_exports_only_preview_objects(self):
         report = parse_kicad_pcb(SYNTHETIC_BOARD)
         rows = list(csv.DictReader(kicad_geometry_csv(report).splitlines()))

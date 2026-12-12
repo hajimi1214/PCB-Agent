@@ -1078,12 +1078,19 @@ class KernelLauncher:
         net_horizontal = ttk.Scrollbar(self.kicad_nets_tab, orient="horizontal", command=self.kicad_net_tree.xview)
         self.kicad_net_tree.configure(yscrollcommand=net_vertical.set, xscrollcommand=net_horizontal.set)
         self.kicad_net_tree.grid(row=0, column=0, sticky="nsew")
+        self.kicad_net_tree.bind("<<TreeviewSelect>>", lambda _event: self._display_geometry_preview())
+        self.kicad_net_tree.bind("<Double-1>", lambda _event: self._show_kicad_net_geometry())
+        self.kicad_net_tree.bind("<Return>", lambda _event: self._show_kicad_net_geometry())
         net_vertical.grid(row=0, column=1, sticky="ns")
         net_horizontal.grid(row=1, column=0, sticky="ew")
         self.kicad_net_status = tk.StringVar(value="运行 KiCad PCB 只读解析后显示；仅统计源文件声明的对象归属。")
         ttk.Label(self.kicad_nets_tab, textvariable=self.kicad_net_status, wraplength=650).grid(
             row=2, column=0, sticky="w", pady=(6, 0),
         )
+        net_actions = ttk.Frame(self.kicad_nets_tab)
+        net_actions.grid(row=3, column=0, sticky="w", pady=(6, 0))
+        ttk.Button(net_actions, text="查看所选 Net 几何", command=self._show_kicad_net_geometry).pack(side="left")
+        ttk.Button(net_actions, text="清除 Net 高亮", command=self._clear_kicad_net_highlight).pack(side="left", padx=6)
         self.geometry_tab = ttk.Frame(self.analysis_results, padding=8)
         self.geometry_tab.columnconfigure(0, weight=1)
         self.analysis_results.add(self.geometry_tab, text="几何示意")
@@ -1451,6 +1458,32 @@ class KernelLauncher:
             f"{legend}；输入单位 {unit}，Y 轴向上，统一缩放。仅为输入示意，不代表 DRC 或工程来源验证。"
         )
 
+    def _selected_kicad_net_code(self):
+        tree = getattr(self, "kicad_net_tree", None)
+        if tree is None:
+            return None
+        selected = tree.selection()
+        if len(selected) != 1:
+            return None
+        values = tree.item(selected[0], "values")
+        if not isinstance(values, (tuple, list)) or len(values) < 3 or values[2] != "已观察":
+            return None
+        code = str(values[0])
+        return code if code.isascii() and code.isdigit() and code != "0" else None
+
+    def _show_kicad_net_geometry(self):
+        if self._selected_kicad_net_code() is None:
+            self.kicad_net_status.set("请选择已观察的非零 Net；未知归属和未连接声明不作为同一网络高亮。")
+            return
+        self._display_geometry_preview()
+        self.analysis_results.select(self.geometry_tab)
+
+    def _clear_kicad_net_highlight(self):
+        selected = self.kicad_net_tree.selection()
+        if selected:
+            self.kicad_net_tree.selection_remove(*selected)
+        self._display_geometry_preview()
+
     def _display_kicad_pcb_preview(self, preview):
         if not isinstance(preview, dict):
             self.geometry_preview_status.set("PCB 文件预览不可用；请查看结果 JSON 中的解析限制。")
@@ -1493,18 +1526,30 @@ class KernelLauncher:
             x, y = xy(point)
             return margin + (x - min_x) * scale, margin + (y - min_y) * scale
 
+        selected_net = self._selected_kicad_net_code()
+
+        def matches_net(row):
+            net = row.get("declared_net")
+            return selected_net is not None and isinstance(net, dict) and \
+                net.get("status") == "observed" and net.get("code") == selected_net
+
         for row in outlines:
             start, end = project(row["start"]), project(row["end"])
             self.geometry_canvas.create_line(*start, *end, fill="#111827", width=2)
         for row in segments:
             start, end = project(row["start"]), project(row["end"])
             color = "#2563eb" if row.get("layer") == "F.Cu" else "#b45309"
-            self.geometry_canvas.create_line(*start, *end, fill=color, width=2)
+            matched = matches_net(row)
+            if selected_net is not None:
+                color = "#f59e0b" if matched else "#cbd5e1"
+            self.geometry_canvas.create_line(*start, *end, fill=color, width=4 if matched else 2)
         for row in vias:
             x, y = project(row["center"])
             radius = min(8, max(2, float(row.get("diameter", 0)) * scale / 2))
+            matched = matches_net(row)
+            color = "#7c3aed" if selected_net is None else "#f59e0b" if matched else "#cbd5e1"
             self.geometry_canvas.create_oval(x - radius, y - radius, x + radius, y + radius,
-                                             fill="#fff", outline="#7c3aed", width=2)
+                                             fill="#fff", outline=color, width=3 if matched else 2)
         selected_reference = self._selected_kicad_pad_reference()
         selected_reference_count = sum(footprint.get("reference") == selected_reference
                                        for footprint in footprints) if selected_reference is not None else 0
@@ -1535,6 +1580,9 @@ class KernelLauncher:
                 status += f" 已选 Pad 所属封装 {selected_reference} 的中心已高亮；Pad 坐标仍为封装局部系。"
             elif selected_reference_count > 1:
                 status += f" 所选 Pad 的位号 {selected_reference} 对应多个封装记录，未高亮以避免歧义。"
+        if selected_net is not None:
+            status += (f" Net {selected_net}：高亮 {sum(matches_net(row) for row in segments)} 段走线、"
+                       f"{sum(matches_net(row) for row in vias)} 个过孔；仅对应文件声明，不证明铜连接。")
         self.geometry_preview_status.set(status)
 
     def _selected_kicad_pad_reference(self):
