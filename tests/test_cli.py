@@ -140,6 +140,30 @@ class CliContractTests(unittest.TestCase):
         })
         functions.assert_called_once_with("active-session")
 
+    def test_extension_status_command_exports_only_registration_summary(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            receipt_path = root / "local/extension-status.json"
+            with patch("pcb_agent.__main__.OfficialCli") as cli_class, \
+                    patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                cli_class.return_value.read_only_extension_status.return_value = {
+                    "recognized": False, "session_count": 2, "inspected_sessions": 1, "complete": True,
+                }
+                status = main(["extension-status", "--executable", "lceda-pro.exe",
+                               "--receipt", "local/extension-status.json"])
+
+            printed = json.loads(output.getvalue())
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            self.assertEqual(status, 0)
+            self.assertEqual(printed["recognized"], False)
+            self.assertEqual(receipt["schema_version"], "pcb-agent-cli-extension-status/1")
+            self.assertEqual(receipt["status"], "observed")
+            self.assertEqual(receipt["scope"],
+                             "cli_session_function_registration_only_not_panel_or_project_validation")
+            self.assertNotIn("sessionId", json.dumps(receipt))
+            self.assertEqual(receipt["design_writes"], 0)
+
     def test_read_only_extension_status_keeps_bad_ids_and_cli_failures_unknown(self):
         client = OfficialCli("synthetic-cli.exe")
         sessions = [

@@ -343,6 +343,11 @@ def main(argv=None) -> int:
     sessions = sub.add_parser("sessions", help="List existing EDA sessions without opening or closing them")
     sessions.add_argument("--executable", type=Path)
     sessions.add_argument("--receipt", type=Path, required=True)
+    extension_status = sub.add_parser(
+        "extension-status", help="Check whether the CLI sees PCB-Agent registration in active sessions"
+    )
+    extension_status.add_argument("--executable", type=Path)
+    extension_status.add_argument("--receipt", type=Path, required=True)
     observe = sub.add_parser("observe", help="Run one fixed read-only observation action for an existing EDA session")
     observe.add_argument("action", choices=("inspect_environment", "inspect_project"))
     observe.add_argument("--session", required=True)
@@ -773,6 +778,8 @@ def main(argv=None) -> int:
         client = OfficialCli(args.executable)
         response = (client.doctor() if args.command == "doctor" else client.help() if args.command == "help" else
                     client.sessions() if args.command == "sessions" else
+                    {"ok": True, "value": client.read_only_extension_status()}
+                    if args.command == "extension-status" else
                     {"ok": True, "value": client.read_only_capability_summary()}
                     if args.command == "capabilities" else
                     client.documentation(args.kind, args.class_name, args.method_name))
@@ -790,6 +797,35 @@ def main(argv=None) -> int:
                 raise CliError("invalid_session_business_value")
             summary["session_count"] = len(value)
             summary["sessions_left_unchanged"] = True
+        elif args.command == "extension-status":
+            value = response["value"]
+            recognized = value.get("recognized") if isinstance(value, dict) else None
+            session_count = value.get("session_count") if isinstance(value, dict) else None
+            inspected = value.get("inspected_sessions") if isinstance(value, dict) else None
+            complete = value.get("complete") if isinstance(value, dict) else None
+            if (recognized is not None and type(recognized) is not bool or
+                    type(session_count) is not int or session_count < 0 or
+                    type(inspected) is not int or inspected < 0 or inspected > session_count or
+                    type(complete) is not bool):
+                raise CliError("invalid_extension_status_business_value")
+            receipt = {
+                "schema_version": "pcb-agent-cli-extension-status/1",
+                "status": "unknown" if recognized is None else "observed" if complete else "partial",
+                "recognized": recognized,
+                "session_count": session_count,
+                "inspected_sessions": inspected,
+                "complete": complete,
+                "scope": "cli_session_function_registration_only_not_panel_or_project_validation",
+                "eda_access": True,
+                "design_writes": 0,
+            }
+            summary.update({key: receipt[key] for key in (
+                "status", "recognized", "session_count", "inspected_sessions", "complete", "scope",
+            )})
+            summary.update(eda_access=True, design_writes=0)
+            summary["receipt_sha256"] = _write_new_local(args.receipt, receipt)
+            print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+            return 0 if recognized is not None else 2
         elif args.command == "capabilities":
             value = response["value"]
             if not isinstance(value, dict) or value.get("schema_version") != "jlc-eda-cli-capabilities/1":
@@ -816,7 +852,25 @@ def main(argv=None) -> int:
                    **({"eda_access": False} if args.command == "export-kicad-bundle" else {})}
         if args.command == "validate-ir" and validation_receipt_path is not None:
             summary["receipt_path"] = str(validation_receipt_path)
-        if isinstance(exc, CliError):
+        if args.command == "extension-status":
+            failure = {
+                "schema_version": "pcb-agent-cli-extension-status/1", "status": "unknown",
+                "recognized": None, "session_count": None, "inspected_sessions": None,
+                "complete": False,
+                "scope": "cli_session_function_registration_only_not_panel_or_project_validation",
+                "reason_code": code, "eda_access": True, "design_writes": 0,
+            }
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+            summary.update({key: failure[key] for key in (
+                "status", "recognized", "session_count", "inspected_sessions", "complete", "scope",
+            )})
+            summary["eda_access"] = True
+            print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+            return 2
+        elif isinstance(exc, CliError):
             failure = cli_audit_receipt(
                 operation=args.command, query=query, executable=client.executable if client else "unresolved",
                 started_at=started_at, response=exc.response if exc.response is not None else response,
