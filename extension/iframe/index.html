@@ -524,6 +524,9 @@
         <ol id="task-event-timeline" class="diagnostic-list" aria-live="polite"></ol>
         <div class="status-row"><span>模型结论</span><span id="task-conclusion" class="pill neutral">尚无可判定结果</span></div>
         <p id="task-conclusion-note" class="message">模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。</p>
+        <h3 id="task-inventory-heading">本次提交模型清单</h3>
+        <p id="task-inventory-status" class="message" role="status" aria-live="polite">model.validate 成功后显示 Python 内核对该任务提交模型的对象计数与 coverage；这不是 DRC 结果。</p>
+        <ul id="task-inventory" class="diagnostic-list" aria-live="polite"></ul>
         <p id="task-diagnostic-counts" class="message">错误/警告数量尚不可判定。</p>
         <ul id="task-diagnostics" class="diagnostic-list" aria-live="polite"></ul>
         <details class="task-details">

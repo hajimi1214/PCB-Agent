@@ -4442,3 +4442,60 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     URL.revokeObjectURL = previousRevokeObjectURL;
   }
 });
+
+test('model validation inventory reflects the submitted model and clears stale rows', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    const { renderTaskState } = await import('./panel.js?task-inventory-display');
+    const inventory = {
+      boards: { observed: 2, expected: 2, status: 'complete' },
+      components: { observed: 14, expected: 14, status: 'complete' },
+      logical_pins: { observed: 84, expected: null, status: 'unknown' },
+      physical_pads: { observed: 96, expected: 96, status: 'partial' },
+      nets: { observed: 19, expected: 19, status: 'complete' },
+      explicit_nc: { observed: 8, expected: 8, status: 'complete' },
+    };
+    const task = (taskType, status, result) => ({
+      taskId: 'inventory-task', taskType, status, result,
+      inputSha256: 'a'.repeat(64), resultSha256: 'b'.repeat(64),
+      lastSequence: 1, events: [], error: null,
+      target: { target_sha256: 'c'.repeat(64) },
+    });
+    const render = (active, overrides = {}) => renderTaskState({
+      ready: true, storageAvailable: true, busy: false, active, error: null, ...overrides,
+    });
+    const inventoryRows = () => nodes.get('task-inventory').children.map(item => item.textContent);
+
+    render(task('model.validate', 'succeeded', { valid: true, diagnostics: [], inventory }));
+    assert.equal(inventoryRows().length, 6);
+    assert.match(inventoryRows()[0], /Board：已保留 2 \/ 预期 2 · coverage 完整 \(complete\)/);
+    assert.match(inventoryRows()[2], /逻辑 Pin：已保留 84 \/ 预期 未知 · coverage 未知 \(unknown\)/,
+      'Unknown expected coverage retains the observed count rather than replacing it with zero.');
+    assert.match(nodes.get('task-inventory-status').textContent, /该任务实际提交的 PCB-IR 模型/);
+    assert.match(nodes.get('task-inventory-status').textContent, /不是 DRC/);
+
+    render(task('model.validate', 'succeeded', { valid: true, diagnostics: [] }));
+    assert.equal(inventoryRows().length, 0);
+    assert.match(nodes.get('task-inventory-status').textContent, /未提供提交模型清单/);
+
+    render(task('model.validate', 'submitting', { inventory }), { busy: true });
+    assert.equal(inventoryRows().length, 0);
+    assert.match(nodes.get('task-inventory-status').textContent, /旧清单已清除/);
+
+    render(task('geometry.evaluate', 'succeeded', { relation: 'contains' }));
+    assert.equal(inventoryRows().length, 0);
+    assert.match(nodes.get('task-inventory-status').textContent, /不是 PCB-IR model.validate/);
+
+    render(task('model.validate', 'succeeded', null));
+    assert.equal(inventoryRows().length, 0);
+    assert.match(nodes.get('task-inventory-status').textContent, /清单暂不可用/);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});

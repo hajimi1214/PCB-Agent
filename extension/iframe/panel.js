@@ -5311,6 +5311,65 @@ const taskStatusText = Object.freeze({
   succeeded: '任务执行完成', failed: '任务执行失败', cancelled: '已取消', outcome_unknown: '结果未知',
 });
 
+const taskInventoryRows = Object.freeze([
+  ['boards', 'Board'],
+  ['components', '器件'],
+  ['logical_pins', '逻辑 Pin'],
+  ['physical_pads', '物理 Pad'],
+  ['nets', 'Net'],
+  ['explicit_nc', '显式 NC'],
+]);
+
+const taskInventoryCoverageLabels = Object.freeze({
+  complete: '完整',
+  partial: '部分',
+  unknown: '未知',
+  unsupported: '不支持',
+  not_applicable: '不适用',
+});
+
+function renderTaskInventory(active, result, busy, error) {
+  const status = byId('task-inventory-status');
+  const list = byId('task-inventory');
+  list.replaceChildren();
+  if (busy) {
+    status.textContent = '任务处理中；旧清单已清除，完成后再显示该任务提交模型的计数。';
+    return;
+  }
+  if (!active) {
+    status.textContent = '尚无成功的 model.validate 任务清单。';
+    return;
+  }
+  if (active.taskType !== 'model.validate') {
+    status.textContent = '当前任务不是 PCB-IR model.validate；旧清单已清除。';
+    return;
+  }
+  if (error) {
+    status.textContent = '任务状态读取或提交失败；旧清单已清除，当前结果不可用。';
+    return;
+  }
+  if (active.status !== 'succeeded' || !result || typeof result !== 'object' || Array.isArray(result)) {
+    status.textContent = `当前任务${taskStatusText[active.status] || '尚无成功结果'}；提交模型清单暂不可用。`;
+    return;
+  }
+  const inventory = result.inventory;
+  if (!inventory || typeof inventory !== 'object' || Array.isArray(inventory)) {
+    status.textContent = '此内核结果未提供提交模型清单（旧版内核可能不包含 inventory）。';
+    return;
+  }
+  status.textContent = '以下数量由 Python 内核针对该任务实际提交的 PCB-IR 模型计算，不从当前预览重新统计；coverage 为 unknown 时不表示计数为 0。此清单不是 DRC、电气连通或制造检查。';
+  for (const [key, label] of taskInventoryRows) {
+    const entry = inventory[key];
+    const observed = Number.isSafeInteger(entry?.observed) && entry.observed >= 0 ? entry.observed : '未知';
+    const expected = entry?.expected === null ? '未知'
+      : Number.isSafeInteger(entry?.expected) && entry.expected >= 0 ? entry.expected : '未知';
+    const coverage = Object.hasOwn(taskInventoryCoverageLabels, entry?.status) ? entry.status : 'unknown';
+    const item = document.createElement('li');
+    item.textContent = `${label}：已保留 ${observed} / 预期 ${expected} · coverage ${taskInventoryCoverageLabels[coverage]} (${coverage})`;
+    list.append(item);
+  }
+}
+
 function diagnosticTargetMatchesPcb(target, snapshot) {
   const document = target?.documents?.length === 1 ? target.documents[0] : null;
   return isCapturedPcbTarget(snapshot) && target?.project?.native_id === snapshot.project.value.uuid &&
@@ -6474,6 +6533,7 @@ export function renderTaskState(state) {
   renderTaskEventTimeline(active);
   const result = !state.busy && !state.error && active?.status === 'succeeded' && active.result
     ? active.result : null;
+  renderTaskInventory(active, result, state.busy, state.error);
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
   const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';

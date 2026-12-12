@@ -42,6 +42,21 @@ class FakeControl:
 
 
 class KernelLauncherTests(unittest.TestCase):
+    def test_pcb_ir_inventory_keeps_launcher_csv_contract(self):
+        from pcb_agent.core.ir_inventory import pcb_ir_inventory as core_pcb_ir_inventory
+        from pcb_agent.core.pcb_ir_v1 import AdapterVersion, build_ir
+        from pcb_agent.ipc.launcher import pcb_ir_inventory_csv
+        from tests.test_pcb_ir_v1 import project_fixture
+
+        model = build_ir(project_fixture(), AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
+        inventory = launcher.pcb_ir_inventory(model)
+
+        self.assertIs(launcher.pcb_ir_inventory, core_pcb_ir_inventory)
+        self.assertEqual(inventory["physical_pads"], {
+            "observed": 2, "expected": 2, "status": "complete",
+        })
+        self.assertIn("pcb-agent-inventory/1,物理 Pad,2,2,complete\r\n", pcb_ir_inventory_csv(inventory))
+
     def test_live_capture_updates_analysis_from_background_queue(self):
         instance = launcher.KernelLauncher.__new__(launcher.KernelLauncher)
         instance.background_events = launcher.Queue()

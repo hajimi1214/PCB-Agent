@@ -115,6 +115,7 @@ def default_task_registry() -> TaskRegistry:
     async def model_validate(value: dict[str, Any], _target: dict[str, Any]) -> dict[str, Any]:
         def validate() -> dict[str, Any]:
             from pcb_agent.core.pcb_ir_v1 import decode_ir, validate_ir
+            from pcb_agent.core.ir_inventory import pcb_ir_inventory
 
             try:
                 model = decode_ir(canonical_json(value).decode("utf-8"), validate=False)
@@ -122,6 +123,7 @@ def default_task_registry() -> TaskRegistry:
                 # Decoder text can contain values from private engineering data.
                 raise KernelTaskError("schema_invalid") from None
             _validate_model_target_binding(model, _target)
+            inventory = pcb_ir_inventory(model)
             diagnostics = validate_ir(model)
             has_errors = any(item.level.value == "error" for item in diagnostics)
             diagnostic_rows = []
@@ -142,6 +144,7 @@ def default_task_registry() -> TaskRegistry:
                 "input_target_claims_matched": True,
                 "identity_sha256_revalidated": False,
                 "identity_caveat": "The PCB-IR identities and evidence match the caller-supplied target claims; this does not authenticate the current EDA session, focused document, or project path.",
+                "inventory": inventory,
                 "diagnostics": diagnostic_rows,
                 "diagnostic_count": len(diagnostics),
             }

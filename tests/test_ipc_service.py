@@ -835,9 +835,30 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         validated = await registry.run("model.validate", model, target)
         self.assertTrue(validated["valid"])
         self.assertEqual(validated["schema_id"], "pcb-agent-project-ir/1")
+        self.assertEqual(validated["inventory"], {
+            "boards": {"observed": 1, "expected": 1, "status": "complete"},
+            "components": {"observed": 1, "expected": 1, "status": "complete"},
+            "logical_pins": {"observed": 2, "expected": 2, "status": "complete"},
+            "physical_pads": {"observed": 2, "expected": 2, "status": "complete"},
+            "nets": {"observed": 1, "expected": 1, "status": "complete"},
+            "explicit_nc": {"observed": 1, "expected": 1, "status": "complete"},
+        })
         self.assertIs(validated["input_target_claims_matched"], True)
         self.assertFalse(validated["identity_sha256_revalidated"])
         self.assertIn("does not authenticate", validated["identity_caveat"])
+
+        from pcb_agent.core.pcb_ir_v1 import build_ir
+        project_without_board_coverage = replace(
+            typed_model.project,
+            coverage={key: value for key, value in typed_model.project.coverage.items() if key != "boards"},
+        )
+        model_without_board_coverage = build_ir(project_without_board_coverage, typed_model.adapter)
+        partial = await registry.run(
+            "model.validate", to_dict(model_without_board_coverage), target_for_ir(model_without_board_coverage),
+        )
+        self.assertEqual(partial["inventory"]["boards"], {
+            "observed": 1, "expected": None, "status": "unknown",
+        })
         self.assertEqual(registry.supports("model.validate"), True)
         self.assertTrue(registry.supports("geometry.evaluate"))
         self.assertFalse(registry.supports("g0.compare"))
