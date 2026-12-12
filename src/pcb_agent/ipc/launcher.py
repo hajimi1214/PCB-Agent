@@ -995,6 +995,27 @@ class KernelLauncher:
         ttk.Label(self.kicad_pads_tab, textvariable=self.kicad_pad_status, wraplength=650).grid(
             row=2, column=0, sticky="w", pady=(6, 0),
         )
+        self.kicad_nets_tab = ttk.Frame(self.analysis_results, padding=8)
+        self.kicad_nets_tab.rowconfigure(0, weight=1)
+        self.kicad_nets_tab.columnconfigure(0, weight=1)
+        self.analysis_results.add(self.kicad_nets_tab, text="KiCad Net 清单")
+        net_columns = ("code", "name", "status", "pads", "segments", "arcs", "vias")
+        self.kicad_net_tree = ttk.Treeview(self.kicad_nets_tab, columns=net_columns, show="headings", height=9)
+        for column, heading in zip(net_columns, ("Net 编号", "文件声明名称", "状态", "Pad", "走线段", "圆弧", "过孔")):
+            self.kicad_net_tree.heading(column, text=heading)
+            self.kicad_net_tree.column(column, width=100, stretch=True)
+        self.kicad_net_tree.column("code", width=80, stretch=False)
+        self.kicad_net_tree.column("status", width=90, stretch=False)
+        net_vertical = ttk.Scrollbar(self.kicad_nets_tab, orient="vertical", command=self.kicad_net_tree.yview)
+        net_horizontal = ttk.Scrollbar(self.kicad_nets_tab, orient="horizontal", command=self.kicad_net_tree.xview)
+        self.kicad_net_tree.configure(yscrollcommand=net_vertical.set, xscrollcommand=net_horizontal.set)
+        self.kicad_net_tree.grid(row=0, column=0, sticky="nsew")
+        net_vertical.grid(row=0, column=1, sticky="ns")
+        net_horizontal.grid(row=1, column=0, sticky="ew")
+        self.kicad_net_status = tk.StringVar(value="运行 KiCad PCB 只读解析后显示；仅统计源文件声明的对象归属。")
+        ttk.Label(self.kicad_nets_tab, textvariable=self.kicad_net_status, wraplength=650).grid(
+            row=2, column=0, sticky="w", pady=(6, 0),
+        )
         self.geometry_tab = ttk.Frame(self.analysis_results, padding=8)
         self.geometry_tab.columnconfigure(0, weight=1)
         self.analysis_results.add(self.geometry_tab, text="几何示意")
@@ -1107,6 +1128,7 @@ class KernelLauncher:
         self.analysis_report = None
         self.ir_distance_source_report = None
         self._display_kicad_pad_list(None, reset_search=True)
+        self._display_kicad_net_list(None)
         self._update_ir_distance_controls(reset=True)
         self.analysis_file.set("手动坐标输入（未证明来自 EDA）")
         self.analysis_run_button.configure(state="disabled")
@@ -1156,6 +1178,7 @@ class KernelLauncher:
         self.analysis_report = None
         self.ir_distance_source_report = None
         self._display_kicad_pad_list(None, reset_search=True)
+        self._display_kicad_net_list(None)
         self._update_ir_distance_controls(reset=True)
         self.analysis_file.set(str(self.analysis_path))
         self.analysis_run_button.configure(state="normal")
@@ -1182,6 +1205,7 @@ class KernelLauncher:
         self.analysis_report = None
         self.ir_distance_source_report = None
         self._display_kicad_pad_list(None, reset_search=True)
+        self._display_kicad_net_list(None)
         self.analysis_file.set(str(path))
         self.analysis_run_button.configure(state="normal")
         self.analysis_export_button.configure(state="disabled")
@@ -1285,6 +1309,37 @@ class KernelLauncher:
         if pads:
             status += " 坐标仅为封装局部坐标，不转换为板坐标。"
         status_var.set(status if pads else "当前结果没有可显示的 KiCad Pad 记录。")
+
+    def _display_kicad_net_list(self, report=None):
+        tree = getattr(self, "kicad_net_tree", None)
+        status_var = getattr(self, "kicad_net_status", None)
+        if tree is None or status_var is None:
+            return
+        if report is None:
+            report = getattr(self, "analysis_report", None) or {}
+        preview = report.get("preview") if report.get("analysis") == "kicad_pcb_import" else None
+        records = preview.get("net_inventory", []) if isinstance(preview, dict) else []
+        records = [record for record in records if isinstance(record, dict)] if isinstance(records, list) else []
+        for item in tree.get_children():
+            tree.delete(item)
+        unknown = 0
+        for record in records:
+            observed = record.get("status") == "observed"
+            unknown += not observed
+            code = record.get("net_code") if isinstance(record.get("net_code"), str) else "未知"
+            name = record.get("declared_name") if isinstance(record.get("declared_name"), str) else "未知"
+            if code == "0" and name == "":
+                name = "（未连接声明）"
+            counts = tuple(str(value) if isinstance(value, int) and not isinstance(value, bool) and value >= 0
+                           else "未知" for value in (
+                               record.get("pad_count"), record.get("track_segment_count"),
+                               record.get("track_arc_count"), record.get("via_count"),
+                           ))
+            tree.insert("", "end", values=(code, name, "已观察" if observed else "未知", *counts))
+        status = f"显示 {len(records)} 条 Net 声明，其中 {unknown} 条归属未知。"
+        if records:
+            status += "数量仅按文件中的 Net 编号统计 Pad/走线段/圆弧/过孔记录，不代表实际电气连通或 DRC。"
+        status_var.set(status if records else "当前结果没有可显示的 KiCad Net 声明。")
 
     def _display_geometry_preview(self):
         self.geometry_canvas.delete("all")
@@ -1578,6 +1633,7 @@ class KernelLauncher:
         self._display_analysis(json.dumps(report, ensure_ascii=False, indent=2))
         self._display_inventory(report.get("inventory"))
         self._display_kicad_pad_list(report, reset_search=report.get("analysis") != "kicad_pcb_import")
+        self._display_kicad_net_list(report)
         self._display_geometry_preview()
         self._display_ir_board_choices()
         self._display_ir_pose_preview()

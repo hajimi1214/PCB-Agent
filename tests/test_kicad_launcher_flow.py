@@ -271,6 +271,28 @@ class KicadLauncherFlowTests(unittest.TestCase):
         self.assertEqual(instance.kicad_pad_search.get(), "")
         self.assertEqual(rows, {})
 
+    def test_net_list_shows_declared_membership_and_unknown_without_connectivity_claim(self):
+        rows = {}
+        tree = Mock()
+        tree.get_children.side_effect = lambda: tuple(rows)
+        tree.delete.side_effect = lambda item: rows.pop(item)
+        tree.insert.side_effect = lambda _parent, _index, values: rows.setdefault(str(len(rows)), values)
+        status = Mock()
+        report = parse_kicad_pcb(SYNTHETIC_BOARD)
+        report["analysis"] = "kicad_pcb_import"
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.analysis_report = report
+        instance.kicad_net_tree = tree
+        instance.kicad_net_status = status
+
+        instance._display_kicad_net_list(report)
+
+        by_code = {row[0]: row for row in rows.values()}
+        self.assertEqual(by_code["0"][1:4], ("（未连接声明）", "已观察", "0"))
+        self.assertEqual(by_code["1"][1:4], ("SIG (A)", "已观察", "1"))
+        self.assertEqual(by_code["未知"][2], "未知")
+        self.assertIn("不代表实际电气连通或 DRC", status.set.call_args.args[0])
+
     def test_import_export_and_reopen_stays_partial_and_path_free(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "synthetic.kicad_pcb"
