@@ -29,10 +29,13 @@ CLI 只读诊断还会显示 **“PCB-Agent 扩展=已识别 / 未识别 / 未�
 .\.venv\Scripts\python.exe -m pcb_agent capture-project `
   --session "<当前 CLI 会话 ID>" `
   --executable "D:/嘉立创EDA/lceda-pro/lceda-pro.exe" `
-  --receipt local/cli-capture/result.json
+  --receipt local/cli-capture/result.json `
+  --ir-output local/cli-capture/project-ir.json
 ```
 
 命令只接受一个完整的 Board→PCB→原理图→页面关系，结果和原始 action 回执写入 `local/`；多 Board、缺少关联文档或没有当前工程会返回明确的 unknown/ambiguous 状态。它是固定 CLI 的只读声明捕获，不是原生插件宿主验收，也不执行设计写入。
+
+可选 `--ir-output` 会输出校验后的 PCB-IR，可在便携启动器“离线工程分析”中打开。已有六字段 `comparison-input.json` 也可直接打开，无需重新捕获。转换保留独立 Pad、重复编号、网络声明与显式 NC；未捕获的几何、原生文档身份和 Pin→Pad 绑定保持未知，coverage 保留 partial。输出包含私有工程数据，请勿公开提交。
 
 成功捕获时，终端和指定回执只保留脱敏摘要：实际器件、Pin、Pad、Net、显式 NC 数量，声明比较和来源链状态，及四条固定限制说明。原始 action 证据仍留在 `local/`，不会通过终端输出路径、会话 ID 或工程 UUID。捕获数量按当前工程实际值记录，不套用 G0 固定工程的 14/84/96/19/8 门槛。
 

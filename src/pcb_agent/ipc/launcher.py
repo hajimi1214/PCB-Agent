@@ -14,7 +14,7 @@ import threading
 
 from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
 from pcb_agent.adapters.lceda.runtime import FixedRuntime
-from pcb_agent.adapters.lceda.g0_capture import CaptureError, read_json_artifact
+from pcb_agent.adapters.lceda.g0_capture import COMPARISON_FIELDS, CaptureError, read_json_artifact
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import CoverageStatus, DiagnosticLevel, decode_ir, to_dict, validate_ir
 
@@ -169,8 +169,22 @@ def analyze_offline_file(path: Path) -> dict:
                 "eda_access": source_report.get("eda_access"),
                 "design_writes": source_report.get("design_writes"),
             }
+        if isinstance(payload, dict) and all(name in payload for name in COMPARISON_FIELDS):
+            from pcb_agent.adapters.lceda.capture_ir import capture_payload_to_ir
+
+            report["analysis"] = "native_capture_conversion"
+            editor_version = payload.get("editor_version")
+            if not isinstance(editor_version, str) or not editor_version.strip():
+                editor_version = "unknown"
+            try:
+                payload = to_dict(capture_payload_to_ir(payload, editor_version=editor_version))
+            except CaptureError:
+                raise
+            except (TypeError, ValueError, KeyError, RecursionError):
+                report["reason_code"] = "capture_ir_conversion_failed"
+                return report
         if isinstance(payload, dict) and payload.get("schema_id") == "pcb-agent-project-ir/1":
-            if source_report is None:
+            if report["analysis"] == "unknown":
                 report["analysis"] = "pcb_ir_validation"
             try:
                 model = decode_ir(json.dumps(payload, ensure_ascii=False, allow_nan=False), validate=False)
@@ -534,7 +548,7 @@ class KernelLauncher:
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(4, weight=1)
         ttk.Label(frame, text="打开文件 → 运行分析 → 导出结果", font=("Microsoft YaHei UI", 14, "bold")).grid(sticky="w")
-        ttk.Label(frame, text="支持 PCB-IR V1 JSON、几何关系与多边形面积 JSON；无需 EDA、Origin 或网络连接。",
+        ttk.Label(frame, text="支持原生捕获对照 JSON、PCB-IR V1、工程分析报告、几何关系与多边形面积 JSON；无需 EDA、Origin 或网络连接。",
                   wraplength=650).grid(sticky="w", pady=(8, 12))
         self.analysis_file = tk.StringVar(value="尚未选择输入文件")
         ttk.Label(frame, textvariable=self.analysis_file, wraplength=650).grid(sticky="w")
@@ -615,7 +629,7 @@ class KernelLauncher:
         self.analysis_output = ScrolledText(self.analysis_json_tab, width=86, height=16,
                                            wrap="word", state="disabled")
         self.analysis_output.grid(sticky="nsew")
-        self.analysis_status = tk.StringVar(value="可先选择包内 examples/geometry-touching.json，或插件导出的 PCB-IR 文件。")
+        self.analysis_status = tk.StringVar(value="可选择原生捕获对照、插件导出的 PCB-IR 文件，或包内 examples/geometry-touching.json。")
         ttk.Label(frame, textvariable=self.analysis_status, wraplength=650).grid(sticky="w", pady=(10, 0))
         ttk.Label(frame, text="离线结果仅描述输入文件；不认证 EDA 来源，不代替 DRC、电气或制造验证。",
                   wraplength=650).grid(sticky="w", pady=(8, 0))
@@ -623,7 +637,7 @@ class KernelLauncher:
     def open_analysis_file(self):
         from tkinter import filedialog
 
-        selected = filedialog.askopenfilename(parent=self.root, title="选择 PCB-IR 或几何请求",
+        selected = filedialog.askopenfilename(parent=self.root, title="选择原生捕获、PCB-IR、工程报告或几何请求",
                                                filetypes=[("JSON 文件", "*.json")])
         if not selected:
             return
@@ -776,7 +790,7 @@ class KernelLauncher:
         self.analysis_inventory_csv_button.configure(
             state="normal" if isinstance(report.get("inventory"), dict) else "disabled",
         )
-        if report["analysis"] in {"pcb_ir_validation", "pcb_analysis_report", "pcb_offline_analysis_report"} \
+        if report["analysis"] in {"pcb_ir_validation", "pcb_analysis_report", "pcb_offline_analysis_report", "native_capture_conversion"} \
                 and report["status"] in {"valid", "invalid"}:
             state = "结构/语义校验通过" if report["status"] == "valid" else "结构/语义校验不通过"
             self.analysis_status.set(f"{state}：{report['error_count']} 个错误，{report['warning_count']} 个警告。")

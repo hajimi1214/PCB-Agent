@@ -244,6 +244,7 @@ def main(argv=None) -> int:
     capture.add_argument("--executable", type=Path)
     capture.add_argument("--receipt", type=Path, required=True)
     capture.add_argument("--prefix", default="live-capture")
+    capture.add_argument("--ir-output", type=Path, help="Optional private PCB-IR output under local/")
     capabilities = sub.add_parser(
         "capabilities", help="Query the fixed read-only API capabilities documented by the installed EDA CLI"
     )
@@ -451,6 +452,15 @@ def main(argv=None) -> int:
             except G0RunnerError as exc:
                 raise CaptureError(exc.code) from None
             summary = _sanitize_capture_summary(result)
+            if args.ir_output is not None:
+                from pcb_agent.adapters.lceda.capture_ir import capture_payload_to_ir
+                from pcb_agent.core.pcb_ir_v1 import to_dict
+
+                artifact = read_json_artifact(runtime.directory / f"{args.prefix}-comparison-input.json")
+                model = capture_payload_to_ir(artifact.value, editor_version=result.get("editor_version", "unknown"))
+                if any(item.level == DiagnosticLevel.ERROR for item in validate_ir(model)):
+                    raise CaptureError("capture_pcb_ir_validation_failed")
+                summary["pcb_ir_sha256"] = _write_new_local(args.ir_output, to_dict(model))
             receipt = {"schema_version": "pcb-agent-cli-live-capture/1", "status": result["status"],
                        "recorded_at": started, "summary": summary, "design_writes": 0,
                        "eda_access": True}

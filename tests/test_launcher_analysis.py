@@ -150,6 +150,35 @@ class LauncherAnalysisTests(unittest.TestCase):
         csv_text = pcb_ir_inventory_csv(reopened["inventory"])
         self.assertIn("pcb-agent-inventory/1,Board,1,1,complete", csv_text)
 
+    def test_synthetic_native_capture_converts_to_valid_offline_analysis(self):
+        from tests.test_g0_runner import synthetic_fixture
+
+        _target, native, model, pins, libraries = synthetic_fixture()
+        payload = {
+            "schematic_netlist": native, "pcb_netlist": native,
+            "physical_components": model["snapshot"]["components"],
+            "physical_pads": model["snapshot"]["pads"],
+            "schematic_pins": pins["pins"], "library_bindings": libraries,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "synthetic-native-capture.json"
+            source.write_text(json.dumps(payload), encoding="utf-8")
+            before = source.read_bytes()
+            report = analyze_offline_file(source)
+            self.assertEqual(source.read_bytes(), before)
+
+        self.assertEqual(report["analysis"], "native_capture_conversion")
+        self.assertEqual(report["status"], "valid", report.get("diagnostics", report))
+        self.assertEqual(report["pcb_ir"]["adapter"]["editor_version"], "unknown")
+        self.assertEqual(
+            {key: row["observed"] for key, row in report["inventory"].items()},
+            {"boards": 1, "components": 14, "logical_pins": 84,
+             "physical_pads": 96, "nets": 19, "explicit_nc": 8},
+        )
+        self.assertFalse(report["eda_access"])
+        self.assertFalse(report["input_project_identity_authenticated"])
+        self.assertEqual(report["design_writes"], 0)
+
     def test_offline_files_produce_real_results_and_preserve_inputs(self):
         geometry = analyze_offline_file(EXAMPLES / "geometry-touching.json")
         self.assertEqual(geometry["result"]["relation"], "touching")

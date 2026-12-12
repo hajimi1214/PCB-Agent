@@ -126,13 +126,19 @@ class ObserveCommandTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            payload = json.loads((Path(__file__).parents[1] / "examples/valid-duplicate-pads.json").read_bytes())
+            capture_dir = root / "local/capture"
+            capture_dir.mkdir(parents=True)
+            (capture_dir / "live-capture-comparison-input.json").write_text(json.dumps(payload), encoding="utf-8")
             with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
                     patch("pcb_agent.__main__.FixedRuntime") as runtime_factory, \
                     patch("pcb_agent.__main__.capture_g0", return_value=captured) as capture, \
                     contextlib.redirect_stdout(io.StringIO()) as output:
+                runtime_factory.return_value.directory = capture_dir
                 runtime_factory.return_value.invoke.return_value = observed
                 status = main(["capture-project", "--session", "private-session",
-                               "--executable", "lceda-pro.exe", "--receipt", "local/result.json"])
+                               "--executable", "lceda-pro.exe", "--receipt", "local/result.json",
+                               "--ir-output", "local/project-ir.json"])
             self.assertEqual(status, 0)
             printed = json.loads(output.getvalue())
             receipt = json.loads((root / "local/result.json").read_bytes())
@@ -140,6 +146,10 @@ class ObserveCommandTests(unittest.TestCase):
             self.assertEqual(receipt["summary"]["limitations"], printed["limitations"])
             self.assertNotIn("private", json.dumps(receipt, ensure_ascii=False))
             self.assertNotIn("session", json.dumps(receipt, ensure_ascii=False))
+            model = json.loads((root / "local/project-ir.json").read_bytes())
+            self.assertEqual(model["schema_id"], "pcb-agent-project-ir/1")
+            self.assertEqual(len(model["project"]["boards"][0]["components"][0]["pads"]), 5)
+            self.assertEqual(len(printed["pcb_ir_sha256"]), 64)
             capture.assert_called_once_with(runtime_factory.return_value, "private-session", {
                 "project_uuid": "a" * 32, "board_name": "Board-1", "pcb_uuid": "b" * 32,
                 "schematic_uuid": "c" * 32, "page_uuid": "d" * 32,
