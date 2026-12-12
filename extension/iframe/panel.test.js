@@ -4198,16 +4198,23 @@ test('constraint region inventory keeps API rule values raw and clears for non-P
   }
 });
 
-test('geometry area submits the polygon despite captured A/B and renders squared units', async () => {
+test('geometry panel submits fresh point-distance endpoints alongside area requests', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
   const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
+  const previousCreateObjectURL = URL.createObjectURL;
+  const previousRevokeObjectURL = URL.revokeObjectURL;
   const submitted = [];
   let capturedOutlinePhase = false;
+  let capturedPointPhase = false;
   let outlineWidth = 30;
-  const result = { area: '96', area_unit: 'mm^2', algorithm: 'decimal-basic-geometry/1', scope: 'geometry_only_not_drc' };
+  let pointCoordinate = 0;
+  let taskResult = { area: '96', area_unit: 'mm^2', algorithm: 'decimal-basic-geometry/1', scope: 'geometry_only_not_drc' };
+  let exportedGeometryJson;
+  URL.createObjectURL = blob => { exportedGeometryJson = blob.text(); return 'blob:geometry-area-export'; };
+  URL.revokeObjectURL = () => {};
   globalThis.document = panelDocument(nodes);
   globalThis.eda = {
     dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'area-project', name: 'area-project', friendlyName: 'Area Fixture' }; } },
@@ -4216,8 +4223,8 @@ test('geometry area submits the polygon despite captured A/B and renders squared
       schematic: { uuid: 'area-sch', page: [] }, pcb: { uuid: 'area-pcb' } }]; } },
     pcb_PrimitiveLine: { async getAll() { return ['a', 'b'].map((suffix, index) => ({
       getState_PrimitiveId: () => `area-track-${suffix}`, getState_Net: () => 'GND', getState_Layer: () => 1,
-      getState_StartX: () => index * 10, getState_StartY: () => 0,
-      getState_EndX: () => index * 10 + 5, getState_EndY: () => 5, getState_LineWidth: () => 0.2,
+      getState_StartX: () => pointCoordinate + index * 10, getState_StartY: () => 0,
+      getState_EndX: () => pointCoordinate + index * 10 + 5, getState_EndY: () => 5, getState_LineWidth: () => 0.2,
     })); } },
     pcb_PrimitiveArc: { async getAll() { return []; } },
     pcb_PrimitivePolyline: { async getAll() { return [{
@@ -4228,12 +4235,15 @@ test('geometry area submits the polygon despite captured A/B and renders squared
   };
   ModelValidationTasks.prototype.submitInput = async function (snapshot, taskType, buildInput) {
     // Isolate the panel request builder from the independently tested IPC/authentication transport.
-    const fresh = capturedOutlinePhase
+    const fresh = capturedOutlinePhase || capturedPointPhase
       ? await (await import('./capture.js')).captureCurrentScope(globalThis.eda) : snapshot;
-    const target = { board: { native_id: capturedOutlinePhase ? fresh.board.value.identity.value : 'current-area-board' } };
+    if (capturedPointPhase) this.onCapture(fresh);
+    const target = capturedPointPhase
+      ? await (await import('./ipc.js')).targetForSnapshot(fresh)
+      : { board: { native_id: capturedOutlinePhase ? fresh.board.value.identity.value : 'current-area-board' } };
     const input = await buildInput(fresh, target);
     submitted.push(input);
-    this.active = { taskId: `area-task-${submitted.length}`, taskType, target, status: 'succeeded', result,
+    this.active = { taskId: `area-task-${submitted.length}`, taskType, target, status: 'succeeded', result: taskResult,
       lastSequence: 1, events: [], error: null };
     return this.active;
   };
@@ -4258,14 +4268,14 @@ test('geometry area submits the polygon despite captured A/B and renders squared
       'Area uses the polygon and declared frame/unit, ignoring the previously captured A/B selection.');
     assert.match(nodes.get('geometry-preview-status').textContent, /多边形面积示意.*已绘制用户输入的图形/);
     assert.equal(nodes.get('task-conclusion').textContent, '区域几何面积：96 mm^2');
-    assert.deepEqual(JSON.parse(nodes.get('geometry-result').textContent), result);
+    assert.deepEqual(JSON.parse(nodes.get('geometry-result').textContent), taskResult);
     assert.match(nodes.get('task-conclusion-note').textContent, /单个 polygon 外环扣除洞区.*不是可制造板面积或多个轮廓的并集面积/);
 
     nodes.get('geometry-input').listeners.get('input')();
     await nodes.get('submit-geometry').click();
     assert.deepEqual(submitted[1], submitted[0], 'Area also submits normally without a captured selection.');
     renderTaskState({ busy: false, active: { taskId: 'area-zero', taskType: 'geometry.evaluate', status: 'succeeded',
-      result: { ...result, area: '0' }, lastSequence: 1, events: [] }, error: null });
+      result: { ...taskResult, area: '0' }, lastSequence: 1, events: [] }, error: null });
     assert.equal(nodes.get('task-conclusion').textContent, '区域几何面积：0 mm^2');
 
     assert.equal(nodes.get('load-outline-area').disabled, true, 'No unit is inferred for native Polygon coordinates.');
@@ -4289,12 +4299,61 @@ test('geometry area submits the polygon despite captured A/B and renders squared
     assert.match(nodes.get('task-conclusion-note').textContent, /单位 mil 由用户指定，未经 EDA 验证/);
     assert.match(nodes.get('task-conclusion-note').textContent, /未合并其他轮廓或推断洞区/);
 
+    nodes.get('geometry-mode').value = 'point_distance';
+    nodes.get('geometry-mode').listeners.get('change')();
+    nodes.get('geometry-track-a').value = 'area-track-a';
+    nodes.get('geometry-track-b').value = 'area-track-b';
+    nodes.get('geometry-point-a').value = 'end';
+    nodes.get('geometry-point-b').value = 'start';
+    await nodes.get('load-captured-tracks').click();
+    const loadedPointInput = JSON.parse(nodes.get('geometry-input').value);
+    assert.deepEqual(Object.keys(loadedPointInput).sort(), ['context', 'operation', 'points', 'precision']);
+    assert.deepEqual(Object.keys(loadedPointInput.context).sort(), ['board_id', 'frame_id', 'unit']);
+    assert.equal(loadedPointInput.context.board_id, 'area-project/area-sch/area-pcb');
+    assert.equal(loadedPointInput.context.unit, 'mil', 'The measured unit comes from captured IR coordinates.');
+    assert.ok(loadedPointInput.context.board_id && loadedPointInput.context.frame_id);
+    assert.deepEqual(loadedPointInput.precision, { quantum: '0.001', tolerance: '0', uncertainty: '0' });
+    assert.deepEqual(loadedPointInput.points, [['5', '5'], ['10', '0']]);
+    assert.equal(loadedPointInput.operation, 'point_distance');
+
+    nodes.get('geometry-point-a').value = 'start';
+    nodes.get('geometry-point-a').listeners.get('change')();
+    await nodes.get('submit-geometry').click();
+    assert.match(nodes.get('geometry-result').textContent, /选择已变化.*载入/);
+    assert.equal(submitted.length, 3, 'A changed endpoint cannot submit its stale captured input.');
+    nodes.get('geometry-point-a').value = 'end';
+    nodes.get('geometry-point-a').listeners.get('change')();
+    await nodes.get('load-captured-tracks').click();
+
+    pointCoordinate = 100;
+    capturedPointPhase = true;
+    taskResult = { distance: '5', distance_unit: 'mil', algorithm: 'decimal-basic-geometry/1',
+      scope: 'geometry_measurement_not_drc' };
+    await nodes.get('submit-geometry').click();
+    const pointRequest = submitted.at(-1);
+    assert.deepEqual(Object.keys(pointRequest).sort(), ['context', 'operation', 'points', 'precision']);
+    assert.deepEqual(Object.keys(pointRequest.context).sort(), ['board_id', 'frame_id', 'unit']);
+    assert.deepEqual(pointRequest.points, [['105', '5'], ['110', '0']],
+      'Fresh capture coordinates replace displayed endpoints immediately before submission.');
+    assert.equal(pointRequest.context.board_id, 'area-project/area-sch/area-pcb');
+    assert.equal(nodes.get('task-conclusion').textContent, '两点几何距离：5 mil');
+    assert.match(nodes.get('task-conclusion-note').textContent, /不是 Pad 边缘间距、DRC/);
+    await nodes.get('export-geometry-result').click();
+    const pointReport = JSON.parse(await exportedGeometryJson);
+    assert.deepEqual(pointReport.input, pointRequest);
+    assert.deepEqual(pointReport.input_origin.points, [
+      { primitive_id: 'area-track-a', endpoint: 'end' },
+      { primitive_id: 'area-track-b', endpoint: 'start' },
+    ]);
+
     globalThis.eda.dmt_Project.getCurrentProjectInfo = async () => { throw new Error('capture_failed'); };
     await nodes.get('refresh').click();
     assert.equal(nodes.get('load-outline-area').disabled, true);
     assert.equal(nodes.get('outline-area-source').children.length, 1);
   } finally {
     ModelValidationTasks.prototype.submitInput = previousSubmitInput;
+    URL.createObjectURL = previousCreateObjectURL;
+    URL.revokeObjectURL = previousRevokeObjectURL;
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
   }

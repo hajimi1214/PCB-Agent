@@ -498,17 +498,20 @@
           <div id="ir-coverage-report" class="coverage-report" aria-live="polite"></div>
         </details>
         <details id="geometry-input-details" class="task-details">
-          <summary>计算几何关系与多边形面积</summary>
-          <p class="message">编辑几何 JSON 后提交至本地确定性计算内核。示例坐标以 mm 表示，只是可编辑试算输入，不代表从当前工程提取的图元；提交时 Board ID 会替换为本次捕获目标。结果仅为几何关系，不是 DRC、铜连通或制造验证。</p>
+          <summary>计算几何关系、点距与多边形面积</summary>
+          <p class="message">编辑几何 JSON 后提交至本地确定性计算内核。示例坐标以 mm 表示，只是可编辑试算输入，不代表从当前工程提取的图元；提交时 Board ID 会替换为本次捕获目标。点距可从捕获走线选择起点/终点，或取过孔中心；不是 Pad 边缘间距、DRC 或制造验证。</p>
           <label for="geometry-input">几何试算 JSON</label>
           <textarea id="geometry-input" class="task-result" spellcheck="false">{"operation":"relation","context":{"board_id":"example-board","frame_id":"board","unit":"mm"},"precision":{"quantum":"0.001","tolerance":"0","uncertainty":"0"},"a":{"kind":"capsule","start":["2","5"],"end":["8","5"],"radius":"1"},"b":{"kind":"polygon","outer":[["0","0"],["10","0"],["10","10"],["0","10"]],"holes":[]}}</textarea>
           <p class="message">面积请求使用 operation="area"、context 和单个 polygon（kind、outer、holes）；可参考包内 examples/geometry-area.json。计算外环减孔，返回输入单位平方；不合并独立轮廓，不表示可制造板面积或制造报价。</p>
           <div class="form-grid">
+            <label for="geometry-mode">捕获几何试算模式</label><select id="geometry-mode"><option value="relation">图形关系</option><option value="point_distance">两点距离</option></select>
             <label for="geometry-track-a">捕获几何对象 A</label><select id="geometry-track-a"><option value="">先生成 PCB-IR 预览</option></select>
+            <label id="geometry-point-a-label" for="geometry-point-a" hidden>对象 A 测量点</label><select id="geometry-point-a" hidden disabled><option value="">先选择对象</option></select>
             <label for="geometry-track-b">捕获几何对象 B</label><select id="geometry-track-b"><option value="">先生成 PCB-IR 预览</option></select>
+            <label id="geometry-point-b-label" for="geometry-point-b" hidden>对象 B 测量点</label><select id="geometry-point-b" hidden disabled><option value="">先选择对象</option></select>
           </div>
           <button id="load-captured-tracks" type="button" class="secondary" disabled>将捕获走线/过孔载入 A/B</button>
-          <p id="geometry-captured-tracks-status" class="message" role="status" aria-live="polite">仅列出当前 PCB-IR 中几何明确、同坐标框架的走线和过孔；提交前重新读取图元。过孔仅用外径圆盘，不表示钻孔环形铜或跨层连通；结果不是 DRC、电气间距或制造验证。</p>
+          <p id="geometry-captured-tracks-status" class="message" role="status" aria-live="polite">仅列出当前 PCB-IR 中几何明确、同坐标框架的走线和过孔；提交前重新读取图元。点距使用走线端点或过孔中心，过孔仅用外径圆盘，不表示钻孔环形铜或跨层连通；结果不是 Pad 边缘间距或 DRC。</p>
           <p id="geometry-preview-status" class="message" role="status">示意预览可显示当前 PCB 捕获几何或手动输入，不代表 DRC 或工程坐标已验证。</p>
           <div class="preview-canvas"><svg id="geometry-preview" role="img" aria-label="几何试算预览"></svg></div>
           <div class="task-controls"><button id="submit-geometry" type="button" disabled>运行几何试算</button></div>

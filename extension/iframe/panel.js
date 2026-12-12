@@ -165,8 +165,11 @@ const exportConstraintRegionsCsvButton = byId('export-constraint-regions-csv');
 const compareNetNamesButton = byId('compare-net-names');
 const exportNetNameComparisonCsvButton = byId('export-net-name-comparison-csv');
 const submitGeometryButton = byId('submit-geometry');
+const geometryModeSelect = byId('geometry-mode');
 const geometryTrackASelect = byId('geometry-track-a');
 const geometryTrackBSelect = byId('geometry-track-b');
+const geometryPointASelect = byId('geometry-point-a');
+const geometryPointBSelect = byId('geometry-point-b');
 const loadCapturedTracksButton = byId('load-captured-tracks');
 const geometryPreview = createGeometryPreview({ svg: byId('geometry-preview'), status: byId('geometry-preview-status') });
 const geometryAreaHelp = '面积试算使用 operation:"area"、context 和 polygon:{kind:"polygon",outer:[["0","0"],["10","0"],["10","10"],["0","10"]],holes:[]}；坐标使用十进制字符串，无需 precision 或 A/B。';
@@ -227,6 +230,7 @@ let taskAutoRefreshId = null;
 let taskAutoRefreshCount = 0;
 let currentPcbIr = null;
 let capturedGeometryTrackSelection = null;
+let capturedGeometrySelectionDirty = false;
 let candidateSchematicSnapshot = null;
 let candidateSchematicTarget = null;
 let candidateSchematicCapturedAt = null;
@@ -4729,6 +4733,7 @@ async function openBoardDocument(board, button, documentUuid, documentType, labe
 function clearIrPreview(message) {
   currentPcbIr = null;
   capturedGeometryTrackSelection = null;
+  capturedGeometrySelectionDirty = false;
   renderCapturedGeometryTrackOptions(null);
   exportIrButton.disabled = true;
   exportAnalysisReportButton.disabled = true;
@@ -4818,7 +4823,45 @@ function capturedGeometryObjects(model) {
 function updateCapturedGeometryTracksButton() {
   const a = geometryTrackASelect.value;
   const b = geometryTrackBSelect.value;
-  loadCapturedTracksButton.disabled = !a || !b || a === b;
+  const pointDistance = geometryModeSelect.value === 'point_distance';
+  const tracks = capturedGeometryObjects(currentPcbIr);
+  for (const [objectSelect, pointSelect, labelId] of [
+    [geometryTrackASelect, geometryPointASelect, 'geometry-point-a-label'],
+    [geometryTrackBSelect, geometryPointBSelect, 'geometry-point-b-label'],
+  ]) {
+    const object = tracks.find(track => track.primitiveId === objectSelect.value);
+    const endpoints = object?.shape.kind === 'capsule' ? [['start', '走线起点'], ['end', '走线终点']]
+      : object?.shape.kind === 'circle' ? [['center', '过孔中心']] : [['', '先选择对象']];
+    const previous = pointSelect.value;
+    pointSelect.replaceChildren(...endpoints.map(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }));
+    pointSelect.value = endpoints.some(([value]) => value === previous) ? previous : endpoints[0][0];
+    pointSelect.hidden = !pointDistance;
+    byId(labelId).hidden = !pointDistance;
+    pointSelect.disabled = !pointDistance || !object;
+  }
+  loadCapturedTracksButton.textContent = pointDistance ? '将捕获端点载入两点距离' : '将捕获走线/过孔载入 A/B';
+  loadCapturedTracksButton.disabled = !a || !b || a === b ||
+    (pointDistance && (!geometryPointASelect.value || !geometryPointBSelect.value));
+}
+
+function capturedPointDistanceInput(boardId, a, b, aEndpoint, bEndpoint) {
+  const points = [a, b].map((object, index) => {
+    const endpoint = [aEndpoint, bEndpoint][index];
+    const allowed = object.shape.kind === 'capsule' ? ['start', 'end'] : ['center'];
+    if (!allowed.includes(endpoint)) throw new Error('所选测量端点已失效；请重新选择走线起点、终点或过孔中心。');
+    return [...object.shape[endpoint]];
+  });
+  return {
+    operation: 'point_distance',
+    context: { board_id: boardId, frame_id: a.frameId, unit: a.unit },
+    precision: { quantum: '0.001', tolerance: '0', uncertainty: '0' },
+    points,
+  };
 }
 
 function renderCapturedGeometryTrackOptions(model) {
@@ -4839,7 +4882,7 @@ function renderCapturedGeometryTrackOptions(model) {
   byId('geometry-captured-tracks-status').textContent = !model
     ? 'PCB-IR 预览已清除；请重新生成预览并载入图元。已载入的几何 JSON 不再绑定捕获对象，只能视为手动输入。'
     : tracks.length >= 2
-      ? `当前 PCB-IR 有 ${tracks.length} 个几何明确的走线/过孔；未知、弧线及重复 ID 已排除。仅计算共同坐标框架内的几何关系，不代表 DRC、电气间距或制造验证。`
+      ? `当前 PCB-IR 有 ${tracks.length} 个几何明确的走线/过孔；未知、弧线及重复 ID 已排除。可载入共同坐标框架内的几何关系或走线端点/过孔中心距离，不代表 Pad 边缘间距、DRC 或制造验证。`
       : `当前 PCB-IR 中可用的走线/过孔为 ${tracks.length} 个；需要至少两个完整、同坐标框架的几何对象。未知、弧线及重复 ID 已排除。`;
   updateCapturedGeometryTracksButton();
 }
@@ -4887,23 +4930,37 @@ function loadCapturedTracksIntoGeometryInput() {
     status.textContent = '几何试算上下文无效；没有修改输入。';
     return;
   }
-  if (input.operation === 'area') {
+  const pointDistance = geometryModeSelect.value === 'point_distance';
+  if (!pointDistance && input.operation === 'area') {
     status.textContent = '面积试算使用 JSON 中的 polygon，不载入捕获对象 A/B；输入保持不变。';
     return;
   }
-  input.context.frame_id = a.frameId;
-  input.context.unit = a.unit;
-  input.a = a.shape;
-  input.b = b.shape;
+  if (pointDistance) {
+    input = capturedPointDistanceInput(currentPcbIr.project.boards[0].identity.native_id, a, b,
+      geometryPointASelect.value, geometryPointBSelect.value);
+  } else {
+    input.operation = 'relation';
+    delete input.points;
+    delete input.polygon;
+    input.context.frame_id = a.frameId;
+    input.context.unit = a.unit;
+    input.a = a.shape;
+    input.b = b.shape;
+  }
   byId('geometry-input').value = JSON.stringify(input, null, 2);
   capturedGeometryTrackSelection = {
     boardId: currentPcbIr.project.boards[0].identity.native_id,
     a: a.primitiveId,
     b: b.primitiveId,
+    ...(pointDistance ? { operation: 'point_distance', aEndpoint: geometryPointASelect.value,
+      bEndpoint: geometryPointBSelect.value, frameId: a.frameId, unit: a.unit } : {}),
   };
+  capturedGeometrySelectionDirty = false;
   capturedOutlineAreaSelection = null;
   geometryPreview.render(input);
-  status.textContent = `已将当前 PCB-IR ${a.label} 与 ${b.label} 载入 A/B；请手动运行。结果仅为这些捕获几何的关系，不是 DRC、电气间距或制造验证。过孔仅用外径圆盘，不表示钻孔环形铜或跨层连通。`;
+  status.textContent = pointDistance
+    ? `已将当前 PCB-IR ${a.label} 的 ${geometryPointASelect.value} 与 ${b.label} 的 ${geometryPointBSelect.value} 载入两点距离；提交前重新读取端点。仅为端点/中心几何距离，不是 Pad 边缘间距或 DRC。`
+    : `已将当前 PCB-IR ${a.label} 与 ${b.label} 载入 A/B；请手动运行。结果仅为这些捕获几何的关系，不是 DRC、电气间距或制造验证。过孔仅用外径圆盘，不表示钻孔环形铜或跨层连通。`;
 }
 
 const coverageLabels = {
@@ -6537,6 +6594,7 @@ export function renderTaskState(state) {
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
   const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';
+  const geometryDistanceResult = geometryTask && typeof result?.distance === 'string' && typeof result.distance_unit === 'string';
   const capturedOutlineAreaResult = geometryAreaResult && currentGeometryRun?.task_id === active.taskId &&
     currentGeometryRun.input_origin?.kind === 'captured_outline_with_user_supplied_unit';
   const bomCostTask = active?.taskType === 'bom.cost.optimize';
@@ -6550,6 +6608,10 @@ export function renderTaskState(state) {
   currentBomCostResult = bomCostTask ? result : null;
   if (geometryAreaResult) {
     conclusion.textContent = `区域几何面积：${result.area} ${result.area_unit}`;
+    conclusion.className = 'pill neutral';
+    byId('geometry-result').textContent = JSON.stringify(result, null, 2);
+  } else if (geometryDistanceResult) {
+    conclusion.textContent = `两点几何距离：${result.distance} ${result.distance_unit}`;
     conclusion.className = 'pill neutral';
     byId('geometry-result').textContent = JSON.stringify(result, null, 2);
   } else if (geometryTask && result && typeof result.relation === 'string') {
@@ -6580,7 +6642,9 @@ export function renderTaskState(state) {
       ? capturedOutlineAreaResult
         ? `面积按单个捕获轮廓的原始坐标计算；单位 ${currentGeometryRun.input_origin.unit} 由用户指定，未经 EDA 验证。未合并其他轮廓或推断洞区，也不代表可制造板面积、DRC、电气或制造验证。`
         : '面积仅为所提交单个 polygon 外环扣除洞区的几何面积，不是可制造板面积或多个轮廓的并集面积；不表示来自当前工程，也不代表 DRC、电气或制造验证。'
-      : '几何关系只描述提交形状之间的确定性关系，不表示形状来自当前工程，也不代表 DRC、铜连通、制造或功能通过。'
+      : geometryDistanceResult
+        ? '仅计算提交的两个端点/中心之间的几何距离，不是 Pad 边缘间距、DRC、电气安全距离或制造验证；不执行 EDA 修改。'
+        : '几何关系只描述提交形状之间的确定性关系，不表示形状来自当前工程，也不代表 DRC、铜连通、制造或功能通过。'
     : bomCostTask
       ? '成本方案仅按提交的 BOM、兼容性与价格事实计算；unknown 硬约束不通过。它不会修改原理图，所有替换都须用户确认。'
       : '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
@@ -6824,9 +6888,17 @@ async function submitGeometryTask() {
     byId('geometry-result').textContent = '几何 JSON 顶层及 context 必须是对象。';
     return;
   }
+  if (input.operation !== 'area' && geometryModeSelect.value && input.operation !== geometryModeSelect.value) {
+    byId('geometry-result').textContent = '试算模式与 JSON 不一致；请载入当前选择，或手动编辑匹配的输入。';
+    return;
+  }
   geometryPreview.render(input);
   const outlineSelection = input.operation === 'area' ? capturedOutlineAreaSelection : null;
   const capturedSelection = input.operation === 'area' ? null : capturedGeometryTrackSelection;
+  if (capturedSelection && capturedGeometrySelectionDirty) {
+    byId('geometry-result').textContent = '捕获对象或测量端点选择已变化；请先载入新选择后再提交。';
+    return;
+  }
   const previousTask = modelTasks.active;
   let submittedInput;
   let capturedAt;
@@ -6864,6 +6936,19 @@ async function submitGeometryTask() {
       if (a.frameId !== b.frameId || a.unit !== b.unit) {
         throw new Error('最新 PCB 几何对象的坐标框架或单位不同，无法比较。');
       }
+      if (capturedSelection.operation === 'point_distance') {
+        if (input.operation !== 'point_distance' || a.frameId !== capturedSelection.frameId || a.unit !== capturedSelection.unit) {
+          throw new Error('载入端点的试算模式、坐标框架或单位已变化；请重新载入。');
+        }
+        submittedInput = capturedPointDistanceInput(target.board.native_id, a, b,
+          capturedSelection.aEndpoint, capturedSelection.bEndpoint);
+        byId('geometry-input').value = JSON.stringify(submittedInput, null, 2);
+        geometryPreview.render(submittedInput);
+        return submittedInput;
+      }
+      if (input.operation !== 'relation') {
+        throw new Error('载入的关系图元对应 JSON 模式已变化；请重新载入或手动编辑。');
+      }
       taskInput.context.frame_id = a.frameId;
       taskInput.context.unit = a.unit;
       taskInput.a = a.shape;
@@ -6889,6 +6974,12 @@ async function submitGeometryTask() {
         ...(outlineSelection ? { input_origin: { kind: 'captured_outline_with_user_supplied_unit',
           primitive_id: outlineSelection.primitiveId, unit: outlineSelection.unit,
           physical_unit_verified: false, separate_outlines_combined: false } } : {}),
+        ...(capturedSelection?.operation === 'point_distance' ? { input_origin: {
+          kind: 'captured_primitive_endpoints', frame_id: submittedInput.context.frame_id,
+          unit: submittedInput.context.unit, refreshed_before_submission: true,
+          points: [{ primitive_id: capturedSelection.a, endpoint: capturedSelection.aEndpoint },
+            { primitive_id: capturedSelection.b, endpoint: capturedSelection.bEndpoint }],
+        } } : {}),
       };
       renderTaskState({ busy: modelTasks.busy, active: modelTasks.active, error: modelTasks.error });
     }
@@ -6917,6 +7008,7 @@ applyBomCandidateBrandButton.addEventListener('click', applyBomCandidateBrand);
 
 byId('geometry-input').addEventListener('input', () => {
   capturedGeometryTrackSelection = null;
+  capturedGeometrySelectionDirty = false;
   capturedOutlineAreaSelection = null;
   try {
     geometryPreview.render(JSON.parse(byId('geometry-input').value));
@@ -6924,8 +7016,15 @@ byId('geometry-input').addEventListener('input', () => {
     geometryPreview.clear('JSON 格式错误；请检查几何输入。');
   }
 });
-geometryTrackASelect.addEventListener('change', updateCapturedGeometryTracksButton);
-geometryTrackBSelect.addEventListener('change', updateCapturedGeometryTracksButton);
+for (const select of [geometryModeSelect, geometryTrackASelect, geometryTrackBSelect, geometryPointASelect, geometryPointBSelect]) {
+  select.addEventListener('change', () => {
+    if (capturedGeometryTrackSelection) capturedGeometrySelectionDirty = true;
+    updateCapturedGeometryTracksButton();
+    if (capturedGeometrySelectionDirty) {
+      byId('geometry-captured-tracks-status').textContent = '所选图元/端点已变化；请载入当前选择后再提交，或继续使用未绑定的 JSON。';
+    }
+  });
+}
 loadCapturedTracksButton.addEventListener('click', loadCapturedTracksIntoGeometryInput);
 outlineAreaUnit.addEventListener('change', () => renderOutlineAreaOptions(lastSnapshot));
 outlineAreaSource.addEventListener('change', () => {
