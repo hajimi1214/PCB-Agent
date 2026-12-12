@@ -16,7 +16,7 @@ from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
 from pcb_agent.adapters.lceda.runtime import FixedRuntime
 from pcb_agent.adapters.lceda.g0_capture import COMPARISON_FIELDS, CaptureError, read_json_artifact
 from pcb_agent.core.ir_inventory import pcb_ir_inventory
-from pcb_agent.core.geometry import GeometryError, evaluate_geometry
+from pcb_agent.core.geometry import GeometryError, UNITS, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
 
 from .geometry_canvas import geometry_canvas_scene
@@ -567,15 +567,42 @@ class KernelLauncher:
             sticky="w", pady=(8, 0),
         )
         self.geometry_tab = ttk.Frame(self.analysis_results, padding=8)
-        self.geometry_tab.rowconfigure(0, weight=1)
         self.geometry_tab.columnconfigure(0, weight=1)
         self.analysis_results.add(self.geometry_tab, text="几何示意")
+        ttk.Label(
+            self.geometry_tab,
+            text="手动点距试算（坐标由用户输入，未证明来自 EDA）：",
+        ).grid(row=0, column=0, sticky="w", pady=(0, 4))
+        manual_distance = ttk.Frame(self.geometry_tab)
+        manual_distance.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+        self.manual_distance_values = {
+            name: tk.StringVar(value="") for name in ("ax", "ay", "bx", "by")
+        }
+        for column, (label, name) in enumerate((("A X", "ax"), ("A Y", "ay"), ("B X", "bx"), ("B Y", "by"))):
+            ttk.Label(manual_distance, text=label).grid(row=0, column=column * 2, padx=(0, 3))
+            ttk.Entry(manual_distance, textvariable=self.manual_distance_values[name], width=10).grid(
+                row=0, column=column * 2 + 1, padx=(0, 8),
+            )
+        ttk.Label(manual_distance, text="单位").grid(row=0, column=8, padx=(0, 3))
+        self.manual_distance_unit = tk.StringVar(value="mm")
+        ttk.Combobox(
+            manual_distance, textvariable=self.manual_distance_unit,
+            values=tuple(UNITS), state="readonly", width=7,
+        ).grid(row=0, column=9, padx=(0, 8))
+        ttk.Button(manual_distance, text="计算并预览", command=self._run_manual_point_distance).grid(
+            row=0, column=10,
+        )
+        self.manual_distance_status = tk.StringVar(value="输入两个点后计算；此试算不会读取或修改 EDA。")
+        ttk.Label(self.geometry_tab, textvariable=self.manual_distance_status, wraplength=650).grid(
+            row=2, column=0, sticky="w", pady=(0, 4),
+        )
+        self.geometry_tab.rowconfigure(3, weight=1)
         self.geometry_canvas = tk.Canvas(self.geometry_tab, width=640, height=260,
                                          background="#f8fafc", highlightthickness=0)
-        self.geometry_canvas.grid(sticky="nsew")
+        self.geometry_canvas.grid(row=3, column=0, sticky="nsew")
         self.geometry_preview_status = tk.StringVar(value="运行几何分析后显示输入图形；支持点、圆、矩形包围盒、线段与多边形环。")
         ttk.Label(self.geometry_tab, textvariable=self.geometry_preview_status,
-                  wraplength=650).grid(sticky="w", pady=(8, 0))
+                  wraplength=650).grid(row=4, column=0, sticky="w", pady=(8, 0))
         self.geometry_canvas.bind("<Configure>", lambda _event: self._display_geometry_preview())
         self.ir_pose_tab = ttk.Frame(self.analysis_results, padding=8)
         self.ir_pose_tab.rowconfigure(1, weight=1)
@@ -605,6 +632,50 @@ class KernelLauncher:
         ttk.Label(frame, textvariable=self.analysis_status, wraplength=650).grid(sticky="w", pady=(10, 0))
         ttk.Label(frame, text="离线结果仅描述输入文件；不认证 EDA 来源，不代替 DRC、电气或制造验证。",
                   wraplength=650).grid(sticky="w", pady=(8, 0))
+
+    def _run_manual_point_distance(self):
+        raw = {name: variable.get().strip() for name, variable in self.manual_distance_values.items()}
+        payload = {
+            "operation": "point_distance",
+            "context": {
+                "board_id": "manual-coordinate-preview",
+                "frame_id": "manual-coordinate-preview",
+                "unit": self.manual_distance_unit.get(),
+            },
+            "precision": {"quantum": "0.001", "tolerance": "0", "uncertainty": "0"},
+            "points": [[raw["ax"], raw["ay"]], [raw["bx"], raw["by"]]],
+        }
+        self.analysis_path = None
+        self.analysis_report = None
+        self.analysis_file.set("手动坐标输入（未证明来自 EDA）")
+        self.analysis_run_button.configure(state="disabled")
+        try:
+            result = evaluate_geometry(payload)
+        except GeometryError as error:
+            message = f"坐标输入无效，无法计算：{error}。请检查十进制坐标与单位。"
+            self.analysis_export_button.configure(state="disabled")
+            self.analysis_inventory_csv_button.configure(state="disabled")
+            self._display_analysis("")
+            self._display_inventory(None)
+            self._display_geometry_preview()
+            self._display_ir_board_choices()
+            self._display_ir_pose_preview()
+            self.manual_distance_status.set(message)
+            self.analysis_status.set(message)
+            return
+
+        self.analysis_path = Path("manual-coordinate-input.json")
+        report = {
+            "schema_version": "pcb-agent-offline-analysis/1",
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "analysis": "geometry_point_distance",
+            "eda_access": False, "design_writes": 0,
+            "input_project_identity_authenticated": False,
+            "input": payload,
+        }
+        report.update(status="complete", result=result)
+        self.manual_distance_status.set("手动坐标计算完成；输入只作为几何试算，不代表工程捕获数据。")
+        self._show_analysis_report(report)
 
     def open_analysis_file(self):
         from tkinter import filedialog

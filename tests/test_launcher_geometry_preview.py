@@ -10,6 +10,67 @@ from pcb_agent.ipc.launcher import (KernelLauncher, analyze_offline_file,
 
 
 class LauncherGeometryPreviewTests(unittest.TestCase):
+    def test_manual_point_distance_uses_strings_and_clears_stale_result_on_invalid_input(self):
+        class Value:
+            def __init__(self, value=""):
+                self.value = value
+
+            def get(self):
+                return self.value
+
+            def set(self, value):
+                self.value = value
+
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.manual_distance_values = {
+            name: Value(value) for name, value in {
+                "ax": "0.10", "ay": "0", "bx": "0.40", "by": "0",
+            }.items()
+        }
+        instance.manual_distance_unit = Value("10mil")
+        instance.manual_distance_status = Value()
+        instance.analysis_file = Value()
+        instance.analysis_status = Value()
+        instance.analysis_run_button = Mock()
+        instance.analysis_export_button = Mock()
+        instance.analysis_inventory_csv_button = Mock()
+        instance.analysis_results = Mock()
+        instance.geometry_tab = object()
+        instance.inventory_tab = object()
+        instance.ir_pose_tab = object()
+        instance.analysis_json_tab = object()
+        for name in ("_display_analysis", "_display_inventory", "_display_geometry_preview",
+                     "_display_ir_board_choices", "_display_ir_pose_preview"):
+            setattr(instance, name, Mock())
+
+        instance._run_manual_point_distance()
+
+        report = instance.analysis_report
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(report["result"]["distance"], "0.30")
+        self.assertEqual(report["result"]["distance_unit"], "10mil")
+        self.assertEqual(report["input"]["points"], [["0.10", "0"], ["0.40", "0"]])
+        self.assertFalse(report["eda_access"])
+        self.assertEqual(report["design_writes"], 0)
+        self.assertEqual(instance.analysis_file.get(), "手动坐标输入（未证明来自 EDA）")
+        instance.analysis_export_button.configure.assert_called_once_with(state="normal")
+
+        with tempfile.TemporaryDirectory() as directory:
+            saved_path = Path(directory) / "manual-distance.json"
+            save_offline_report(saved_path, report, input_path=instance.analysis_path)
+            self.assertEqual(json.loads(saved_path.read_bytes())["input"], report["input"])
+
+        instance.manual_distance_values["ax"].value = "Infinity"
+        instance._run_manual_point_distance()
+        self.assertIsNone(instance.analysis_report)
+        self.assertIsNone(instance.analysis_path)
+        self.assertIn("坐标输入无效", instance.manual_distance_status.get())
+        self.assertNotIn("result", instance.analysis_report or {})
+        self.assertEqual(instance.analysis_export_button.configure.call_args.kwargs, {"state": "disabled"})
+        self.assertEqual(instance.analysis_inventory_csv_button.configure.call_args.kwargs, {"state": "disabled"})
+        instance._display_analysis.assert_called_with("")
+        instance._display_inventory.assert_called_with(None)
+
     def test_point_distance_example_runs_previews_and_exports_exact_result(self):
         source = offline_example_path("geometry-point-distance.json")
         self.assertIsNotNone(source)
