@@ -21,6 +21,8 @@ CLI 只读诊断还会显示 **“PCB-Agent 扩展=已识别 / 未识别 / 未�
 
 点击 **只读读取唯一活动工程** 会在 CLI 会话清单中寻找唯一存活的用户会话，并执行固定 `inspect_project` 只读动作；只显示 Board/PCB/原理图数量，不显示工程标识。没有活动用户窗口、多窗口歧义或没有选中工程时分别显示 unavailable、ambiguous 或真实业务状态；不会切换/关闭会话，也不会写工程。
 
+读取成功后可点击 **导出工程观察 JSON** 保存脱敏摘要；摘要明确区分已观察的工程树与尚未读取的器件、Pin、Pad、Net、连通性字段，不包含会话、路径或工程 UUID。
+
 源码预览包也可以在命令行直接运行 `Start-PCB-Agent.cmd offline` 或 `Start-PCB-Agent.cmd kernel`。首次启动需 Python 3.11+；只有选择内核窗口时，Python 还需包含 Tkinter。便携包无需这些前置安装。
 
 停止内核或关闭其窗口不会关闭 EDA。
