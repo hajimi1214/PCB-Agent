@@ -21,7 +21,7 @@ from pcb_agent.adapters.lceda.g0_runner import G0RunnerError, capture_g0
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
 from pcb_agent.ipc.launcher import (
-    analyze_offline_file, pcb_ir_inventory_csv, pcb_ir_measurement_points,
+    analyze_offline_file, kicad_inventory_csv, pcb_ir_inventory_csv, pcb_ir_measurement_points,
     pcb_ir_point_distance_input,
 )
 from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
@@ -364,8 +364,8 @@ def main(argv=None) -> int:
     validate.add_argument("--input", type=Path, required=True, help="PCB-IR V1 JSON file")
     validate.add_argument("--receipt", type=Path,
                           help="New result receipt under local/ (default: local/ir-validation/<timestamp>.json)")
-    inventory_csv = sub.add_parser("inventory-csv", help="Export a validated PCB-IR inventory as CSV")
-    inventory_csv.add_argument("--input", type=Path, required=True, help="PCB-IR or analysis report JSON")
+    inventory_csv = sub.add_parser("inventory-csv", help="Export a KiCad or validated PCB-IR inventory as CSV")
+    inventory_csv.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or PCB-IR/report JSON")
     inventory_csv.add_argument("--output", type=Path, required=True, help="New CSV output under local/")
     inventory_csv.add_argument("--receipt", type=Path, required=True, help="New JSON receipt under local/")
     analyze = sub.add_parser("analyze", help="Analyze a KiCad PCB file, PCB-IR, prior report, or geometry JSON offline")
@@ -408,7 +408,8 @@ def main(argv=None) -> int:
             report = analyze_offline_file(args.input)
             digest = _write_new_local(args.receipt, report)
             print(json.dumps({"status": report.get("status"), "analysis": report.get("analysis"),
-                              "input_sha256": report.get("input_sha256"), "receipt_sha256": digest,
+                              "input_sha256": report.get("input_sha256", report.get("source_sha256")),
+                              "receipt_sha256": digest,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
             return 0 if report.get("status") in {"valid", "complete", "partial"} else 1
         if args.command == "bom-cost":
@@ -524,21 +525,27 @@ def main(argv=None) -> int:
                              ensure_ascii=False, sort_keys=True))
             return 1 if errors else 0
         if args.command == "inventory-csv":
-            input_artifact = read_json_artifact(args.input)
             report = analyze_offline_file(args.input)
             inventory = report.get("inventory") if isinstance(report, dict) else None
-            if not isinstance(inventory, dict) or report.get("status") != "valid":
-                raise CaptureError("inventory_requires_valid_pcb_ir")
-            csv_bytes = pcb_ir_inventory_csv(inventory).encode("utf-8")
+            is_kicad = report.get("analysis") == "kicad_pcb_import" and report.get("status") == "partial"
+            if not isinstance(inventory, dict) or not (
+                    is_kicad or report.get("status") == "valid"):
+                raise CaptureError("inventory_requires_kicad_import_or_valid_pcb_ir")
+            input_sha256 = (report.get("input_sha256") or report.get("report_sha256") or report.get("source_sha256")) \
+                if is_kicad else read_json_artifact(args.input).sha256
+            csv_bytes = (kicad_inventory_csv(inventory) if is_kicad else
+                         pcb_ir_inventory_csv(inventory)).encode("utf-8")
             output_sha256 = _write_new_local_bytes(args.output, csv_bytes)
             receipt = {
                 "schema_version": "pcb-agent-inventory-csv/1", "status": "complete",
-                "recorded_at": started_at, "input_sha256": input_artifact.sha256,
+                "recorded_at": started_at, "input_sha256": input_sha256,
                 "output_sha256": output_sha256, "input_analysis": report.get("analysis"),
+                "input_analysis_status": report.get("status"),
                 "rows": len(inventory), "eda_access": False, "design_writes": 0,
             }
             receipt_sha256 = _write_new_local(args.receipt, receipt)
-            print(json.dumps({"status": "complete", "input_sha256": input_artifact.sha256,
+            print(json.dumps({"status": "complete", "input_analysis_status": report.get("status"),
+                              "input_sha256": input_sha256,
                               "output_sha256": output_sha256, "receipt_sha256": receipt_sha256,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
             return 0

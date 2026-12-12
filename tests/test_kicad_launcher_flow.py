@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import csv
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from pcb_agent.adapters.kicad.pcb_import import read_kicad_pcb_file
-from pcb_agent.ipc.launcher import KernelLauncher, analyze_offline_file, save_offline_report
+from pcb_agent.adapters.kicad.pcb_import import parse_kicad_pcb, read_kicad_pcb_file
+from pcb_agent.ipc.launcher import (KernelLauncher, analyze_offline_file,
+                                    kicad_inventory_csv, save_offline_report)
 
 
 SYNTHETIC_BOARD = b'''(kicad_pcb
@@ -41,6 +43,46 @@ class KicadLauncherFlowTests(unittest.TestCase):
         self.assertTrue(all(isinstance(value, (int, float)) for value in coordinates))
         self.assertEqual(len(coordinates), 4)
         self.assertIn("走线/圆弧 1", instance.geometry_preview_status.set.call_args.args[0])
+
+    def test_native_inventory_csv_preserves_known_and_unknown_counts(self):
+        inventory = {
+            "footprints": {"count": 2, "unknown": False},
+            "board_outline_segments": {"count": None, "unknown": True,
+                                       "reason": "unsupported_edge_cuts_primitive"},
+            "=@HYPERLINK(\"x\")": {"count": None, "unknown": True, "reason": "=2+2"},
+        }
+        rows = list(csv.reader(kicad_inventory_csv(inventory).splitlines()))
+
+        self.assertEqual(rows[0], ["schema_id", "object_type", "count", "unknown", "reason"])
+        self.assertEqual(rows[1], ["pcb-agent-kicad-inventory/1", "footprints", "2", "False", ""])
+        self.assertEqual(rows[2], ["pcb-agent-kicad-inventory/1", "board_outline_segments", "UNKNOWN", "True",
+                                   "unsupported_edge_cuts_primitive"])
+        self.assertEqual(rows[3], ["pcb-agent-kicad-inventory/1", "'=@HYPERLINK(\"x\")", "UNKNOWN", "True", "'=2+2"])
+
+    def test_partial_import_shows_counts_and_enables_native_csv_export(self):
+        report = parse_kicad_pcb(SYNTHETIC_BOARD)
+        report["analysis"] = "kicad_pcb_import"
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.analysis_results = Mock()
+        instance.geometry_tab = object()
+        instance.inventory_tab = object()
+        instance.ir_pose_tab = object()
+        instance.analysis_json_tab = object()
+        instance.analysis_export_button = Mock()
+        instance.analysis_inventory_csv_button = Mock()
+        instance.analysis_status = Mock()
+        instance.ir_distance_points = {}
+        for name in ("_display_analysis", "_display_inventory", "_display_geometry_preview",
+                     "_display_ir_board_choices", "_display_ir_pose_preview", "_update_ir_distance_controls"):
+            setattr(instance, name, Mock())
+
+        instance._show_analysis_report(report)
+
+        instance.analysis_results.select.assert_called_once_with(instance.geometry_tab)
+        instance.analysis_inventory_csv_button.configure.assert_called_once_with(state="normal")
+        instance._display_inventory.assert_called_once_with(report["inventory"])
+        instance.analysis_status.set.assert_called_once()
+        self.assertIn("封装 1", instance.analysis_status.set.call_args.args[0])
 
     def test_import_export_and_reopen_stays_partial_and_path_free(self):
         with tempfile.TemporaryDirectory() as folder:

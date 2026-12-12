@@ -76,6 +76,13 @@ class KicadPcbImportTests(unittest.TestCase):
         self.assertIsNone(outline["count"])
         self.assertTrue(outline["unknown"])
 
+    def test_missing_edge_cuts_stays_unknown(self):
+        result = parse_kicad_pcb(b'(kicad_pcb (segment (start 0 0) (end 1 1) (layer "F.Cu")))')
+        outline = result["inventory"]["board_outline_segments"]
+
+        self.assertIsNone(outline["count"])
+        self.assertEqual(outline["reason"], "edge_cuts_not_found")
+
     def test_read_file_omits_path_and_rejects_bad_syntax(self):
         with tempfile.TemporaryDirectory() as folder:
             source_path = Path(folder) / "licensed-example.kicad_pcb"

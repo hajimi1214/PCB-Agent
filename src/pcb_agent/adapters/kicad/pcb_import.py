@@ -249,6 +249,7 @@ def _reference(footprint: list[_Node]) -> str | None:
 def _outline_inventory(forms: list[list[_Node]]) -> tuple[int | None, str | None]:
     known_lines = 0
     unsupported = False
+    found_edge_cuts = False
     geometry_tags = {"gr_line", "gr_rect", "gr_arc", "gr_circle", "gr_poly", "gr_curve", "gr_bbox", "segment", "arc"}
     for form in forms:
         tag = _tag(form)
@@ -260,6 +261,7 @@ def _outline_inventory(forms: list[list[_Node]]) -> tuple[int | None, str | None
             continue
         if layer != "Edge.Cuts":
             continue
+        found_edge_cuts = True
         if tag in {"gr_line", "segment"}:
             if _point(_field(form, "start")) is None or _point(_field(form, "end")) is None:
                 unsupported = True
@@ -269,6 +271,8 @@ def _outline_inventory(forms: list[list[_Node]]) -> tuple[int | None, str | None
             unsupported = True
     if unsupported:
         return None, "unsupported_edge_cuts_primitive"
+    if not found_edge_cuts:
+        return None, "edge_cuts_not_found"
     return known_lines, None
 
 

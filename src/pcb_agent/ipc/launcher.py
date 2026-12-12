@@ -64,6 +64,28 @@ def pcb_ir_inventory_csv(inventory: object) -> str:
     return output.getvalue()
 
 
+def kicad_inventory_csv(inventory: object) -> str:
+    """Export only the bounded native-file counts, keeping unsupported values explicit."""
+    def safe(value: object) -> object:
+        return "'" + value if isinstance(value, str) and value.lstrip("\t\r ").startswith(("=", "+", "-", "@")) else value
+
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow(("schema_id", "object_type", "count", "unknown", "reason"))
+    rows = inventory if isinstance(inventory, dict) else {}
+    for object_type, metric in rows.items():
+        if not isinstance(object_type, str) or not isinstance(metric, dict):
+            continue
+        count = metric.get("count")
+        unknown = metric.get("unknown") is True or not isinstance(count, int)
+        reason = metric.get("reason") if isinstance(metric.get("reason"), str) else ""
+        writer.writerow(tuple(safe(value) for value in (
+            "pcb-agent-kicad-inventory/1", object_type,
+            count if isinstance(count, int) else "UNKNOWN", unknown, reason,
+        )))
+    return output.getvalue()
+
+
 def pcb_ir_measurement_points(pcb_ir: object, board_id: str) -> list[dict]:
     """Return typed, evidence-backed track endpoints and via centers for one Board."""
     if not isinstance(pcb_ir, dict) or not isinstance(board_id, str):
@@ -1208,8 +1230,10 @@ class KernelLauncher:
             self.analysis_results.select(self.analysis_json_tab)
         self.analysis_export_button.configure(state="normal")
         self.analysis_inventory_csv_button.configure(
-            state="normal" if isinstance(report.get("inventory"), dict) and
-            report.get("analysis") != "kicad_pcb_import" else "disabled",
+            state="normal" if isinstance(report.get("inventory"), dict) and (
+                (report.get("analysis") == "kicad_pcb_import" and report.get("status") == "partial") or
+                (report.get("analysis") != "kicad_pcb_import" and report.get("status") == "valid")
+            ) else "disabled",
         )
         if report["analysis"] in {"pcb_ir_validation", "pcb_analysis_report", "pcb_offline_analysis_report", "native_capture_conversion"} \
                 and report["status"] in {"valid", "invalid"}:
@@ -1274,18 +1298,21 @@ class KernelLauncher:
         from tkinter import filedialog
 
         inventory = (self.analysis_report or {}).get("inventory")
-        if not isinstance(inventory, dict):
-            self.analysis_status.set("请先运行有效 PCB-IR 或工程分析报告。")
+        report = self.analysis_report or {}
+        is_kicad = report.get("analysis") == "kicad_pcb_import" and report.get("status") == "partial"
+        if not isinstance(inventory, dict) or (not is_kicad and report.get("status") != "valid"):
+            self.analysis_status.set("请先运行部分 KiCad 清单解析，或校验有效 PCB-IR。")
             return
         selected = filedialog.asksaveasfilename(
             parent=self.root, title="导出工程清单 CSV（新文件）", defaultextension=".csv",
-            initialfile="pcb-agent-inventory.csv", filetypes=[("CSV 文件", "*.csv")],
+            initialfile="kicad-pcb-inventory.csv" if is_kicad else "pcb-agent-inventory.csv",
+            filetypes=[("CSV 文件", "*.csv")],
         )
         if not selected:
             return
         try:
             with Path(selected).open("x", encoding="utf-8", newline="") as stream:
-                stream.write(pcb_ir_inventory_csv(inventory))
+                stream.write(kicad_inventory_csv(inventory) if is_kicad else pcb_ir_inventory_csv(inventory))
         except FileExistsError:
             self.analysis_status.set("导出文件已存在；请选择新文件名，原文件未覆盖。")
         except OSError:
