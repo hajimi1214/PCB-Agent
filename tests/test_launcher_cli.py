@@ -45,7 +45,7 @@ class PortableLauncherCliTests(unittest.TestCase):
             self.assertEqual(bundle.parent, output_dir)
             self.assertEqual({path.name for path in bundle.iterdir()}, {
                 "analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv",
-                "net-inventory.csv", "manifest.json",
+                "net-inventory.csv", "pcb-ir-v1.json", "manifest.json",
             })
 
     def test_offline_commands_delegate_without_gui(self):

@@ -203,15 +203,37 @@ def kicad_geometry_csv(report: object) -> str:
     return output.getvalue()
 
 
-def write_kicad_export_bundle(report: object, output_dir: str | Path) -> Path:
-    """Write a path-free partial KiCad analysis bundle without replacing files."""
+def write_kicad_export_bundle(report: object, output_dir: str | Path, source_path: str | Path) -> Path:
+    """Re-read the unchanged KiCad source and write its partial analysis bundle."""
     if not isinstance(report, dict) or report.get("analysis") != "kicad_pcb_import" or \
             report.get("status") != "partial" or not isinstance(report.get("inventory"), dict) or \
             not isinstance(report.get("preview"), dict):
         raise ValueError("partial_kicad_import_report_required")
-    digest = report.get("source_sha256")
-    if not isinstance(digest, str) or len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+    expected_digest = report.get("source_sha256")
+    if not isinstance(expected_digest, str) or len(expected_digest) != 64 or \
+            any(char not in "0123456789abcdef" for char in expected_digest):
         raise ValueError("valid_source_sha256_required")
+    from pcb_agent.adapters.kicad.pcb_import import MAX_INPUT_BYTES, parse_kicad_pcb
+
+    try:
+        with Path(source_path).open("rb") as stream:
+            source = stream.read(MAX_INPUT_BYTES + 1)
+    except (OSError, TypeError, ValueError):
+        raise ValueError("kicad_source_unavailable") from None
+    if len(source) > MAX_INPUT_BYTES:
+        raise ValueError("kicad_source_size_limit_exceeded")
+    digest = hashlib.sha256(source).hexdigest()
+    if digest != expected_digest:
+        raise ValueError("source_changed_since_import")
+
+    report = parse_kicad_pcb(source)
+    report.update(analysis="kicad_pcb_import", input_project_identity_authenticated=False)
+    from pcb_agent.adapters.kicad.capture_ir import parse_kicad_pcb_to_ir
+
+    model = parse_kicad_pcb_to_ir(source)
+    if any(item.level == DiagnosticLevel.ERROR for item in validate_ir(model)):
+        raise ValueError("kicad_pcb_ir_v1_invalid")
+    pcb_ir_json = json.dumps(to_dict(model), ensure_ascii=False, indent=2, allow_nan=False) + "\n"
     root = Path(output_dir)
     if not root.is_dir():
         raise ValueError("existing_output_directory_required")
@@ -226,7 +248,8 @@ def write_kicad_export_bundle(report: object, output_dir: str | Path) -> Path:
         export_report["source_path"] = None
         from pcb_agent.ipc.kicad_net_csv import kicad_net_inventory_csv
 
-        files = ("analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv", "net-inventory.csv")
+        files = ("analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv", "net-inventory.csv",
+                 "pcb-ir-v1.json")
         (temporary / files[0]).write_text(
             json.dumps(export_report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8",
         )
@@ -234,8 +257,9 @@ def write_kicad_export_bundle(report: object, output_dir: str | Path) -> Path:
         (temporary / files[2]).write_text(kicad_geometry_csv(report), encoding="utf-8-sig", newline="")
         (temporary / files[3]).write_text(kicad_pad_details_csv(report), encoding="utf-8-sig", newline="")
         (temporary / files[4]).write_text(kicad_net_inventory_csv(report), encoding="utf-8-sig", newline="")
+        (temporary / files[5]).write_text(pcb_ir_json, encoding="utf-8")
         manifest = {
-            "schema_version": "pcb-agent-kicad-export-bundle/1",
+            "schema_version": "pcb-agent-kicad-export-bundle/2",
             "source_sha256": digest,
             "evidence_scope": "partial_preview",
             "files": list(files),
@@ -1702,13 +1726,15 @@ class KernelLauncher:
         bundle_button = getattr(self, "analysis_bundle_button", None)
         if bundle_button is not None:
             digest = report.get("source_sha256")
+            source_path = getattr(self, "analysis_path", None)
             bundle_ready = isinstance(digest, str) and len(digest) == 64 and all(
                 char in "0123456789abcdef" for char in digest
             )
             bundle_button.configure(
                 state="normal" if report.get("analysis") == "kicad_pcb_import" and
                 report.get("status") == "partial" and isinstance(report.get("inventory"), dict) and
-                isinstance(report.get("preview"), dict) and bundle_ready else "disabled",
+                isinstance(report.get("preview"), dict) and bundle_ready and isinstance(source_path, Path) and
+                source_path.suffix.lower() == ".kicad_pcb" else "disabled",
             )
         ir_button = getattr(self, "analysis_ir_button", None)
         if ir_button is not None:
@@ -1883,10 +1909,13 @@ class KernelLauncher:
         if not selected:
             return
         try:
-            bundle_path = write_kicad_export_bundle(report, selected)
+            bundle_path = write_kicad_export_bundle(report, selected, self.analysis_path)
         except FileExistsError:
             self.analysis_status.set("该 KiCad 源文件已有分析包；请选其他输出目录。")
-        except (OSError, TypeError, ValueError):
+        except (OSError, TypeError, ValueError) as error:
+            if str(error) == "source_changed_since_import":
+                self.analysis_status.set("KiCad 源文件在导入后已变更；请重新运行分析再导出。")
+                return
             self.analysis_status.set("无法导出 KiCad 分析包；请检查输出目录并确认分析报告有效。")
         else:
             self.analysis_status.set(f"已导出部分解析的 KiCad 分析包：{bundle_path}")

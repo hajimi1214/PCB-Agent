@@ -722,9 +722,9 @@ def main(argv=None) -> int:
             if report.get("analysis") != "kicad_pcb_import" or report.get("status") != "partial":
                 raise CaptureError("kicad_export_bundle_requires_partial_kicad_import")
             output_dir = _existing_local_directory(args.output_dir)
-            bundle_path = write_kicad_export_bundle(report, output_dir)
+            bundle_path = write_kicad_export_bundle(report, output_dir, args.input)
             print(json.dumps({
-                "schema_version": "pcb-agent-kicad-export-bundle/1",
+                "schema_version": "pcb-agent-kicad-export-bundle/2",
                 "status": "complete",
                 "bundle_path": str(bundle_path),
                 "partial_preview": True,

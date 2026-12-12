@@ -216,7 +216,7 @@ JSON 与回执均为 `local/` 下的新文件，已存在时拒绝覆盖。回�
 
 该命令按当前工程实际数量运行，不套用 G0 固定工程门槛；可选 `--ir-output` 将捕获声明转换并校验为 PCB-IR，供启动器直接打开。已有六字段 `comparison-input.json` 也可由“离线工程分析”或 `analyze` 读取。独立 Pad、重复编号、网络与显式 NC 会保留，未知几何、原生文档身份和 Pin→Pad 绑定不会猜测补齐。输出属于 CLI 只读声明捕获，不能替代原生插件宿主读取、保存重开或写入验收。模型和原始证据仅保存在 `local/`，按私有 CAD 管理。
 
-Windows 便携包中的 `PCB-Agent.exe` 除 `analyze`、`inventory-csv`、`bom-cost`、`validate-ir` 和 `geometry` 外，也支持两个固定只读 CLI 命令。请先在便携包目录打开终端，并保持嘉立创 EDA Pro 正在运行。`observe inspect_project` 读取现有会话的当前工程摘要：
+Windows 便携包通过 `Start-PCB-Agent.cmd` 将 `analyze`、`inventory-csv`、`geometry-csv`、`pad-details-csv`、`net-inventory-csv`、`export-kicad-bundle`、`export-kicad-ir`、`bom-cost`、`validate-ir` 和 `geometry` 命令转交给控制台版 `PCB-Agent-CLI.exe`；原生预览界面由独立的 `PCB-Agent.exe` 启动。它还支持两个固定只读 CLI 命令。请先在便携包目录打开终端，并保持嘉立创 EDA Pro 正在运行。`observe inspect_project` 读取现有会话的当前工程摘要：
 
 ```powershell
 .\Start-PCB-Agent.cmd observe inspect_project `
