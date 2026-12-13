@@ -471,6 +471,12 @@
         <div class="status-row"><span>CLI 扩展注册表</span><span id="cli-extension-recognition" class="pill neutral">未知</span></div>
         <p id="cli-extension-status-message" class="message" role="status" aria-live="polite">只表示 CLI 会话注册表是否列出 PCB-Agent 扩展；不证明面板正在运行、当前 IFrame 工程绑定或写入授权。</p>
         <div class="task-controls">
+          <button id="run-host-diagnostics" type="button" class="secondary" disabled>运行只读联调检查</button>
+          <button id="export-host-diagnostics" type="button" class="secondary" disabled>导出联调回执</button>
+        </div>
+        <p id="host-diagnostics-message" class="message" role="status" aria-live="polite">连接内核后可同时检查当前插件只读捕获、CLI 状态与扩展注册；回执不含工程标识或路径。</p>
+        <pre id="host-diagnostics-result" class="json-preview" aria-live="polite">尚未运行</pre>
+        <div class="task-controls">
           <button id="query-cli-capabilities" type="button" class="secondary" disabled>查询 CLI 已文档化能力</button>
         </div>
         <p id="cli-capabilities-status" class="message" role="status" aria-live="polite">连接本地内核后可查询安装端 CLI 文档中的固定接口目录；文档记录不代表真实工程调用通过，也不授权 EDA 写入。</p>

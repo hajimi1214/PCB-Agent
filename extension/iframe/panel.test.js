@@ -90,6 +90,7 @@ test('authentication failure state callback immediately disables the real task c
   const taskStatusRequests = [];
   let exportedBomCostCsv;
   let exportedGeometryJson;
+  let exportedHostDiagnostics;
   const cliStatusRequests = [];
   const cliExtensionStatusRequests = [];
   let cliStatusResult = { connected: true, version_match: true, client_version: '4.1.126.e878aa07',
@@ -278,7 +279,11 @@ test('authentication failure state callback immediately disables the real task c
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: navigatorFixture });
   URL.createObjectURL = blob => {
     if (blob.type === 'text/csv;charset=utf-8') exportedBomCostCsv = blob.arrayBuffer();
-    if (blob.type === 'application/json') exportedGeometryJson = blob.text();
+    if (blob.type === 'application/json') {
+      exportedGeometryJson = blob.text();
+      exportedHostDiagnostics = exportedGeometryJson.then(text =>
+        JSON.parse(text).schema_version === 'pcb-agent-host-diagnostics/1' ? text : null);
+    }
     return 'blob:panel-test-export';
   };
   URL.revokeObjectURL = () => {};
@@ -359,6 +364,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('submit-bom-cost').disabled, true);
     assert.equal(nodes.get('query-eda-cli-status').disabled, false);
     assert.equal(nodes.get('query-cli-extension-status').disabled, false);
+    assert.equal(nodes.get('run-host-diagnostics').disabled, false);
     assert.equal(nodes.get('query-cli-capabilities').disabled, false);
     projectUnavailable = false;
     await nodes.get('refresh').click();
@@ -420,6 +426,33 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('cli-extension-status-message').textContent, /cli_extension_status_response_invalid/);
     assert.doesNotMatch(nodes.get('cli-extension-status-message').textContent, /private|project\.eprj3/,
       'Unexpected private fields are rejected and never displayed.');
+
+    cliStatusError = null;
+    cliStatusResult = { connected: true, version_match: true, client_version: '4.1.126.e878aa07',
+      bridge_version: '4.1.126.e878aa07', mode: 'online' };
+    cliExtensionStatusResult = { recognized: true, session_count: 2, inspected_sessions: 2, complete: true };
+    await nodes.get('run-host-diagnostics').click();
+    const hostDiagnostics = JSON.parse(nodes.get('host-diagnostics-result').textContent);
+    assert.equal(hostDiagnostics.schema_version, 'pcb-agent-host-diagnostics/1');
+    assert.equal(hostDiagnostics.status, 'complete', JSON.stringify(hostDiagnostics));
+    assert.equal(hostDiagnostics.panel.active, true);
+    assert.equal(hostDiagnostics.kernel.authenticated, true);
+    assert.equal(hostDiagnostics.cli.connected, true);
+    assert.equal(hostDiagnostics.extension_registry.recognized, true);
+    assert.equal(hostDiagnostics.current_project_capture.status, 'observed');
+    assert.equal(hostDiagnostics.current_project_capture.document_type, 'pcb');
+    assert.equal(hostDiagnostics.current_project_capture.statistics.components.count, 0);
+    assert.equal(hostDiagnostics.design_writes, 0);
+    assert.equal(hostDiagnostics.identity_authenticated, false);
+    assert.doesNotMatch(nodes.get('host-diagnostics-result').textContent, /panel-project|panel-pcb|Panel Fixture/,
+      'The diagnostic report must omit project identifiers and names.');
+    await nodes.get('export-host-diagnostics').click();
+    const exportedDiagnostics = JSON.parse(await exportedHostDiagnostics);
+    assert.deepEqual(exportedDiagnostics, hostDiagnostics);
+    const diagnosticDownload = globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-host-diagnostics.json');
+    assert.ok(diagnosticDownload);
+    assert.equal(diagnosticDownload.clickCount, 1);
 
     const queryCliCapabilities = nodes.get('query-cli-capabilities');
     await queryCliCapabilities.click();

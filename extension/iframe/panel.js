@@ -229,6 +229,7 @@ let ratlinesRunning = false;
 let selectedDrcRule = null;
 let kernel = null;
 let kernelState = 'disconnected';
+let currentHostDiagnostics = null;
 let modelTasks = null;
 let taskAutoRefreshTimer = null;
 let taskAutoRefreshId = null;
@@ -263,6 +264,13 @@ function setKernelState(state, message) {
   byId('query-eda-cli-status').disabled = state !== 'connected';
   byId('query-cli-extension-status').disabled = state !== 'connected';
   byId('query-cli-capabilities').disabled = state !== 'connected';
+  byId('run-host-diagnostics').disabled = state !== 'connected';
+  if (state !== 'connected') {
+    currentHostDiagnostics = null;
+    byId('export-host-diagnostics').disabled = true;
+    byId('host-diagnostics-result').textContent = '尚未运行';
+    byId('host-diagnostics-message').textContent = '连接并认证本地内核后可运行只读联调检查。';
+  }
   if (state !== 'connected') {
     clearEdaCliStatus();
     byId('eda-cli-status-message').textContent = '连接本地内核后可查询；CLI 状态未知，且不证明当前 IFrame 与工程身份绑定。';
@@ -7947,6 +7955,19 @@ function renderEdaCliStatus(status) {
   byId('eda-cli-status-message').textContent = '状态由固定只读 CLI 查询取得；它不证明当前 IFrame 与工程身份绑定，也不授权 EDA 写入。';
 }
 
+function validateEdaCliStatus(response) {
+  const status = response?.result;
+  if (response?.status !== 'succeeded' || !status || typeof status !== 'object' || Array.isArray(status) ||
+    Object.keys(status).sort().join(',') !== 'bridge_version,client_version,connected,mode,version_match' ||
+    typeof status.connected !== 'boolean' || typeof status.version_match !== 'boolean' ||
+    !(status.client_version === null || typeof status.client_version === 'string') ||
+    !(status.bridge_version === null || typeof status.bridge_version === 'string') ||
+    !['online', 'half_offline', 'offline', 'unknown'].includes(status.mode)) {
+    throw new Error('eda_status_response_invalid');
+  }
+  return status;
+}
+
 function clearEdaCliStatus() {
   for (const id of ['eda-cli-connected', 'eda-cli-version-match']) {
     byId(id).textContent = '未知';
@@ -8050,17 +8071,7 @@ async function queryEdaCliStatus() {
   button.setAttribute('aria-busy', 'true');
   message.textContent = '正在查询嘉立创 EDA CLI 状态…';
   try {
-    const response = await kernel.getEdaStatus();
-    const status = response.result;
-    if (response.status !== 'succeeded' || !status || typeof status !== 'object' || Array.isArray(status) ||
-      Object.keys(status).sort().join(',') !== 'bridge_version,client_version,connected,mode,version_match' ||
-      typeof status.connected !== 'boolean' || typeof status.version_match !== 'boolean' ||
-      !(status.client_version === null || typeof status.client_version === 'string') ||
-      !(status.bridge_version === null || typeof status.bridge_version === 'string') ||
-      !['online', 'half_offline', 'offline', 'unknown'].includes(status.mode)) {
-      throw new Error('eda_status_response_invalid');
-    }
-    renderEdaCliStatus(status);
+    renderEdaCliStatus(validateEdaCliStatus(await kernel.getEdaStatus()));
   } catch (error) {
     clearEdaCliStatus();
     message.textContent = `嘉立创 EDA CLI 状态查询失败（${error instanceof Error ? error.message : 'unknown_error'}）；状态保持未知。`;
@@ -8132,6 +8143,95 @@ async function queryCliExtensionStatus() {
   }
 }
 
+function diagnosticErrorCode(error) {
+  const directCode = error instanceof Error && /^([a-z0-9_-]{1,64})$/i.exec(error.message)?.[1];
+  const requestCode = error instanceof Error && /^内核请求失败：([a-z0-9_-]{1,64})$/i.exec(error.message)?.[1];
+  const code = typeof error?.code === 'string' && /^[a-z0-9_-]{1,64}$/i.test(error.code)
+    ? error.code : directCode || requestCode;
+  return code || 'unknown_error';
+}
+
+function summarizedCapture(snapshot) {
+  const count = fact => fact?.status === 'observed' && Number.isSafeInteger(fact.value?.count) && fact.value.count >= 0
+    ? { status: 'observed', count: fact.value.count } : { status: 'unknown' };
+  const documentType = snapshot?.currentDocument?.value?.documentType;
+  return {
+    status: snapshot?.status === 'observed' ? 'observed' : 'unavailable',
+    project_selected: snapshot?.project?.status === 'observed',
+    current_document_selected: snapshot?.currentDocument?.status === 'observed',
+    document_type: documentType === 1 ? 'schematic' : documentType === 3 ? 'pcb' : 'unknown',
+    statistics: Object.fromEntries(['components', 'logicalPins', 'physicalPads', 'nets']
+      .map(key => [key, count(snapshot?.statistics?.[key])])),
+  };
+}
+
+async function runHostDiagnostics() {
+  const button = byId('run-host-diagnostics');
+  const message = byId('host-diagnostics-message');
+  if (!kernel?.connected) {
+    message.textContent = '请先连接并认证本地计算内核。';
+    return;
+  }
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  message.textContent = '正在并行检查插件只读捕获、CLI 状态和扩展注册…';
+  const [cliResult, extensionResult, captureResult] = await Promise.allSettled([
+    kernel.getEdaStatus(), kernel.getEdaExtensionStatus(), captureCurrentScope(globalThis.eda),
+  ]);
+  const summarizeResult = (result, validate) => {
+    if (result.status === 'rejected') return { status: 'unknown', reason: diagnosticErrorCode(result.reason) };
+    try { return { status: 'observed', ...validate(result.value) }; }
+    catch (error) { return { status: 'unknown', reason: diagnosticErrorCode(error) }; }
+  };
+  const cli = summarizeResult(cliResult, validateEdaCliStatus);
+  const extension = summarizeResult(extensionResult, validateCliExtensionStatus);
+  const capture = captureResult.status === 'fulfilled'
+    ? summarizedCapture(captureResult.value)
+    : { status: 'unavailable', reason: diagnosticErrorCode(captureResult.reason) };
+  currentHostDiagnostics = {
+    schema_version: 'pcb-agent-host-diagnostics/1',
+    generated_at: new Date().toISOString(),
+    status: cli.status === 'observed' && extension.status === 'observed' && capture.status === 'observed'
+      ? 'complete' : 'partial',
+    panel: { active: true, iframe_origin: typeof globalThis.location?.origin === 'string'
+      ? globalThis.location.origin : null },
+    kernel: { authenticated: kernel.connected },
+    cli,
+    extension_registry: extension,
+    current_project_capture: capture,
+    eda_access: true,
+    design_writes: 0,
+    identity_authenticated: false,
+  };
+  byId('host-diagnostics-result').textContent = JSON.stringify(currentHostDiagnostics, null, 2);
+  byId('export-host-diagnostics').disabled = false;
+  const captureText = capture.status === 'observed'
+    ? `当前文档 ${capture.document_type} 已读取`
+    : '当前工程尚未读取或读取不可用';
+  message.textContent = `${captureText}；CLI ${cli.status === 'observed' ? '已查询' : '未知'}；扩展注册 ${extension.status === 'observed' ? '已查询' : '未知'}。` +
+    '回执仅含计数与连接状态，不含工程标识；不证明工程身份授权，也不执行设计写入。';
+  button.removeAttribute('aria-busy');
+  button.disabled = !kernel?.connected;
+}
+
+function exportHostDiagnostics() {
+  if (!currentHostDiagnostics) return;
+  try {
+    const blob = new Blob([JSON.stringify(currentHostDiagnostics, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-host-diagnostics.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    byId('host-diagnostics-message').textContent = '已导出脱敏联调回执；包含最近一次即时只读捕获汇总和 CLI 状态，不含工程标识或路径。';
+  } catch {
+    byId('host-diagnostics-message').textContent = '联调回执导出失败；当前界面仍显示诊断结果。';
+  }
+}
+
 function snapshotIdentityIsObserved(snapshot) {
   return snapshot?.project?.status === 'observed' && snapshot?.currentDocument?.status === 'observed' &&
     snapshot?.board?.status === 'observed';
@@ -8145,6 +8245,8 @@ byId('pairing-token').addEventListener('keydown', event => {
 });
 byId('query-eda-cli-status').addEventListener('click', queryEdaCliStatus);
 byId('query-cli-extension-status').addEventListener('click', queryCliExtensionStatus);
+byId('run-host-diagnostics').addEventListener('click', runHostDiagnostics);
+byId('export-host-diagnostics').addEventListener('click', exportHostDiagnostics);
 byId('query-cli-capabilities').addEventListener('click', queryCliCapabilities);
 byId('copy-kernel-origin').addEventListener('click', copyKernelOrigin);
 byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
