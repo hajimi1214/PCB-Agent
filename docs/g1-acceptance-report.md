@@ -6,6 +6,8 @@
 
 2026-12-12 本机跨语言传输 smoke：Codex 内置浏览器从 loopback 页加载项目 `KernelConnection`，以浏览器原生 WebSocket 连接 Python `KernelServer`；服务端精确校验该 loopback Origin，配对/HMAC 握手通过，`geometry.evaluate` 面积任务端到端返回 `96 mm^2`。临时 smoke 页面和服务脚本仅在忽略目录 `local/ipc-cross-language-smoke/`；这验证了 JS 协议客户端与 Python 服务端互通，不是嘉立创 `SYS_WebSocket` 宿主 API 实测，不计真实插件通信门槛。
 
+2026-12-13 软件 IPC 集成：`node --test --test-concurrency=1 iframe/live-ipc.test.js` 通过（1/1）。项目 `KernelConnection` 与 `ModelValidationTasks` 经测试 WebSocket 适配器连接实际运行的 Python `KernelServer`；PCB 与原理图合成捕获数据分别通过 `model.validate`，返回有效结果，库存各观察到 1 个元件、1 个物理 Pad、1 个 Net、1 个逻辑 Pin。此结果验证合成 PCB-IR 输入及 target/evidence 声明绑定；`source_sha256` 仍为 null，服务端未重新认证 EDA 会话或工程身份。该 Node WebSocket loopback 不是嘉立创 EDA `SYS_WebSocket` 宿主验证，也不是真实工程捕获，不计为门槛 5 的完成证据。
+
 ## 当前验证基线
 
 - 冻结 G0 提交：`3bdd1a2c8aa445b3c98b0c797270206236ff2a06`。标签 `g0-frozen-2026-12-08` 与 G1 分支 `codex/g1-native-plugin` 均以该提交为基点。
@@ -33,7 +35,7 @@
 | 2 | 在嘉立创 EDA 专业版中实际安装并启动 | 部分完成（已安装） | 扩展管理器与 CLI 均确认 v0.1.1 已安装、启用且允许外部交互；尚未验证插件菜单动作、面板启动及实际 IFrame 生命周期 |
 | 3 | 插件界面读取当前真实工程 | 未完成 | 尚无扩展 UI 的当前工程身份、模式或文档状态读数；CLI/既有 G0 回执不等同于插件执行 |
 | 4 | 插件展示真实工程数据 | 未完成 | 尚无由插件产生并可核对的真实器件、Pin、Pad、Net 统计及 unknown 状态界面 |
-| 5 | 插件与工程计算内核实际通信 | 未完成 | 尚无真实端到端协议收发；需 schema、task ID、目标身份、认证/授权、超时、取消、错误/断连、结构化日志及回执测试 |
+| 5 | 插件与工程计算内核实际通信 | 未完成（软件 loopback 已验证；真实宿主未验证） | `extension/iframe/live-ipc.test.js` 以当前项目的 `KernelConnection`、`ModelValidationTasks` 和实际运行的 Python `KernelServer` 完成 `model.validate` 请求/结果往返；1 个合成 PCB 和 1 个合成原理图结果均有效，四类库存计数各为 1。仍缺嘉立创 EDA 原生 IFrame 中的 `SYS_WebSocket` 实际通信与真实工程输入，因此本门槛未通过 |
 | 6 | PCB 统一数据模型 V1 建立并校验 | **PASS（Schema/软件语义范围）** | PCB-IR V1 dataclass 与 107,833-byte JSON Schema、严格 decoder、unknown/coverage/evidence 与输入目标声明匹配已实现；`Geometry.holes` 现使用 evidence-backed typed polygon holes，并由 `ir_geometry_to_polygon` 转换到确定性几何 `Polygon`；`tests.test_pcb_ir_v1` 定向测试 47/47。当前 EDA 捕获适配器仍不生成洞环字段，因此实际工程未读取到的洞环事实仍为 unknown；没有任何 real EDA 工程的 V1 全对象捕获声明。目标 `identity_sha256` 未重新认证，真实工程捕获范围仍有限；详见架构与适用范围 |
 | 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成 | 当前官方 API 证据没有可信宿主 session/path attestation；手填绑定入口、服务端登记 RPC 和未打包的历史模拟执行器均已移除。真实写入保持 fail-closed，待可信官方绑定能力或负责人解决该限制后再验收 |
 | 8 | 修改后保存并独立会话重新打开验证 | 未完成 | G0 原项目保存/重开证据不能证明本次 G1 修改闭环；需对 G1 写后隔离工程重新保存、重开和比较 |
