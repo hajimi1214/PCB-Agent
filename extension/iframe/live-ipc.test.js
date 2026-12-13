@@ -146,27 +146,33 @@ test('JavaScript IPC client authenticates against the running Python kernel over
         current: { status: 'observed', value: true, reason: null },
       }],
     };
-    const tasks = new ModelValidationTasks({
-      capture: async () => fixture, getKernel: () => client,
-      store: { load: async () => null, save: async () => {} },
+    const schematic = captureSnapshot('schematic');
+    schematic.details.boardInventory = fixture.details.boardInventory;
+    const observed = value => ({ status: 'observed', value, reason: null });
+    Object.assign(fixture.details.components[0], {
+      libraryComponentLibraryUuid: observed('device-library'), libraryComponentUuid: observed('device-1'),
+      footprintLibraryUuid: observed('footprint-library'), footprintUuid: observed('footprint-1'),
     });
-    const task = await tasks.submit(fixture);
-    assert.equal(task.target.documents[0].source_sha256, null);
-    const deadline = Date.now() + 5000;
-    do {
-      await tasks.refresh();
-      if (isFinishedTask(task.status)) break;
-      await new Promise(resolve => setTimeout(resolve, 30));
-    } while (Date.now() < deadline);
-    assert.equal(task.status, 'succeeded', task.error?.code);
-    assert.equal(task.result.valid, true);
-    assert.equal(task.result.input_target_claims_matched, true);
-    assert.equal(task.result.identity_sha256_revalidated, false);
-    for (const key of ['components', 'physical_pads', 'nets']) {
-      assert.equal(task.result.inventory[key].observed, 1, key);
+    for (const [snapshot, keys] of [[fixture, ['components', 'physical_pads', 'nets']], [schematic, ['logical_pins']]]) {
+      const tasks = new ModelValidationTasks({
+        capture: async () => snapshot, getKernel: () => client,
+        store: { load: async () => null, save: async () => {} },
+      });
+      const task = await tasks.submit(snapshot);
+      assert.equal(task.target.documents[0].source_sha256, null);
+      const deadline = Date.now() + 5000;
+      do {
+        await tasks.refresh();
+        if (isFinishedTask(task.status)) break;
+        await new Promise(resolve => setTimeout(resolve, 30));
+      } while (Date.now() < deadline);
+      assert.equal(task.status, 'succeeded', `${task.target.documents[0].kind}: ${task.error?.code}`);
+      assert.equal(task.result.valid, true);
+      assert.equal(task.result.input_target_claims_matched, true);
+      assert.equal(task.result.identity_sha256_revalidated, false);
+      for (const key of keys) assert.equal(task.result.inventory[key].observed, 1, key);
     }
 
-    const schematic = captureSnapshot('schematic');
     const costTasks = new ModelValidationTasks({
       capture: async () => schematic, getKernel: () => client,
       store: { load: async () => null, save: async () => {} },

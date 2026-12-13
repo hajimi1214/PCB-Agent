@@ -46,7 +46,7 @@ function nativeIdentity(documentType, nativeId) {
   return { adapter_id: ADAPTER, document_type: documentType, native_id: nativeId };
 }
 
-function capturedLibraryIdentity(row, componentIndex, prefix, documentType, documentInfo, evidence) {
+function capturedLibraryIdentity(row, componentIndex, prefix, objectType, documentType, documentInfo, evidence) {
   const libraryUuid = row?.[`${prefix}LibraryUuid`];
   const uuid = row?.[`${prefix}Uuid`];
   const evidenceRefs = [
@@ -66,7 +66,7 @@ function capturedLibraryIdentity(row, componentIndex, prefix, documentType, docu
   }
   // Preserve both library namespace and object UUID; a bare object UUID may collide across libraries.
   return {
-    identity: nativeIdentity(documentType, JSON.stringify([libraryValue, uuidValue])),
+    identity: nativeIdentity(objectType, JSON.stringify([libraryValue, uuidValue])),
     evidenceRefs,
     reason: null,
   };
@@ -1107,8 +1107,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
   }
   if (isPcb) {
     for (const [componentIndex, row] of componentRows(snapshot).entries()) {
-      const device = capturedLibraryIdentity(row, componentIndex, 'libraryComponent', 'device', documentInfo, evidence);
-      const footprint = capturedLibraryIdentity(row, componentIndex, 'footprint', 'footprint', documentInfo, evidence);
+      const device = capturedLibraryIdentity(row, componentIndex, 'libraryComponent', 'device', documentType, documentInfo, evidence);
+      const footprint = capturedLibraryIdentity(row, componentIndex, 'footprint', 'footprint', documentType, documentInfo, evidence);
       libraryIdentitiesByComponent.set(componentIndex, { device, footprint });
       if (device.identity) {
         const key = JSON.stringify(device.identity);
