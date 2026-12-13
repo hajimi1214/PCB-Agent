@@ -329,6 +329,31 @@ test('a rejected host WebSocket registration points to the extension permission'
   assert.doesNotMatch(states.at(-1).message, /host details/);
 });
 
+test('an unready kernel tells the user to restart its local launcher', async () => {
+  const states = [];
+  const api = { sys_WebSocket: {
+    register(_id, _uri, _messageHandler, connectedHandler) { queueMicrotask(connectedHandler); },
+    send() {}, close() {},
+  } };
+  const client = new KernelConnection(api, (state, message) => states.push({ state, message }));
+  client.sendRequest = async (operation, payload) => {
+    if (operation === 'session.hello') return { status: 'challenge', result: {
+      protocol: 'pcb-agent-ipc/1', challenge_id: 'challenge', session_id: 'session',
+      client_nonce: payload.client_nonce, server_nonce: 'kernel_server_nonce_0123456789', expires_in_ms: 60_000,
+    } };
+    if (operation === 'session.prove') return { status: 'succeeded', result: {
+      authenticated: true, session_id: 'session', protocol: 'pcb-agent-ipc/1',
+    } };
+    return { status: 'succeeded', result: { ready: false, protocol: 'pcb-agent-ipc/1' } };
+  };
+  await assert.rejects(client.connect('0'.repeat(32), {
+    extensionUuid: 'pcb-agent', extensionVersion: '0.1.0', coreVersion: '0.1.0',
+  }), /尚未就绪/);
+  assert.equal(states.at(-1).state, 'disconnected');
+  assert.match(states.at(-1).message, /健康检查未就绪.*重启内核后重新连接/);
+  assert.equal(client.connected, false);
+});
+
 test('a task-scoped protocol error must echo the pending task ID or the client closes the connection', async () => {
   const fields = authVectors.challenge_fields;
   const proofMessage = fields.join('\0');

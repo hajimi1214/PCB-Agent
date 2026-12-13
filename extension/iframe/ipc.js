@@ -463,6 +463,8 @@ export class KernelConnection {
         ? '配对码不正确或已过期；请从当前运行的本地内核窗口重新复制配对码，再连接。'
         : reason === '连接本地计算内核超时。'
           ? '连接本地计算内核超时；请确认内核正在运行，且其 Origin 白名单与面板显示值一致。'
+          : reason === '本地计算内核尚未就绪。'
+            ? '内核已接受连接但健康检查未就绪；请在本地启动器重启内核后重新连接。'
           : reason;
       this.onState('disconnected', message);
       throw error;
