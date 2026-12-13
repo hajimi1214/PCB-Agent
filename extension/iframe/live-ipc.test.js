@@ -1,3 +1,5 @@
+import { captureSnapshot } from '../capture-fixture.js';
+import { ModelValidationTasks, isFinishedTask } from './tasks.js';
 import assert from 'node:assert/strict';
 import { createServer as createTcpServer, connect as connectTcp } from 'node:net';
 import { spawn } from 'node:child_process';
@@ -131,6 +133,38 @@ test('JavaScript IPC client authenticates against the running Python kernel over
     assert.equal(health.protocol, 'pcb-agent-ipc/1');
     assert.deepEqual(health.capabilities, ['bom.cost.optimize', 'geometry.evaluate', 'model.validate']);
     assert.equal(client.connected, true);
+    const fixture = captureSnapshot('pcb');
+    fixture.details.boardInventory = {
+      status: 'observed', reason: null, value: [{
+        ordinal: 1,
+        name: { status: 'observed', value: 'Board 1', reason: null },
+        parentProjectUuid: { status: 'observed', value: 'project-1', reason: null },
+        schematicUuid: { status: 'observed', value: 'schematic-document-1', reason: null },
+        schematicPageCount: { status: 'observed', value: 1, reason: null },
+        schematicPageUuids: { status: 'observed', value: ['schematic-page-1'], reason: null },
+        pcbUuid: { status: 'observed', value: 'pcb-document-1', reason: null },
+        current: { status: 'observed', value: true, reason: null },
+      }],
+    };
+    const tasks = new ModelValidationTasks({
+      capture: async () => fixture, getKernel: () => client,
+      store: { load: async () => null, save: async () => {} },
+    });
+    const task = await tasks.submit(fixture);
+    assert.equal(task.target.documents[0].source_sha256, null);
+    const deadline = Date.now() + 5000;
+    do {
+      await tasks.refresh();
+      if (isFinishedTask(task.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    } while (Date.now() < deadline);
+    assert.equal(task.status, 'succeeded', task.error?.code);
+    assert.equal(task.result.valid, true);
+    assert.equal(task.result.input_target_claims_matched, true);
+    assert.equal(task.result.identity_sha256_revalidated, false);
+    for (const key of ['components', 'physical_pads', 'nets']) {
+      assert.equal(task.result.inventory[key].observed, 1, key);
+    }
     client.disconnect();
   } finally {
     socket?.close();

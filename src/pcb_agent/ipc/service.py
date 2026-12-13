@@ -248,7 +248,7 @@ def _validate_model_target_binding(model: Any, target: dict[str, Any]) -> None:
             raise KernelTaskError("target_mismatch")
 
     document_types = {
-        "pcb": {"pcb"},
+        "pcb": {"pcb", "device", "footprint"},
         "schematic": {"schematic", "schematic_page", "sch"},
     }
     target_documents = target["documents"]
