@@ -14,6 +14,36 @@ from pcb_agent.adapters.lceda.g0_capture import CaptureError
 
 
 class ObserveCommandTests(unittest.TestCase):
+    def test_host_check_writes_path_free_partial_installation_receipt(self):
+        diagnostics = {
+            "schema_version": "pcb-agent-cli-diagnostics/1", "status": "observed", "detected": True,
+            "doctor": {"connected": True, "version_match": True, "client_version": "4.1.126",
+                       "bridge_version": "4.1.126", "mode": "online", "session_id": "private"},
+            "capabilities": {},
+            "extension_status": {"recognized": True, "session_count": 2,
+                                 "inspected_sessions": 2, "complete": True},
+            "project_observation": {"status": "unavailable", "reason": "no_active_user_session"},
+            "errors": [], "design_writes": 0,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch("pcb_agent.__main__.read_only_cli_diagnostics", return_value=diagnostics), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["host-check", "--receipt", "local/host-check.json"])
+            self.assertEqual(status, 0)
+            summary = json.loads(output.getvalue())
+            self.assertEqual(summary["plugin_host_transport"]["status"], "unknown")
+            receipt = json.loads((root / "local/host-check.json").read_text(encoding="utf-8"))
+            self.assertEqual(receipt["schema_version"], "pcb-agent-cli-diagnostics-export/1")
+            self.assertEqual(receipt["status"], "observed")
+            self.assertEqual(receipt["extension_status"]["recognized"], True)
+            self.assertEqual(receipt["project_observation"]["status"], "unavailable")
+            self.assertEqual(receipt["plugin_host_transport"]["status"], "unknown")
+            self.assertIn("打开 PCB-Agent", receipt["next_step"])
+            self.assertNotIn("session_id", json.dumps(receipt))
+            self.assertEqual(receipt["design_writes"], 0)
+
     def test_bom_cost_command_writes_deterministic_result(self):
         value = {"order_quantity": 10, "currency": "CNY", "lines": [{
             "reference": "=R1", "original_part_number": "OLD", "quantity_per_board": 1,

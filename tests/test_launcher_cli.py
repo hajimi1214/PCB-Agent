@@ -79,6 +79,7 @@ class PortableLauncherCliTests(unittest.TestCase):
             ["net-inventory-csv", "--input", "board.kicad_pcb", "--output", "local/nets.csv",
              "--receipt", "local/nets.json"],
             ["export-kicad-bundle", "--input", "board.kicad_pcb", "--output-dir", "local/bundles"],
+            ["host-check", "--receipt", "local/host-check.json"],
         )
         with patch("pcb_agent.__main__.main", return_value=7) as cli_main, \
                 patch("pcb_agent.ipc.launcher.KernelLauncher") as gui:

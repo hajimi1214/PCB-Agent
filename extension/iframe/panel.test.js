@@ -318,6 +318,20 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent, /名称 Top.*厚度 0\.035.*介电常数 4\.2.*zIndex 0/);
     assert.match(nodes.get('physical-stackup-layers').children[0].textContent,
       /介电常数 4\.2（API 类型 string）.*损耗角正切 0\.02（API 类型 string）/);
+    assert.equal(nodes.get('run-host-diagnostics').disabled, false,
+      'Read-only host preflight is available before kernel authentication.');
+    await nodes.get('run-host-diagnostics').click();
+    const preflightDiagnostics = JSON.parse(nodes.get('host-diagnostics-result').textContent);
+    assert.equal(preflightDiagnostics.status, 'partial');
+    assert.equal(preflightDiagnostics.kernel.authenticated, false);
+    assert.deepEqual(preflightDiagnostics.cli, { status: 'unknown', reason: 'kernel_not_authenticated' });
+    assert.deepEqual(preflightDiagnostics.extension_registry,
+      { status: 'unknown', reason: 'kernel_not_authenticated' });
+    assert.equal(preflightDiagnostics.current_project_capture.status, 'observed');
+    assert.equal(socketSendCount, 0, 'Preflight performs no kernel IPC requests.');
+    await nodes.get('export-host-diagnostics').click();
+    assert.deepEqual(JSON.parse(await exportedHostDiagnostics), preflightDiagnostics,
+      'Unauthenticated preflight can be exported as the same sanitized receipt.');
     assert.equal(nodes.get('submit-ir').disabled, true);
     assert.equal(nodes.get('submit-bom-cost').disabled, true,
       'BOM cost optimizer is restricted to a focused schematic page.');

@@ -12,6 +12,16 @@
 
 开始页未打开工程时也可验证通信：打开面板，复制 Origin 到本地启动器，启动只读内核并将配对码填回面板，点击“连接并验证”。认证后可查询 CLI 状态、扩展注册状态及 API 能力目录；模型校验、几何和 BOM 任务仍禁用，直到读取完整工程身份。配对码被拒绝或过期时，从当前运行的内核窗口重新复制；连接超时则检查内核是否运行及 Origin 白名单是否一致；EDA 拒绝注册 WebSocket 时检查扩展管理器的“外部交互”权限；内核健康检查未就绪时重启本地内核后重连。此路径用于验证连接，不会打开或修改工程。
 
+安装后可从便携包根目录运行只读 CLI 检查，并保存脱敏回执：
+
+```powershell
+.\Start-PCB-Agent.cmd host-check --receipt local\host-check.json
+```
+
+结果包括客户端/Bridge 连接与版本、CLI 会话中的扩展注册观察、当前 CLI 可见的工程树状态，以及 `next_step` 操作提示。它不打开工程、不修改设计；当前没有 CLI 用户工程会话时显示 `project_observation=unavailable`，器件/Pin/Pad/Net 数据保持未知。`plugin_host_transport` 固定为 `unknown / requires_running_plugin_iframe`，因为 CLI 无法证明插件 IFrame 正在运行。若提示打开 PCB-Agent 菜单，进入 **PCB-Agent → 打开 PCB-Agent**，在面板运行/导出宿主诊断；若提示导入扩展，只通过 **高级 → 扩展管理器** 导入包。CLI 注册项只能作为安装线索，不能代替面板加载、真实 SYS_WebSocket 通信或工程捕获验收。
+
+面板的“运行只读联调检查”现可在本地内核尚未认证时执行 IFrame 预检：只读取 IFrame 当前文档摘要，内核 CLI 与扩展注册状态明确标为 unknown，且不发送内核请求；认证后可再运行一次补齐 CLI 状态。两种路径均可导出脱敏诊断 JSON。未读取到的对象计数保持 unknown。真实宿主连接须在 EDA 实际加载扩展后验证；合成消息测试不替代该验收。
+
 ## 一键运行或启动
 
 ### 从输入到可保存结果

@@ -458,6 +458,7 @@ def _host_diagnostics_receipt(value: object) -> dict | None:
     else:
         reason = host_transport.get("reason")
         allowed_reasons = {"host_transport_probe_failed", "kernel_transport_state_unknown",
+                           "requires_running_plugin_iframe",
                            "kernel_transport_not_established"}
         if reason not in allowed_reasons:
             return None
@@ -939,8 +940,8 @@ def _safe_project_observation(report: object) -> dict:
     return safe
 
 
-def save_cli_diagnostics_report(path: Path, report: dict) -> None:
-    """Write the already-sanitized CLI summary to a new file only."""
+def sanitized_cli_diagnostics_report(report: dict) -> dict:
+    """Return a path/session-free CLI snapshot suitable for saving or reuse."""
     allowed_doctor = ("connected", "version_match", "client_version", "bridge_version", "mode")
     doctor = report.get("doctor") if isinstance(report, dict) else None
     capabilities = report.get("capabilities") if isinstance(report, dict) else None
@@ -963,10 +964,19 @@ def save_cli_diagnostics_report(path: Path, report: dict) -> None:
             "complete": extension_status.get("complete"),
         } if isinstance(extension_status, dict) else None,
         "project_observation": _safe_project_observation(project_observation),
+        "plugin_host_transport": {
+            "status": "unknown", "reason": "requires_running_plugin_iframe",
+        },
         "errors": [item for item in report.get("errors", []) if isinstance(item, str)]
         if isinstance(report, dict) and isinstance(report.get("errors"), list) else [],
         "design_writes": 0,
     }
+    return safe
+
+
+def save_cli_diagnostics_report(path: Path, report: dict) -> None:
+    """Write the already-sanitized CLI summary to a new file only."""
+    safe = sanitized_cli_diagnostics_report(report)
     with path.open("x", encoding="utf-8") as stream:
         stream.write(json.dumps(safe, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
@@ -2532,7 +2542,8 @@ def main(argv=None):
     cli_commands = {
         "analyze", "inventory-csv", "geometry-csv", "pad-details-csv", "net-inventory-csv",
         "export-kicad-bundle", "bom-cost",
-        "validate-ir", "geometry", "capture-project", "observe", "extension-status",
+        "validate-ir", "geometry", "capture-project", "observe", "extension-status", "demo-kicad-bundle",
+        "host-check",
     }
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments and arguments[0] in cli_commands:

@@ -264,12 +264,12 @@ function setKernelState(state, message) {
   byId('query-eda-cli-status').disabled = state !== 'connected';
   byId('query-cli-extension-status').disabled = state !== 'connected';
   byId('query-cli-capabilities').disabled = state !== 'connected';
-  byId('run-host-diagnostics').disabled = state !== 'connected';
+  byId('run-host-diagnostics').disabled = false;
   if (state !== 'connected') {
     currentHostDiagnostics = null;
     byId('export-host-diagnostics').disabled = true;
     byId('host-diagnostics-result').textContent = '尚未运行';
-    byId('host-diagnostics-message').textContent = '连接并认证本地内核后可运行只读联调检查。';
+    byId('host-diagnostics-message').textContent = '可先运行本机 IFrame 只读预检；认证内核后会补充 CLI 状态。';
   }
   if (state !== 'connected') {
     clearEdaCliStatus();
@@ -8192,17 +8192,19 @@ function summarizeHostTransport(api, connection) {
 async function runHostDiagnostics() {
   const button = byId('run-host-diagnostics');
   const message = byId('host-diagnostics-message');
-  if (!kernel?.connected) {
-    message.textContent = '请先连接并认证本地计算内核。';
-    return;
-  }
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
-  message.textContent = '正在并行检查插件只读捕获、CLI 状态和扩展注册…';
+  const authenticated = kernel?.connected === true;
+  message.textContent = authenticated
+    ? '正在并行检查插件只读捕获、CLI 状态和扩展注册…'
+    : '正在检查 IFrame 可用性与当前文档；未认证内核的 CLI 状态将保留为未知…';
+  const cliRequest = authenticated ? kernel.getEdaStatus() : Promise.resolve(null);
+  const extensionRequest = authenticated ? kernel.getEdaExtensionStatus() : Promise.resolve(null);
   const [cliResult, extensionResult, captureResult] = await Promise.allSettled([
-    kernel.getEdaStatus(), kernel.getEdaExtensionStatus(), captureCurrentScope(globalThis.eda),
+    cliRequest, extensionRequest, captureCurrentScope(globalThis.eda),
   ]);
   const summarizeResult = (result, validate) => {
+    if (!authenticated) return { status: 'unknown', reason: 'kernel_not_authenticated' };
     if (result.status === 'rejected') return { status: 'unknown', reason: diagnosticErrorCode(result.reason) };
     try { return { status: 'observed', ...validate(result.value) }; }
     catch (error) { return { status: 'unknown', reason: diagnosticErrorCode(error) }; }
@@ -8212,7 +8214,7 @@ async function runHostDiagnostics() {
   const hostTransport = summarizeHostTransport(globalThis.eda, kernel);
   const capture = captureResult.status === 'fulfilled'
     ? summarizedCapture(captureResult.value)
-    : { status: 'unavailable', reason: diagnosticErrorCode(captureResult.reason) };
+    : { ...summarizedCapture(null), reason: diagnosticErrorCode(captureResult.reason) };
   currentHostDiagnostics = {
     schema_version: 'pcb-agent-host-diagnostics/1',
     generated_at: new Date().toISOString(),
@@ -8221,7 +8223,7 @@ async function runHostDiagnostics() {
       ? 'complete' : 'partial',
     panel: { active: true, iframe_origin: typeof globalThis.location?.origin === 'string'
       ? globalThis.location.origin : null },
-    kernel: { authenticated: kernel.connected },
+    kernel: { authenticated },
     host_transport: hostTransport,
     cli,
     extension_registry: extension,
@@ -8240,7 +8242,7 @@ async function runHostDiagnostics() {
   message.textContent = `${transportText}；${captureText}；CLI ${cli.status === 'observed' ? '已查询' : '未知'}；扩展注册 ${extension.status === 'observed' ? '已查询' : '未知'}。` +
     '回执仅含计数与连接状态，不含工程标识；不证明工程身份授权，也不执行设计写入。';
   button.removeAttribute('aria-busy');
-  button.disabled = !kernel?.connected;
+  button.disabled = false;
 }
 
 function exportHostDiagnostics() {
@@ -8356,4 +8358,6 @@ netPadFilter.addEventListener('change', () => {
 renderTaskState({ busy: false, active: null, error: null });
 boardInventoryFilter.addEventListener('input', () =>
   renderBoardInventory(lastSnapshot?.details?.boardInventory, lastSnapshot?.project?.value?.uuid));
+byId('run-host-diagnostics').disabled = false;
+byId('host-diagnostics-message').textContent = '可先运行本机 IFrame 只读预检；认证内核后会补充 CLI 状态。';
 readCurrentDocument();

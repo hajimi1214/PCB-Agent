@@ -23,7 +23,8 @@ from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
 from pcb_agent.ipc.launcher import (
     analyze_offline_file, kicad_geometry_csv, kicad_inventory_csv, kicad_pad_details_csv,
-    pcb_ir_inventory_csv, pcb_ir_measurement_points,
+    pcb_ir_inventory_csv, pcb_ir_measurement_points, read_only_cli_diagnostics,
+    sanitized_cli_diagnostics_report,
     pcb_ir_point_distance_input, write_kicad_export_bundle,
 )
 from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
@@ -425,6 +426,9 @@ def main(argv=None) -> int:
     bom_cost.add_argument("--input", type=Path, required=True, help="BOM cost optimizer JSON input")
     bom_cost.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
     bom_cost.add_argument("--csv-output", type=Path, help="Optional scenario/item CSV output under local/")
+    host_check = sub.add_parser("host-check", help="Check installed EDA CLI and extension registration without project writes")
+    host_check.add_argument("--executable", type=Path, help="Optional lceda-pro executable")
+    host_check.add_argument("--receipt", type=Path, required=True, help="New sanitized report under local/")
     args = parser.parse_args(argv)
     if args.command == "analyze":
         point_distance_options = (args.board_id, args.point_a, args.point_b)
@@ -437,6 +441,34 @@ def main(argv=None) -> int:
              if args.command == "doc" else
              {"scope": "fixed_read_only_api_capabilities"} if args.command == "capabilities" else {})
     try:
+        if args.command == "host-check":
+            diagnostics = read_only_cli_diagnostics(args.executable)
+            doctor = diagnostics.get("doctor")
+            extension = diagnostics.get("extension_status")
+            project = diagnostics.get("project_observation")
+            receipt = sanitized_cli_diagnostics_report(diagnostics)
+            receipt["recorded_at"] = started_at
+            receipt["scope"] = "read_only_cli_installation_and_registration_check"
+            receipt["next_step"] = (
+                "Start or restart the matching JLCEDA Pro client, then rerun host-check."
+                if not doctor or doctor.get("connected") is not True or doctor.get("version_match") is not True else
+                "Open PCB-Agent → 打开 PCB-Agent, then run and export host diagnostics."
+                if extension and extension.get("recognized") is True else
+                "Import the bundled .eext through 高级 → 扩展管理器, then open PCB-Agent."
+            )
+            receipt["eda_access"] = True
+            digest = _write_new_local(args.receipt, receipt)
+            print(json.dumps({
+                "schema_version": receipt["schema_version"], "status": receipt["status"],
+                "cli_connected": doctor.get("connected") if isinstance(doctor, dict) else None,
+                "version_match": doctor.get("version_match") if isinstance(doctor, dict) else None,
+                "extension_recognized": extension.get("recognized") if isinstance(extension, dict) else None,
+                "project_observation": project.get("status") if isinstance(project, dict) else "unknown",
+                "plugin_host_transport": receipt["plugin_host_transport"],
+                "next_step": receipt["next_step"],
+                "receipt_sha256": digest, "eda_access": True, "design_writes": 0,
+            }, ensure_ascii=False, sort_keys=True))
+            return 0 if diagnostics.get("detected") is True else 2
         if args.command == "analyze":
             if args.board_id is not None:
                 input_artifact = read_json_artifact(args.input)
