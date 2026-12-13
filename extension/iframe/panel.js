@@ -6843,7 +6843,7 @@ async function readCurrentDocument() {
     clearCapturedSnapshot('读取失败；旧工程预览和统计已清除。');
     const message = error instanceof Error ? error.message : '读取失败，错误详情未知。';
     showMessage(message === 'current_project_unavailable'
-      ? '请先在嘉立创 EDA 中打开并选中工程，再点击“读取当前文档”。'
+      ? '请先在嘉立创 EDA 中打开并选中工程，然后点击“读取当前文档”重试。'
       : message, 'bad');
   } finally {
     refreshButton.removeAttribute('aria-busy');

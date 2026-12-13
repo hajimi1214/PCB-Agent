@@ -289,7 +289,8 @@ test('authentication failure state callback immediately disables the real task c
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     projectUnavailable = true;
     await nodes.get('refresh').click();
-    assert.equal(nodes.get('message').textContent, '请先在嘉立创 EDA 中打开并选中工程，再点击“读取当前文档”。');
+    assert.equal(nodes.get('message').textContent, '请先在嘉立创 EDA 中打开并选中工程，然后点击“读取当前文档”重试。');
+    assert.equal(nodes.get('runtime-state').textContent, '读取失败');
     projectUnavailable = false;
     await nodes.get('refresh').click();
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
