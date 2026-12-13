@@ -33,6 +33,53 @@ SYNTHETIC_BOARD = b'''(kicad_pcb
 
 
 class KicadLauncherFlowTests(unittest.TestCase):
+    def test_host_diagnostics_json_reopens_as_sanitized_snapshot(self):
+        receipt = {
+            "schema_version": "pcb-agent-host-diagnostics/1", "generated_at": "2026-12-13T10:00:00Z",
+            "status": "complete", "panel": {"active": True, "iframe_origin": "https://extension.example"},
+            "kernel": {"authenticated": True},
+            "cli": {"status": "observed", "connected": True, "version_match": True,
+                    "client_version": "4.1.126.e878aa07", "bridge_version": "4.1.126.e878aa07", "mode": "online"},
+            "extension_registry": {"status": "observed", "recognized": True, "complete": True,
+                                   "session_count": 1, "inspected_sessions": 1},
+            "current_project_capture": {"status": "observed", "project_selected": True,
+                "current_document_selected": True, "document_type": "pcb", "statistics": {
+                    "components": {"status": "observed", "count": 14},
+                    "logicalPins": {"status": "observed", "count": 84},
+                    "physicalPads": {"status": "observed", "count": 96},
+                    "nets": {"status": "observed", "count": 19},
+                }},
+            "eda_access": True, "design_writes": 0, "identity_authenticated": False,
+            "private_project_uuid": "private-project", "private_path": "D:/private/project.eprj3",
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "host-diagnostics.json"
+            source.write_text(json.dumps(receipt), encoding="utf-8")
+            report = analyze_offline_file(source)
+
+        self.assertEqual(report["analysis"], "host_diagnostics_report")
+        self.assertEqual(report["status"], "complete")
+        self.assertTrue(report["report_reopened"])
+        self.assertEqual(report["host_diagnostics"]["current_project_capture"]["statistics"]["physicalPads"]["count"], 96)
+        self.assertNotIn("private_project_uuid", json.dumps(report))
+        self.assertNotIn("private-project", json.dumps(report))
+        self.assertNotIn("private.eprj3", json.dumps(report))
+        self.assertFalse(report["input_project_identity_authenticated"])
+        self.assertFalse(report["eda_access"])
+        self.assertEqual(report["design_writes"], 0)
+
+    def test_invalid_host_diagnostics_json_does_not_render_as_valid(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "invalid-host-diagnostics.json"
+            source.write_text(json.dumps({"schema_version": "pcb-agent-host-diagnostics/1",
+                                          "status": "complete", "design_writes": 1}), encoding="utf-8")
+            report = analyze_offline_file(source)
+
+        self.assertEqual(report["analysis"], "host_diagnostics_report")
+        self.assertEqual(report["status"], "invalid")
+        self.assertEqual(report["reason_code"], "host_diagnostics_receipt_invalid")
+        self.assertFalse(report["report_reopened"])
+
     def test_imported_native_preview_projects_dict_coordinates(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "synthetic.kicad_pcb"

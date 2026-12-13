@@ -423,6 +423,92 @@ def offline_example_path(filename: str) -> Path | None:
     return next((root / filename for root in roots if (root / filename).is_file()), None)
 
 
+def _host_diagnostics_receipt(value: object) -> dict | None:
+    if not isinstance(value, dict) or value.get("schema_version") != "pcb-agent-host-diagnostics/1":
+        return None
+    panel, kernel, cli = value.get("panel"), value.get("kernel"), value.get("cli")
+    extension, capture = value.get("extension_registry"), value.get("current_project_capture")
+    if not all(isinstance(item, dict) for item in (panel, kernel, cli, extension, capture)):
+        return None
+    origin = panel.get("iframe_origin")
+    if type(panel.get("active")) is not bool or not (origin is None or isinstance(origin, str) and len(origin) <= 256):
+        return None
+    if type(kernel.get("authenticated")) is not bool:
+        return None
+    if cli.get("status") not in ("observed", "unknown") or \
+            extension.get("status") not in ("observed", "unknown"):
+        return None
+    if capture.get("status") not in ("observed", "unavailable") or not isinstance(capture.get("statistics"), dict):
+        return None
+    statistics = {}
+    for key in ("components", "logicalPins", "physicalPads", "nets"):
+        fact = capture["statistics"].get(key)
+        if not isinstance(fact, dict) or fact.get("status") not in {"observed", "unknown"}:
+            return None
+        count = fact.get("count")
+        if fact["status"] == "observed" and (type(count) is not int or count < 0):
+            return None
+        statistics[key] = {"status": fact["status"], **({"count": count} if fact["status"] == "observed" else {})}
+    if value.get("status") not in ("complete", "partial") or value.get("design_writes") != 0 or \
+            type(value.get("identity_authenticated")) is not bool or value["identity_authenticated"] or \
+            value.get("eda_access") is not True:
+        return None
+    if value["status"] == "complete" and (cli["status"] != "observed" or
+            extension["status"] != "observed" or extension.get("complete") is not True or
+            capture["status"] != "observed"):
+        return None
+    generated_at = value.get("generated_at")
+    if not isinstance(generated_at, str) or len(generated_at) > 40:
+        return None
+    safe_cli = {"status": cli["status"]}
+    if cli["status"] == "observed":
+        if type(cli.get("connected")) is not bool or type(cli.get("version_match")) is not bool or \
+                cli.get("mode") not in ("online", "half_offline", "offline", "unknown"):
+            return None
+        safe_cli.update({key: cli[key] for key in ("connected", "version_match", "mode")})
+        for key in ("client_version", "bridge_version"):
+            if cli.get(key) is not None and (not isinstance(cli[key], str) or len(cli[key]) > 128):
+                return None
+            safe_cli[key] = cli.get(key)
+    elif not isinstance(cli.get("reason"), str) or not cli["reason"] or len(cli["reason"]) > 64 or \
+            any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for char in cli["reason"]):
+        return None
+    safe_extension = {"status": extension["status"]}
+    if extension["status"] == "observed":
+        if type(extension.get("recognized")) is not bool or type(extension.get("complete")) is not bool or \
+                any(type(extension.get(key)) is not int or extension[key] < 0
+                    for key in ("session_count", "inspected_sessions")) or \
+                extension["inspected_sessions"] > extension["session_count"]:
+            return None
+        safe_extension.update({key: extension[key] for key in
+                               ("recognized", "complete", "session_count", "inspected_sessions")})
+    elif not isinstance(extension.get("reason"), str) or not extension["reason"] or len(extension["reason"]) > 64 or \
+            any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for char in extension["reason"]):
+        return None
+    document_type = capture.get("document_type")
+    if document_type not in ("schematic", "pcb", "unknown"):
+        return None
+    safe_capture = {
+        "status": capture["status"],
+        "project_selected": capture.get("project_selected") is True,
+        "current_document_selected": capture.get("current_document_selected") is True,
+        "document_type": document_type,
+        "statistics": statistics,
+    }
+    if capture.get("status") == "unavailable" and isinstance(capture.get("reason"), str) and \
+            0 < len(capture["reason"]) <= 64 and all(
+                char in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for char in capture["reason"]):
+        safe_capture["reason"] = capture["reason"]
+    return {
+        "schema_version": value["schema_version"], "generated_at": generated_at,
+        "status": value["status"],
+        "panel": {"active": panel["active"], "iframe_origin": origin},
+        "kernel": {"authenticated": kernel["authenticated"]}, "cli": safe_cli,
+        "extension_registry": safe_extension, "current_project_capture": safe_capture,
+        "eda_access": True, "design_writes": 0, "identity_authenticated": False,
+    }
+
+
 def analyze_offline_file(path: Path) -> dict:
     """Run the deterministic core on a user-selected, bounded offline input file."""
     if path.suffix.lower() == ".csv":
@@ -486,6 +572,28 @@ def analyze_offline_file(path: Path) -> dict:
         report.update(input_sha256=artifact.sha256, input_size=artifact.size)
         payload = artifact.value
         source_report = None
+        host_diagnostics = _host_diagnostics_receipt(payload)
+        if host_diagnostics is not None:
+            report.update(
+                schema_version="pcb-agent-host-diagnostics/1", analysis="host_diagnostics_report",
+                status="complete" if host_diagnostics["status"] == "complete" else "partial",
+                host_diagnostics=host_diagnostics, report_reopened=True,
+                input_project_identity_authenticated=False,
+            )
+            return report
+        if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-host-diagnostics/1":
+            wrapped_host_diagnostics = _host_diagnostics_receipt(payload.get("host_diagnostics"))
+            if wrapped_host_diagnostics is not None:
+                report.update(
+                    schema_version="pcb-agent-host-diagnostics/1", analysis="host_diagnostics_report",
+                    status="complete" if wrapped_host_diagnostics["status"] == "complete" else "partial",
+                    host_diagnostics=wrapped_host_diagnostics, report_reopened=True,
+                    input_project_identity_authenticated=False,
+                )
+                return report
+            report.update(analysis="host_diagnostics_report", status="invalid",
+                          reason_code="host_diagnostics_receipt_invalid", report_reopened=False)
+            return report
         if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-bom-cost-result/1":
             from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
 
@@ -521,6 +629,19 @@ def analyze_offline_file(path: Path) -> dict:
             }
         elif isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-offline-analysis/1":
             source_report = payload
+            reopened_host_diagnostics = _host_diagnostics_receipt(source_report.get("host_diagnostics"))
+            if reopened_host_diagnostics is not None:
+                return {
+                    "schema_version": "pcb-agent-host-diagnostics/1",
+                    "analysis": "host_diagnostics_report",
+                    "status": "complete" if reopened_host_diagnostics["status"] == "complete" else "partial",
+                    "host_diagnostics": reopened_host_diagnostics,
+                    "report_reopened": True,
+                    "input_sha256": artifact.sha256,
+                    "eda_access": False,
+                    "design_writes": 0,
+                    "input_project_identity_authenticated": False,
+                }
             payload = payload.get("pcb_ir")
             if payload is None:
                 geometry_input = source_report.get("input")
@@ -1845,6 +1966,14 @@ class KernelLauncher:
             self.analysis_status.set(
                 f"BOM 成本方案：原始 {total_text('original')} · 经济 {total_text('economic')} · "
                 f"稳定供应 {total_text('stable_supply')}。导入价格未经联网核实；替换仍需用户确认。"
+            )
+        elif report.get("analysis") == "host_diagnostics_report" and report.get("status") in {"complete", "partial"}:
+            details = report["host_diagnostics"]
+            capture = details["current_project_capture"]
+            self.analysis_status.set(
+                f"已重新打开{'完整' if report['status'] == 'complete' else '部分'}联调回执："
+                f"{capture['document_type']} · 工程已选择 {'是' if capture['project_selected'] else '否'}。"
+                "这是保存的诊断快照，不会重新连接 EDA 或重新采集工程。"
             )
         elif report["status"] == "complete":
             result = report["result"]

@@ -123,6 +123,53 @@ class ObserveCommandTests(unittest.TestCase):
             self.assertEqual(reopened["result"]["distance"], receipt["result"]["distance"])
             self.assertEqual(reopened["input_origin"], receipt["input_origin"])
 
+    def test_host_diagnostics_export_and_reopen_keeps_only_sanitized_snapshot(self):
+        diagnostic = {
+            "schema_version": "pcb-agent-host-diagnostics/1", "generated_at": "2026-12-13T10:00:00Z",
+            "status": "complete", "panel": {"active": True, "iframe_origin": "https://extension.example"},
+            "kernel": {"authenticated": True},
+            "cli": {"status": "observed", "connected": True, "version_match": True,
+                    "client_version": "4.1.126", "bridge_version": "4.1.126", "mode": "online"},
+            "extension_registry": {"status": "observed", "recognized": False, "complete": True,
+                                   "session_count": 1, "inspected_sessions": 1},
+            "current_project_capture": {"status": "observed", "project_selected": True,
+                "current_document_selected": True, "document_type": "pcb", "statistics": {
+                    "components": {"status": "observed", "count": 2},
+                    "logicalPins": {"status": "unknown"},
+                    "physicalPads": {"status": "observed", "count": 4},
+                    "nets": {"status": "observed", "count": 1},
+                }},
+            "eda_access": True, "design_writes": 0, "identity_authenticated": False,
+            "project_uuid": "secret-project", "session_id": "secret-session", "project_path": "D:/private/project.eprj3",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "host-diagnostics.json"
+            source.write_text(json.dumps(diagnostic), encoding="utf-8")
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["analyze", "--input", str(source), "--receipt", "local/host-diagnostics.json"])
+            self.assertEqual(status, 0)
+            summary = json.loads(output.getvalue())
+            self.assertEqual(summary["analysis"], "host_diagnostics_report")
+            self.assertTrue(summary["eda_access"] is False)
+            saved = root / "local" / "host-diagnostics.json"
+            receipt = json.loads(saved.read_bytes())
+            self.assertTrue(receipt["report_reopened"])
+            self.assertEqual(receipt["host_diagnostics"]["current_project_capture"]["statistics"]["physicalPads"]["count"], 4)
+            for private in ("project_uuid", "session_id", "project_path", "project.eprj3"):
+                self.assertNotIn(private, saved.read_text(encoding="utf-8"))
+
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as reopen_output:
+                reopen_status = main(["analyze", "--input", str(saved), "--receipt", "local/host-diagnostics-reopened.json"])
+            self.assertEqual(reopen_status, 0)
+            reopened_summary = json.loads(reopen_output.getvalue())
+            self.assertEqual(reopened_summary["analysis"], "host_diagnostics_report")
+            reopened = json.loads((root / "local" / "host-diagnostics-reopened.json").read_bytes())
+            self.assertTrue(reopened["report_reopened"])
+            self.assertEqual(reopened["host_diagnostics"], receipt["host_diagnostics"])
+
     def test_inventory_csv_command_writes_csv_and_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
