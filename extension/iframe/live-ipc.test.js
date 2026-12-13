@@ -126,7 +126,7 @@ test('JavaScript IPC client authenticates against the running Python kernel over
     const client = new KernelConnection(api);
     const health = await client.connect(ready.token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.0',
+      extensionVersion: '0.1.1',
       coreVersion: '0.1.0',
     });
     assert.equal(health.ready, true);
