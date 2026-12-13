@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { createServer as createTcpServer, connect as connectTcp } from 'node:net';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { KernelConnection } from './ipc.js';
+
+const projectRoot = path.resolve('..');
+const origin = 'https://pcb-agent-loopback-test.invalid';
+const pythonServer = `
+import asyncio, json
+from pcb_agent.ipc.service import KernelServer
+
+async def main():
+    server = KernelServer(allowed_origins=[${JSON.stringify(origin)}], port=0)
+    await server.start()
+    print(json.dumps({"port": server.bound_port, "token": server.pairing_token}), flush=True)
+    try:
+        await asyncio.Future()
+    finally:
+        await server.close()
+
+asyncio.run(main())
+`;
+
+function findPython() {
+  const candidates = [
+    path.join(projectRoot, '.venv', 'Scripts', 'python.exe'),
+    path.join(projectRoot, '.venv', 'bin', 'python'),
+    path.join(projectRoot, 'local', 'windows-build-venv', 'Scripts', 'python.exe'),
+    process.env.PYTHON,
+    process.platform === 'win32' ? 'python' : 'python3',
+  ].filter(Boolean);
+  return candidates.find(candidate => candidate.includes(path.sep) ? existsSync(candidate) : true);
+}
+
+function readReadyLine(child) {
+  return new Promise((resolve, reject) => {
+    const lines = createInterface({ input: child.stdout });
+    const timer = setTimeout(() => reject(new Error('python_kernel_start_timeout')), 10_000);
+    lines.once('line', line => {
+      clearTimeout(timer);
+      lines.close();
+      try { resolve(JSON.parse(line)); } catch { reject(new Error('python_kernel_start_response_invalid')); }
+    });
+    child.once('error', () => {
+      clearTimeout(timer);
+      reject(new Error('python_kernel_process_start_failed'));
+    });
+    child.once('exit', code => {
+      if (!lines.closed) {
+        clearTimeout(timer);
+        reject(new Error(`python_kernel_exited_before_ready:${code}`));
+      }
+    });
+  });
+}
+
+function originRewritingProxy(targetPort) {
+  // Node's WebSocket client uses Origin: null; rewrite only for this harness.
+  // This verifies the real service/protocol, not the EDA host's Origin behavior.
+  const server = createTcpServer(client => {
+    const upstream = connectTcp(targetPort, '127.0.0.1');
+    let header = Buffer.alloc(0);
+    let upgraded = false;
+    const forward = chunk => {
+      if (upgraded) {
+        upstream.write(chunk);
+        return;
+      }
+      header = Buffer.concat([header, chunk]);
+      const end = header.indexOf('\r\n\r\n');
+      if (end < 0) return;
+      let request = header.subarray(0, end).toString('latin1');
+      if (/^origin:/im.test(request)) {
+        request = request.replace(/^origin:.*$/im, `Origin: ${origin}`);
+      } else {
+        request += `\r\nOrigin: ${origin}`;
+      }
+      upstream.write(Buffer.concat([Buffer.from(`${request}\r\n\r\n`, 'latin1'), header.subarray(end + 4)]));
+      upgraded = true;
+      client.off('data', forward);
+      client.pipe(upstream);
+      upstream.pipe(client);
+    };
+    client.on('data', forward);
+    client.on('error', () => upstream.destroy());
+    upstream.on('error', () => client.destroy());
+  });
+  return server;
+}
+
+test('JavaScript IPC client authenticates against the running Python kernel over loopback WebSocket', async () => {
+  const python = findPython();
+  assert.ok(python, 'Python 3 with project dependencies must be available.');
+  const child = spawn(python, ['-u', '-c', pythonServer], {
+    cwd: projectRoot,
+    env: { ...process.env, PYTHONPATH: [path.join(projectRoot, 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) },
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  let proxy;
+  let socket;
+  try {
+    const ready = await readReadyLine(child);
+    assert.ok(Number.isInteger(ready.port) && ready.port > 0);
+    assert.equal(typeof ready.token, 'string');
+    proxy = originRewritingProxy(ready.port);
+    await new Promise((resolve, reject) => {
+      proxy.once('error', reject);
+      proxy.listen(0, '127.0.0.1', resolve);
+    });
+
+    const api = { sys_WebSocket: {
+      register(_id, _uri, messageHandler, connectedHandler) {
+        socket = new WebSocket(`ws://127.0.0.1:${proxy.address().port}/`);
+        socket.addEventListener('message', messageHandler);
+        socket.addEventListener('open', connectedHandler, { once: true });
+      },
+      send(_id, data) { socket.send(data); },
+      close(_id, code, reason) { socket?.close(code, reason); },
+    } };
+    const client = new KernelConnection(api);
+    const health = await client.connect(ready.token, {
+      extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
+      extensionVersion: '0.1.0',
+      coreVersion: '0.1.0',
+    });
+    assert.equal(health.ready, true);
+    assert.equal(health.protocol, 'pcb-agent-ipc/1');
+    assert.deepEqual(health.capabilities, ['bom.cost.optimize', 'geometry.evaluate', 'model.validate']);
+    assert.equal(client.connected, true);
+    client.disconnect();
+  } finally {
+    socket?.close();
+    proxy?.closeAllConnections?.();
+    if (proxy?.listening) await new Promise(resolve => proxy.close(resolve));
+    child.kill();
+    await new Promise(resolve => child.once('exit', resolve));
+  }
+});
