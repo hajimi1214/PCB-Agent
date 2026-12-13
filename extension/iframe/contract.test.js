@@ -314,6 +314,21 @@ test('a rejected pairing code explains how to recover', async () => {
   assert.equal(client.connected, false);
 });
 
+test('a rejected host WebSocket registration points to the extension permission', async () => {
+  const states = [];
+  const client = new KernelConnection({ sys_WebSocket: {
+    register() { throw new Error('host details must not reach the panel'); },
+    send() {},
+    close() {},
+  } }, (state, message) => states.push({ state, message }));
+  await assert.rejects(client.connect('0'.repeat(32), {
+    extensionUuid: 'pcb-agent', extensionVersion: '0.1.0', coreVersion: '0.1.0',
+  }), /外部交互/);
+  assert.equal(states.at(-1).state, 'disconnected');
+  assert.match(states.at(-1).message, /检查“外部交互”权限/);
+  assert.doesNotMatch(states.at(-1).message, /host details/);
+});
+
 test('a task-scoped protocol error must echo the pending task ID or the client closes the connection', async () => {
   const fields = authVectors.challenge_fields;
   const proofMessage = fields.join('\0');

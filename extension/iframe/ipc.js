@@ -405,12 +405,16 @@ export class KernelConnection {
     this.onState('connecting', '正在请求连接 127.0.0.1:49621…');
     const opened = this.waitForConnection();
     try {
-      this.api.sys_WebSocket.register(
-        SOCKET_ID,
-        SERVICE_URI,
-        event => this.receiveMessage(event),
-        () => this.nextConnect?.(),
-      );
+      try {
+        this.api.sys_WebSocket.register(
+          SOCKET_ID,
+          SERVICE_URI,
+          event => this.receiveMessage(event),
+          () => this.nextConnect?.(),
+        );
+      } catch {
+        throw new Error('嘉立创 EDA 拒绝创建 IPC 连接；请在扩展管理器检查“外部交互”权限。');
+      }
       await opened;
       const clientNonce = nonce();
       const hello = await this.sendRequest('session.hello', {
