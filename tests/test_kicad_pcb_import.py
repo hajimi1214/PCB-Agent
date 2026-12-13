@@ -34,7 +34,7 @@ class KicadPcbImportTests(unittest.TestCase):
     def test_comment_string_parentheses_and_native_preview_subset(self):
         result = parse_kicad_pcb(SYNTHETIC_BOARD)
 
-        self.assertEqual(result["schema_version"], "pcb-agent-kicad-pcb-import/1")
+        self.assertEqual(result["schema_version"], "pcb-agent-kicad-pcb-import/2")
         self.assertEqual(result["status"], "partial")
         self.assertEqual(result["source_sha256"], hashlib.sha256(SYNTHETIC_BOARD).hexdigest())
         self.assertFalse(result["eda_access"])

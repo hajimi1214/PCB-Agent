@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Iterator, TypeAlias
 
 
-SCHEMA_VERSION = "pcb-agent-kicad-pcb-import/1"
+SCHEMA_VERSION = "pcb-agent-kicad-pcb-import/2"
 MAX_INPUT_BYTES = 32 * 1024 * 1024
 MAX_NODES = 250_000
 MAX_DEPTH = 128
@@ -277,15 +277,22 @@ def _outline_inventory(forms: list[list[_Node]]) -> tuple[int | None, str | None
 
 
 def _net_code(node: _Node | None) -> int | None:
+    if not isinstance(node, tuple) or node[0] != "atom":
+        return None
     value = _scalar(node) if node is not None else None
     if value is None or not value.isascii() or not value.isdigit() or len(value) > 20:
         return None
     return int(value)
 
 
+def _net_name(node: _Node | None) -> str | None:
+    return node[1] if isinstance(node, tuple) and node[0] == "string" else None
+
+
 def _declared_net_inventory(forms: list[list[_Node]], footprints: list[list[_Node]],
                             segments: list[list[_Node]], arcs: list[list[_Node]],
-                            vias: list[list[_Node]], source_form_indexes: dict[int, int]) -> list[dict]:
+                            vias: list[list[_Node]], zones: list[list[_Node]],
+                            source_form_indexes: dict[int, int]) -> list[dict]:
     declarations: dict[int, list[str]] = {}
     declaration_indexes: dict[int, list[int]] = {}
     invalid_codes: set[int] = set()
@@ -303,6 +310,28 @@ def _declared_net_inventory(forms: list[list[_Node]], footprints: list[list[_Nod
         declarations.setdefault(code, []).append(name)
         declaration_indexes.setdefault(code, []).append(source_form_indexes[id(form)])
 
+    objects: list[tuple[list[_Node], str | None, str]] = []
+    for footprint in footprints:
+        footprint_index = source_form_indexes[id(footprint)]
+        objects.extend((pad, "pad_count", f"/kicad_pcb/forms/{footprint_index}/pad[{index}]/net/1")
+                       for index, pad in enumerate(_forms(footprint, "pad")))
+    objects.extend((segment, "track_segment_count", f"/kicad_pcb/forms/{source_form_indexes[id(segment)]}/net/1")
+                   for segment in segments)
+    objects.extend((arc, "track_arc_count", f"/kicad_pcb/forms/{source_form_indexes[id(arc)]}/net/1")
+                   for arc in arcs)
+    objects.extend((via, "via_count", f"/kicad_pcb/forms/{source_form_indexes[id(via)]}/net/1")
+                   for via in vias)
+    objects.extend((zone, None, f"/kicad_pcb/forms/{source_form_indexes[id(zone)]}/net/1") for zone in zones)
+
+    # KiCad 10 uses name-only `(net "NAME")` references instead of a numeric table.
+    name_sources: dict[str, str] = {}
+    for obj, _counter, source_path in objects:
+        net_forms = _forms(obj, "net")
+        if len(net_forms) == 1 and len(net_forms[0]) == 2:
+            name = _net_name(net_forms[0][1])
+            if name:
+                name_sources.setdefault(name, source_path)
+
     for code, names in declarations.items():
         if len(names) != 1:
             invalid_codes.add(code)
@@ -315,23 +344,29 @@ def _declared_net_inventory(forms: list[list[_Node]], footprints: list[list[_Nod
     unknown_assignment_counts = {
         "pad_count": 0, "track_segment_count": 0, "track_arc_count": 0, "via_count": 0,
     }
-    objects: list[tuple[list[_Node], str]] = []
-    for footprint in footprints:
-        objects.extend((pad, "pad_count") for pad in _forms(footprint, "pad"))
-    objects.extend((segment, "track_segment_count") for segment in segments)
-    objects.extend((arc, "track_arc_count") for arc in arcs)
-    objects.extend((via, "via_count") for via in vias)
+    for name in name_sources:
+        counts[name] = {"pad_count": 0, "track_segment_count": 0, "track_arc_count": 0, "via_count": 0}
 
-    for obj, counter in objects:
+    for obj, counter, _source_path in objects:
         net_forms = _forms(obj, "net")
         if len(net_forms) != 1 or len(net_forms[0]) not in {2, 3}:
-            unknown_assignment_counts[counter] += 1
+            if counter is not None:
+                unknown_assignment_counts[counter] += 1
             continue
         net_form = net_forms[0]
         code = _net_code(net_form[1])
         inline_name = _scalar(net_form[2]) if len(net_form) == 3 else None
+        if code is None and len(net_form) == 2:
+            name = _net_name(net_form[1])
+            if name in counts:
+                if counter is not None:
+                    counts[name][counter] += 1
+            elif counter is not None:
+                unknown_assignment_counts[counter] += 1
+            continue
         if code is None or (len(net_form) == 3 and inline_name is None):
-            unknown_assignment_counts[counter] += 1
+            if counter is not None:
+                unknown_assignment_counts[counter] += 1
             continue
         names = declarations.get(code)
         if names is None:
@@ -345,15 +380,20 @@ def _declared_net_inventory(forms: list[list[_Node]], footprints: list[list[_Nod
             invalid_codes.add(code)
             counts.pop(code, None)
             continue
-        if code in counts:
+        if code in counts and counter is not None:
             counts[code][counter] += 1
 
     rows: list[dict] = []
-    for code in sorted(counts):
+    for code in sorted(code for code in counts if isinstance(code, int)):
         rows.append({
             "net_code": str(code), "declared_name": declarations[code][0], "status": "observed",
             "source_form_index": declaration_indexes[code][0],
             **counts[code],
+        })
+    for name in sorted(name_sources):
+        rows.append({
+            "net_code": None, "native_id": f"name:{name}", "declared_name": name, "status": "observed",
+            "source_path": name_sources[name], **counts[name],
         })
     for code in sorted(invalid_codes | (unknown_codes - declarations.keys())):
         rows.append({
@@ -378,6 +418,13 @@ def _preview_declared_net(obj: list[_Node], declarations: dict[str, dict]) -> di
     form = net_forms[0]
     code = _net_code(form[1])
     inline_name = _scalar(form[2]) if len(form) == 3 else None
+    if code is None and len(form) == 2:
+        name = _net_name(form[1])
+        native_id = f"name:{name}" if isinstance(name, str) and name else None
+        declaration = declarations.get(native_id) if native_id else None
+        if declaration is not None and declaration.get("status") == "observed":
+            return {"code": None, "native_id": native_id, "name": name, "status": "observed"}
+        return {"code": None, "name": None, "status": "unknown", "reason": "net_name_declaration_missing"}
     if code is None or (len(form) == 3 and inline_name is None):
         return {"code": None, "name": None, "status": "unknown", "reason": "net_assignment_invalid"}
     code_text = str(code)
@@ -444,12 +491,16 @@ def parse_kicad_pcb(data: bytes) -> dict:
     preview_pads: list[dict] = []
     bound_points: list[tuple[Decimal, Decimal]] = []
     net_inventory = _declared_net_inventory(
-        forms, footprints, segment_forms, arc_forms, via_forms, source_form_indexes,
+        forms, footprints, segment_forms, arc_forms, via_forms, zone_forms, source_form_indexes,
     )
+    net_count = len(net_inventory)
     declarations_by_code = {
         row["net_code"]: row for row in net_inventory
         if isinstance(row.get("net_code"), str)
     }
+    declarations_by_code.update({
+        row["native_id"]: row for row in net_inventory if isinstance(row.get("native_id"), str)
+    })
 
     for form in forms:
         if _tag(form) not in {"gr_line", "segment"} or _layer(_field(form, "layer")) != "Edge.Cuts":
@@ -534,10 +585,13 @@ def parse_kicad_pcb(data: bytes) -> dict:
             net_field = _field(pad, "net")
             net_code = _scalar(net_field[1]) if net_field is not None and len(net_field) > 1 else None
             net_name = _scalar(net_field[2]) if net_field is not None and len(net_field) > 2 else None
-            net_known = net_code is not None and net_name is not None
+            native_id = f"name:{net_code}" if net_field is not None and len(net_field) == 2 and \
+                _net_name(net_field[1]) is not None else None
+            net_known = (net_code is not None and net_name is not None) or native_id is not None
             net = {
-                "code": net_code,
-                "name": net_name,
+                "code": net_code if native_id is None else None,
+                **({"native_id": native_id} if native_id is not None else {}),
+                "name": net_name if native_id is None else net_code,
                 "status": "observed" if net_known else "unknown",
                 "reason": None if net_known else "pad_net_field_missing_or_incomplete",
             }

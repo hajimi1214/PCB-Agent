@@ -16,6 +16,21 @@ EXAMPLE = Path(__file__).parents[1] / "examples/kicad-pad-preview.kicad_pcb"
 
 
 class KicadCaptureIrTests(unittest.TestCase):
+    def test_maps_name_only_nets_from_newer_kicad_boards(self):
+        source = b'''(kicad_pcb
+          (footprint "Demo:R" (layer "F.Cu") (at 0 0)
+            (property "Reference" "R1")
+            (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "GND")))
+          (segment (start 0 0) (end 1 1) (width 0.2) (layer "F.Cu") (net "GND")))'''
+        model = parse_kicad_pcb_to_ir(source)
+        board = model.project.boards[0]
+
+        self.assertEqual(len(board.nets), 1)
+        self.assertEqual(board.nets[0].net_id, "kicad-net:name:GND")
+        self.assertEqual(board.components[0].pads[0].net_id.value.net_id, board.nets[0].net_id)
+        self.assertEqual(board.primitives[0].net_id.value.net_id, board.nets[0].net_id)
+        self.assertFalse([item for item in validate_ir(model) if item.level == DiagnosticLevel.ERROR])
+
     def test_converts_declared_board_data_and_keeps_unresolved_facts_unknown(self):
         source = EXAMPLE.read_bytes()
         report = parse_kicad_pcb(source)

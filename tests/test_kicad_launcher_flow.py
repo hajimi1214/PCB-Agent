@@ -114,6 +114,29 @@ class KicadLauncherFlowTests(unittest.TestCase):
         instance._clear_kicad_net_highlight()
         self.assertEqual(instance.geometry_canvas.create_line.call_args_list[-1].kwargs["fill"], "#2563eb")
 
+    def test_selected_name_only_net_highlights_its_declared_objects(self):
+        report = parse_kicad_pcb(b'''(kicad_pcb
+          (segment (start 0 0) (end 2 0) (width 0.25) (layer "F.Cu") (net "GND"))
+          (segment (start 0 1) (end 2 1) (width 0.25) (layer "F.Cu") (net "VCC")))''')
+        report["analysis"] = "kicad_pcb_import"
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.analysis_report = report
+        instance.kicad_net_tree = Mock()
+        instance.kicad_net_tree.selection.return_value = ("net-row-1",)
+        instance.kicad_net_tree.item.return_value = ("name:GND", "GND", "已观察")
+        instance.geometry_canvas = Mock()
+        instance.geometry_canvas.winfo_width.return_value = 640
+        instance.geometry_canvas.winfo_height.return_value = 260
+        instance.geometry_preview_status = Mock()
+        instance.analysis_results = Mock()
+        instance.geometry_tab = object()
+
+        instance._show_kicad_net_geometry()
+
+        self.assertEqual([line.kwargs["fill"] for line in instance.geometry_canvas.create_line.call_args_list],
+                         ["#f59e0b", "#cbd5e1"])
+        self.assertIn("高亮 1 段走线", instance.geometry_preview_status.set.call_args.args[0])
+
     def test_unknown_or_unconnected_net_does_not_jump_to_highlight(self):
         instance = KernelLauncher.__new__(KernelLauncher)
         instance.kicad_net_tree = Mock()

@@ -170,15 +170,16 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
 
     net_rows = preview.get("net_inventory")
     net_rows = [row for row in net_rows if isinstance(row, dict)] if isinstance(net_rows, list) else []
-    net_by_code: dict[str, tuple[str, str, str]] = {}
+    net_by_code: dict[str, tuple[str, str, str, str]] = {}
     for row in net_rows:
-        code, name = row.get("net_code"), row.get("declared_name")
-        if row.get("status") != "observed" or not isinstance(code, str) or code == "0" \
-                or not isinstance(name, str):
+        code, native_id, name = row.get("net_code"), row.get("native_id"), row.get("declared_name")
+        identity = code if isinstance(code, str) and code != "0" else native_id
+        if row.get("status") != "observed" or not isinstance(identity, str) or not isinstance(name, str):
             continue
-        net_id = f"kicad-net:{code}"
-        net_path = _form_path(_source_form_index(row, "source_form_index"))
-        net_by_code[code] = (net_id, name, net_path)
+        net_id = f"kicad-net:{identity}"
+        net_path = row.get("source_path") if isinstance(row.get("source_path"), str) else \
+            _form_path(_source_form_index(row, "source_form_index"))
+        net_by_code[identity] = (net_id, name, net_path, code if isinstance(code, str) else "")
 
     pads_by_component: dict[str, list[PhysicalPad]] = {row[0]: [] for row in component_specs}
     unassigned_pads = []
@@ -225,11 +226,12 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
 
         declared_net = row.get("declared_net") if isinstance(row.get("declared_net"), dict) else {}
         net_code, net_name = declared_net.get("code"), declared_net.get("name")
+        net_identity = declared_net.get("native_id") or net_code
         if declared_net.get("status") == "observed" and net_code == "0" and net_name == "":
             net_fact = observed(NetReference(None), f"{source_path}/net")
-        elif net_code in net_by_code and net_by_code[net_code][1] == net_name \
+        elif net_identity in net_by_code and net_by_code[net_identity][1] == net_name \
                 and declared_net.get("status") == "observed":
-            net_fact = observed(NetReference(net_by_code[net_code][0]),
+            net_fact = observed(NetReference(net_by_code[net_identity][0]),
                                 f"{source_path}/net")
         else:
             net_fact = _unknown("pad_net_unknown_or_declaration_conflict")
@@ -295,11 +297,13 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
         ))
 
     nets = tuple(Net(
-        net_id, NativeIdentity(ADAPTER_ID, "net_code", code), observed(name, f"{source_path}/name"),
+        net_id, NativeIdentity(ADAPTER_ID, "net_code" if code else "net_name", code or identity),
+        observed(name, f"{source_path}/name"),
         tuple(net_members[net_id]),
         _partial(len(net_members[net_id]), "membership_is_source_declared_pad_only_no_copper_connectivity"),
         (evidence(source_path),),
-    ) for code, (net_id, name, source_path) in sorted(net_by_code.items(), key=lambda item: int(item[0])))
+    ) for identity, (net_id, name, source_path, code) in sorted(
+        net_by_code.items(), key=lambda item: (0, int(item[0])) if item[1][3] else (1, item[0])))
 
     primitives: list[BoardPrimitive] = []
 
@@ -316,9 +320,10 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
         code, name, status = declaration.get("code"), declaration.get("name"), declaration.get("status")
         if status == "unconnected" and code == "0" and name == "":
             return observed(NetReference(None), f"{source_path}/net")
-        if status == "observed" and isinstance(code, str) and code != "0" and isinstance(name, str) \
-                and code in net_by_code and net_by_code[code][1] == name:
-            return observed(NetReference(net_by_code[code][0]), f"{source_path}/net")
+        identity = declaration.get("native_id") or code
+        if status == "observed" and isinstance(identity, str) and isinstance(name, str) \
+                and identity in net_by_code and net_by_code[identity][1] == name:
+            return observed(NetReference(net_by_code[identity][0]), f"{source_path}/net")
         return _unknown(declaration.get("reason") if isinstance(declaration.get("reason"), str)
                         else "primitive_net_unknown_or_declaration_conflict")
 

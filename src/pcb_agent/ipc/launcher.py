@@ -453,7 +453,7 @@ def analyze_offline_file(path: Path) -> dict:
         return report
     if path.suffix.lower() == ".kicad_pcb":
         report = {
-            "schema_version": "pcb-agent-kicad-pcb-import/1",
+            "schema_version": "pcb-agent-kicad-pcb-import/2",
             "recorded_at": datetime.now(timezone.utc).isoformat(),
             "analysis": "kicad_pcb_import",
             "status": "unknown",
@@ -496,7 +496,8 @@ def analyze_offline_file(path: Path) -> dict:
                 status="complete", input=bom_input, result=result, report_reopened=True,
             )
             return report
-        if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-kicad-pcb-import/1":
+        if isinstance(payload, dict) and payload.get("schema_version") in {
+                "pcb-agent-kicad-pcb-import/1", "pcb-agent-kicad-pcb-import/2"}:
             report = dict(payload)
             report["analysis"] = "kicad_pcb_import"
             report["status"] = "partial"
@@ -1403,7 +1404,8 @@ class KernelLauncher:
         for record in records:
             observed = record.get("status") == "observed"
             unknown += not observed
-            code = record.get("net_code") if isinstance(record.get("net_code"), str) else "未知"
+            code = record.get("net_code") if isinstance(record.get("net_code"), str) else \
+                record.get("native_id") if isinstance(record.get("native_id"), str) else "未知"
             name = record.get("declared_name") if isinstance(record.get("declared_name"), str) else "未知"
             if code == "0" and name == "":
                 name = "（未连接声明）"
@@ -1469,7 +1471,7 @@ class KernelLauncher:
         if not isinstance(values, (tuple, list)) or len(values) < 3 or values[2] != "已观察":
             return None
         code = str(values[0])
-        return code if code.isascii() and code.isdigit() and code != "0" else None
+        return code if (code.isascii() and code.isdigit() and code != "0") or code.startswith("name:") else None
 
     def _show_kicad_net_geometry(self):
         if self._selected_kicad_net_code() is None:
@@ -1530,8 +1532,9 @@ class KernelLauncher:
 
         def matches_net(row):
             net = row.get("declared_net")
+            identity = net.get("native_id") or net.get("code") if isinstance(net, dict) else None
             return selected_net is not None and isinstance(net, dict) and \
-                net.get("status") == "observed" and net.get("code") == selected_net
+                net.get("status") == "observed" and identity == selected_net
 
         for row in outlines:
             start, end = project(row["start"]), project(row["end"])

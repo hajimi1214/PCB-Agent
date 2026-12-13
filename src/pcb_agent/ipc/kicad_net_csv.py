@@ -16,7 +16,7 @@ def kicad_net_inventory_csv(report: dict) -> str:
     rows = rows if isinstance(rows, list) else []
     output = io.StringIO(newline="")
     writer = csv.writer(output, lineterminator="\r\n")
-    writer.writerow(("schema_id", "net_code", "declared_name", "status", "pad_count",
+    writer.writerow(("schema_id", "net_code", "native_id", "declared_name", "status", "pad_count",
                      "track_segment_count", "track_arc_count", "via_count", "evidence_scope"))
 
     def safe(value: Any) -> str:
@@ -39,8 +39,9 @@ def kicad_net_inventory_csv(report: dict) -> str:
             for count in counts
         ]
         writer.writerow((
-            "pcb-agent-kicad-net-inventory/1",
+            "pcb-agent-kicad-net-inventory/2",
             safe(code) if isinstance(code, str) else "UNKNOWN",
+            safe(row.get("native_id")) if isinstance(row.get("native_id"), str) else "UNKNOWN",
             safe(name) if isinstance(name, str) else "UNKNOWN",
             "observed" if observed else "unknown",
             *count_cells,
