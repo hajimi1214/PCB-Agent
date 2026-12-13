@@ -8191,7 +8191,7 @@ async function runHostDiagnostics() {
   currentHostDiagnostics = {
     schema_version: 'pcb-agent-host-diagnostics/1',
     generated_at: new Date().toISOString(),
-    status: cli.status === 'observed' && extension.status === 'observed' && capture.status === 'observed'
+    status: cli.status === 'observed' && extension.status === 'observed' && extension.complete && capture.status === 'observed'
       ? 'complete' : 'partial',
     panel: { active: true, iframe_origin: typeof globalThis.location?.origin === 'string'
       ? globalThis.location.origin : null },
