@@ -9,11 +9,24 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pcb_agent.ipc.launcher import main
+from pcb_agent.ipc.launcher import _host_diagnostics_next_step, main
 from pcb_agent.__main__ import main as cli_main
 
 
 class PortableLauncherCliTests(unittest.TestCase):
+    def test_host_check_reopen_guidance_accounts_for_missing_project_or_document(self):
+        details = {
+            "next_step": "open_panel_diagnostics",
+            "current_project_capture": {"project_selected": False, "current_document_selected": False},
+        }
+        self.assertIn("打开并选中工程", _host_diagnostics_next_step(details))
+
+        details["current_project_capture"] = {"project_selected": True, "current_document_selected": False}
+        self.assertIn("选中 PCB 或原理图文档", _host_diagnostics_next_step(details))
+
+        details["current_project_capture"]["current_document_selected"] = True
+        self.assertEqual(_host_diagnostics_next_step(details), "打开 PCB-Agent 面板运行宿主诊断")
+
     def test_kicad_bundle_cli_exports_read_only_preview_package_under_local(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

@@ -547,6 +547,25 @@ def _host_diagnostics_receipt(value: object) -> dict | None:
     return safe
 
 
+def _host_diagnostics_next_step(details: dict) -> str | None:
+    """Turn the saved host-check action into a concrete offline UI instruction."""
+    action = details.get("next_step")
+    if action == "start_or_restart_client":
+        return "启动或重启版本匹配的嘉立创 EDA Pro 后重新检查"
+    if action == "import_extension_then_open_panel":
+        return "通过扩展管理器导入 PCB-Agent，再打开面板"
+    if action != "open_panel_diagnostics":
+        return None
+
+    capture = details.get("current_project_capture")
+    if isinstance(capture, dict):
+        if capture.get("project_selected") is not True:
+            return "先在 EDA 打开并选中工程，再打开 PCB-Agent 面板运行宿主诊断"
+        if capture.get("current_document_selected") is not True:
+            return "在 EDA 选中 PCB 或原理图文档，再打开 PCB-Agent 面板运行宿主诊断"
+    return "打开 PCB-Agent 面板运行宿主诊断"
+
+
 def analyze_offline_file(path: Path) -> dict:
     """Run the deterministic core on a user-selected, bounded offline input file."""
     if path.suffix.lower() == ".csv":
@@ -2056,11 +2075,7 @@ class KernelLauncher:
         elif report.get("analysis") == "host_diagnostics_report" and report.get("status") in {"complete", "partial"}:
             details = report["host_diagnostics"]
             capture = details["current_project_capture"]
-            next_step = {
-                "start_or_restart_client": "启动或重启版本匹配的嘉立创 EDA Pro 后重新检查",
-                "open_panel_diagnostics": "打开 PCB-Agent 面板并运行宿主诊断",
-                "import_extension_then_open_panel": "通过扩展管理器导入 PCB-Agent，再打开面板",
-            }.get(details.get("next_step"))
+            next_step = _host_diagnostics_next_step(details)
             self.analysis_status.set(
                 f"已重新打开{'完整' if report['status'] == 'complete' else '部分'}联调回执："
                 f"{capture['document_type']} · 工程已选择 {'是' if capture['project_selected'] else '否'}。"
