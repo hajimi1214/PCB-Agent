@@ -24,7 +24,6 @@ from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, valida
 from pcb_agent.ipc.launcher import (
     analyze_offline_file, kicad_geometry_csv, kicad_inventory_csv, kicad_pad_details_csv,
     pcb_ir_inventory_csv, pcb_ir_measurement_points, read_only_cli_diagnostics,
-    sanitized_cli_diagnostics_report,
     pcb_ir_point_distance_input, write_kicad_export_bundle,
 )
 from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
@@ -446,17 +445,63 @@ def main(argv=None) -> int:
             doctor = diagnostics.get("doctor")
             extension = diagnostics.get("extension_status")
             project = diagnostics.get("project_observation")
-            receipt = sanitized_cli_diagnostics_report(diagnostics)
-            receipt["recorded_at"] = started_at
-            receipt["scope"] = "read_only_cli_installation_and_registration_check"
-            receipt["next_step"] = (
-                "Start or restart the matching JLCEDA Pro client, then rerun host-check."
-                if not doctor or doctor.get("connected") is not True or doctor.get("version_match") is not True else
-                "Open PCB-Agent → 打开 PCB-Agent, then run and export host diagnostics."
-                if extension and extension.get("recognized") is True else
-                "Import the bundled .eext through 高级 → 扩展管理器, then open PCB-Agent."
+            extension_observed = isinstance(extension, dict) and (
+                extension.get("recognized") is True or
+                extension.get("recognized") is False and extension.get("complete") is True
             )
-            receipt["eda_access"] = True
+            current_capture_status = project.get("status") if isinstance(project, dict) else "unknown"
+            current_capture_status = "observed" if current_capture_status == "observed" else "unavailable"
+            next_step = (
+                "start_or_restart_client"
+                if not isinstance(doctor, dict) or doctor.get("connected") is not True or
+                doctor.get("version_match") is not True else
+                "open_panel_diagnostics"
+                if isinstance(extension, dict) and extension.get("recognized") is True else
+                "import_extension_then_open_panel"
+            )
+            next_step_text = {
+                "start_or_restart_client": "启动或重启版本匹配的嘉立创 EDA Pro，再重新运行 host-check。",
+                "open_panel_diagnostics": "打开 PCB-Agent → 打开 PCB-Agent，在面板运行并导出宿主诊断。",
+                "import_extension_then_open_panel": "通过高级 → 扩展管理器导入 .eext，再打开 PCB-Agent 面板。",
+            }[next_step]
+            receipt = {
+                "schema_version": "pcb-agent-host-diagnostics/1",
+                "generated_at": started_at,
+                "status": "partial",
+                "panel": {"active": False, "iframe_origin": None},
+                "kernel": {"authenticated": False},
+                "host_transport": {"status": "unknown", "reason": "requires_running_plugin_iframe"},
+                "cli": ({
+                    "status": "observed", "connected": doctor["connected"],
+                    "version_match": doctor["version_match"], "client_version": doctor["client_version"],
+                    "bridge_version": doctor["bridge_version"], "mode": doctor["mode"],
+                } if isinstance(doctor, dict) else {"status": "unknown", "reason": "cli_status_unavailable"}),
+                "extension_registry": ({
+                    "status": "observed" if extension_observed else "unknown",
+                    **({
+                        "recognized": extension["recognized"], "complete": extension["complete"],
+                        "session_count": extension["session_count"],
+                        "inspected_sessions": extension["inspected_sessions"],
+                    } if extension_observed else {"reason": "cli_extension_scan_incomplete"}),
+                } if isinstance(extension, dict) else {
+                    "status": "unknown", "reason": "cli_extension_status_unavailable",
+                }),
+                "current_project_capture": {
+                    "status": current_capture_status,
+                    "project_selected": project.get("project_selected") is True if isinstance(project, dict) else False,
+                    "current_document_selected": project.get("current_document_selected") is True
+                    if isinstance(project, dict) else False,
+                    "document_type": "unknown",
+                    "statistics": {key: {"status": "unknown"} for key in
+                                   ("components", "logicalPins", "physicalPads", "nets")},
+                    **({"reason": project["reason"]} if isinstance(project, dict) and
+                       isinstance(project.get("reason"), str) else {}),
+                },
+                "next_step": next_step,
+                "eda_access": True,
+                "design_writes": 0,
+                "identity_authenticated": False,
+            }
             digest = _write_new_local(args.receipt, receipt)
             print(json.dumps({
                 "schema_version": receipt["schema_version"], "status": receipt["status"],
@@ -464,8 +509,9 @@ def main(argv=None) -> int:
                 "version_match": doctor.get("version_match") if isinstance(doctor, dict) else None,
                 "extension_recognized": extension.get("recognized") if isinstance(extension, dict) else None,
                 "project_observation": project.get("status") if isinstance(project, dict) else "unknown",
-                "plugin_host_transport": receipt["plugin_host_transport"],
+                "plugin_host_transport": receipt["host_transport"],
                 "next_step": receipt["next_step"],
+                "next_step_text": next_step_text,
                 "receipt_sha256": digest, "eda_access": True, "design_writes": 0,
             }, ensure_ascii=False, sort_keys=True))
             return 0 if diagnostics.get("detected") is True else 2

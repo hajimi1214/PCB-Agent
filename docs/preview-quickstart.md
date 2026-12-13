@@ -18,7 +18,7 @@
 .\Start-PCB-Agent.cmd host-check --receipt local\host-check.json
 ```
 
-结果包括客户端/Bridge 连接与版本、CLI 会话中的扩展注册观察、当前 CLI 可见的工程树状态，以及 `next_step` 操作提示。它不打开工程、不修改设计；当前没有 CLI 用户工程会话时显示 `project_observation=unavailable`，器件/Pin/Pad/Net 数据保持未知。`plugin_host_transport` 固定为 `unknown / requires_running_plugin_iframe`，因为 CLI 无法证明插件 IFrame 正在运行。若提示打开 PCB-Agent 菜单，进入 **PCB-Agent → 打开 PCB-Agent**，在面板运行/导出宿主诊断；若提示导入扩展，只通过 **高级 → 扩展管理器** 导入包。CLI 注册项只能作为安装线索，不能代替面板加载、真实 SYS_WebSocket 通信或工程捕获验收。
+结果包括客户端/Bridge 连接与版本、CLI 会话中的扩展注册观察、当前 CLI 可见的工程树摘要，以及 `next_step` 操作提示。它不打开工程、不修改设计；当前没有 CLI 用户工程会话时显示工程捕获 unavailable，器件/Pin/Pad/Net 数据保持未知。`host_transport` 固定为 `unknown / requires_running_plugin_iframe`，因为 CLI 无法证明插件 IFrame 正在运行。若提示打开 PCB-Agent 菜单，进入 **PCB-Agent → 打开 PCB-Agent**，在面板运行/导出宿主诊断；若提示导入扩展，只通过 **高级 → 扩展管理器** 导入包。CLI 注册项只能作为安装线索，不能代替面板加载、真实 SYS_WebSocket 通信或工程捕获验收。该文件是 `pcb-agent-host-diagnostics/1` 的部分快照，可在“离线工程分析”中重开查看，或运行 `Start-PCB-Agent.cmd analyze --input local\host-check.json --receipt local\host-check-reopened.json`；重开报告会保留安全的下一步代号，不会重新访问 EDA。
 
 面板的“运行只读联调检查”现可在本地内核尚未认证时执行 IFrame 预检：只读取 IFrame 当前文档摘要，内核 CLI 与扩展注册状态明确标为 unknown，且不发送内核请求；认证后可再运行一次补齐 CLI 状态。两种路径均可导出脱敏诊断 JSON。未读取到的对象计数保持 unknown。真实宿主连接须在 EDA 实际加载扩展后验证；合成消息测试不替代该验收。
 

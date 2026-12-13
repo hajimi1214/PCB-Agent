@@ -463,6 +463,11 @@ def _host_diagnostics_receipt(value: object) -> dict | None:
         if reason not in allowed_reasons:
             return None
         safe_host_transport = {"status": "unknown", "reason": reason}
+    next_step = value.get("next_step")
+    allowed_next_steps = {"start_or_restart_client", "open_panel_diagnostics",
+                          "import_extension_then_open_panel"}
+    if next_step is not None and next_step not in allowed_next_steps:
+        return None
     if cli.get("status") not in ("observed", "unknown") or \
             extension.get("status") not in ("observed", "unknown"):
         return None
@@ -528,7 +533,7 @@ def _host_diagnostics_receipt(value: object) -> dict | None:
             0 < len(capture["reason"]) <= 64 and all(
                 char in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for char in capture["reason"]):
         safe_capture["reason"] = capture["reason"]
-    return {
+    safe = {
         "schema_version": value["schema_version"], "generated_at": generated_at,
         "status": "partial" if host_transport is None and value["status"] == "complete" else value["status"],
         "panel": {"active": panel["active"], "iframe_origin": origin},
@@ -537,6 +542,9 @@ def _host_diagnostics_receipt(value: object) -> dict | None:
         "extension_registry": safe_extension, "current_project_capture": safe_capture,
         "eda_access": True, "design_writes": 0, "identity_authenticated": False,
     }
+    if next_step is not None:
+        safe["next_step"] = next_step
+    return safe
 
 
 def analyze_offline_file(path: Path) -> dict:
@@ -2048,10 +2056,16 @@ class KernelLauncher:
         elif report.get("analysis") == "host_diagnostics_report" and report.get("status") in {"complete", "partial"}:
             details = report["host_diagnostics"]
             capture = details["current_project_capture"]
+            next_step = {
+                "start_or_restart_client": "启动或重启版本匹配的嘉立创 EDA Pro 后重新检查",
+                "open_panel_diagnostics": "打开 PCB-Agent 面板并运行宿主诊断",
+                "import_extension_then_open_panel": "通过扩展管理器导入 PCB-Agent，再打开面板",
+            }.get(details.get("next_step"))
             self.analysis_status.set(
                 f"已重新打开{'完整' if report['status'] == 'complete' else '部分'}联调回执："
                 f"{capture['document_type']} · 工程已选择 {'是' if capture['project_selected'] else '否'}。"
-                "这是保存的诊断快照，不会重新连接 EDA 或重新采集工程。"
+                + (f"下一步：{next_step}。" if next_step else "")
+                + "这是保存的诊断快照，不会重新连接 EDA 或重新采集工程。"
             )
         elif report["status"] == "complete":
             result = report["result"]

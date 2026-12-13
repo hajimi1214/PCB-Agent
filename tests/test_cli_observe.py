@@ -14,7 +14,7 @@ from pcb_agent.adapters.lceda.g0_capture import CaptureError
 
 
 class ObserveCommandTests(unittest.TestCase):
-    def test_host_check_writes_path_free_partial_installation_receipt(self):
+    def test_host_check_receipt_reopens_as_sanitized_partial_diagnostics(self):
         diagnostics = {
             "schema_version": "pcb-agent-cli-diagnostics/1", "status": "observed", "detected": True,
             "doctor": {"connected": True, "version_match": True, "client_version": "4.1.126",
@@ -34,15 +34,36 @@ class ObserveCommandTests(unittest.TestCase):
             self.assertEqual(status, 0)
             summary = json.loads(output.getvalue())
             self.assertEqual(summary["plugin_host_transport"]["status"], "unknown")
+            self.assertEqual(summary["next_step"], "open_panel_diagnostics")
+            self.assertIn("打开 PCB-Agent", summary["next_step_text"])
             receipt = json.loads((root / "local/host-check.json").read_text(encoding="utf-8"))
-            self.assertEqual(receipt["schema_version"], "pcb-agent-cli-diagnostics-export/1")
-            self.assertEqual(receipt["status"], "observed")
-            self.assertEqual(receipt["extension_status"]["recognized"], True)
-            self.assertEqual(receipt["project_observation"]["status"], "unavailable")
-            self.assertEqual(receipt["plugin_host_transport"]["status"], "unknown")
-            self.assertIn("打开 PCB-Agent", receipt["next_step"])
+            self.assertEqual(receipt["schema_version"], "pcb-agent-host-diagnostics/1")
+            self.assertEqual(receipt["status"], "partial")
+            self.assertEqual(receipt["extension_registry"]["recognized"], True)
+            self.assertEqual(receipt["current_project_capture"]["status"], "unavailable")
+            self.assertEqual(receipt["host_transport"]["status"], "unknown")
+            self.assertEqual(receipt["next_step"], "open_panel_diagnostics")
             self.assertNotIn("session_id", json.dumps(receipt))
             self.assertEqual(receipt["design_writes"], 0)
+
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as reopen_output:
+                reopen_status = main(["analyze", "--input", str(root / "local/host-check.json"),
+                                      "--receipt", "local/host-check-reopened.json"])
+            self.assertEqual(reopen_status, 0, reopen_output.getvalue())
+            reopened_summary = json.loads(reopen_output.getvalue())
+            self.assertEqual(reopened_summary["analysis"], "host_diagnostics_report")
+            self.assertEqual(reopened_summary["status"], "partial")
+            reopened = json.loads((root / "local/host-check-reopened.json").read_text(encoding="utf-8"))
+            self.assertTrue(reopened["report_reopened"])
+            safe = reopened["host_diagnostics"]
+            self.assertEqual(safe["host_transport"], {
+                "status": "unknown", "reason": "requires_running_plugin_iframe",
+            })
+            self.assertEqual(safe["extension_registry"]["recognized"], True)
+            self.assertEqual(safe["next_step"], "open_panel_diagnostics")
+            self.assertNotIn("private", json.dumps(reopened))
+            self.assertEqual(reopened["design_writes"], 0)
 
     def test_bom_cost_command_writes_deterministic_result(self):
         value = {"order_quantity": 10, "currency": "CNY", "lines": [{
