@@ -857,7 +857,7 @@ class KernelLauncher:
         frame = ttk.Frame(notebook, padding=20)
         notebook.add(frame, text="EDA 插件内核连接")
         ttk.Label(frame, text="PCB-Agent 本地内核", font=("Microsoft YaHei UI", 15, "bold")).grid(sticky="w")
-        ttk.Label(frame, text="启动本地确定性计算内核（model.validate、geometry.evaluate）；不会启动或控制 EDA。",
+        ttk.Label(frame, text="启动本地确定性计算内核（model.validate、geometry.evaluate、bom.cost.optimize）；不会启动或控制 EDA。",
                   wraplength=520).grid(sticky="w", pady=(10, 12))
 
         self.origin = tk.StringVar(value="")
@@ -2295,7 +2295,7 @@ class KernelLauncher:
                         port, self.token = value
                         self.copy_button.configure(state="normal")
                         self.stop_button.configure(state="normal")
-                        self.status.set(f"本地内核已启动：127.0.0.1:{port}；开放 PCB-IR 校验与几何关系试算。")
+                        self.status.set(f"本地内核已启动：127.0.0.1:{port}；开放 PCB-IR 校验、几何试算与 BOM 成本优化。")
                     elif event == "error":
                         self.status.set({
                             "service_port_unavailable": "端口 49621 已被占用。",
