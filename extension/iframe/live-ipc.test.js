@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer as createTcpServer, connect as connectTcp } from 'node:net';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { KernelConnection } from './ipc.js';
@@ -172,6 +172,24 @@ test('JavaScript IPC client authenticates against the running Python kernel over
       assert.equal(task.result.identity_sha256_revalidated, false);
       for (const key of keys) assert.equal(task.result.inventory[key].observed, 1, key);
     }
+
+    const geometryTasks = new ModelValidationTasks({
+      capture: async () => fixture, getKernel: () => client,
+      store: { load: async () => null, save: async () => {} },
+    });
+    const geometryInput = JSON.parse(readFileSync(path.join(projectRoot, 'examples', 'geometry-area.json'), 'utf8'));
+    const geometryTask = await geometryTasks.submitInput(fixture, 'geometry.evaluate', async (_fresh, target) => ({
+      ...geometryInput, context: { ...geometryInput.context, board_id: target.board.native_id },
+    }));
+    const geometryDeadline = Date.now() + 5000;
+    do {
+      await geometryTasks.refresh();
+      if (isFinishedTask(geometryTask.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    } while (Date.now() < geometryDeadline);
+    assert.equal(geometryTask.status, 'succeeded', geometryTask.error?.code);
+    assert.equal(geometryTask.result.area, '96');
+    assert.equal(geometryTask.result.area_unit, 'mm^2');
 
     const costTasks = new ModelValidationTasks({
       capture: async () => schematic, getKernel: () => client,
