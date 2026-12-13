@@ -278,6 +278,42 @@ test('a response with a bad HMAC closes the connection and rejects the pending o
   assert.match(states.at(-1).message, /响应认证失败/);
 });
 
+test('a rejected pairing code explains how to recover', async () => {
+  const states = [];
+  let receive;
+  let responseIndex = 0;
+  const api = { sys_WebSocket: {
+    register(_id, _uri, messageHandler, connectedHandler) {
+      receive = messageHandler;
+      queueMicrotask(connectedHandler);
+    },
+    close() {},
+    send(_id, data) {
+      const request = JSON.parse(data);
+      const response = request.operation === 'session.hello'
+        ? { protocol: 'pcb-agent-ipc/1', kind: 'response',
+          message_id: '00000000-0000-0000-0000-000000000101', in_reply_to: request.message_id,
+          task_id: null, status: 'challenge', result: {
+            protocol: 'pcb-agent-ipc/1', challenge_id: '00000000-0000-0000-0000-000000000201',
+            session_id: '00000000-0000-0000-0000-000000000202', client_nonce: request.payload.client_nonce,
+            server_nonce: 'kernel_server_nonce_0123456789', expires_in_ms: 60_000,
+          }, auth_mac: null }
+        : { protocol: 'pcb-agent-ipc/1', kind: 'response',
+          message_id: `00000000-0000-0000-0000-${String(301 + responseIndex++).padStart(12, '0')}`,
+          in_reply_to: request.message_id, task_id: null, status: 'failed',
+          error: { code: 'authentication_failed', retryable: false }, auth_mac: null };
+      queueMicrotask(() => receive({ data: JSON.stringify(response) }));
+    },
+  } };
+  const client = new KernelConnection(api, (state, message) => states.push({ state, message }));
+  await assert.rejects(client.connect('0'.repeat(32), {
+    extensionUuid: 'pcb-agent', extensionVersion: '0.1.0', coreVersion: '0.1.0',
+  }), /authentication_failed/);
+  assert.equal(states.at(-1).state, 'disconnected');
+  assert.match(states.at(-1).message, /配对码不正确或已过期.*重新复制配对码/);
+  assert.equal(client.connected, false);
+});
+
 test('a task-scoped protocol error must echo the pending task ID or the client closes the connection', async () => {
   const fields = authVectors.challenge_fields;
   const proofMessage = fields.join('\0');

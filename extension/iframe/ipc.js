@@ -454,7 +454,12 @@ export class KernelConnection {
       this.rejectConnect?.(error);
       await opened.catch(() => {});
       this.disconnect();
-      const message = error instanceof Error ? error.message : '内核连接失败。';
+      const reason = error instanceof Error ? error.message : '内核连接失败。';
+      const message = reason === '内核请求失败：authentication_failed'
+        ? '配对码不正确或已过期；请从当前运行的本地内核窗口重新复制配对码，再连接。'
+        : reason === '连接本地计算内核超时。'
+          ? '连接本地计算内核超时；请确认内核正在运行，且其 Origin 白名单与面板显示值一致。'
+          : reason;
       this.onState('disconnected', message);
       throw error;
     }
