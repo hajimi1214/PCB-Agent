@@ -128,6 +128,8 @@ class ObserveCommandTests(unittest.TestCase):
             "schema_version": "pcb-agent-host-diagnostics/1", "generated_at": "2026-12-13T10:00:00Z",
             "status": "complete", "panel": {"active": True, "iframe_origin": "https://extension.example"},
             "kernel": {"authenticated": True},
+            "host_transport": {"status": "connected", "transport": "SYS_WebSocket",
+                               "evidence": "authenticated_kernel_roundtrip"},
             "cli": {"status": "observed", "connected": True, "version_match": True,
                     "client_version": "4.1.126", "bridge_version": "4.1.126", "mode": "online"},
             "extension_registry": {"status": "observed", "recognized": False, "complete": True,
@@ -156,6 +158,10 @@ class ObserveCommandTests(unittest.TestCase):
             saved = root / "local" / "host-diagnostics.json"
             receipt = json.loads(saved.read_bytes())
             self.assertTrue(receipt["report_reopened"])
+            self.assertEqual(receipt["host_diagnostics"]["host_transport"], {
+                "status": "connected", "transport": "SYS_WebSocket",
+                "evidence": "authenticated_kernel_roundtrip",
+            })
             self.assertEqual(receipt["host_diagnostics"]["current_project_capture"]["statistics"]["physicalPads"]["count"], 4)
             for private in ("project_uuid", "session_id", "project_path", "project.eprj3"):
                 self.assertNotIn(private, saved.read_text(encoding="utf-8"))

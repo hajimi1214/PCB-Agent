@@ -38,6 +38,8 @@ class KicadLauncherFlowTests(unittest.TestCase):
             "schema_version": "pcb-agent-host-diagnostics/1", "generated_at": "2026-12-13T10:00:00Z",
             "status": "complete", "panel": {"active": True, "iframe_origin": "https://extension.example"},
             "kernel": {"authenticated": True},
+            "host_transport": {"status": "connected", "transport": "SYS_WebSocket",
+                               "evidence": "authenticated_kernel_roundtrip"},
             "cli": {"status": "observed", "connected": True, "version_match": True,
                     "client_version": "4.1.126.e878aa07", "bridge_version": "4.1.126.e878aa07", "mode": "online"},
             "extension_registry": {"status": "observed", "recognized": True, "complete": True,
@@ -60,6 +62,7 @@ class KicadLauncherFlowTests(unittest.TestCase):
         self.assertEqual(report["analysis"], "host_diagnostics_report")
         self.assertEqual(report["status"], "complete")
         self.assertTrue(report["report_reopened"])
+        self.assertEqual(report["host_diagnostics"]["host_transport"]["status"], "connected")
         self.assertEqual(report["host_diagnostics"]["current_project_capture"]["statistics"]["physicalPads"]["count"], 96)
         self.assertNotIn("private_project_uuid", json.dumps(report))
         self.assertNotIn("private-project", json.dumps(report))

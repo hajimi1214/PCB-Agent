@@ -432,11 +432,14 @@ test('authentication failure state callback immediately disables the real task c
       bridge_version: '4.1.126.e878aa07', mode: 'online' };
     cliExtensionStatusResult = { recognized: true, session_count: 2, inspected_sessions: 2, complete: true };
     await nodes.get('run-host-diagnostics').click();
-    const hostDiagnostics = JSON.parse(nodes.get('host-diagnostics-result').textContent);
+    let hostDiagnostics = JSON.parse(nodes.get('host-diagnostics-result').textContent);
     assert.equal(hostDiagnostics.schema_version, 'pcb-agent-host-diagnostics/1');
     assert.equal(hostDiagnostics.status, 'complete', JSON.stringify(hostDiagnostics));
     assert.equal(hostDiagnostics.panel.active, true);
     assert.equal(hostDiagnostics.kernel.authenticated, true);
+    assert.deepEqual(hostDiagnostics.host_transport, {
+      status: 'connected', transport: 'SYS_WebSocket', evidence: 'authenticated_kernel_roundtrip',
+    });
     assert.equal(hostDiagnostics.cli.connected, true);
     assert.equal(hostDiagnostics.extension_registry.recognized, true);
     assert.equal(hostDiagnostics.current_project_capture.status, 'observed');
@@ -446,6 +449,32 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(hostDiagnostics.identity_authenticated, false);
     assert.doesNotMatch(nodes.get('host-diagnostics-result').textContent, /panel-project|panel-pcb|Panel Fixture/,
       'The diagnostic report must omit project identifiers and names.');
+
+    const authenticatedWebsocketApi = api.sys_WebSocket;
+    api.sys_WebSocket = { send: authenticatedWebsocketApi.send, close: authenticatedWebsocketApi.close };
+    await nodes.get('run-host-diagnostics').click();
+    const unavailableTransport = JSON.parse(nodes.get('host-diagnostics-result').textContent);
+    assert.equal(unavailableTransport.host_transport.status, 'unavailable');
+    assert.equal(unavailableTransport.kernel.authenticated, true,
+      'A missing host WebSocket registration method remains distinguishable from the authenticated kernel state.');
+
+    globalThis.eda = new Proxy(api, {
+      get(target, key, receiver) {
+        if (key === 'sys_WebSocket') throw new Error('synthetic_transport_probe_failure');
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    await nodes.get('run-host-diagnostics').click();
+    const unknownTransport = JSON.parse(nodes.get('host-diagnostics-result').textContent);
+    assert.equal(unknownTransport.host_transport.status, 'unknown');
+    assert.doesNotMatch(JSON.stringify(unknownTransport), /synthetic_transport_probe_failure/,
+      'Raw host exceptions are not copied into the diagnostic receipt.');
+
+    globalThis.eda = api;
+    api.sys_WebSocket = authenticatedWebsocketApi;
+    await nodes.get('run-host-diagnostics').click();
+    hostDiagnostics = JSON.parse(nodes.get('host-diagnostics-result').textContent);
+    assert.equal(hostDiagnostics.host_transport.status, 'connected');
     await nodes.get('export-host-diagnostics').click();
     const exportedDiagnostics = JSON.parse(await exportedHostDiagnostics);
     assert.deepEqual(exportedDiagnostics, hostDiagnostics);

@@ -435,6 +435,33 @@ def _host_diagnostics_receipt(value: object) -> dict | None:
         return None
     if type(kernel.get("authenticated")) is not bool:
         return None
+    host_transport = value.get("host_transport")
+    if host_transport is None:
+        safe_host_transport = {"status": "unknown", "reason": "not_recorded"}
+    elif not isinstance(host_transport, dict) or host_transport.get("status") not in (
+            "connected", "unavailable", "unknown"):
+        return None
+    elif host_transport["status"] == "connected":
+        if host_transport.get("transport") != "SYS_WebSocket" or \
+                host_transport.get("evidence") != "authenticated_kernel_roundtrip" or kernel.get("authenticated") is not True:
+            return None
+        safe_host_transport = {
+            "status": "connected", "transport": "SYS_WebSocket",
+            "evidence": "authenticated_kernel_roundtrip",
+        }
+    elif host_transport["status"] == "unavailable":
+        reason = host_transport.get("reason")
+        allowed_reasons = {"eda_websocket_api_unavailable", "eda_websocket_methods_unavailable"}
+        if reason not in allowed_reasons:
+            return None
+        safe_host_transport = {"status": "unavailable", "reason": reason}
+    else:
+        reason = host_transport.get("reason")
+        allowed_reasons = {"host_transport_probe_failed", "kernel_transport_state_unknown",
+                           "kernel_transport_not_established"}
+        if reason not in allowed_reasons:
+            return None
+        safe_host_transport = {"status": "unknown", "reason": reason}
     if cli.get("status") not in ("observed", "unknown") or \
             extension.get("status") not in ("observed", "unknown"):
         return None
@@ -455,7 +482,8 @@ def _host_diagnostics_receipt(value: object) -> dict | None:
         return None
     if value["status"] == "complete" and (cli["status"] != "observed" or
             extension["status"] != "observed" or extension.get("complete") is not True or
-            capture["status"] != "observed"):
+            capture["status"] != "observed" or
+            (host_transport is not None and safe_host_transport["status"] != "connected")):
         return None
     generated_at = value.get("generated_at")
     if not isinstance(generated_at, str) or len(generated_at) > 40:
@@ -501,9 +529,10 @@ def _host_diagnostics_receipt(value: object) -> dict | None:
         safe_capture["reason"] = capture["reason"]
     return {
         "schema_version": value["schema_version"], "generated_at": generated_at,
-        "status": value["status"],
+        "status": "partial" if host_transport is None and value["status"] == "complete" else value["status"],
         "panel": {"active": panel["active"], "iframe_origin": origin},
-        "kernel": {"authenticated": kernel["authenticated"]}, "cli": safe_cli,
+        "kernel": {"authenticated": kernel["authenticated"]}, "host_transport": safe_host_transport,
+        "cli": safe_cli,
         "extension_registry": safe_extension, "current_project_capture": safe_capture,
         "eda_access": True, "design_writes": 0, "identity_authenticated": False,
     }

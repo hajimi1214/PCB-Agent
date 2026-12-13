@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import sys
 
 from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
 from pcb_agent.adapters.lceda.runtime import FixedRuntime
@@ -740,8 +741,13 @@ def main(argv=None) -> int:
             }, ensure_ascii=False, sort_keys=True))
             return 0
         if args.command == "demo-kicad-bundle":
-            source = Path(__file__).resolve().parents[2] / "examples" / "kicad-pad-preview.kicad_pcb"
-            if not source.is_file():
+            source_candidates = (
+                Path(sys.executable).resolve().parent / "examples" / "kicad-pad-preview.kicad_pcb",
+                Path(sys.executable).resolve().parent.parent / "examples" / "kicad-pad-preview.kicad_pcb",
+                Path(__file__).resolve().parents[2] / "examples" / "kicad-pad-preview.kicad_pcb",
+            )
+            source = next((candidate for candidate in source_candidates if candidate.is_file()), None)
+            if source is None:
                 raise CaptureError("bundled_kicad_demo_unavailable")
             run_root = Path.cwd() / "local" / "demo-runs"
             run_root.mkdir(parents=True, exist_ok=True)
@@ -1018,6 +1024,11 @@ def main(argv=None) -> int:
             return 1
         elif isinstance(exc, CaptureError) and args.command == "export-kicad-bundle":
             summary.update({"status": "invalid", "eda_access": False})
+            print(json.dumps(summary, sort_keys=True))
+            return 1
+        elif isinstance(exc, CaptureError) and args.command == "demo-kicad-bundle":
+            summary.update({"status": "unknown", "reason_code": exc.code,
+                            "eda_access": False, "design_writes": 0})
             print(json.dumps(summary, sort_keys=True))
             return 1
         elif isinstance(exc, CaptureError) and args.command == "export-kicad-ir":

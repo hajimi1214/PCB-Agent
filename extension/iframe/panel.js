@@ -8165,6 +8165,30 @@ function summarizedCapture(snapshot) {
   };
 }
 
+function summarizeHostTransport(api, connection) {
+  let websocket;
+  let connected;
+  try {
+    websocket = api?.sys_WebSocket;
+    connected = connection?.connected;
+    if (!api || !websocket) {
+      return { status: 'unavailable', reason: 'eda_websocket_api_unavailable' };
+    }
+    if (['register', 'send', 'close'].some(name => typeof websocket[name] !== 'function')) {
+      return { status: 'unavailable', reason: 'eda_websocket_methods_unavailable' };
+    }
+  } catch {
+    return { status: 'unknown', reason: 'host_transport_probe_failed' };
+  }
+  if (connected === true) {
+    return {
+      status: 'connected', transport: 'SYS_WebSocket', evidence: 'authenticated_kernel_roundtrip',
+    };
+  }
+  if (connected === false) return { status: 'unknown', reason: 'kernel_transport_not_established' };
+  return { status: 'unknown', reason: 'kernel_transport_state_unknown' };
+}
+
 async function runHostDiagnostics() {
   const button = byId('run-host-diagnostics');
   const message = byId('host-diagnostics-message');
@@ -8185,17 +8209,20 @@ async function runHostDiagnostics() {
   };
   const cli = summarizeResult(cliResult, validateEdaCliStatus);
   const extension = summarizeResult(extensionResult, validateCliExtensionStatus);
+  const hostTransport = summarizeHostTransport(globalThis.eda, kernel);
   const capture = captureResult.status === 'fulfilled'
     ? summarizedCapture(captureResult.value)
     : { status: 'unavailable', reason: diagnosticErrorCode(captureResult.reason) };
   currentHostDiagnostics = {
     schema_version: 'pcb-agent-host-diagnostics/1',
     generated_at: new Date().toISOString(),
-    status: cli.status === 'observed' && extension.status === 'observed' && extension.complete && capture.status === 'observed'
+    status: hostTransport.status === 'connected' && cli.status === 'observed' &&
+      extension.status === 'observed' && extension.complete && capture.status === 'observed'
       ? 'complete' : 'partial',
     panel: { active: true, iframe_origin: typeof globalThis.location?.origin === 'string'
       ? globalThis.location.origin : null },
     kernel: { authenticated: kernel.connected },
+    host_transport: hostTransport,
     cli,
     extension_registry: extension,
     current_project_capture: capture,
@@ -8208,7 +8235,9 @@ async function runHostDiagnostics() {
   const captureText = capture.status === 'observed'
     ? `当前文档 ${capture.document_type} 已读取`
     : '当前工程尚未读取或读取不可用';
-  message.textContent = `${captureText}；CLI ${cli.status === 'observed' ? '已查询' : '未知'}；扩展注册 ${extension.status === 'observed' ? '已查询' : '未知'}。` +
+  const transportText = hostTransport.status === 'connected' ? '插件→内核 SYS_WebSocket 已认证' :
+    hostTransport.status === 'unavailable' ? '插件→内核链路不可用' : '插件→内核链路未知';
+  message.textContent = `${transportText}；${captureText}；CLI ${cli.status === 'observed' ? '已查询' : '未知'}；扩展注册 ${extension.status === 'observed' ? '已查询' : '未知'}。` +
     '回执仅含计数与连接状态，不含工程标识；不证明工程身份授权，也不执行设计写入。';
   button.removeAttribute('aria-busy');
   button.disabled = !kernel?.connected;
