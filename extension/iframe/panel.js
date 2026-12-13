@@ -226,6 +226,7 @@ let currentBomCandidateSearch = null;
 let ratlinesRunning = false;
 let selectedDrcRule = null;
 let kernel = null;
+let kernelState = 'disconnected';
 let modelTasks = null;
 let taskAutoRefreshTimer = null;
 let taskAutoRefreshId = null;
@@ -249,6 +250,10 @@ function showMessage(text, tone = 'neutral') {
 }
 
 function setKernelState(state, message) {
+  kernelState = state;
+  byId('pairing-token').disabled = state !== 'disconnected';
+  byId('connect-kernel').disabled = state !== 'disconnected';
+  byId('disconnect-kernel').disabled = state === 'disconnected';
   const badge = byId('kernel-state');
   badge.textContent = state === 'connected' ? '已认证' : state === 'connecting' ? '连接中' : '未连接';
   badge.className = `pill ${state === 'connected' ? 'good' : state === 'connecting' ? 'neutral' : state === 'disconnected' ? 'bad' : 'neutral'}`;
@@ -7865,6 +7870,7 @@ function exportCapturedConstraintRegionsCsv() {
 }
 
 async function connectKernel() {
+  if (kernelState !== 'disconnected') return;
   const api = globalThis.eda;
   const tokenInput = byId('pairing-token');
   const token = tokenInput.value;
@@ -8106,6 +8112,11 @@ function snapshotIdentityIsObserved(snapshot) {
 }
 
 byId('connect-kernel').addEventListener('click', connectKernel);
+byId('pairing-token').addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing || event.repeat) return;
+  event.preventDefault();
+  return connectKernel();
+});
 byId('query-eda-cli-status').addEventListener('click', queryEdaCliStatus);
 byId('query-cli-extension-status').addEventListener('click', queryCliExtensionStatus);
 byId('query-cli-capabilities').addEventListener('click', queryCliCapabilities);

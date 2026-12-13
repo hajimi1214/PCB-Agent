@@ -450,9 +450,9 @@
         <p id="kernel-origin-copy-message" class="message" role="status" aria-live="polite">若无法自动复制，可选中上方 Origin 文本手动复制。</p>
         <div class="kernel-controls">
           <label for="pairing-token">配对口令</label>
-          <input id="pairing-token" type="password" minlength="32" autocomplete="off" spellcheck="false" placeholder="粘贴本机内核提供的一次性配对口令">
+          <input id="pairing-token" type="password" minlength="32" autocomplete="off" spellcheck="false" placeholder="粘贴本机内核的配对口令，按回车连接">
           <button id="connect-kernel" type="button">连接并验证</button>
-          <button id="disconnect-kernel" class="secondary" type="button">断开</button>
+          <button id="disconnect-kernel" class="secondary" type="button" disabled>断开</button>
         </div>
         <div class="status-row"><span>连接状态</span><span id="kernel-state" class="pill neutral">尚未连接</span></div>
         <p id="kernel-message" class="message" role="status">无需打开工程即可配对内核、查询 CLI 状态。配对口令只在面板内存中使用；工程任务仍须先读取完整工程身份。</p>

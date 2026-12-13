@@ -341,6 +341,16 @@ test('authentication failure state callback immediately disables the real task c
     projectUnavailable = true;
     await nodes.get('refresh').click();
     nodes.get('pairing-token').value = token;
+    const pairOnKey = nodes.get('pairing-token').listeners.get('keydown');
+    const pairing = pairOnKey({ key: 'Enter', preventDefault() {} });
+    assert.equal(nodes.get('kernel-state').textContent, '连接中');
+    assert.equal(nodes.get('connect-kernel').disabled, true);
+    assert.equal(nodes.get('pairing-token').disabled, true);
+    await nodes.get('connect-kernel').click();
+    await pairing;
+    assert.equal(socketRegisterCount, 1);
+    assert.equal(nodes.get('connect-kernel').disabled, true);
+    assert.equal(nodes.get('disconnect-kernel').disabled, false);
     await nodes.get('connect-kernel').click();
     assert.equal(nodes.get('kernel-state').textContent, '已认证');
     assert.equal(nodes.get('pairing-token').value, '');
@@ -858,6 +868,9 @@ test('authentication failure state callback immediately disables the real task c
     tamperTaskResponse = true;
     await nodes.get('submit-ir').click();
     await waitFor(() => nodes.get('kernel-state').textContent === '未连接');
+    assert.equal(nodes.get('pairing-token').disabled, false);
+    assert.equal(nodes.get('connect-kernel').disabled, false);
+    assert.equal(nodes.get('disconnect-kernel').disabled, true);
     assert.equal(nodes.get('submit-ir').disabled, true);
     assert.equal(nodes.get('refresh-task').disabled, true);
     assert.doesNotMatch(nodes.get('task-auto-refresh-status').textContent, /每秒自动读取/);
