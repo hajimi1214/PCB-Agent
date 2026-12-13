@@ -4,9 +4,9 @@
 
 G1 的目标是形成可安装、可启动的原生扩展产品骨架，以及把真实工程事实安全送入既有 Python 核心的通路。它不实现电路语义推理、自动布局、自动布线、自治纠错或经验学习；这些能力留在 G2 或后续阶段。
 
-长期扩展方向包括独立的 **BOM Cost Optimizer**，但它不属于当前 G1 实现范围，不改变 G1 的 12 项验收门槛。该模块在 G1 完成后的后续阶段接入 BOM/工程核心：识别型号、数量、封装和有证据的电气参数；维护器件参数与候选替代索引；在正式来源和许可确认后读取价格、库存、阶梯采购及 SMT 数据。数据接口需携带来源、币种、采购数量和更新时间；接口或报价未实测时标记未知/估算。嘉立创是否提供适用于本项目的价格和库存 API 尚待调查，不在此预设其存在或可用。
+长期核心研发包含独立的 **BOM Cost Optimizer**。G1 已开始交付确定性成本计算、原理图页 BOM 草稿、报价 CSV 导入/导出与三方案展示；候选器件参数库、官方价格/库存/阶梯采购/SMT 实时接口仍待研究和接入。数据接口需携带来源、币种、采购数量和更新时间；接口或报价未实测时标记未知/估算。本机 Pro 4.1.126 安装端 API 文档搜索 `price` 与 `stock` 均返回 0 项；目前没有已验证的价格/库存 API，不预设其存在或可用，成本输入中的报价继续由用户提供并保留证据来源。
 
-成本优化服务未来可提供类似 `optimize_bom(bom, quantity, budget, brand_preferences, objectives)` 的本地计算能力，输入 BOM 与价格事实、硬约束和用户偏好，输出原始方案、经济方案、稳定供应方案及替换理由、成本分解和证据状态。此名称仅为规划中的逻辑接口，不代表已实现 IPC API。候选必须先通过电气参数、Pin 定义、封装、温度、功耗、安全/可靠性和制造规则等硬门槛，再由确定性多目标排序考虑成本、性能、库存、交期、生命周期、制造难度，以及候选对 PCB 面积、布线、散热和制造成本的影响。大模型仅辅助需求分析、权衡解释和决策说明，不负责推断兼容性或改写设计；任何已确定器件的原理图替换均须用户明确确认。优化引擎将与电路理解、约束管理、布局布线和经验学习通过结构化 BOM/候选/成本证据协同，作为后续路线而非 G1 验收要求。
+成本优化服务提供 `optimize_bom(bom, quantity, budget, brand_preferences, objectives)` 本地确定性计算能力，输入 BOM 与价格事实、硬约束和用户偏好，输出原始方案、经济方案、稳定供应方案及替换理由、成本分解和证据状态。此名称仅为规划中的逻辑接口，不代表已实现 IPC API。候选必须先通过电气参数、Pin 定义、封装、温度、功耗、安全/可靠性和制造规则等硬门槛，再由确定性多目标排序考虑成本、性能、库存、交期、生命周期、制造难度，以及候选对 PCB 面积、布线、散热和制造成本的影响。大模型仅辅助需求分析、权衡解释和决策说明，不负责推断兼容性或改写设计；任何已确定器件的原理图替换均须用户明确确认。优化引擎将与电路理解、约束管理、布局布线和经验学习通过结构化 BOM/候选/成本证据协同，作为后续路线而非 G1 验收要求。
 
 ## 一、架构总览
 
@@ -27,7 +27,7 @@ flowchart LR
     VERIFY --> SERVICE
 ```
 
-扩展和计算内核有意分开。当前软件包开放 EDA 只读捕获、身份与库存展示，以及发送给 Python 内核的 `model.validate` 和 `geometry.evaluate` 任务。几何输入既可由用户编辑，也可从当前 PCB-IR 中唯一匹配的已知走线/过孔加载；提交前会对当前 Board 和原生图元 ID 重新读取，再用最新端点、宽度或过孔外径构造试算输入。此映射仅用于几何关系计算，不代表 DRC、电气间距、铜连通或制造检查；过孔是外径圆盘模型，未表示钻孔环形铜或跨层导通。该软件 IPC/面板路径已通过定向测试，但真实 EDA 宿主 IPC 尚未验证，也没有 PCB 写入 dispatcher。当前官方 API 缺少可信的宿主 session 与工程路径 attestation，因此相同 UUID、手填 session/path 或 CLI session inventory 都不能授权写入。未来若恢复写入，仍须通过可信目标绑定和隔离副本复核；Python 内核不得返回可执行脚本。
+扩展和计算内核有意分开。当前软件包开放 EDA 只读捕获、身份与库存展示，以及发送给 Python 内核的 `model.validate`、`geometry.evaluate` 和 `bom.cost.optimize` 任务。BOM 成本优化器按用户提供的报价与五项硬兼容事实生成原始、经济、稳定供应方案；它不联网认证报价，也不替换原理图器件。几何输入既可由用户编辑，也可从当前 PCB-IR 中唯一匹配的已知走线/过孔加载；提交前会对当前 Board 和原生图元 ID 重新读取，再用最新端点、宽度或过孔外径构造试算输入。此映射仅用于几何关系计算，不代表 DRC、电气间距、铜连通或制造检查；过孔是外径圆盘模型，未表示钻孔环形铜或跨层导通。该软件 IPC/面板路径已通过定向测试，但真实 EDA 宿主 IPC 尚未验证，也没有 PCB 写入 dispatcher。当前官方 API 缺少可信的宿主 session 与工程路径 attestation，因此相同 UUID、手填 session/path 或 CLI session inventory 都不能授权写入。未来若恢复写入，仍须通过可信目标绑定和隔离副本复核；BOM 优化只用确定性核心算法处理用户报价，缺失价格保持 unknown，替换方案必须由用户确认；Python 内核不得返回可执行脚本。
 
 当前安装端 Pro **4.1.126.e878aa07** 提供公开 `SYS_WebSocket.register/send/close`，示例 URI 使用 `ws://127.0.0.1`；扩展须获用户开启的“外部交互”权限，否则方法会抛错。安装端签名为 `register(id, serviceUri, receiveMessageCallFn?, connectedCallFn?, protocols?)`；它没有可依赖的返回字段，连接状态由回调判断；同 ID 连接活跃时，再以不同参数注册不会更新既有连接，URI 变化时应先 `close` 再按真实行为重连。Pro V3 官方使用指南指出在 **Advanced → Extension Manager → Installed → 选择该扩展 → enabled/permissions** 管理开关；V2 入口不同，不硬编码旧版路径。`SYS_MessageBus` 的 RPC/topic/service 是扩展内 RPC，不能作为 Python 服务传输；`SYS_IFrame` 当前参考没有 message callback 合同；SDK 的 `ws://localhost:59394` 仅为开发热推送，不能用于产品数据通道。故 G1 应以官方 `SYS_WebSocket` 作为 Extension → 本机 Python kernel 的正式传输入口，同时验证连接生命周期、权限 UI、三种 EDA 运行模式和断连恢复。扩展没有已证实的启动本机进程 API，服务必须由单独安装的用户态 kernel launcher/service 启动；不能假设 `fetch`、Node `child_process`、任意文件访问或私有宿主接口可用。
 
@@ -39,14 +39,14 @@ flowchart LR
 | EDA Facade | 读取当前 project/board/焦点 SCH 或 PCB 身份、组件/Pin/Pad/Net 部分统计 | 当前只实现只读捕获子集；没有连接到面板的写入执行器；多项工程事实仍为 unknown |
 | Extension UI | 当前目标信息、统计与覆盖状态、模型校验任务、连接和错误状态 | 基础面板行为由 DOM 合同测试覆盖；真实宿主行为和可见工程统计尚未实测；没有已启用的写入控件 |
 | `KernelTransport` | TypeScript IPC 客户端实现官方 `SYS_WebSocket.register/send/close` 调用合同、配对/HMAC、任务请求/状态/取消 | `SYS_WebSocket` 方法声明和参数已在 Pro 4.1.126 安装端文档查询；客户端模拟合同测试通过；真实宿主 WebSocket 连接和 Origin/权限尚未实测 |
-| Python Kernel Service | 本机 WebSocket、版本握手、认证、封套验证、单连接任务队列/事件/取消 | Python 单测覆盖 `model.validate`、用户输入 JSON 的 `geometry.evaluate` 及认证协议；进程安装/启动与来自真实 EDA 扩展的连接未实测。几何试算不证明输入图形来自当前工程，也不认证当前 EDA session、焦点文档或工程路径 |
+| Python Kernel Service | 本机 WebSocket、版本握手、认证、封套验证、单连接任务队列/事件/取消 | Python 单测覆盖 `model.validate`、用户输入 JSON 的 `geometry.evaluate`、用户报价输入的 `bom.cost.optimize` 及认证协议；进程安装/启动与来自真实 EDA 扩展的连接未实测。几何试算不证明输入图形来自当前工程，也不认证当前 EDA session、焦点文档或工程路径 |
 | PCB Core | G0 事实类型、校验器、版本转换器；G1 PCB-IR V1 dataclass/JSON Schema、unknown/coverage/evidence 语义和输入目标绑定检查 | 软件模型与回归测试实现；各层 API 捕获完整度有限；这些测试不证明任意真实工程已完整建模 |
 | 几何基础 `core/geometry/` | 确定性 Decimal 基础 shape、frame graph、关系谓词和精度/容差诊断 | `geometry.evaluate` 已通过认证软件 IPC 暴露，并可在面板用用户提供的 JSON 图形试算；输入不是工程自动提取图元，真实 EDA 宿主 IPC 尚未验证。该能力不实现 DRC、铜几何连通、完整铜区布尔或布局/布线 |
 | JLCEDA Adapter | 将官方当前文档捕获转换为带 `observed/unknown/unsupported` 的 PCB-IR 子集 | 当前插件适配器只读；独立 CLI runtime 的已有能力不构成插件 IPC 写入通道，也不证明 IFrame 的目标绑定 |
 | 独立验证器 | 检查原始目标、操作后几何、读回事实、保存与独立重开 | PCB-IR 结构/语义校验可在软件中运行；G1 写后独立验证尚未实现；不能用 handler 的 `valid` 代替 EDA 读回 |
 | 本地任务记录 | 任务状态、事件序号、输入摘要和目标摘要 | Python 服务当前为进程内内存记录，未建立持久化回执库；不含 EDA 写入 attempt |
 
-预期完整数据流顺序是：扩展核对 SDK 与目标身份 → 捕获事实并计算输入摘要 → Kernel Service 校验 IPC/schema 与输入声明的一致性 → Core 构造/校验 PCB-IR → UI 展示数据和 unknown → （待可信目标绑定可用后）用户授权一次 typed operation → 扩展复核目标并调用固定官方 API → EDA 读回 → 独立 verifier 校验 → 保存并在新会话重新读取。当前软件闭环已实现捕获子集 → PCB-IR 构造 → 通过 IPC 执行 `model.validate` 或用户 JSON 输入的 `geometry.evaluate` → 查询/取消纯计算任务；写入操作未暴露。几何试算的输入形状由用户提供，不代表当前工程图元；软件 IPC/面板路径虽有定向验证，真实 EDA 宿主 IPC 尚未验证，结果不等同于 DRC 或铜几何连通。目标摘要内的 `identity_sha256` 不会从 IR 重新认证；当前最多能报告 IR 原生 ID、版本及 evidence 捕获摘要与调用方 target 的**输入声明一致**，不代表 EDA 已认证身份、IFrame 所属 session 或工程路径。几何候选、执行结果、持久化结果是三个不同状态，不合并为一个 `done` 标志。
+预期完整数据流顺序是：扩展核对 SDK 与目标身份 → 捕获事实并计算输入摘要 → Kernel Service 校验 IPC/schema 与输入声明的一致性 → Core 构造/校验 PCB-IR → UI 展示数据和 unknown → （待可信目标绑定可用后）用户授权一次 typed operation → 扩展复核目标并调用固定官方 API → EDA 读回 → 独立 verifier 校验 → 保存并在新会话重新读取。当前软件闭环已实现捕获子集 → PCB-IR 构造 → 通过 IPC 执行 `model.validate`、用户 JSON 输入的 `geometry.evaluate` 或单一 schematic target 的 `bom.cost.optimize` → 查询/取消纯计算任务；写入操作未暴露。几何试算的输入形状由用户提供，不代表当前工程图元；软件 IPC/面板路径虽有定向验证，真实 EDA 宿主 IPC 尚未验证，结果不等同于 DRC 或铜几何连通。目标摘要内的 `identity_sha256` 不会从 IR 重新认证；当前最多能报告 IR 原生 ID、版本及 evidence 捕获摘要与调用方 target 的**输入声明一致**，不代表 EDA 已认证身份、IFrame 所属 session 或工程路径。几何候选、执行结果、持久化结果是三个不同状态，不合并为一个 `done` 标志。
 
 ### 工程模型 V1 合同
 
@@ -101,12 +101,13 @@ transport 的安全合同：服务只 bind `127.0.0.1`，不开放 LAN；连上�
 |---|---|---|---|
 | `health.get` | 无工程敏感字段 → 服务版本、协议版本、ready 与基本能力 | 可认证前仅返回最小 readiness，不能透露工程/账号数据 | `unauthenticated`, `service_not_ready` |
 | `session.hello` / `session.prove` | 插件/核心/协议/能力版本、nonce challenge、proof → negotiated versions 与临时 session | 不兼容 major 拒绝；nonce 单次有效、短期过期；认证后连接内身份固定 | `protocol_version_unsupported`, `client_version_unsupported`, `pairing_required`, `authentication_failed`, `replay_rejected` |
-| `task.submit` | 唯一 `task_id`、固定任务种类 `model.validate` 或 `geometry.evaluate`、EDA target、输入 artifact digest、期限 → `TaskAccepted` | `model.validate` 要求 target 与 PCB-IR 的项目/Board/文档原生 ID、适配器/版本及 EvidenceRef 捕获声明一致；`geometry.evaluate` 使用用户提供的 JSON 图形作为输入，不代表图形来自当前工程。两者均不认证 target 的 `identity_sha256` 或当前 EDA 身份。相同 task ID + 请求摘要幂等返回原状态；同 ID 不同摘要冲突。离线 G0 比较仍使用原 CLI。 | `invalid_request`, `target_mismatch`, `capability_unavailable`, `idempotency_conflict` |
+| `task.submit` | 唯一 `task_id`、固定任务种类 `model.validate`、`geometry.evaluate` 或 `bom.cost.optimize`、EDA target、输入 artifact digest、期限 → `TaskAccepted` | `model.validate` 要求 target 与 PCB-IR 的项目/Board/文档原生 ID、适配器/版本及 EvidenceRef 捕获声明一致；`geometry.evaluate` 使用用户提供的 JSON 图形作为输入，不代表图形来自当前工程。这些任务均不认证 target 的 `identity_sha256` 或当前 EDA 身份。相同 task ID + 请求摘要幂等返回原状态；同 ID 不同摘要冲突。离线 G0 比较仍使用原 CLI。 | `invalid_request`, `target_mismatch`, `capability_unavailable`, `idempotency_conflict` |
 | `task.status` | task ID 与事件游标 → 状态、事件、结果引用 | 结果只引用受控 workspace 中带 SHA 的 artifact；不返回绝对路径 | `task_not_found`, `event_cursor_invalid` |
 | `task.cancel` | task ID → `cancel_requested` / terminal receipt | 内核可取消纯计算；EDA API 调用一旦派发则不能声称 rollback。无法证明未派发时 terminal 状态必须是 `outcome_unknown` | `task_not_found`, `cancel_not_supported`, `outcome_unknown` |
 | `project.read` task | 未来计划，当前未经 IPC 暴露 | 当前只读捕获由扩展面板本地执行；捕获数据随后作为 `model.validate` 输入 | — |
 | `model.validate` task | 带摘要的 PCB-IR V1 → 诊断及覆盖率 | 核心执行结构与语义验证；不判制造通过，也不补造 unknown | `schema_invalid`, `reference_invalid`, `frame_transform_missing` |
 | `geometry.evaluate` task | 用户提供的 JSON 几何输入与关系操作 → 确定性几何关系 | 几何计算试算；输入不是工程捕获图元，结果不是 DRC 或铜几何连通证据；软件 IPC/面板路径已定向验证，真实 EDA 宿主 IPC 未验证 | `geometry_invalid`, `target_mismatch` |
+| `bom.cost.optimize` task | 单一 schematic target 与用户提供的 BOM 行、五项硬兼容事实、报价/阶梯、库存和采购量 → 原始/经济/稳定供应方案 | 确定性成本与候选排序；只有五项兼容事实全为 true 的替代候选可入选；报价按 observed/estimated/unknown 携带来源、币种、数量和时间；不联网核验、不改原理图，替换需用户确认；软件 IPC 有真实 Python 进程 loopback 测试，EDA 宿主尚未验证 | `bom_cost_input_invalid`, `target_mismatch` |
 | `eda.apply` | 未来计划，当前未实现或开放 | 可信宿主目标绑定未解决前保持关闭；调用方提供 UUID、session/path 或 CLI inventory 都不能证明 IFrame 指向隔离副本 | — |
 | `task.event` | task ID、单调递增 `sequence`、状态变更或结果引用 | WebSocket 消息按连接发出；客户端断连后使用 `task.status(after_sequence)` 补读事件。令牌、完整工程 UUID 和个人路径脱敏 | `task_not_found`, `event_cursor_invalid`, `deadline_exceeded` |
 
