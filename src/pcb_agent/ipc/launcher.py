@@ -753,6 +753,7 @@ def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
             "inspected_sessions": None,
             "complete": None,
         },
+        "project_observation": {"status": "unknown", "design_writes": 0},
         "errors": [],
         "design_writes": 0,
     }
@@ -821,6 +822,8 @@ def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
     except (OSError, ValueError):
         report["errors"].append("cli_extension_status_unavailable")
 
+    report["project_observation"] = observe_unique_user_project(resolved)
+
     report["status"] = "observed" if report["doctor"] is not None or report["capabilities"] is not None else "unknown"
     return report
 
@@ -850,8 +853,11 @@ def observe_unique_user_project(executable: str | Path | None = None) -> dict:
     if not isinstance(value, dict):
         return {**report, "reason": "observation_value_invalid"}
     if value.get("ok") is not True:
-        return {**report, "status": value.get("status", "unknown"),
-                "reason": value.get("reason", "observation_unavailable")}
+        status = value.get("status")
+        status = status if status in ("unavailable", "ambiguous") else "unknown"
+        reason = "current_project_unavailable" if status == "unavailable" else \
+            "project_tree_ambiguous" if status == "ambiguous" else "observation_unavailable"
+        return {**report, "status": status, "reason": reason}
     boards = value.get("boards") if isinstance(value.get("boards"), list) else []
     pcbs = value.get("pcbs") if isinstance(value.get("pcbs"), list) else []
     schematics = value.get("schematics") if isinstance(value.get("schematics"), list) else []
@@ -873,12 +879,44 @@ def observe_unique_user_project(executable: str | Path | None = None) -> dict:
             "design_writes": 0}
 
 
+def _safe_project_observation(report: object) -> dict:
+    """Keep only fixed project-tree counts and explicit data-coverage labels."""
+    if not isinstance(report, dict):
+        return {"status": "unknown", "read_only": True, "design_writes": 0}
+    status = report.get("status")
+    if status not in ("observed", "unavailable", "ambiguous", "unknown"):
+        status = "unknown"
+    safe = {"status": status, "read_only": True, "design_writes": 0}
+    if status != "observed":
+        reason = report.get("reason")
+        safe["reason"] = reason if isinstance(reason, str) and reason in {
+            "no_active_user_session", "multiple_active_user_sessions", "invalid_session_id",
+            "current_project_unavailable", "project_tree_ambiguous", "observation_unavailable",
+            "executable_unavailable", "cli_timeout", "cli_reported_failure", "invalid_json_envelope",
+        } else "observation_unavailable"
+        return safe
+    for key in ("project_selected", "current_document_selected"):
+        if type(report.get(key)) is bool:
+            safe[key] = report[key]
+    for key in ("board_count", "pcb_count", "schematic_count"):
+        value = report.get(key)
+        safe[key] = value if type(value) is int and value >= 0 else None
+    fields = report.get("observed_fields")
+    safe["observed_fields"] = {
+        key: fields[key] if isinstance(fields, dict) and fields.get(key) in ("observed", "unknown") else "unknown"
+        for key in ("project_tree", "board_pcb_schematic_links", "components_pins_pads_nets", "connectivity")
+    }
+    safe["limitation"] = "Current CLI observation covers only project/Board/document inventory; component and connectivity detail remains unknown."
+    return safe
+
+
 def save_cli_diagnostics_report(path: Path, report: dict) -> None:
     """Write the already-sanitized CLI summary to a new file only."""
     allowed_doctor = ("connected", "version_match", "client_version", "bridge_version", "mode")
     doctor = report.get("doctor") if isinstance(report, dict) else None
     capabilities = report.get("capabilities") if isinstance(report, dict) else None
     extension_status = report.get("extension_status") if isinstance(report, dict) else None
+    project_observation = report.get("project_observation") if isinstance(report, dict) else None
     safe = {
         "schema_version": "pcb-agent-cli-diagnostics-export/1",
         "status": report.get("status", "unknown") if isinstance(report, dict) else "unknown",
@@ -895,6 +933,7 @@ def save_cli_diagnostics_report(path: Path, report: dict) -> None:
             "inspected_sessions": extension_status.get("inspected_sessions"),
             "complete": extension_status.get("complete"),
         } if isinstance(extension_status, dict) else None,
+        "project_observation": _safe_project_observation(project_observation),
         "errors": [item for item in report.get("errors", []) if isinstance(item, str)]
         if isinstance(report, dict) and isinstance(report.get("errors"), list) else [],
         "design_writes": 0,
@@ -2232,6 +2271,13 @@ class KernelLauncher:
         extension_status = report.get("extension_status") or {}
         recognized = extension_status.get("recognized")
         recognized_text = "已识别" if recognized is True else "未识别" if recognized is False else "未知"
+        project = _safe_project_observation(report.get("project_observation"))
+        if project["status"] == "observed":
+            counts = "/".join(str(project[key]) if isinstance(project.get(key), int) else "unknown"
+                               for key in ("board_count", "pcb_count", "schematic_count"))
+            project_text = f"工程树 Board/PCB/原理图 {counts}；器件/Pin/Pad/Net unknown"
+        else:
+            project_text = f"工程树={project['status']}({project.get('reason', 'unknown')})"
         capability_text = ", ".join(
             f"{name}({item.get('visibility', 'unknown')})"
             for name, item in sorted(capability_rows.items())
@@ -2246,6 +2292,7 @@ class KernelLauncher:
                 f"Bridge={doctor.get('bridge_version', 'unknown')}",
                 f"模式={doctor.get('mode', 'unknown')}",
                 f"PCB-Agent 扩展={recognized_text}",
+                project_text,
                 f"文档化能力({len(capability_rows)})={capability_text}",
                 "design_writes=0",
             ))

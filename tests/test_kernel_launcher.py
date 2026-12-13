@@ -186,7 +186,7 @@ class KernelLauncherTests(unittest.TestCase):
                 patch.object(launcher, "FixedRuntime", return_value=runtime):
             report = observe_unique_user_project("lceda-pro.exe")
         self.assertEqual(report["status"], "unavailable")
-        self.assertEqual(report["reason"], "No current project")
+        self.assertEqual(report["reason"], "current_project_unavailable")
         self.assertEqual(report["design_writes"], 0)
 
     def test_cli_diagnostics_export_is_sanitized_and_does_not_overwrite(self):
@@ -198,6 +198,17 @@ class KernelLauncherTests(unittest.TestCase):
                 "session_id": "private", "project_path": "private",
             },
             "capabilities": {"pcb_Document.save": {"documented": True, "visibility": "public"}},
+            "project_observation": {
+                "status": "observed", "read_only": True,
+                "project_selected": True, "current_document_selected": True,
+                "board_count": 1, "pcb_count": 2, "schematic_count": 1,
+                "observed_fields": {
+                    "project_tree": "observed", "board_pcb_schematic_links": "observed",
+                    "components_pins_pads_nets": "unknown", "connectivity": "unknown",
+                },
+                "limitation": "private runtime details must not be exported",
+                "session_id": "private-session", "project_path": "C:/private/project",
+            },
             "errors": [],
         }
         import json
@@ -211,6 +222,11 @@ class KernelLauncherTests(unittest.TestCase):
             self.assertEqual(exported["design_writes"], 0)
             self.assertNotIn("session_id", json.dumps(exported))
             self.assertNotIn("project_path", json.dumps(exported))
+            self.assertNotIn("private runtime", json.dumps(exported))
+            self.assertNotIn("private-session", json.dumps(exported))
+            self.assertEqual(exported["project_observation"]["board_count"], 1)
+            self.assertEqual(exported["project_observation"]["pcb_count"], 2)
+            self.assertEqual(exported["project_observation"]["observed_fields"]["connectivity"], "unknown")
             self.assertEqual(exported["capabilities"]["pcb_Document.save"], {"visibility": "public"})
             with self.assertRaises(FileExistsError):
                 save_cli_diagnostics_report(target, report)
@@ -256,8 +272,14 @@ class KernelLauncherTests(unittest.TestCase):
         client = Mock()
         client.read_only_status.return_value = status
         client.read_only_capability_summary.return_value = capabilities
+        observation = {
+            "status": "observed", "read_only": True, "design_writes": 0,
+            "board_count": 2, "pcb_count": 1, "schematic_count": 3,
+            "observed_fields": {"components_pins_pads_nets": "unknown"},
+        }
         with patch.object(launcher, "shutil") as shutil_module, \
-                patch.object(launcher, "OfficialCli", return_value=client) as factory:
+                patch.object(launcher, "OfficialCli", return_value=client) as factory, \
+                patch.object(launcher, "observe_unique_user_project", return_value=observation) as observe:
             shutil_module.which.return_value = "lceda-pro.exe"
             report = read_only_cli_diagnostics()
 
@@ -268,6 +290,8 @@ class KernelLauncherTests(unittest.TestCase):
         self.assertEqual(len(report["capabilities"]), 6)
         self.assertEqual(report["errors"], [])
         self.assertEqual(report["design_writes"], 0)
+        self.assertEqual(report["project_observation"], observation)
+        observe.assert_called_once_with("lceda-pro.exe")
         self.assertNotIn("executable", report)
 
     def test_cli_diagnostics_degrades_to_unknown_when_cli_is_unavailable(self):
@@ -281,6 +305,7 @@ class KernelLauncherTests(unittest.TestCase):
         self.assertEqual(report["doctor"], None)
         self.assertEqual(report["capabilities"], None)
         self.assertEqual(report["errors"], ["executable_unavailable"])
+        self.assertEqual(report["project_observation"]["status"], "unknown")
         self.assertEqual(report["design_writes"], 0)
 
     def test_background_launcher_operations_update_ui_from_poll_queue(self):
