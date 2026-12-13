@@ -23,6 +23,14 @@
 | BOM 成本草稿 CSV | 打开 PCB/JSON/BOM CSV → 运行分析 | 原始、经济、稳定供应三方案的 CSV 和 JSON，未知价格保留未知 |
 | 暂时没有工程文件 | 点击运行带孔面积示例或运行点间距离示例 | 可保存并重新打开的几何分析 JSON |
 
+也可以直接运行包内的合成 KiCad 板，验证导入、PCB-IR V1 校验和完整分析包导出，无需准备自己的工程：
+
+```powershell
+.\Start-PCB-Agent.cmd demo-kicad-bundle
+```
+
+它会在 `local/demo-runs/` 下按输入 SHA-256 创建一个新的结果目录，内含 `analysis.json`、器件/几何/Pad/Net CSV、`pcb-ir-v1.json` 和 `manifest.json`。结果明确标记为合成 KiCad 部分预览，不访问 EDA、不修改设计；相同样例再次运行会因不覆盖已有结果而拒绝。
+
 导出请选择新文件名；程序不覆盖输入和已有结果。再次打开 PCB-IR、几何或 BOM 分析 JSON 时会按其中保存的输入重新分析；KiCad 分析 JSON 恢复已保存的部分解析结果，不重新读取原始板文件。KiCad 的 `partial` 和字段 `unknown` 会保留，不表示已通过电气或制造验证。
 
 插件面板的“运行只读联调检查”会并行读取当前 IFrame 可见文档摘要、EDA CLI 健康与扩展注册状态；点击“导出联调回执”下载 `pcb-agent-host-diagnostics.json`。将文件放入便携包 `local/` 后，可在“离线工程分析”中打开并运行分析；或从包目录运行 `Start-PCB-Agent.cmd analyze --input local\pcb-agent-host-diagnostics.json --receipt local\host-diagnostics-reopened.json`。结果会显示回执原状态、文档类型和对象计数，保留 unknown，并明确标记为保存快照，不会重新连接 EDA 或重新读取工程。该流程仅验证诊断文件的导出/重开可读性，不是原生宿主运行或工程身份认证证据；接收文件未包含工程 UUID、名称或路径。

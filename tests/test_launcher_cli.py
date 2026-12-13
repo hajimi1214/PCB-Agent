@@ -48,6 +48,27 @@ class PortableLauncherCliTests(unittest.TestCase):
                 "net-inventory.csv", "pcb-ir-v1.json", "manifest.json",
             })
 
+    def test_bundled_kicad_demo_runs_import_ir_validation_and_bundle_export(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "local").mkdir()
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = cli_main(["demo-kicad-bundle"])
+
+            self.assertEqual(status, 0)
+            summary = json.loads(output.getvalue())
+            self.assertEqual(summary["status"], "complete")
+            self.assertEqual(summary["evidence_scope"], "synthetic_kicad_partial_preview")
+            self.assertFalse(summary["eda_access"])
+            self.assertEqual(summary["design_writes"], 0)
+            bundle = Path(summary["bundle_path"])
+            self.assertEqual(bundle.parent.parent, root / "local" / "demo-runs")
+            self.assertEqual({path.name for path in bundle.iterdir()}, {
+                "analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv",
+                "net-inventory.csv", "pcb-ir-v1.json", "manifest.json",
+            })
+
     def test_offline_commands_delegate_without_gui(self):
         commands = (
             ["analyze", "--input", "input.json", "--receipt", "local/result.json"],

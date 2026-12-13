@@ -17,6 +17,7 @@ if /i "%~1"=="bom-cost" goto portable_cli
 if /i "%~1"=="validate-ir" goto portable_cli
 if /i "%~1"=="geometry" goto portable_cli
 if /i "%~1"=="export-kicad-bundle" goto portable_cli
+if /i "%~1"=="demo-kicad-bundle" goto portable_cli
 if /i "%~1"=="export-kicad-ir" goto portable_cli
 if /i "%~1"=="capture-project" goto portable_cli
 if /i "%~1"=="observe" goto portable_cli

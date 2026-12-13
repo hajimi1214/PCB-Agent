@@ -413,6 +413,7 @@ def main(argv=None) -> int:
     kicad_bundle.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb file")
     kicad_bundle.add_argument("--output-dir", type=Path, required=True,
                               help="Existing output directory under local/")
+    sub.add_parser("demo-kicad-bundle", help="Import the bundled synthetic KiCad board and export its analysis bundle")
     analyze = sub.add_parser("analyze", help="Analyze a KiCad PCB file, PCB-IR, prior report, or geometry JSON offline")
     analyze.add_argument("--input", type=Path, required=True, help="KiCad .kicad_pcb or supported JSON input")
     analyze.add_argument("--receipt", type=Path, required=True, help="New analysis report under local/")
@@ -734,6 +735,30 @@ def main(argv=None) -> int:
                 "bundle_path": str(bundle_path),
                 "partial_preview": True,
                 "evidence_scope": "partial_preview",
+                "eda_access": False,
+                "design_writes": 0,
+            }, ensure_ascii=False, sort_keys=True))
+            return 0
+        if args.command == "demo-kicad-bundle":
+            source = Path(__file__).resolve().parents[2] / "examples" / "kicad-pad-preview.kicad_pcb"
+            if not source.is_file():
+                raise CaptureError("bundled_kicad_demo_unavailable")
+            run_root = Path.cwd() / "local" / "demo-runs"
+            run_root.mkdir(parents=True, exist_ok=True)
+            run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+            output_dir = run_root / run_id
+            output_dir.mkdir()
+            report = analyze_offline_file(source)
+            if report.get("analysis") != "kicad_pcb_import" or report.get("status") != "partial":
+                raise CaptureError("kicad_demo_import_incomplete")
+            bundle_path = write_kicad_export_bundle(report, output_dir, source)
+            manifest = json.loads((bundle_path / "manifest.json").read_text(encoding="utf-8"))
+            print(json.dumps({
+                "schema_version": "pcb-agent-kicad-demo/1",
+                "status": "complete",
+                "bundle_path": str(bundle_path),
+                "bundle_files": manifest["files"],
+                "evidence_scope": "synthetic_kicad_partial_preview",
                 "eda_access": False,
                 "design_writes": 0,
             }, ensure_ascii=False, sort_keys=True))

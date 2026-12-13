@@ -17,7 +17,7 @@ python -m venv .venv
 
 ## 在原生面板中运行只读工程校验
 
-Windows 可交付预览包把 `.eext`、本地内核、KiCad 合成示例和启动入口放在同一 ZIP；解压后双击 `Start-PCB-Agent.cmd`，无需克隆仓库。便携启动器可只读导入 KiCad `.kicad_pcb`，搜索板上 Pad、查看形状/尺寸/图层/声明网络/封装局部坐标，并在 **KiCad Net 清单** 页检查每个声明 Net 的 Pad、走线段、圆弧和过孔计数；可导出分析回执、器件清单、几何、Pad 明细和 Net 成员 CSV，也能从面板按钮或 `export-kicad-ir` 命令导出经 PCB-IR V1 校验的 partial JSON。源文件没有提供的字段会保留为 unknown；Net 摘要只统计源文件声明的对象归属，不计算电气连通或 DRC。KiCad 转换器只解析支持的 `.kicad_pcb` 子集，不读取原理图、不验证电气连通、DRC、制造或 EDA 工程身份。它也可运行几何与 PCB-IR 示例、绘制 A/B 几何输入，并在 PCB-IR 有同一 Board frame 和单位的 typed pose 时显示器件位置。具体步骤见[预览包快速开始](docs/preview-quickstart.md)。开发者先生成官方 SDK `.eext`，再运行 `python tools/build_preview_bundle.py`，产物位于忽略目录 `local/releases/`。便携流程不修改输入或调用 EDA；插件的真实宿主运行尚未验收。
+Windows 可交付预览包把 `.eext`、本地内核、KiCad 合成示例和启动入口放在同一 ZIP；解压后双击 `Start-PCB-Agent.cmd`，无需克隆仓库。运行 `Start-PCB-Agent.cmd demo-kicad-bundle` 可一键走完包内合成 KiCad 板导入、PCB-IR V1 校验与分析包导出。便携启动器也可只读导入自己的 KiCad `.kicad_pcb`，搜索板上 Pad、查看形状/尺寸/图层/声明网络/封装局部坐标，并在 **KiCad Net 清单** 页检查每个声明 Net 的 Pad、走线段、圆弧和过孔计数；可导出分析回执、器件清单、几何、Pad 明细和 Net 成员 CSV，也能从面板按钮或 `export-kicad-ir` 命令导出经 PCB-IR V1 校验的 partial JSON。源文件没有提供的字段会保留为 unknown；Net 摘要只统计源文件声明的对象归属，不计算电气连通或 DRC。KiCad 转换器只解析支持的 `.kicad_pcb` 子集，不读取原理图、不验证电气连通、DRC、制造或 EDA 工程身份。它也可运行几何与 PCB-IR 示例、绘制 A/B 几何输入，并在 PCB-IR 有同一 Board frame 和单位的 typed pose 时显示器件位置。具体步骤见[预览包快速开始](docs/preview-quickstart.md)。开发者先生成官方 SDK `.eext`，再运行 `python tools/build_preview_bundle.py`，产物位于忽略目录 `local/releases/`。便携流程不修改输入或调用 EDA；插件的真实宿主运行尚未验收。
 
 首次运行时，启动器会自动在仓库 `.venv` 创建 Python 3.11+ 虚拟环境并安装项目依赖，不修改全局 Python；已有环境只做依赖检查。运行本地只读内核启动器：
 
