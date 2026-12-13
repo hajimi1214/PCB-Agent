@@ -36,6 +36,19 @@ async function main() {
     logLevel: 'info',
   });
 
+  const entryBundle = await readFile(bundlePath, 'utf8');
+  const entryExports = entryBundle.match(/__export\(index_exports,\s*\{([\s\S]*?)\}\);/)?.[1] ?? '';
+  const registeredFunctions = Object.values(manifest.headerMenus ?? {})
+    .flat()
+    .flatMap(menu => menu.menuItems ?? [])
+    .map(item => item.registerFn)
+    .filter(Boolean);
+  for (const registerFn of registeredFunctions) {
+    if (!new RegExp(`\\b${registerFn.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\s*:`).test(entryExports)) {
+      throw new Error(`Menu registerFn is not exported by the extension entry: ${registerFn}`);
+    }
+  }
+
   const zip = new JSZip();
   const packageFiles = [
     'extension.json',
@@ -80,6 +93,9 @@ async function main() {
     'iframe/pin-pad-candidate-csv.js',
     'dist/index.js',
   ];
+  for (const menu of Object.values(manifest.headerMenus ?? {}).flat()) {
+    if (typeof menu.htmlFileName === 'string') packageFiles.push(menu.htmlFileName.replace(/^\//, ''));
+  }
   for (const relativePath of packageFiles) {
     const absolutePath = path.join(root, relativePath);
     const contents = await readFile(absolutePath);
