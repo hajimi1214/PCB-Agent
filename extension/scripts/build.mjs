@@ -67,6 +67,7 @@ async function main() {
     'iframe/stackup-layer-crosswalk.js',
     'iframe/stackup-layer-crosswalk-csv.js',
     'iframe/board-inventory-csv.js',
+    'iframe/task-inventory-csv.js',
     'iframe/footprint-pad-csv.js',
     'iframe/footprint-pad-match.js',
     'iframe/footprint-pad-match-csv.js',

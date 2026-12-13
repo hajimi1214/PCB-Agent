@@ -532,6 +532,8 @@
         <h3 id="task-inventory-heading">本次提交模型清单</h3>
         <p id="task-inventory-status" class="message" role="status" aria-live="polite">model.validate 成功后显示 Python 内核对该任务提交模型的对象计数与 coverage；这不是 DRC 结果。</p>
         <ul id="task-inventory" class="diagnostic-list" aria-live="polite"></ul>
+        <button id="export-task-inventory-csv" type="button" class="secondary" disabled>导出内核模型清单 CSV</button>
+        <p id="task-inventory-export-message" class="message" role="status" aria-live="polite">仅导出成功任务返回的提交模型计数与 coverage；与当前捕获清单分开，unknown 不计为 0。</p>
         <p id="task-diagnostic-counts" class="message">错误/警告数量尚不可判定。</p>
         <ul id="task-diagnostics" class="diagnostic-list" aria-live="polite"></ul>
         <details class="task-details">

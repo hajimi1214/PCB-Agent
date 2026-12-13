@@ -14,6 +14,7 @@ import { compareNetNameInventories } from './net-name-compare.js';
 import { buildNetNameComparisonCsv } from './net-name-compare-csv.js';
 import { buildComponentInventoryCsv } from './component-inventory-csv.js';
 import { buildBoardInventoryCsv } from './board-inventory-csv.js';
+import { buildTaskInventoryCsv } from './task-inventory-csv.js';
 import { buildFootprintPadCsv } from './footprint-pad-csv.js';
 import { buildFootprintPadMatches } from './footprint-pad-match.js';
 import { buildFootprintPadMatchCsv } from './footprint-pad-match-csv.js';
@@ -214,6 +215,7 @@ let currentDrcSnapshot = null;
 let currentRatlineExport = null;
 let currentRatlineSnapshot = null;
 let currentTaskReceipt = null;
+let currentTaskInventory = null;
 let currentGeometryRun = null;
 let currentBomCostResult = null;
 let selectedRatlineNet = null;
@@ -6624,6 +6626,11 @@ export function renderTaskState(state) {
   const result = !state.busy && !state.error && active?.status === 'succeeded' && active.result
     ? active.result : null;
   renderTaskInventory(active, result, state.busy, state.error);
+  const taskInventoryButton = byId('export-task-inventory-csv');
+  currentTaskInventory = active?.taskType === 'model.validate' && active.status === 'succeeded' &&
+    result?.valid === true && result.inventory && typeof result.inventory === 'object' &&
+    !Array.isArray(result.inventory) ? active : null;
+  taskInventoryButton.disabled = !currentTaskInventory;
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
   const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';
@@ -6744,6 +6751,25 @@ function exportCurrentTaskResult() {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   byId('task-result-export-message').textContent = '已导出版本化任务回执，包含结果与精简事件时间线；事件 payload 和工程身份未包含。';
+}
+
+function exportCurrentTaskInventory() {
+  if (!currentTaskInventory) return;
+  try {
+    const csv = buildTaskInventoryCsv(currentTaskInventory);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-model-task-inventory.csv';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    byId('task-inventory-export-message').textContent = `已导出内核提交模型清单 CSV（${blob.size} 字节）；未知数量保留 UNKNOWN，不代表 DRC 或工程验收。`;
+  } catch {
+    byId('task-inventory-export-message').textContent = '内核模型清单 CSV 导出失败；当前任务结果仍可下载 JSON 回执。';
+  }
 }
 
 function exportGeometryResult() {
@@ -8122,6 +8148,7 @@ byId('query-cli-extension-status').addEventListener('click', queryCliExtensionSt
 byId('query-cli-capabilities').addEventListener('click', queryCliCapabilities);
 byId('copy-kernel-origin').addEventListener('click', copyKernelOrigin);
 byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
+byId('export-task-inventory-csv').addEventListener('click', exportCurrentTaskInventory);
 byId('export-geometry-result').addEventListener('click', exportGeometryResult);
 exportBomCostCsvButton.addEventListener('click', exportBomCostScenarios);
 byId('disconnect-kernel').addEventListener('click', () => {

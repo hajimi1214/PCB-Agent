@@ -4605,6 +4605,7 @@ test('model validation inventory reflects the submitted model and clears stale r
 
     render(task('model.validate', 'succeeded', { valid: true, diagnostics: [], inventory }));
     assert.equal(inventoryRows().length, 6);
+    assert.equal(nodes.get('export-task-inventory-csv').disabled, false);
     assert.match(inventoryRows()[0], /Board：已保留 2 \/ 预期 2 · coverage 完整 \(complete\)/);
     assert.match(inventoryRows()[2], /逻辑 Pin：已保留 84 \/ 预期 未知 · coverage 未知 \(unknown\)/,
       'Unknown expected coverage retains the observed count rather than replacing it with zero.');
@@ -4613,6 +4614,7 @@ test('model validation inventory reflects the submitted model and clears stale r
 
     render(task('model.validate', 'succeeded', { valid: true, diagnostics: [] }));
     assert.equal(inventoryRows().length, 0);
+    assert.equal(nodes.get('export-task-inventory-csv').disabled, true);
     assert.match(nodes.get('task-inventory-status').textContent, /未提供提交模型清单/);
 
     render(task('model.validate', 'submitting', { inventory }), { busy: true });
