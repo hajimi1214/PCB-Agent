@@ -165,12 +165,48 @@ test('JavaScript IPC client authenticates against the running Python kernel over
     for (const key of ['components', 'physical_pads', 'nets']) {
       assert.equal(task.result.inventory[key].observed, 1, key);
     }
+
+    const schematic = captureSnapshot('schematic');
+    const costTasks = new ModelValidationTasks({
+      capture: async () => schematic, getKernel: () => client,
+      store: { load: async () => null, save: async () => {} },
+    });
+    const costInput = {
+      order_quantity: 10, currency: 'CNY', budget: { currency: 'CNY', amount: '2.00' },
+      lines: [{ reference: 'R1', original_part_number: 'R-ORIGINAL', quantity_per_board: 1,
+        package: '0402', candidates: [
+          { part_number: 'R-ORIGINAL', package: '0402', electrical_compatible: true,
+            package_compatible: true, temperature_ok: true, power_ok: true, manufacturing_ok: true,
+            price: { status: 'observed', currency: 'CNY', quantity: 1, unit_price: '0.20',
+              source: 'https://parts.example/original', updated_at: '2026-12-13T00:00:00Z' } },
+          { part_number: 'R-ECONOMIC', package: '0402', electrical_compatible: true,
+            package_compatible: true, temperature_ok: true, power_ok: true, manufacturing_ok: true,
+            stock_quantity: 100, lead_time_days: 2,
+            price: { status: 'observed', currency: 'CNY', quantity: 1, unit_price: '0.05',
+              source: 'https://parts.example/economic', updated_at: '2026-12-13T00:00:00Z' } },
+        ] }],
+    };
+    const costTask = await costTasks.submitInput(schematic, 'bom.cost.optimize', async () => costInput);
+    assert.equal(costTask.target.documents[0].kind, 'schematic');
+    const costDeadline = Date.now() + 5000;
+    do {
+      await costTasks.refresh();
+      if (isFinishedTask(costTask.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    } while (Date.now() < costDeadline);
+    assert.equal(costTask.status, 'succeeded', costTask.error?.code);
+    assert.equal(costTask.result.original.total_cost.total, '2.00');
+    assert.equal(costTask.result.economic.total_cost.total, '0.50');
+    assert.equal(costTask.result.economic.items[0].selected_part_number, 'R-ECONOMIC');
+    assert.equal(costTask.result.economic.items[0].cost.source, 'https://parts.example/economic');
+    assert.equal(costTask.result.economic.items[0].requires_user_confirmation, true);
     client.disconnect();
   } finally {
     socket?.close();
     proxy?.closeAllConnections?.();
     if (proxy?.listening) await new Promise(resolve => proxy.close(resolve));
+    const exited = new Promise(resolve => child.once('exit', resolve));
     child.kill();
-    await new Promise(resolve => child.once('exit', resolve));
+    await exited;
   }
 });
