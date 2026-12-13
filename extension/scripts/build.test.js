@@ -12,6 +12,7 @@ test('extension menu actions are exported by the bundled entry', async () => {
     .map(item => item.registerFn)
     .filter(Boolean);
 
+  assert.equal(manifest.activationEvents?.onStartupFinished, true);
   assert.ok(registeredFunctions.length > 0, 'At least one menu action should be registered.');
   for (const name of registeredFunctions) {
     assert.match(exports, new RegExp(`\\b${name.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\s*:`));

@@ -21,6 +21,9 @@ async function main() {
   if (Object.hasOwn(manifest, 'license')) {
     throw new Error('Do not infer the PCB-Agent project license in extension.json.');
   }
+  if (manifest.activationEvents?.onStartupFinished !== true) {
+    throw new Error('extension.json must activate its entry onStartupFinished so menu actions can register.');
+  }
 
   await mkdir(path.join(root, 'dist'), { recursive: true });
   await esbuild.build({
