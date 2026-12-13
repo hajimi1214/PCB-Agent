@@ -6,7 +6,7 @@
   "version": "0.1.0",
   "publisher": "hajimi1214",
   "engines": {
-    "eda": "^3.2.0"
+    "eda": "^4.1.0"
   },
   "categories": "Other",
   "keywords": ["PCB", "工程检查", "AI"],
