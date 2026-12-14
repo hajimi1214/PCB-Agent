@@ -1040,10 +1040,21 @@ def main(argv=None) -> int:
             }
             digest = _write_new_local(args.receipt, receipt)
             chosen = result.get("chosen") or {}
+            selected = result.get("selected") or {}
+            routing_summary = (selected.get("routing") or {}).get("summary")
+            routing_summary = routing_summary if isinstance(routing_summary, dict) else {}
+            pareto_ids = result.get("pareto_candidate_ids")
             print(json.dumps({
                 "status": receipt["status"], "candidate_count": len(result.get("candidates", [])),
+                "eligible_candidate_count": result.get("eligible_candidate_count"),
+                "pareto_candidate_count": len(pareto_ids) if isinstance(pareto_ids, list) else None,
                 "routing_status": chosen.get("routing_status"),
                 "independent_verification_status": chosen.get("independent_verification_status"),
+                "chosen_route_length_mm_estimate": routing_summary.get("length_mm_estimate"),
+                "chosen_via_count": routing_summary.get("via_count"),
+                "chosen_placement_objectives": (selected.get("placement_objectives")
+                                                 if isinstance(selected.get("placement_objectives"), dict)
+                                                 else None),
                 "receipt_sha256": digest, "eda_access": False, "design_writes": 0,
             }, ensure_ascii=False, sort_keys=True))
             return 0 if chosen.get("independent_verification_status") == "pass" else 1

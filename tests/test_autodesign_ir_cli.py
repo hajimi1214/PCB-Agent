@@ -54,6 +54,13 @@ class AutodesignIrCliTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(summary["routing_status"], "routed")
         self.assertEqual(summary["independent_verification_status"], "pass")
+        selected = receipt["result"]["selected"]
+        self.assertEqual(summary["eligible_candidate_count"], receipt["result"]["eligible_candidate_count"])
+        self.assertEqual(summary["pareto_candidate_count"], len(receipt["result"]["pareto_candidate_ids"]))
+        self.assertEqual(summary["chosen_route_length_mm_estimate"],
+                         selected["routing"]["summary"]["length_mm_estimate"])
+        self.assertEqual(summary["chosen_via_count"], selected["routing"]["summary"]["via_count"])
+        self.assertEqual(summary["chosen_placement_objectives"], selected["placement_objectives"])
         self.assertFalse(receipt["eda_access"])
         self.assertEqual(receipt["design_writes"], 0)
         self.assertEqual(receipt["result"]["chosen"]["independent_verification_status"], "pass")
