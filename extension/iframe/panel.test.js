@@ -381,6 +381,11 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('query-cli-extension-status').disabled, false);
     assert.equal(nodes.get('run-host-diagnostics').disabled, false);
     assert.equal(nodes.get('query-cli-capabilities').disabled, false);
+    await nodes.get('run-host-diagnostics').click();
+    const connectedWithoutCapture = JSON.parse(nodes.get('host-diagnostics-result').textContent);
+    assert.equal(connectedWithoutCapture.host_transport.status, 'connected');
+    assert.equal(connectedWithoutCapture.current_project_capture.status, 'unavailable');
+    assert.match(nodes.get('host-diagnostics-message').textContent, /先在 EDA 打开并选中工程，再刷新当前文档只读捕获/);
     projectUnavailable = false;
     await nodes.get('refresh').click();
     assert.equal(nodes.get('submit-ir').disabled, false);
@@ -475,6 +480,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(hostDiagnostics.current_project_capture.statistics.components.count, 0);
     assert.equal(hostDiagnostics.design_writes, 0);
     assert.equal(hostDiagnostics.identity_authenticated, false);
+    assert.match(nodes.get('host-diagnostics-message').textContent, /核对当前文档只读摘要.*不认证工程身份，设计写入仍保持关闭/);
     assert.doesNotMatch(nodes.get('host-diagnostics-result').textContent, /panel-project|panel-pcb|Panel Fixture/,
       'The diagnostic report must omit project identifiers and names.');
 
