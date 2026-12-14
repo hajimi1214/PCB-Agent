@@ -215,7 +215,9 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     if not pitch.is_finite() or pitch <= 0:
         raise AutodesignIrError("autodesign_ir_grid_pitch_invalid")
     try:
-        route_problem, provenance = build_routing_problem(board, grid_pitch_mm=pitch, rules=supplied_rules)
+        route_problem, provenance = build_routing_problem(
+            board, grid_pitch_mm=pitch, rules=supplied_rules, include_multi_terminal_nets=True,
+        )
     except RoutingIrError as error:
         raise AutodesignIrError("autodesign_ir_" + error.code.removeprefix("routing_ir_")) from None
     active_layers = route_problem["board"]["layers"]
@@ -283,7 +285,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                                      "net_id": pad_net.net_id}
 
     nets = []
-    for source in route_problem["nets"]:
+    route_sources = [*route_problem["nets"], *route_problem.get("multi_terminal_nets", [])]
+    for source in route_sources:
         net_id = source["id"]
         pad_ids = source["terminal_pad_ids"]
         allowed = layers_by_net.get(net_id)

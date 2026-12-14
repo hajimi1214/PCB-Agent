@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import unittest
 
-from pcb_agent.core.autodesign import AutodesignError, run_autodesign
+from pcb_agent.core.autodesign import AutodesignError, _branch_obstacles, run_autodesign
 
 
 def problem():
@@ -105,6 +105,60 @@ class AutodesignTests(unittest.TestCase):
         self.assertLessEqual(routing["summary"]["via_count"], 2)
         self.assertFalse(result["eda_access"])
         self.assertEqual(result["design_writes"], 0)
+
+
+    def test_branch_obstacles_compact_long_paths_and_bound_ids(self):
+        path = [{"x": index, "y": 0, "layer": "F.Cu"} for index in range(30_001)]
+
+        obstacles = _branch_obstacles(
+            {"path": path}, "n" * 128, "autodesign-branch-123")
+
+        self.assertEqual(len(obstacles), 1)
+        self.assertEqual(obstacles[0][1]["min_x"], 0)
+        self.assertEqual(obstacles[0][1]["max_x"], 30_000)
+        self.assertLessEqual(len(obstacles[0][1]["id"]), 128)
+        self.assertNotIn("n" * 64, obstacles[0][1]["id"])
+
+    def test_long_net_id_does_not_leak_into_obstacle_ids_for_following_net(self):
+        source = problem()
+        long_id = "n" * 120
+        for pad in source["pads"][:3]:
+            pad["net_id"] = long_id
+        source["pads"].append({"id": "R1.2", "reference": "R1", "kind": "smd",
+                               "shape": "circle", "x": "1", "y": "0",
+                               "diameter_mm": "0.4", "layer": "F.Cu", "net_id": "bias"})
+        source["nets"] = [
+            {"id": long_id, "pad_ids": ["J1.1", "U1.1", "U1.2"],
+             "allowed_layers": ["F.Cu", "B.Cu"], "max_vias": 2},
+            {"id": "bias", "pad_ids": ["R1.1", "R1.2"],
+             "allowed_layers": ["F.Cu", "B.Cu"], "max_vias": 2},
+        ]
+
+        result = run_autodesign(source)
+
+        self.assertGreater(result["eligible_candidate_count"], 0)
+        self.assertTrue(all(candidate["routing"]["independent_verification"]["status"] == "pass"
+                            for candidate in result["candidates"] if candidate["eligible"]))
+
+    def test_three_terminal_net_obeys_via_budget_across_branches(self):
+        source = problem()
+        source["routing"]["layers"] = ["F.Cu", "In1.Cu", "B.Cu"]
+        source["pads"][0]["layer"] = "B.Cu"
+        source["pads"][1]["layer"] = "In1.Cu"
+        source["pads"][2]["net_id"] = None
+        source["pads"][3]["net_id"] = "signal"
+        source["nets"] = [{"id": "signal", "pad_ids": ["R1.1", "J1.1", "U1.1"],
+                           "allowed_layers": ["F.Cu", "In1.Cu", "B.Cu"], "max_vias": 1}]
+
+        result = run_autodesign(source)
+
+        self.assertEqual(result["eligible_candidate_count"], 0)
+        self.assertTrue(result["candidates"])
+        for candidate in result["candidates"]:
+            routing = candidate["routing"]
+            self.assertFalse(candidate["eligible"])
+            self.assertLessEqual(routing["summary"]["via_count"], 1)
+            self.assertNotEqual(routing["independent_verification"]["status"], "pass")
 
 
 if __name__ == "__main__":

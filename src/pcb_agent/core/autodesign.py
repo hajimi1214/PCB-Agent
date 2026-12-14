@@ -19,7 +19,7 @@ from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR
 
 from pcb_agent.core.placement_candidates import generate_placement_candidates
 from pcb_agent.core.route_verifier import verify_route_candidate
-from pcb_agent.core.routing import route_board
+from pcb_agent.core.routing import MAX_OBSTACLES, route_board
 
 
 class AutodesignError(ValueError):
@@ -231,27 +231,53 @@ def _minimum_spanning_branches(pad_ids, pads):
     return branches
 
 
-def _branch_obstacles(route, logical_net_id):
-    """Return conservative grid-cell obstacles for a routed branch."""
+def _branch_obstacles(route, logical_net_id, branch_key):
+    """Return compact, layer-aware obstacles for a routed branch.
+
+    Collinear path steps are represented by one bounding rectangle and vias
+    block both connected layers. IDs use only the bounded internal branch key,
+    never the caller's potentially long logical net ID.
+    """
     points = route["path"]
     obstacles = []
-    for index, point in enumerate(points):
-        obstacles.append((logical_net_id, {
-            "id": f"route:{logical_net_id}:{route['branch_index']}:point:{index}",
-            "min_x": point["x"], "max_x": point["x"],
-            "min_y": point["y"], "max_y": point["y"], "layers": [point["layer"]],
-        }))
-    for index, (first, second) in enumerate(zip(points, points[1:])):
+    run_start = run_end = None
+    run_direction = None
+    run_layer = None
+
+    def flush_run():
+        nonlocal run_start, run_end, run_direction, run_layer
+        if run_start is not None:
+            index = len(obstacles)
+            obstacles.append((logical_net_id, {
+                "id": f"route:{branch_key}:s:{index}",
+                "min_x": min(run_start["x"], run_end["x"]),
+                "max_x": max(run_start["x"], run_end["x"]),
+                "min_y": min(run_start["y"], run_end["y"]),
+                "max_y": max(run_start["y"], run_end["y"]),
+                "layers": [run_layer],
+            }))
+        run_start = run_end = run_direction = run_layer = None
+
+    for first, second in zip(points, points[1:]):
         if first["layer"] != second["layer"]:
+            flush_run()
+            index = len(obstacles)
+            obstacles.append((logical_net_id, {
+                "id": f"route:{branch_key}:v:{index}",
+                "min_x": first["x"], "max_x": first["x"],
+                "min_y": first["y"], "max_y": first["y"],
+                "layers": sorted({first["layer"], second["layer"]}),
+            }))
             continue
-        obstacles.append((logical_net_id, {
-            "id": f"route:{logical_net_id}:{route['branch_index']}:segment:{index}",
-            "min_x": min(first["x"], second["x"]),
-            "max_x": max(first["x"], second["x"]),
-            "min_y": min(first["y"], second["y"]),
-            "max_y": max(first["y"], second["y"]),
-            "layers": [first["layer"]],
-        }))
+        direction = (second["x"] - first["x"], second["y"] - first["y"])
+        if run_start is None:
+            run_start, run_end, run_direction, run_layer = first, second, direction, first["layer"]
+        elif direction == run_direction and first["layer"] == run_layer:
+            run_end = second
+        else:
+            flush_run()
+            run_start, run_end, run_direction, run_layer = first, second, direction, first["layer"]
+    flush_run()
     return obstacles
 
 
@@ -299,23 +325,45 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles):
                             "allowed_layers": list(row["allowed_layers"]), "max_vias": row["max_vias"]})
     routes, checks, routed_obstacles = [], [], []
     terminals_by_net = {row["id"]: set(row["pad_ids"]) for row in nets}
-    for net in source_nets:
-        obstacles = [*request["obstacles"], *routed_obstacles,
+    obstacle_limit_exceeded = False
+    for index, net in enumerate(source_nets):
+        obstacles = [*request["obstacles"],
+                     *(obstacle for owner, obstacle in routed_obstacles if owner != net["id"]),
                      *(obstacle for identity, obstacle in pad_obstacles.items()
                        if identity not in terminals_by_net[net["id"]])]
-        payload = {**request, "obstacles": obstacles, "nets": [net]}
-        result = route_board(payload)
-        check = verify_route_candidate(payload, result)
+        if len(obstacles) > MAX_OBSTACLES:
+            obstacle_limit_exceeded = True
+            route = {"net_id": net["id"], "status": "unrouted", "path": [], "vias": [], "cost": None}
+            check = {"status": "fail", "diagnostics": [{
+                "code": "routing_obstacle_limit_exceeded", "observed": len(obstacles),
+                "limit": MAX_OBSTACLES,
+            }]}
+        else:
+            payload = {**request, "obstacles": obstacles, "nets": [net]}
+            result = route_board(payload)
+            check = verify_route_candidate(payload, result)
+            route = result["routes"][0]
         checks.append(check)
-        route = result["routes"][0]
         routes.append(route)
-        if check["status"] == "pass":
-            for index, point in enumerate(route["path"]):
-                routed_obstacles.append({"id": f"route:{net['id']}:{index}",
-                                         "min_x": point["x"], "max_x": point["x"],
-                                         "min_y": point["y"], "max_y": point["y"], "layers": [point["layer"]]})
+        if check["status"] == "pass" and route["status"] == "routed":
+            routed_obstacles.extend(
+                _branch_obstacles(route, net["id"], f"autodesign-net-{index}"))
     combined = {"routes": routes}
-    verification = verify_route_candidate({**request, "nets": source_nets}, combined)
+    if obstacle_limit_exceeded:
+        verification = {
+            "status": "fail",
+            "diagnostics": [diagnostic for check in checks
+                            for diagnostic in check.get("diagnostics", [])],
+            "checked_route_count": len(routes),
+            "routed_count": sum(route["status"] == "routed" for route in routes),
+            "unrouted_count": sum(route["status"] == "unrouted" for route in routes),
+            "congested_count": sum(route["status"] == "congested" for route in routes),
+            "native_drc": "not_performed",
+            "electrical_connectivity": "not_performed",
+            "manufacturing_validation": "not_performed",
+        }
+    else:
+        verification = verify_route_candidate({**request, "nets": source_nets}, combined)
     eligible = verification["status"] == "pass" and all(check["status"] == "pass" for check in checks)
     return {"routes": routes, "independent_verification": verification,
             "pad_obstacle_verification": checks, "eligible": eligible,
@@ -334,6 +382,7 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
             first, second = pads[first_id], pads[second_id]
             branch_specs.append({
                 "id": f"autodesign-branch-{internal_index}",
+                "internal_index": internal_index,
                 "logical_net_id": logical_net["id"],
                 "branch_index": branch_index,
                 "branch_pad_ids": [first_id, second_id],
@@ -350,9 +399,9 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
     for branch in branch_specs:
         logical_id = branch["logical_net_id"]
         logical_net = nets_by_id[logical_id]
-        remaining_vias = logical_net["max_vias"] - via_count_by_net[logical_id]
+        remaining_vias = max(0, logical_net["max_vias"] - via_count_by_net[logical_id])
         branch_net = {key: value for key, value in branch.items()
-                      if key not in {"logical_net_id", "branch_index", "branch_pad_ids"}}
+                      if key not in {"internal_index", "logical_net_id", "branch_index", "branch_pad_ids"}}
         branch_net["max_vias"] = remaining_vias
         obstacles = [
             *request["obstacles"],
@@ -360,21 +409,36 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
             *(obstacle for identity, obstacle in pad_obstacles.items()
               if pads[identity]["net_id"] != logical_id),
         ]
-        payload = {**request, "obstacles": obstacles, "nets": [branch_net]}
-        result = route_board(payload)
-        check = verify_route_candidate(payload, result)
-        route = dict(result["routes"][0])
+        if len(obstacles) > MAX_OBSTACLES:
+            route = {"net_id": branch_net["id"], "status": "unrouted", "path": [], "vias": [], "cost": None}
+            check = {"status": "fail", "diagnostics": [{
+                "code": "routing_obstacle_limit_exceeded", "observed": len(obstacles),
+                "limit": MAX_OBSTACLES,
+            }]}
+        else:
+            payload = {**request, "obstacles": obstacles, "nets": [branch_net]}
+            result = route_board(payload)
+            check = verify_route_candidate(payload, result)
+            route = dict(result["routes"][0])
         route["net_id"] = logical_id
         route["branch_index"] = branch["branch_index"]
         route["branch_pad_ids"] = list(branch["branch_pad_ids"])
         routes.append(route)
+        generated_vias = len(route.get("vias", []))
+        via_count_by_net[logical_id] += generated_vias
         branch_diagnostics = [{**diagnostic, "net_id": logical_id}
                               for diagnostic in check.get("diagnostics", [])]
+        if via_count_by_net[logical_id] > logical_net["max_vias"]:
+            branch_diagnostics.append({"code": "logical_net_via_budget_exceeded",
+                                       "net_id": logical_id,
+                                       "observed": via_count_by_net[logical_id],
+                                       "limit": logical_net["max_vias"]})
+            check["status"] = "fail"
         checks.append({"net_id": logical_id, "branch_index": branch["branch_index"],
                        "status": check["status"], "diagnostics": branch_diagnostics})
         if check["status"] == "pass" and route["status"] == "routed":
-            via_count_by_net[logical_id] += len(route.get("vias", []))
-            routed_obstacles.extend(_branch_obstacles(route, logical_id))
+            routed_obstacles.extend(
+                _branch_obstacles(route, logical_id, branch["id"]))
 
     terminal_trees = _verify_terminal_trees(nets, routes)
     branch_statuses = [row["status"] for row in routes]

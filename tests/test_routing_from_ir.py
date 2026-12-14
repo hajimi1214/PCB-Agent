@@ -16,7 +16,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     LengthUnit, Net, NetMember, NetMemberKind, NativeIdentity, NetReference,
     PadShape, PhysicalPad, Point2D, Pose2D, PrimitiveKind, Quantity, ShapeKind, Side, build_ir, to_dict,
 )
-from pcb_agent.core.routing_from_ir import RoutingIrError, route_board_ir
+from pcb_agent.core.routing_from_ir import RoutingIrError, build_routing_problem, route_board_ir
 from tests.test_pcb_ir_v1 import project_fixture
 
 
@@ -37,7 +37,7 @@ def q(value):
     return Quantity(Decimal(value), LengthUnit.MM)
 
 
-def board_fixture():
+def board_fixture(pad_positions=("2", "8")):
     board_identity = NativeIdentity("lceda", "board", "board-1")
     root = CoordinateFrame("board-frame", FrameKind.BOARD, LengthUnit.MM,
                            observed(Handedness.RIGHT), None, None, (evidence("/frames/board"),))
@@ -45,7 +45,7 @@ def board_fixture():
     frames = [root]
     pads = []
     members = []
-    for index, x in enumerate(("2", "8"), start=1):
+    for index, x in enumerate(pad_positions, start=1):
         component_id, frame_id, pad_id = f"component-{index}", f"footprint-{index}", f"pad-{index}"
         frames.append(CoordinateFrame(
             frame_id, FrameKind.FOOTPRINT_LOCAL, LengthUnit.MM, observed(Handedness.RIGHT),
@@ -92,7 +92,8 @@ def board_fixture():
                              unknown("outline_layer_not_needed_for_routing_bounds"),
                              unknown("outline_has_no_net"), (evidence("/outline"),))
     net = Net("net-1", NativeIdentity("synthetic", "net", "net-1"), observed("N1"),
-              tuple(members), Coverage(CoverageStatus.COMPLETE, 2, 2), (evidence("/nets/net-1"),))
+              tuple(members), Coverage(CoverageStatus.COMPLETE, len(members), len(members)),
+              (evidence("/nets/net-1"),))
     return Board(
         board_id="board-1", identity=board_identity, pcb_document=unknown("synthetic_board"),
         schematic_document_ids=(), frames=tuple(frames), components=tuple(components), nets=(net,),
@@ -102,9 +103,9 @@ def board_fixture():
             "stackup": Coverage(CoverageStatus.COMPLETE, 0, 0),
             "primitives": Coverage(CoverageStatus.COMPLETE, 1, 1),
             "layers": Coverage(CoverageStatus.COMPLETE, 1, 1),
-            "components": Coverage(CoverageStatus.COMPLETE, 2, 2),
+            "components": Coverage(CoverageStatus.COMPLETE, len(components), len(components)),
             "nets": Coverage(CoverageStatus.COMPLETE, 1, 1),
-            "pads": Coverage(CoverageStatus.COMPLETE, 2, 2),
+            "pads": Coverage(CoverageStatus.COMPLETE, len(pads), len(pads)),
             "bindings": Coverage(CoverageStatus.COMPLETE, 0, 0),
             "no_connects": Coverage(CoverageStatus.COMPLETE, 0, 0),
             "constraints": Coverage(CoverageStatus.COMPLETE, 0, 0),
@@ -169,6 +170,47 @@ class RoutingFromIrTests(unittest.TestCase):
         with self.assertRaises(RoutingIrError) as error:
             route_board_ir(constrained_board(), grid_pitch_mm="1", rules=global_rules())
         self.assertEqual(error.exception.code, "routing_ir_captured_rules_override_rejected")
+
+    def test_multi_terminal_inventory_is_separate_and_default_router_never_collapses_it(self):
+        board = board_fixture(("2", "5", "8"))
+
+        problem, provenance = build_routing_problem(
+            board, grid_pitch_mm="1", rules=global_rules(), include_multi_terminal_nets=True,
+        )
+
+        self.assertEqual(problem["nets"], [], "single-path route nets remain strictly two-terminal")
+        self.assertEqual(problem["multi_terminal_nets"], [{
+            "id": "net-1", "terminal_pad_ids": ["pad-1", "pad-2", "pad-3"],
+            "allowed_layers": ["F.Cu"],
+        }])
+        self.assertEqual(provenance["omitted_nets"], [])
+        with self.assertRaises(RoutingIrError) as error:
+            route_board_ir(board, grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(error.exception.code, "routing_ir_no_supported_two_terminal_nets")
+
+    def test_multi_terminal_inventory_requires_complete_membership(self):
+        board = board_fixture(("2", "5", "8"))
+        net = replace(board.nets[0], member_coverage=Coverage(CoverageStatus.PARTIAL, 3, 2))
+        board = replace(board, nets=(net,))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="1", rules=global_rules(),
+                                  include_multi_terminal_nets=True)
+        self.assertEqual(error.exception.code, "routing_ir_net_membership_incomplete")
+
+    def test_unsupported_net_member_kind_is_reported_instead_of_dropped(self):
+        board = board_fixture()
+        net = replace(board.nets[0],
+                      members=(*board.nets[0].members,
+                               NetMember(NetMemberKind.LOGICAL_PIN, "component-1", "pin-1",
+                                         (evidence("/nets/net-1/pin-1"),))),
+                      member_coverage=Coverage(CoverageStatus.COMPLETE, 3, 3))
+        board = replace(board, nets=(net,))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="1", rules=global_rules(),
+                                  include_multi_terminal_nets=True)
+        self.assertEqual(error.exception.code, "routing_ir_net_member_kind_unsupported")
 
     def test_routing_ir_plan_cli_runs_from_pcb_ir_to_receipt(self):
         project = replace(project_fixture(), boards=(constrained_board(),))

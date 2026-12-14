@@ -15,8 +15,8 @@ from tests.test_routing_from_ir import board_fixture, global_rules, observed, q,
 from tests.test_pcb_ir_v1 import project_fixture
 
 
-def ir_board_and_rules():
-    board = board_fixture()
+def ir_board_and_rules(pad_positions=("2", "8")):
+    board = board_fixture(pad_positions)
     shared_footprint = project_fixture().footprints[0].identity
     envelopes = {}
     components = []
@@ -174,6 +174,28 @@ class AutodesignFromIrTests(unittest.TestCase):
         with self.assertRaises(AutodesignIrError) as unsupported_error:
             build_autodesign_problem(unsupported_board, rules, "0.5")
         self.assertEqual(unsupported_error.exception.code, "autodesign_ir_pad_shape_unsupported")
+
+    def test_three_pad_ir_net_builds_and_routes_a_connected_autodesign_tree(self):
+        board, rules = ir_board_and_rules(("2", "5", "8"))
+
+        problem = build_autodesign_problem(board, rules, "0.5")
+
+        self.assertEqual(len(problem["pads"]), 3)
+        self.assertEqual(problem["nets"], [{
+            "id": "net-1", "pad_ids": ["pad-1", "pad-2", "pad-3"],
+            "allowed_layers": ["F.Cu"], "max_vias": 0,
+        }])
+        result = run_autodesign(problem)
+        self.assertGreater(result["eligible_candidate_count"], 0)
+        routing = result["selected"]["routing"]
+        self.assertEqual(routing["independent_verification"]["logical_terminal_tree"], "pass")
+        self.assertEqual(routing["terminal_tree_verification"], [{
+            "net_id": "net-1", "status": "pass", "terminal_count": 3,
+            "routed_branch_count": 2, "required_branch_count": 2,
+        }])
+        self.assertEqual(routing["summary"]["total_branches"], 2)
+        self.assertEqual(routing["summary"]["routed_branches"], 2)
+        self.assertTrue(all(route["net_id"] == "net-1" for route in routing["routes"]))
 
 
 if __name__ == "__main__":

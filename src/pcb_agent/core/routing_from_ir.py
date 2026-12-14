@@ -203,10 +203,13 @@ def _quantity_mm(fact: Fact, code: str) -> Decimal:
 
 
 def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
-                          rules: Mapping[str, Fact] | None) -> tuple[dict, dict]:
+                          rules: Mapping[str, Fact] | None,
+                          include_multi_terminal_nets: bool = False) -> tuple[dict, dict]:
     """Return `(problem, provenance)` for the strict, supported PCB-IR subset.
 
-    `rules` may provide observed/derived Quantity facts for trace width,
+    `include_multi_terminal_nets` exposes complete physical-pad membership as
+    a separate inventory for auto-design adapters. It never changes the
+    single-path ``nets`` contract consumed by ``route_board_ir``. `rules` may provide observed/derived Quantity facts for trace width,
     copper clearance, via diameter and via clearance. When PCB-IR includes
     native constraints, all four values are extracted from that exact board
     and caller overrides are rejected. The grid pitch is an explicit
@@ -214,6 +217,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     """
     if not isinstance(board, Board):
         raise RoutingIrError("routing_ir_board_required")
+    if type(include_multi_terminal_nets) is not bool:
+        raise RoutingIrError("routing_ir_multi_terminal_option_invalid")
     for key in ("primitives", "layers", "components", "nets", "pads", "constraints"):
         coverage = board.coverage.get(key)
         if coverage is None or coverage.status.value != "complete":
@@ -327,17 +332,40 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         }
 
     supported_nets = []
+    multi_terminal_nets = []
     omitted_nets = []
     for net in board.nets:
-        if net.member_coverage.status.value != "complete":
+        if (net.member_coverage.status.value != "complete" or
+                net.member_coverage.expected != len(net.members) or
+                net.member_coverage.observed != len(net.members)):
             raise RoutingIrError("routing_ir_net_membership_incomplete")
         members = [row for row in net.members if row.kind == NetMemberKind.PHYSICAL_PAD]
+        if len(members) != len(net.members):
+            raise RoutingIrError("routing_ir_net_member_kind_unsupported")
         if len(members) < 2:
             omitted_nets.append({"net_id": net.net_id, "reason": "fewer_than_two_physical_pads"})
             continue
         if len(members) != 2:
-            omitted_nets.append({"net_id": net.net_id, "reason": "multi_terminal_net_unsupported"})
+            if not include_multi_terminal_nets:
+                omitted_nets.append({"net_id": net.net_id, "reason": "multi_terminal_net_unsupported"})
+                continue
+            terminal_ids = [row.terminal_id for row in members]
+            if len(set(terminal_ids)) != len(terminal_ids):
+                raise RoutingIrError("routing_ir_net_member_identity_ambiguous")
+            try:
+                endpoints = [pad_by_key[pad_id] for pad_id in terminal_ids]
+            except KeyError:
+                raise RoutingIrError("routing_ir_net_pad_binding_missing") from None
+            for member, endpoint in zip(members, endpoints):
+                if endpoint["component_id"] != member.component_id:
+                    raise RoutingIrError("routing_ir_net_pad_owner_mismatch")
+                if endpoint["net_id"] != net.net_id:
+                    raise RoutingIrError("routing_ir_net_pad_membership_conflict")
+            multi_terminal_nets.append({"id": net.net_id, "terminal_pad_ids": terminal_ids,
+                                        "allowed_layers": list(layers)})
             continue
+        if len({row.terminal_id for row in members}) != len(members):
+            raise RoutingIrError("routing_ir_net_member_identity_ambiguous")
         try:
             endpoints = [pad_by_key[row.terminal_id] for row in members]
         except KeyError:
@@ -354,7 +382,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             "allowed_layers": layers,
             "terminal_pad_ids": [endpoints[0]["pad_id"], endpoints[1]["pad_id"]],
         })
-    if not supported_nets:
+    if not supported_nets and not multi_terminal_nets:
         raise RoutingIrError("routing_ir_no_supported_two_terminal_nets")
 
     obstacles = [
@@ -363,14 +391,17 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         {"id": "board-edge-top", "min_x": 0, "min_y": 0, "max_x": width_cells-1, "max_y": 0, "layers": layers},
         {"id": "board-edge-bottom", "min_x": 0, "min_y": height_cells-1, "max_x": width_cells-1, "max_y": height_cells-1, "layers": layers},
     ]
-    return {
+    problem = {
         "board": {"width_cells": width_cells, "height_cells": height_cells,
                   "grid_pitch_mm": str(pitch), "layers": layers},
         "rules": {**rule_values, "via_cost": 40, "bend_cost": 2, "congestion_cost": 500,
                   "negotiation_iterations": 4},
         "obstacles": obstacles,
         "nets": supported_nets,
-    }, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
+    }
+    if include_multi_terminal_nets:
+        problem["multi_terminal_nets"] = multi_terminal_nets
+    return problem, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
         "rule_evidence": rule_evidence, "grid_pitch_is_solver_resolution": True,
         "pad_obstacles": pad_obstacles,
         "omitted_nets": omitted_nets,
