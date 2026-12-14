@@ -252,6 +252,31 @@ class ObserveCommandTests(unittest.TestCase):
         self.assertEqual(result["design_writes"], 0)
         self.assertNotIn("private response details", json.dumps(result))
 
+    def test_open_panel_keeps_safe_error_code_from_nonzero_cli_envelope(self):
+        with patch("pcb_agent.__main__.OfficialCli") as cli, patch("pcb_agent.__main__.subprocess.run") as run:
+            cli.return_value.executable = "lceda-pro"
+            cli.return_value._session_id_argument.side_effect = lambda value: value
+            cli.return_value.read_only_sessions_value.return_value = [
+                {"sessionId": "user-session-1", "origin": "user", "status": "alive"},
+            ]
+            cli.return_value.functions_for_session.return_value = {"ok": True, "value": [
+                {"extensionUuid": PCB_AGENT_EXTENSION_UUID, "functions": ["openDashboard"]},
+            ]}
+            run.return_value = subprocess.CompletedProcess(
+                [], 1, stdout=b'{"ok":false,"error":{"code":"iframe_open_failed",'
+                               b'"message":"private runtime details"}}',
+                stderr=b"private CLI error",
+            )
+
+            result = _request_dashboard_open("lceda-pro")
+
+        self.assertEqual(result["status"], "unknown")
+        self.assertEqual(result["reason_code"], "iframe_open_failed")
+        self.assertFalse(result["panel_display_confirmed"])
+        self.assertEqual(result["design_writes"], 0)
+        self.assertNotIn("private runtime details", json.dumps(result))
+        self.assertNotIn("private CLI error", json.dumps(result))
+
     def test_open_panel_command_saves_unconfirmed_request_receipt(self):
         result = {
             "schema_version": "pcb-agent-open-panel/1", "status": "open_requested_unconfirmed",

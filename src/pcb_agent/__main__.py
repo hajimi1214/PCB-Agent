@@ -463,6 +463,19 @@ def _request_dashboard_open(executable=None, runner=None) -> dict:
     stdout = process.stdout
     if getattr(process, "returncode", None) != 0 or not isinstance(stdout, (bytes, bytearray)) \
             or len(stdout) > MAX_OUTPUT_BYTES:
+        # Some CLI builds emit a structured failure envelope to stdout while
+        # still returning a non-zero process status. Preserve only its bounded
+        # error code; never copy the raw response or stderr into the receipt.
+        if isinstance(stdout, (bytes, bytearray)) and 0 < len(stdout) <= MAX_OUTPUT_BYTES:
+            try:
+                parse_envelope(bytes(stdout))
+            except CliError as exc:
+                if exc.code == "cli_reported_failure":
+                    return _open_panel_result(
+                        "unknown", _safe_cli_error_code(exc), registered=True, session_count=1,
+                        next_step="关闭扩展管理器后，从 EDA 顶部 PCB-Agent 菜单手动打开面板；"
+                                  "若仍失败，请检查扩展运行日志",
+                    )
         return _open_panel_result("unknown", "dashboard_invoke_failed", registered=True,
                                   session_count=1,
                                   next_step="关闭扩展管理器后，从 EDA 顶部 PCB-Agent 菜单手动打开面板；"
