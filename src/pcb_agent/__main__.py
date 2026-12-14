@@ -10,9 +10,13 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 
-from pcb_agent.adapters.lceda.cli import CliError, OfficialCli
+from pcb_agent.adapters.lceda.cli import (
+    MAX_OUTPUT_BYTES, PCB_AGENT_EXTENSION_UUID,
+    CliError, OfficialCli, parse_envelope,
+)
 from pcb_agent.adapters.lceda.runtime import FixedRuntime
 from pcb_agent.adapters.lceda.g0_capture import (
     CaptureError, cli_audit_receipt, compare_capture, read_json_artifact,
@@ -332,6 +336,135 @@ def _sanitize_capture_summary(value: object) -> dict:
     return summary
 
 
+def _has_nested_string(value, expected: str) -> bool:
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str) and item == expected:
+            return True
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return False
+
+
+def _dashboard_callback_registered(functions) -> bool | None:
+    if not isinstance(functions, list) or any(not isinstance(item, dict) for item in functions):
+        return None
+    return any(
+        _has_nested_string(item, PCB_AGENT_EXTENSION_UUID) and _has_nested_string(item, "openDashboard")
+        for item in functions
+    )
+
+
+def _open_panel_result(status: str, reason_code: str, *, registered=None, requested=False,
+                       session_count=0, next_step="检查 CLI 会话和扩展注册状态后重试") -> dict:
+    return {
+        "schema_version": "pcb-agent-open-panel/1",
+        "status": status,
+        "reason_code": reason_code,
+        "callback_registered": registered,
+        "live_user_session_count": session_count,
+        "open_requested": requested,
+        "panel_display_confirmed": False,
+        "next_step": next_step,
+        "eda_access": True,
+        "design_writes": 0,
+    }
+
+
+def _request_dashboard_open(executable=None, runner=None) -> dict:
+    """Invoke openDashboard only after a unique live user session registers it."""
+    try:
+        cli = OfficialCli(executable)
+        rows = cli.read_only_sessions_value()
+    except (CliError, OSError, ValueError) as exc:
+        code = exc.code if isinstance(exc, CliError) else "cli_sessions_unavailable"
+        return _open_panel_result("unknown", code)
+
+    # CLI sessions from tools are not a safe target. Refuse to choose among
+    # multiple user sessions even if only one currently lists our callback.
+    sessions = [
+        row for row in rows
+        if row.get("origin") == "user" and row.get("status") != "closed" and row.get("closed") is not True
+    ]
+    if not sessions:
+        return _open_panel_result(
+            "unavailable", "no_live_user_session", session_count=0,
+            next_step="启动嘉立创 EDA Pro 并等待用户会话可见后，再运行 open-panel",
+        )
+    if len(sessions) != 1:
+        return _open_panel_result(
+            "ambiguous", "multiple_live_user_sessions", session_count=len(sessions),
+            next_step="请在 EDA 中保留一个要操作的用户窗口后重试；PCB-Agent 不会关闭窗口",
+        )
+
+    session_id = cli._session_id_argument(sessions[0].get("sessionId"))
+    if session_id is None:
+        return _open_panel_result("unknown", "invalid_live_user_session", session_count=1)
+    try:
+        functions = cli.functions_for_session(session_id)
+    except (CliError, OSError, ValueError) as exc:
+        code = exc.code if isinstance(exc, CliError) else "functions_query_failed"
+        return _open_panel_result("unknown", code, session_count=1)
+    if not isinstance(functions, dict) or functions.get("ok") is not True:
+        return _open_panel_result("unknown", "functions_envelope_unavailable", session_count=1)
+    registered = _dashboard_callback_registered(functions.get("value"))
+    if registered is None:
+        return _open_panel_result("unknown", "invalid_functions_business_value", session_count=1)
+    if registered is not True:
+        return _open_panel_result(
+            "unavailable", "dashboard_callback_not_registered", registered=False,
+            session_count=1,
+            next_step="通过 EDA 扩展管理器安装并启用 PCB-Agent，然后重新运行 open-panel",
+        )
+
+    invoke = subprocess.run if runner is None else runner
+    try:
+        process = invoke([
+            cli.executable, "invoke", "--session", session_id,
+            "--ext-uuid", PCB_AGENT_EXTENSION_UUID, "--fn", "openDashboard", "--timeout", "30000",
+        ], shell=False, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=35, check=False)
+    except subprocess.TimeoutExpired:
+        return _open_panel_result("unknown", "dashboard_invoke_timeout", registered=True,
+                                  session_count=1,
+                                  next_step="检查 EDA 面板是否响应；不要因超时重复触发多个面板")
+    except (OSError, ValueError):
+        return _open_panel_result("unknown", "dashboard_invoke_unavailable", registered=True,
+                                  session_count=len(sessions))
+
+    stdout = process.stdout
+    if getattr(process, "returncode", None) != 0 or not isinstance(stdout, (bytes, bytearray)) \
+            or len(stdout) > MAX_OUTPUT_BYTES:
+        return _open_panel_result("unknown", "dashboard_invoke_failed", registered=True,
+                                  session_count=1)
+    try:
+        response = parse_envelope(bytes(stdout))
+    except CliError as exc:
+        return _open_panel_result("unknown", exc.code, registered=True, session_count=1)
+    if response.get("ok") is not True:
+        return _open_panel_result("unknown", "dashboard_invoke_not_accepted", registered=True,
+                                  session_count=1)
+    business = response.get("value")
+    if business is None:
+        return _open_panel_result("unknown", "callback_return_unavailable", registered=True,
+                                  session_count=1)
+    if (not isinstance(business, dict) or
+            set(business) != {"open_requested", "panel_display_confirmed"} or
+            type(business.get("open_requested")) is not bool or
+            business.get("panel_display_confirmed") is not False):
+        return _open_panel_result("unknown", "invalid_dashboard_business_value", registered=True,
+                                  session_count=1)
+    return _open_panel_result(
+        "open_requested_unconfirmed" if business["open_requested"] else "unavailable",
+        "panel_display_not_confirmed" if business["open_requested"] else "dashboard_open_not_requested",
+        registered=True, session_count=1, requested=business["open_requested"],
+        next_step="在 EDA 界面确认面板状态并检查扩展日志",
+    )
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -349,6 +482,11 @@ def main(argv=None) -> int:
     )
     extension_status.add_argument("--executable", type=Path)
     extension_status.add_argument("--receipt", type=Path, required=True)
+    open_panel = sub.add_parser(
+        "open-panel", help="Request the PCB-Agent dashboard in one uniquely registered user EDA session"
+    )
+    open_panel.add_argument("--executable", type=Path, help="Optional lceda-pro executable")
+    open_panel.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
     observe = sub.add_parser("observe", help="Run one fixed read-only observation action for an existing EDA session")
     observe.add_argument("action", choices=("inspect_environment", "inspect_project"))
     observe.add_argument("--session", required=True)
@@ -440,6 +578,16 @@ def main(argv=None) -> int:
              if args.command == "doc" else
              {"scope": "fixed_read_only_api_capabilities"} if args.command == "capabilities" else {})
     try:
+        if args.command == "open-panel":
+            result = _request_dashboard_open(args.executable)
+            result["generated_at"] = started_at
+            digest = _write_new_local(args.receipt, result)
+            summary = {key: value for key, value in result.items()
+                       if key not in {"generated_at", "next_step"}}
+            summary["receipt_sha256"] = digest
+            summary["next_step"] = result["next_step"]
+            print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+            return 0 if result["open_requested"] else 2
         if args.command == "host-check":
             diagnostics = read_only_cli_diagnostics(args.executable)
             doctor = diagnostics.get("doctor")

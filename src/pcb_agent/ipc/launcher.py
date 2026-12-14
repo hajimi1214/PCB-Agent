@@ -2598,7 +2598,7 @@ def main(argv=None):
     cli_commands = {
         "analyze", "inventory-csv", "geometry-csv", "pad-details-csv", "net-inventory-csv",
         "export-kicad-bundle", "bom-cost",
-        "validate-ir", "geometry", "capture-project", "observe", "extension-status", "demo-kicad-bundle",
+        "validate-ir", "geometry", "capture-project", "observe", "extension-status", "open-panel", "demo-kicad-bundle",
         "host-check",
     }
     arguments = list(sys.argv[1:] if argv is None else argv)

@@ -21,7 +21,7 @@ export function activate(_status?: 'onStartupFinished', _arg?: string): void {
   log('info', 'extension.activate');
 }
 
-export async function openDashboard(): Promise<void> {
+export async function openDashboard(): Promise<{ open_requested: boolean; panel_display_confirmed: false }> {
   log('info', 'dashboard.open');
   try {
     const opened = await eda.sys_IFrame.openIFrame(
@@ -34,6 +34,7 @@ export async function openDashboard(): Promise<void> {
     if (opened !== true) {
       throw new Error('嘉立创 EDA 未能打开扩展面板。');
     }
+    return { open_requested: true, panel_display_confirmed: false };
   } catch (error) {
     log('error', 'dashboard.open.failed');
     try {
@@ -44,5 +45,6 @@ export async function openDashboard(): Promise<void> {
     } catch {
       // The structured extension log remains the fallback diagnostic.
     }
+    return { open_requested: false, panel_display_confirmed: false };
   }
 }

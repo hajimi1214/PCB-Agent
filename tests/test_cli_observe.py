@@ -5,15 +5,82 @@ import csv
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from pcb_agent.__main__ import _derive_single_capture_target, _sanitize_capture_summary, main
+from pcb_agent.__main__ import _derive_single_capture_target, _request_dashboard_open, _sanitize_capture_summary, main
 from pcb_agent.adapters.lceda.g0_capture import CaptureError
+from pcb_agent.adapters.lceda.cli import PCB_AGENT_EXTENSION_UUID
 
 
 class ObserveCommandTests(unittest.TestCase):
+    def test_open_panel_refuses_multiple_live_user_sessions(self):
+        with patch("pcb_agent.__main__.OfficialCli") as cli, patch("pcb_agent.__main__.subprocess.run") as run:
+            cli.return_value.read_only_sessions_value.return_value = [
+                {"sessionId": "user-session-1", "origin": "user", "status": "alive"},
+                {"sessionId": "user-session-2", "origin": "user", "status": "alive"},
+            ]
+
+            result = _request_dashboard_open("lceda-pro")
+
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertFalse(result["open_requested"])
+        self.assertEqual(result["design_writes"], 0)
+        self.assertNotIn("user-session", json.dumps(result))
+        cli.return_value.functions_for_session.assert_not_called()
+        run.assert_not_called()
+
+    def test_open_panel_invokes_only_unique_registered_callback_and_does_not_claim_display(self):
+        with patch("pcb_agent.__main__.OfficialCli") as cli, patch("pcb_agent.__main__.subprocess.run") as run:
+            cli.return_value.executable = "lceda-pro"
+            cli.return_value._session_id_argument.side_effect = lambda value: value
+            cli.return_value.read_only_sessions_value.return_value = [
+                {"sessionId": "user-session-1", "origin": "user", "status": "alive"},
+                {"sessionId": "cli-session", "origin": "cli", "status": "alive"},
+            ]
+            cli.return_value.functions_for_session.return_value = {"ok": True, "value": [
+                {"extensionUuid": PCB_AGENT_EXTENSION_UUID, "functions": ["openDashboard"]},
+            ]}
+            run.return_value = subprocess.CompletedProcess(
+                [], 0, stdout=b'{"ok":true,"value":{"open_requested":true,"panel_display_confirmed":false}}',
+                stderr=b"",
+            )
+
+            result = _request_dashboard_open("lceda-pro")
+
+        self.assertEqual(result["status"], "open_requested_unconfirmed")
+        self.assertTrue(result["open_requested"])
+        self.assertFalse(result["panel_display_confirmed"])
+        self.assertEqual(result["design_writes"], 0)
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("--session") + 1], "user-session-1")
+        self.assertIn("openDashboard", command)
+
+    def test_open_panel_command_saves_unconfirmed_request_receipt(self):
+        result = {
+            "schema_version": "pcb-agent-open-panel/1", "status": "open_requested_unconfirmed",
+            "reason_code": "panel_display_not_confirmed", "callback_registered": True,
+            "live_user_session_count": 1, "open_requested": True,
+            "panel_display_confirmed": False, "next_step": "请在 EDA 查看面板",
+            "eda_access": True, "design_writes": 0,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch("pcb_agent.__main__._request_dashboard_open", return_value=result), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["open-panel", "--receipt", "local/open-panel.json"])
+
+            self.assertEqual(status, 0)
+            summary = json.loads(output.getvalue())
+            self.assertTrue(summary["open_requested"])
+            self.assertFalse(summary["panel_display_confirmed"])
+            saved = json.loads((root / "local/open-panel.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["status"], "open_requested_unconfirmed")
+            self.assertEqual(saved["design_writes"], 0)
+
     def test_host_check_receipt_reopens_as_sanitized_partial_diagnostics(self):
         diagnostics = {
             "schema_version": "pcb-agent-cli-diagnostics/1", "status": "observed", "detected": True,
