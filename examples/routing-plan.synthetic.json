@@ -1,0 +1,21 @@
+{
+  "board": {"width_cells": 24, "height_cells": 16, "grid_pitch_mm": "0.25", "layers": ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]},
+  "rules": {
+    "trace_width_mm": "0.2",
+    "clearance_mm": "0.2",
+    "via_diameter_mm": "0.6",
+    "via_clearance_mm": "0.2",
+    "via_cost": 60,
+    "bend_cost": 4,
+    "congestion_cost": 100,
+    "negotiation_iterations": 4,
+    "max_expansions_per_net": 20000
+  },
+  "obstacles": [
+    {"id": "synthetic-u1-copper-shadow", "min_x": 10, "min_y": 3, "max_x": 13, "max_y": 12, "layers": ["F.Cu"]}
+  ],
+  "nets": [
+    {"id": "synthetic-net-a", "start": {"x": 2, "y": 6, "layers": ["F.Cu"]}, "end": {"x": 21, "y": 6, "layers": ["F.Cu"]}, "allowed_layers": ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"], "max_vias": 4},
+    {"id": "synthetic-net-b", "start": {"x": 2, "y": 10, "layers": ["B.Cu"]}, "end": {"x": 21, "y": 10, "layers": ["B.Cu"]}, "allowed_layers": ["B.Cu", "In2.Cu"], "max_vias": 2}
+  ]
+}

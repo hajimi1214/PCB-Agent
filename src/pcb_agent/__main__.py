@@ -25,7 +25,9 @@ from pcb_agent.adapters.lceda.g0_capture import (
 )
 from pcb_agent.adapters.lceda.g0_runner import G0RunnerError, capture_g0
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
+from pcb_agent.core.placement import PlacementError, optimize_placement
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
+from pcb_agent.core.routing import RoutingError, route_board
 from pcb_agent.ipc.launcher import (
     analyze_offline_file, kicad_geometry_csv, kicad_inventory_csv, kicad_pad_details_csv,
     pcb_ir_inventory_csv, pcb_ir_measurement_points, read_only_cli_diagnostics,
@@ -612,6 +614,16 @@ def main(argv=None) -> int:
     bom_cost.add_argument("--input", type=Path, required=True, help="BOM cost optimizer JSON input")
     bom_cost.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
     bom_cost.add_argument("--csv-output", type=Path, help="Optional scenario/item CSV output under local/")
+    placement_plan = sub.add_parser(
+        "placement-plan", help="Generate a deterministic, hard-legal PCB placement candidate offline"
+    )
+    placement_plan.add_argument("--input", type=Path, required=True, help="Explicit board/component/net facts JSON")
+    placement_plan.add_argument("--receipt", type=Path, required=True, help="New candidate receipt under local/")
+    routing_plan = sub.add_parser(
+        "routing-plan", help="Generate a deterministic multilayer grid-routing candidate offline"
+    )
+    routing_plan.add_argument("--input", type=Path, required=True, help="Explicit board/layer/net/rule facts JSON")
+    routing_plan.add_argument("--receipt", type=Path, required=True, help="New candidate receipt under local/")
     host_check = sub.add_parser("host-check", help="Check installed EDA CLI and extension registration without project writes")
     host_check.add_argument("--executable", type=Path, help="Optional lceda-pro executable")
     host_check.add_argument("--receipt", type=Path, required=True, help="New sanitized report under local/")
@@ -862,6 +874,42 @@ def main(argv=None) -> int:
                               "receipt_sha256": digest, "csv_sha256": csv_sha256,
                               "scenario_count": scenario_count,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
+            return 0
+        if args.command in {"placement-plan", "routing-plan"}:
+            input_artifact = read_json_artifact(args.input)
+            if not isinstance(input_artifact.value, dict):
+                raise CaptureError("design_plan_input_object_required")
+            try:
+                result = (optimize_placement(input_artifact.value) if args.command == "placement-plan"
+                          else route_board(input_artifact.value))
+            except (PlacementError, RoutingError) as exc:
+                code = exc.code if isinstance(exc, PlacementError) else str(exc)
+                if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
+                    code = "design_plan_input_invalid"
+                raise CaptureError(f"design_plan_{code}") from None
+            receipt = {
+                "schema_version": "pcb-agent-design-plan-receipt/1",
+                "status": result.get("status", "candidate"),
+                "plan_kind": "placement" if args.command == "placement-plan" else "routing",
+                "recorded_at": started_at,
+                "input_sha256": input_artifact.sha256,
+                "input_size": input_artifact.size,
+                "input_facts_provenance": "caller_supplied_not_eda_authenticated",
+                "result": result,
+                "eda_access": False,
+                "design_writes": 0,
+                "verification_scope": "deterministic algorithm candidate only; native DRC, electrical connectivity, manufacturing and EDA write-back not performed",
+            }
+            digest = _write_new_local(args.receipt, receipt)
+            summary = {"status": receipt["status"], "plan_kind": receipt["plan_kind"],
+                       "input_sha256": input_artifact.sha256, "receipt_sha256": digest,
+                       "eda_access": False, "design_writes": 0}
+            if args.command == "placement-plan":
+                summary["feasible"] = result.get("feasible")
+                summary["candidate_id"] = result.get("candidate_id")
+            else:
+                summary["route_summary"] = result.get("summary")
+            print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
             return 0
         if args.command == "compare":
             input_artifact = read_json_artifact(args.input)
@@ -1451,6 +1499,29 @@ def main(argv=None) -> int:
                 summary["evidence_write_confirmed"] = False
             summary["eda_access"] = False
             print(json.dumps(summary, sort_keys=True))
+            return 1
+        elif isinstance(exc, CaptureError) and args.command in {"placement-plan", "routing-plan"}:
+            failure = {
+                "schema_version": "pcb-agent-design-plan-receipt/1",
+                "status": "unknown",
+                "plan_kind": "placement" if args.command == "placement-plan" else "routing",
+                "recorded_at": started_at,
+                "input_sha256": input_artifact.sha256 if input_artifact else None,
+                "input_size": input_artifact.size if input_artifact else None,
+                "input_facts_provenance": "caller_supplied_not_eda_authenticated",
+                "reason_code": exc.code,
+                "result": None,
+                "eda_access": False,
+                "design_writes": 0,
+                "verification_scope": "candidate generation did not complete; no native DRC or EDA write-back",
+            }
+            try:
+                summary["receipt_sha256"] = _write_new_local(args.receipt, failure)
+            except (OSError, ValueError):
+                summary["evidence_write_confirmed"] = False
+            summary.update(status="unknown", plan_kind=failure["plan_kind"],
+                           reason_code=exc.code, eda_access=False, design_writes=0)
+            print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
             return 1
         elif isinstance(exc, CaptureError):
             failure = {"schema_version": "pcb-agent-g0-comparison-failure/1", "status": "unknown",

@@ -1,0 +1,121 @@
+"""Focused analytical tests for the independent PCB grid router."""
+import unittest
+
+from pcb_agent.core.routing import ALGORITHM, RoutingError, route_board
+
+
+def net(net_id, start, end, *, start_layers=("F.Cu",), end_layers=("F.Cu",),
+        allowed_layers=("F.Cu",), max_vias=2):
+    return {
+        "id": net_id,
+        "start": {"x": start[0], "y": start[1], "layers": list(start_layers)},
+        "end": {"x": end[0], "y": end[1], "layers": list(end_layers)},
+        "allowed_layers": list(allowed_layers),
+        "max_vias": max_vias,
+    }
+
+
+def request(width=15, height=9, nets=None, obstacles=None, layers=("F.Cu", "B.Cu"), **rule_overrides):
+    rules = {
+        "trace_width_mm": "0.10", "clearance_mm": "0.10",
+        "via_diameter_mm": "0.20", "via_clearance_mm": "0.10",
+        "via_cost": 40, "bend_cost": 2, "congestion_cost": 500,
+        "negotiation_iterations": 6,
+    }
+    rules.update(rule_overrides)
+    return {
+        "board": {"width_cells": width, "height_cells": height,
+                  "grid_pitch_mm": "1.0", "layers": list(layers)},
+        "rules": rules,
+        "obstacles": list(obstacles or []),
+        "nets": list(nets or []),
+    }
+
+
+def route_by_id(result, net_id):
+    return next(row for row in result["routes"] if row["net_id"] == net_id)
+
+
+class RoutingTests(unittest.TestCase):
+    def test_routes_around_inflated_layer_obstacle(self):
+        obstacle = {"id": "block", "min_x": 6, "min_y": 2, "max_x": 8,
+                    "max_y": 6, "layers": ["F.Cu"]}
+        result = route_board(request(
+            15, 9, nets=[net("N1", (1, 4), (13, 4))], obstacles=[obstacle], layers=("F.Cu",),
+        ))
+        route = route_by_id(result, "N1")
+        self.assertEqual(route["status"], "routed")
+        self.assertTrue(all(not (5 <= point["x"] <= 9 and 1 <= point["y"] <= 7)
+                            for point in route["path"]))
+        self.assertEqual(result["status"], "candidate")
+        self.assertTrue(result["candidate_only"])
+        self.assertFalse(result["drc_verified"])
+        self.assertFalse(result["eda_written"])
+        self.assertEqual(result["algorithm"], ALGORITHM)
+
+    def test_uses_vias_to_cross_layer_specific_wall(self):
+        wall = {"id": "front-wall", "min_x": 6, "min_y": 0, "max_x": 6,
+                "max_y": 8, "layers": ["F.Cu"]}
+        result = route_board(request(
+            13, 9,
+            nets=[net("N1", (1, 4), (11, 4), allowed_layers=("F.Cu", "B.Cu"))],
+            obstacles=[wall], layers=("F.Cu", "B.Cu"),
+        ))
+        route = route_by_id(result, "N1")
+        self.assertEqual(route["status"], "routed")
+        self.assertGreaterEqual(len(route["vias"]), 2)
+        self.assertTrue(any(point["layer"] == "B.Cu" for point in route["path"]))
+        self.assertLessEqual(route["cost"]["via_count"], 2)
+
+    def test_full_width_hard_wall_reports_unrouted_without_relaxing_rules(self):
+        wall = {"id": "all-layer-wall", "min_x": 6, "min_y": 0, "max_x": 6,
+                "max_y": 8, "layers": ["F.Cu", "B.Cu"]}
+        result = route_board(request(
+            13, 9,
+            nets=[net("N1", (1, 4), (11, 4), allowed_layers=("F.Cu", "B.Cu"))],
+            obstacles=[wall], layers=("F.Cu", "B.Cu"),
+        ))
+        route = route_by_id(result, "N1")
+        self.assertEqual(route["status"], "unrouted")
+        self.assertEqual(result["summary"]["unrouted_nets"], 1)
+        self.assertEqual(route["reason"], "no_grid_path_within_constraints")
+
+    def test_negotiated_multi_net_result_is_deterministic_and_avoids_shared_clearance(self):
+        input_data = request(
+            17, 17,
+            nets=[
+                net("H", (1, 8), (15, 8)),
+                net("V", (8, 1), (8, 15)),
+            ], layers=("F.Cu",),
+        )
+        first = route_board(input_data)
+        second = route_board(input_data)
+        self.assertEqual(first, second)
+        self.assertEqual(first["summary"]["routed_nets"], 2)
+        self.assertEqual(first["summary"]["congestion_cells"], 0)
+        self.assertTrue(all(row["status"] == "routed" for row in first["routes"]))
+
+    def test_rejects_missing_dimensions_rules_and_unknown_layers(self):
+        payload = request(nets=[net("N1", (1, 1), (5, 5))], layers=("F.Cu",))
+        del payload["board"]["grid_pitch_mm"]
+        with self.assertRaisesRegex(RoutingError, "grid_pitch_invalid"):
+            route_board(payload)
+
+        payload = request(nets=[net("N1", (1, 1), (5, 5), allowed_layers=("Inner1.Cu",))], layers=("F.Cu",))
+        with self.assertRaisesRegex(RoutingError, "net_layers_invalid"):
+            route_board(payload)
+
+    def test_reports_search_budget_exhaustion_separately_from_hard_unroutable(self):
+        wall = {"id": "wall", "min_x": 6, "min_y": 0, "max_x": 6,
+                "max_y": 8, "layers": ["F.Cu"]}
+        result = route_board(request(
+            13, 9, nets=[net("N1", (1, 4), (11, 4))], obstacles=[wall], layers=("F.Cu",),
+            max_expansions_per_net=100,
+        ))
+        route = route_by_id(result, "N1")
+        self.assertEqual(route["status"], "unrouted")
+        self.assertEqual(route["reason"], "search_limit_exceeded")
+
+
+if __name__ == "__main__":
+    unittest.main()
