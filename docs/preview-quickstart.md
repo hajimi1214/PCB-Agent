@@ -65,6 +65,14 @@
 
 它会在 `local/demo-runs/` 下按输入 SHA-256 创建一个新的结果目录，内含 `analysis.json`、器件/几何/Pad/Net CSV、`pcb-ir-v1.json` 和 `manifest.json`。结果明确标记为合成 KiCad 部分预览，不访问 EDA、不修改设计；相同样例再次运行会因不覆盖已有结果而拒绝。
 
+要直接试运行 PCB-IR→布局/布线候选，可在包目录运行：
+
+```powershell
+.\Start-PCB-Agent.cmd autodesign-ir --input examples\autodesign-ir.synthetic.json --receipt local\autodesign-ir.json
+```
+
+标准输出会显示可行候选和 Pareto 前沿数量、选中候选的估算走线长度/过孔数及布局目标值；回执保留完整候选与独立网格复核结果。该公开样例为合成数据，输出只是软件候选，不是 EDA 原生 DRC、制造验证或设计写入结果。
+
 导出请选择新文件名；程序不覆盖输入和已有结果。再次打开 PCB-IR、几何或 BOM 分析 JSON 时会按其中保存的输入重新分析；KiCad 分析 JSON 恢复已保存的部分解析结果，不重新读取原始板文件。KiCad 的 `partial` 和字段 `unknown` 会保留，不表示已通过电气或制造验证。
 
 插件面板的“运行只读联调检查”会并行读取当前 IFrame 可见文档摘要、EDA CLI 健康与扩展注册状态；点击“导出联调回执”下载 `pcb-agent-host-diagnostics.json`。将文件放入便携包 `local/` 后，可在“离线工程分析”中打开并运行分析；或从包目录运行 `Start-PCB-Agent.cmd analyze --input local\pcb-agent-host-diagnostics.json --receipt local\host-diagnostics-reopened.json`。结果会显示回执原状态、文档类型和对象计数，保留 unknown，并明确标记为保存快照，不会重新连接 EDA 或重新读取工程。该流程仅验证诊断文件的导出/重开可读性，不是原生宿主运行或工程身份认证证据；接收文件未包含工程 UUID、名称或路径。

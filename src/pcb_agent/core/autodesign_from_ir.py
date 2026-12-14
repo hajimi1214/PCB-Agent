@@ -149,6 +149,9 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     ``footprint_envelopes``, ``allowed_rotations``, ``pad_kinds_by_id``,
     ``allowed_layers_by_net`` and ``max_vias_by_net`` mappings. Pad kinds are
     retained as input facts because the PCB-IR shape alone cannot certify SMD.
+    Supported non-circular SMD shapes use a circumscribed-circle routing
+    envelope; their source shape and measured dimensions stay attached as
+    provenance and are not presented as exact native geometry.
     """
     if not isinstance(board, Board):
         raise AutodesignIrError("autodesign_ir_board_required")
@@ -247,8 +250,10 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             height = _mm(_known(pad.shape.height, "autodesign_ir_pad_dimension_unknown"),
                          "autodesign_ir_pad_dimension_invalid")
             pad_kind = _known(pad_kinds.get(pad.pad_id), "autodesign_ir_pad_kind_unknown")
-            if kind is not ShapeKind.CIRCLE or width != height or width <= 0 or pad_kind != "smd":
-                raise AutodesignIrError("autodesign_ir_circular_smd_pad_required")
+            if (kind not in {ShapeKind.CIRCLE, ShapeKind.RECTANGLE, ShapeKind.OVAL, ShapeKind.ELLIPSE} or
+                    width <= 0 or height <= 0 or
+                    (kind is ShapeKind.CIRCLE and width != height) or pad_kind != "smd"):
+                raise AutodesignIrError("autodesign_ir_pad_shape_unsupported")
             if _known(pad.plated, "autodesign_ir_pad_plating_unknown") is not False:
                 raise AutodesignIrError("autodesign_ir_nonplated_smd_pad_required")
             layer_ids = _known(pad.layer_ids, "autodesign_ir_pad_layers_unknown")
@@ -257,12 +262,24 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             pad_net = _known(pad.net_id, "autodesign_ir_pad_net_unknown")
             if not isinstance(pad_net, NetReference):
                 raise AutodesignIrError("autodesign_ir_pad_net_unknown")
+            # The axis-aligned obstacle model accepts only circles. For a
+            # measured rectangle/oval/ellipse, the circumscribed circle keeps
+            # every point of the pad inside the routing obstacle, even after a
+            # quarter-turn component transform. Decimal.next_plus makes the
+            # rounded square root conservative when it is not exactly finite.
+            envelope_diameter = width if kind is ShapeKind.CIRCLE else \
+                (width * width + height * height).sqrt().next_plus()
             # IR footprint frames are kept separate from component poses; require
             # the observed frame transform and pose to agree before reusing offsets.
             pad_facts[pad.pad_id] = {"id": pad.pad_id, "reference": owner["reference"], "kind": "smd",
                                      "shape": "circle", "x": str(_mm(position.x, "autodesign_ir_pad_position_invalid")),
                                      "y": str(_mm(position.y, "autodesign_ir_pad_position_invalid")),
-                                     "diameter_mm": str(width), "layer": layer_name[layer_ids[0]],
+                                     "diameter_mm": str(envelope_diameter), "layer": layer_name[layer_ids[0]],
+                                     "source_shape": kind.value,
+                                     "routing_envelope": {"kind": "native_circle" if kind is ShapeKind.CIRCLE
+                                                          else "circumscribed_circle",
+                                                          "source_width_mm": str(width),
+                                                          "source_height_mm": str(height)},
                                      "net_id": pad_net.net_id}
 
     nets = []

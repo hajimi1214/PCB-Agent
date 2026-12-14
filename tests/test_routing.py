@@ -109,6 +109,24 @@ class RoutingTests(unittest.TestCase):
                            "the crossing should trigger a negotiated reroute")
         self.assertTrue(all(row["status"] == "routed" for row in result["routes"]))
 
+    def test_routes_layer_constrained_net_before_flexible_crossing_net(self):
+        result = route_board(request(
+            9, 9,
+            nets=[
+                net("A-flex", (4, 1), (4, 7), allowed_layers=("F.Cu", "B.Cu"), max_vias=2),
+                net("Z-single-layer", (1, 4), (7, 4), allowed_layers=("F.Cu",), max_vias=0),
+            ],
+            layers=("F.Cu", "B.Cu"), negotiation_iterations=1,
+        ))
+
+        constrained = route_by_id(result, "Z-single-layer")
+        flexible = route_by_id(result, "A-flex")
+        self.assertEqual(result["summary"]["routed_nets"], 2)
+        self.assertEqual(result["summary"]["congested_nets"], 0)
+        self.assertEqual(constrained["cost"]["via_count"], 0)
+        self.assertTrue(all(point["layer"] == "F.Cu" for point in constrained["path"]))
+        self.assertEqual(flexible["status"], "routed")
+
     def test_rejects_missing_dimensions_rules_and_unknown_layers(self):
         payload = request(nets=[net("N1", (1, 1), (5, 5))], layers=("F.Cu",))
         del payload["board"]["grid_pitch_mm"]

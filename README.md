@@ -40,7 +40,7 @@ python -m pcb_agent routing-plan --input examples/routing-plan.synthetic.json --
 python -m pcb_agent routing-candidates --input examples/routing-plan.synthetic.json --receipt local/routing-alternatives.json
 python -m pcb_agent routing-ir-plan --input examples/routing-ir-plan.synthetic.json --receipt local/routing-ir-plan.json
 python -m pcb_agent autodesign --input examples/autodesign.synthetic.json --receipt local/autodesign.json
-python -m pcb_agent autodesign-ir --input local/autodesign-pcb-ir-request.json --receipt local/autodesign-pcb-ir.json
+python -m pcb_agent autodesign-ir --input examples/autodesign-ir.synthetic.json --receipt local/autodesign-pcb-ir.json
 ```
 
 布局算法根据明确输入的矩形器件包络、板框、keepout 和连接关系生成合法化候选，并搜索正交旋转。`placement-candidates` 对平衡、连接性、紧凑度和姿态稳定目标分别试算，合并重复布局并标出 Pareto 候选。路由算法使用 A* 网格、多层/过孔代价、障碍膨胀和协商拥塞重布线；`routing-candidates` 对路径长度、过孔、转弯和拥塞成本生成候选，并独立网格复核。输入是公开合成事实，算法不会访问 EDA 或写入设计，也不代表真实封装几何、原生 DRC、电气连通或制造验证。命令将候选方案和验证范围写入 `local/` 新回执；后续 EDA 写入仍须依赖可信身份绑定与登记隔离副本。
@@ -49,7 +49,7 @@ python -m pcb_agent autodesign-ir --input local/autodesign-pcb-ir-request.json -
 
 `autodesign` 将布局候选、Pad 局部坐标姿态变换、多层路由和独立网格复核串成一次计算，并返回可审阅的 typed 操作候选。当前样例要求明确矩形空板、器件包络/位姿、圆形单层 SMD Pad、二端网络及布线规则；不支持范围外数据就拒绝，不会猜值。样例运行标记 `eda_access=false`、`design_writes=0`，不代表真实 EDA 板结果、原生 DRC 或电气连通。
 
-`autodesign-ir` 接受 `{pcb_ir, board_id, grid_pitch_mm, rules}`：从严格解码的 PCB-IR 选择一个 Board，并要求实测/派生证据的板框、姿态、Pad 几何、网络、图层和 DRC/制造规则，以及调用方明确提供并绑定 Footprint ID 的封装外形、允许旋转、Pad 类型和每网路由策略。请求方提供的 PCB-IR 不会被 CLI 或内核认证为来自真实 EDA；缺字段、未覆盖、已有铜及当前不支持的几何会拒绝规划。回执只写入 `local/`，候选不写入 EDA，也不代表原生 DRC/制造通过。
+`autodesign-ir` 接受 `{pcb_ir, board_id, grid_pitch_mm, rules}`：从严格解码的 PCB-IR 选择一个 Board，并要求实测/派生证据的板框、姿态、Pad 几何、网络、图层和 DRC/制造规则，以及调用方明确提供并绑定 Footprint ID 的封装外形、允许旋转、Pad 类型和每网路由策略。实测矩形、椭圆和椭圆形非电镀 SMD Pad 用外接圆作为保守避让包络，回执保留原形状与尺寸，不把近似说成原生轮廓。请求方提供的 PCB-IR 不会被 CLI 或内核认证为来自真实 EDA；缺字段、未覆盖、已有铜及当前不支持的几何会拒绝规划。回执只写入 `local/`，候选不写入 EDA，也不代表原生 DRC/制造通过。
 
 `schematic-placement-candidates` 的输入 JSON 包含一个按工程核心 `Schematic` 结构序列化的已选定 `schematic`，以及独立的 `placement_problem`。后者须明确给出板框/坐标系、单位、网格间距、器件矩形包络和当前中心坐标；工具不从原理图或焊盘范围猜测几何。只有 observed/derived 网络及端点参与连接目标，unknown/conflict 等网络保留跳过原因；调用方提供的 `nets` 会被原理图证据替换。回执包含四种目标下的去重候选和 Pareto 标记，仅供软件试算，不访问或写入真实 EDA，也不宣称原生 DRC 通过。
 

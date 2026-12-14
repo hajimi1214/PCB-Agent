@@ -483,8 +483,14 @@ def route_board(payload: dict) -> dict:
     EDA DRC, copper connectivity and manufacturing checks remain required.
     """
     board, pitch, _layers, obstacles, nets, costs = _parse(payload)
+    # Route the least flexible nets first. A net limited to one copper layer or
+    # with a tight via budget has fewer ways to recover after a flexible net
+    # occupies a shared corridor. Distance remains a secondary priority so long
+    # paths establish congestion early; ID keeps the order reproducible.
     route_order = sorted(nets, key=lambda net: (
-        -(abs(net.start[0]-net.end[0]) + abs(net.start[1]-net.end[1])), net.net_id))
+        len(net.layers), net.max_vias,
+        -(abs(net.start[0]-net.end[0]) + abs(net.start[1]-net.end[1])),
+        net.net_id))
     history: dict[tuple[int, int, str], int] = {}
     best_routes: dict[str, dict] = {}
     best_overflow: set[tuple[int, int, str]] | None = None

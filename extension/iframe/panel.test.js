@@ -4747,19 +4747,37 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
   globalThis.eda = undefined;
   try {
     const { renderTaskState } = await import('./panel.js?autodesign-display');
-    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+    const active = {
       taskId: 'autodesign-task', taskType: 'design.autoplan', status: 'succeeded',
       result: {
-        status: 'candidate', layout_candidate_count: 2,
+        status: 'candidate', layout_candidate_count: 2, eligible_candidate_count: 2,
+        pareto_candidate_ids: ['candidate-a', 'candidate-b'],
         chosen: { routing_status: 'routed', independent_verification_status: 'pass' },
-        selected: { independent_verification: { status: 'pass' }, routing: { status: 'routed' } },
+        selected: {
+          routing: { independent_verification: { status: 'pass' },
+            summary: { length_mm_estimate: '1.25', via_count: 0 } },
+          placement_objectives: {
+            hpwl: '1.25', functional_group_spread: '0', movement_from_current: '4.75', placement_spread: '1.25',
+          },
+        },
         design_writes: 0,
       }, target: { target_sha256: 'a'.repeat(64) }, events: [], lastSequence: 1,
-    } });
+    };
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active });
     assert.equal(nodes.get('task-conclusion').textContent, '设计候选已通过独立网格复核');
-    assert.match(nodes.get('autodesign-result').textContent, /布局候选 2 个 · 布线状态 routed · 独立网格复核 pass/);
+    assert.match(nodes.get('autodesign-result').textContent,
+      /软件候选估算：布局候选 2 个 · 可行 2 个 · Pareto 前沿 2 个 · 布线状态 routed · 预计走线 1\.25 mm · 过孔 0 个 · HPWL 1\.25 mm/);
+    assert.match(nodes.get('autodesign-result').textContent, /独立网格复核 pass/);
+    assert.match(nodes.get('autodesign-result').textContent, /没有写入 EDA，未执行原生 DRC 或制造验证/);
     assert.match(nodes.get('task-conclusion-note').textContent, /不替代嘉立创 EDA DRC/);
     assert.equal(JSON.parse(nodes.get('autodesign-result-json').textContent).design_writes, 0);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      ...active, result: { ...active.result, pareto_candidate_ids: undefined,
+        eligible_candidate_count: undefined, selected: { routing: { status: 'routed' } } },
+    } });
+    assert.match(nodes.get('autodesign-result').textContent,
+      /可行 未知 个 · Pareto 前沿 未知 个 · 布线状态 routed · 预计走线 未知 mm · 过孔 未知 个 · HPWL 未知 mm/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

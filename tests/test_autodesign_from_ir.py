@@ -11,7 +11,7 @@ from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, NativeIdentity, PadShape, ShapeKind, _canonical, build_ir, to_dict,
 )
-from tests.test_routing_from_ir import board_fixture, global_rules, observed, q
+from tests.test_routing_from_ir import board_fixture, global_rules, observed, q, unknown
 from tests.test_pcb_ir_v1 import project_fixture
 
 
@@ -67,6 +67,7 @@ class AutodesignFromIrTests(unittest.TestCase):
         })
         self.assertEqual([pad["id"] for pad in problem["pads"]], ["pad-1", "pad-2"])
         self.assertTrue(all(pad["shape"] == "circle" and pad["kind"] == "smd" for pad in problem["pads"]))
+        self.assertTrue(all(pad["routing_envelope"]["kind"] == "native_circle" for pad in problem["pads"]))
         self.assertEqual(problem["nets"], [{"id": "net-1", "pad_ids": ["pad-1", "pad-2"],
                                              "allowed_layers": ["F.Cu"], "max_vias": 0}])
         self.assertEqual(problem["routing"]["existing_copper"], "empty")
@@ -127,6 +128,52 @@ class AutodesignFromIrTests(unittest.TestCase):
             build_autodesign_problem(board, rules, Decimal("1"))
 
         self.assertEqual(error.exception.code, "autodesign_ir_component_envelope_unknown")
+
+    def test_smd_rect_oval_use_conservative_circumscribed_circle_and_unknown_shapes_fail(self):
+        board, rules = ir_board_and_rules()
+        shapes = ((ShapeKind.RECTANGLE, "0.4", "0.2"), (ShapeKind.OVAL, "0.6", "0.3"))
+        components = []
+        for component, (kind, width, height) in zip(board.components, shapes):
+            pad = component.pads[0]
+            pad = replace(pad, shape=replace(
+                pad.shape, kind=observed(kind), width=observed(q(width)), height=observed(q(height)),
+            ))
+            components.append(replace(component, pads=(pad,)))
+        supported_board = replace(board, components=tuple(components))
+
+        problem = build_autodesign_problem(supported_board, rules, "0.5")
+
+        for actual, (kind, width, height) in zip(problem["pads"], shapes):
+            expected_diameter = (Decimal(width) ** 2 + Decimal(height) ** 2).sqrt().next_plus()
+            self.assertEqual(actual["diameter_mm"], str(expected_diameter))
+            self.assertGreaterEqual(Decimal(actual["diameter_mm"]) ** 2,
+                                    Decimal(width) ** 2 + Decimal(height) ** 2)
+            self.assertEqual(actual["source_shape"], kind.value)
+            self.assertEqual(actual["routing_envelope"]["kind"], "circumscribed_circle")
+            self.assertEqual(actual["routing_envelope"]["source_width_mm"], width)
+            self.assertEqual(actual["routing_envelope"]["source_height_mm"], height)
+
+        unknown_board = replace(
+            board,
+            components=(replace(board.components[0], pads=(replace(
+                board.components[0].pads[0],
+                shape=replace(board.components[0].pads[0].shape, width=unknown("width_unknown")),
+            ),)), *board.components[1:]),
+        )
+        with self.assertRaises(AutodesignIrError) as unknown_error:
+            build_autodesign_problem(unknown_board, rules, "0.5")
+        self.assertEqual(unknown_error.exception.code, "autodesign_ir_pad_dimensions_unknown")
+
+        unsupported_board = replace(
+            board,
+            components=(replace(board.components[0], pads=(replace(
+                board.components[0].pads[0],
+                shape=replace(board.components[0].pads[0].shape, kind=observed(ShapeKind.POLYGON)),
+            ),)), *board.components[1:]),
+        )
+        with self.assertRaises(AutodesignIrError) as unsupported_error:
+            build_autodesign_problem(unsupported_board, rules, "0.5")
+        self.assertEqual(unsupported_error.exception.code, "autodesign_ir_pad_shape_unsupported")
 
 
 if __name__ == "__main__":

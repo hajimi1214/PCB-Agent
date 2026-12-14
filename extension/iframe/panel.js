@@ -6680,7 +6680,17 @@ export function renderTaskState(state) {
     renderBomCostTask(active, result);
   } else if (autodesignTask) {
     const selected = result?.selected;
-    const verified = selected?.independent_verification?.status === 'pass';
+    const routingStatus = result?.chosen?.routing_status ?? selected?.routing?.status ?? '未知';
+    const verificationStatus = selected?.routing?.independent_verification?.status ??
+      selected?.independent_verification?.status ?? result?.chosen?.independent_verification_status ?? '未知';
+    const verified = verificationStatus === 'pass';
+    const routeSummary = selected?.routing?.summary;
+    const placementObjectives = selected?.placement_objectives;
+    const metricText = (value) => (typeof value === 'string' && value.trim()) ||
+      (typeof value === 'number' && Number.isFinite(value)) ? String(value) : '未知';
+    const paretoCount = Array.isArray(result?.pareto_candidate_ids)
+      ? result.pareto_candidate_ids.length : '未知';
+    const layoutCandidateCount = result?.layout_candidate_count ?? result?.candidate_count ?? '未知';
     conclusion.textContent = result
       ? (verified ? '设计候选已通过独立网格复核' : '设计候选已生成，独立复核未通过或未知')
       : '等待布局与布线候选';
@@ -6689,7 +6699,7 @@ export function renderTaskState(state) {
       ? JSON.stringify(result, null, 2)
       : active?.error?.code ? `任务失败：${active.error.code}` : `任务状态：${taskStatusText[status] || '等待操作'}`;
     byId('autodesign-result').textContent = result
-      ? `布局候选 ${result.layout_candidate_count ?? '未知'} 个 · 布线状态 ${selected?.routing?.status ?? '未知'} · 独立网格复核 ${selected?.independent_verification?.status ?? '未知'}。没有写入 EDA，未执行原生 DRC。`
+      ? `软件候选估算：布局候选 ${layoutCandidateCount} 个 · 可行 ${result.eligible_candidate_count ?? '未知'} 个 · Pareto 前沿 ${paretoCount} 个 · 布线状态 ${routingStatus} · 预计走线 ${metricText(routeSummary?.length_mm_estimate)} mm · 过孔 ${metricText(routeSummary?.via_count)} 个 · HPWL ${metricText(placementObjectives?.hpwl)} mm · 功能组跨度 ${metricText(placementObjectives?.functional_group_spread)} mm · 位姿移动 ${metricText(placementObjectives?.movement_from_current)} mm · 布局分散 ${metricText(placementObjectives?.placement_spread)}。独立网格复核 ${verificationStatus}。没有写入 EDA，未执行原生 DRC 或制造验证。`
       : '任务运行中；自动读取完成状态。';
   } else if (result?.valid === true) {
     conclusion.textContent = '结构/语义校验通过';
