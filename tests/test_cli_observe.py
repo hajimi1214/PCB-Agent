@@ -16,6 +16,64 @@ from pcb_agent.adapters.lceda.cli import PCB_AGENT_EXTENSION_UUID
 
 
 class ObserveCommandTests(unittest.TestCase):
+    def test_panel_check_reports_registration_and_does_not_open_when_callback_missing(self):
+        diagnostics = {
+            "doctor": {"connected": True, "version_match": True, "client_version": "4.1.126",
+                       "bridge_version": "4.1.126"},
+            "extension_status": {"recognized": False, "dashboard_callback_registered": False,
+                                 "session_count": 1, "inspected_sessions": 1, "complete": True},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch("pcb_agent.__main__.read_only_cli_diagnostics", return_value=diagnostics), \
+                    patch("pcb_agent.__main__._request_dashboard_open") as request_open, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["panel-check", "--receipt", "local/panel-check.json"])
+
+            self.assertEqual(status, 2)
+            request_open.assert_not_called()
+            receipt = json.loads((root / "local/panel-check.json").read_text(encoding="utf-8"))
+            self.assertTrue(receipt["cli"]["connected"])
+            self.assertFalse(receipt["extension_registry"]["dashboard_callback_registered"])
+            self.assertFalse(receipt["panel_open"]["open_requested"])
+            self.assertFalse(receipt["panel_display_confirmed"])
+            self.assertFalse(receipt["project_read"])
+            self.assertEqual(receipt["design_writes"], 0)
+            self.assertIn("receipt_sha256", json.loads(output.getvalue()))
+
+    def test_panel_check_requests_open_only_when_callback_registered(self):
+        diagnostics = {
+            "doctor": {"connected": True, "version_match": True, "client_version": "4.1.126",
+                       "bridge_version": "4.1.126"},
+            "extension_status": {"recognized": True, "dashboard_callback_registered": True,
+                                 "session_count": 1, "inspected_sessions": 1, "complete": True},
+        }
+        opening = {
+            "schema_version": "pcb-agent-open-panel/1", "status": "open_requested_unconfirmed",
+            "reason_code": "panel_display_not_confirmed", "callback_registered": True,
+            "live_user_session_count": 1, "open_requested": True,
+            "panel_display_confirmed": False, "next_step": "在 EDA 界面确认",
+            "eda_access": True, "design_writes": 0,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch("pcb_agent.__main__.read_only_cli_diagnostics", return_value=diagnostics), \
+                    patch("pcb_agent.__main__._request_dashboard_open", return_value=opening) as request_open, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["panel-check", "--receipt", "local/panel-check.json"])
+
+            self.assertEqual(status, 0)
+            request_open.assert_called_once_with(None)
+            receipt = json.loads((root / "local/panel-check.json").read_text(encoding="utf-8"))
+            self.assertTrue(receipt["extension_registry"]["dashboard_callback_registered"])
+            self.assertTrue(receipt["panel_open"]["open_requested"])
+            self.assertFalse(receipt["panel_display_confirmed"])
+            self.assertFalse(receipt["project_read"])
+            self.assertEqual(receipt["design_writes"], 0)
+            self.assertTrue(json.loads(output.getvalue())["panel_display_confirmed"] is False)
+
     def test_open_panel_refuses_multiple_live_user_sessions(self):
         with patch("pcb_agent.__main__.OfficialCli") as cli, patch("pcb_agent.__main__.subprocess.run") as run:
             cli.return_value.read_only_sessions_value.return_value = [

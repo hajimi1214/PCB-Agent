@@ -145,6 +145,7 @@ class PortableLauncherCliTests(unittest.TestCase):
             ["export-kicad-bundle", "--input", "board.kicad_pcb", "--output-dir", "local/bundles"],
             ["host-check", "--receipt", "local/host-check.json"],
             ["open-panel", "--receipt", "local/open-panel.json"],
+            ["panel-check", "--receipt", "local/panel-check.json"],
         )
         with patch("pcb_agent.__main__.main", return_value=7) as cli_main, \
                 patch("pcb_agent.ipc.launcher.KernelLauncher") as gui:

@@ -23,6 +23,7 @@ if /i "%~1"=="capture-project" goto portable_cli
 if /i "%~1"=="observe" goto portable_cli
 if /i "%~1"=="extension-status" goto portable_cli
 if /i "%~1"=="open-panel" goto portable_cli
+if /i "%~1"=="panel-check" goto portable_cli
 if /i "%~1"=="host-check" goto portable_cli
 if not "%~1"=="" (
     echo Unsupported command. Use offline, kernel, or a supported PCB-Agent analysis command.

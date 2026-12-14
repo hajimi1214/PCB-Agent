@@ -487,6 +487,11 @@ def main(argv=None) -> int:
     )
     open_panel.add_argument("--executable", type=Path, help="Optional lceda-pro executable")
     open_panel.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
+    panel_check = sub.add_parser(
+        "panel-check", help="Check EDA and PCB-Agent registration, then request panel open when unambiguous"
+    )
+    panel_check.add_argument("--executable", type=Path, help="Optional lceda-pro executable")
+    panel_check.add_argument("--receipt", type=Path, required=True, help="New sanitized report under local/")
     observe = sub.add_parser("observe", help="Run one fixed read-only observation action for an existing EDA session")
     observe.add_argument("action", choices=("inspect_environment", "inspect_project"))
     observe.add_argument("--session", required=True)
@@ -588,6 +593,56 @@ def main(argv=None) -> int:
             summary["next_step"] = result["next_step"]
             print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
             return 0 if result["open_requested"] else 2
+        if args.command == "panel-check":
+            diagnostics = read_only_cli_diagnostics(args.executable)
+            doctor = diagnostics.get("doctor") if isinstance(diagnostics, dict) else None
+            extension = diagnostics.get("extension_status") if isinstance(diagnostics, dict) else None
+            cli_status = {
+                "status": "observed" if isinstance(doctor, dict) else "unknown",
+                "connected": doctor.get("connected") if isinstance(doctor, dict) else None,
+                "version_match": doctor.get("version_match") if isinstance(doctor, dict) else None,
+                "client_version": doctor.get("client_version") if isinstance(doctor, dict) else None,
+                "bridge_version": doctor.get("bridge_version") if isinstance(doctor, dict) else None,
+            }
+            callback_registered = extension.get("dashboard_callback_registered") if isinstance(extension, dict) and \
+                extension.get("complete") is True and type(extension.get("dashboard_callback_registered")) is bool else None
+            if not isinstance(doctor, dict) or doctor.get("connected") is not True or \
+                    doctor.get("version_match") is not True:
+                opening = _open_panel_result(
+                    "unavailable", "eda_cli_unavailable", registered=callback_registered,
+                    next_step="启动或重启版本匹配的嘉立创 EDA Pro 后重新运行 panel-check",
+                )
+            elif callback_registered is not True:
+                opening = _open_panel_result(
+                    "unavailable" if callback_registered is False else "unknown",
+                    "dashboard_callback_not_registered" if callback_registered is False
+                    else "dashboard_callback_status_unknown",
+                    registered=callback_registered,
+                    next_step="在 EDA 扩展管理器确认安装并启用 PCB-Agent，再运行 panel-check",
+                )
+            else:
+                opening = _request_dashboard_open(args.executable)
+            receipt = {
+                "schema_version": "pcb-agent-panel-check/1",
+                "generated_at": started_at,
+                "cli": cli_status,
+                "extension_registry": {
+                    "status": "observed" if isinstance(extension, dict) and extension.get("complete") is True else "unknown",
+                    "recognized": extension.get("recognized") if isinstance(extension, dict) else None,
+                    "dashboard_callback_registered": callback_registered,
+                    "session_count": extension.get("session_count") if isinstance(extension, dict) else None,
+                    "inspected_sessions": extension.get("inspected_sessions") if isinstance(extension, dict) else None,
+                },
+                "panel_open": opening,
+                "panel_display_confirmed": False,
+                "project_read": False,
+                "design_writes": 0,
+            }
+            digest = _write_new_local(args.receipt, receipt)
+            print(json.dumps({key: value for key, value in receipt.items()
+                              if key not in {"generated_at"}} | {"receipt_sha256": digest},
+                             ensure_ascii=False, sort_keys=True))
+            return 0 if opening["open_requested"] else 2
         if args.command == "host-check":
             diagnostics = read_only_cli_diagnostics(args.executable)
             doctor = diagnostics.get("doctor")
