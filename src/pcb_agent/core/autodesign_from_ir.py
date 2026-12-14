@@ -7,8 +7,7 @@ from typing import Mapping, Sequence
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
     Board, CoverageStatus, Fact, FrameKind, Handedness,
-    LengthUnit, NetReference,
-    Quantity, ShapeKind, Side,
+    LengthUnit, NetReference, Quantity, ShapeKind, Side, _decode, decode_ir,
 )
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.routing_from_ir import (
@@ -28,6 +27,55 @@ class AutodesignIrError(ValueError):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
+
+
+def decode_autodesign_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
+    """Decode one explicit PCB-IR board and typed design facts from JSON."""
+    if not isinstance(value, dict) or set(value) != {"pcb_ir", "board_id", "grid_pitch_mm", "rules"}:
+        raise AutodesignIrError("autodesign_ir_request_invalid")
+    if not isinstance(value["pcb_ir"], dict) or not isinstance(value["board_id"], str) or \
+            not isinstance(value["grid_pitch_mm"], str) or not isinstance(value["rules"], dict):
+        raise AutodesignIrError("autodesign_ir_request_invalid")
+    try:
+        import json
+
+        ir = decode_ir(json.dumps(value["pcb_ir"], ensure_ascii=False, separators=(",", ":")))
+    except (TypeError, ValueError, RecursionError):
+        raise AutodesignIrError("autodesign_ir_document_invalid") from None
+    matches = [board for board in ir.project.boards if board.board_id == value["board_id"]]
+    if len(matches) != 1:
+        raise AutodesignIrError("autodesign_ir_board_identity_ambiguous")
+    raw_rules = value["rules"]
+    allowed_keys = {"trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
+                    "edge_clearance_mm", "footprint_envelopes", "allowed_rotations", "pad_kinds_by_id",
+                    "allowed_layers_by_net", "max_vias_by_net"}
+    if set(raw_rules) != allowed_keys:
+        raise AutodesignIrError("autodesign_ir_rules_invalid")
+    try:
+        rules = {key: _decode(Fact[Quantity], raw_rules[key]) for key in (
+            "trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm", "edge_clearance_mm")}
+        if not isinstance(raw_rules["footprint_envelopes"], dict):
+            raise ValueError("footprint_envelopes_invalid")
+        envelopes = {}
+        for footprint_id, item in raw_rules["footprint_envelopes"].items():
+            if not isinstance(item, dict) or set(item) != {"width", "height"}:
+                raise ValueError("footprint_envelope_invalid")
+            envelopes[footprint_id] = FootprintEnvelope(
+                footprint_id, _decode(Fact[Quantity], item["width"]), _decode(Fact[Quantity], item["height"]))
+        if not isinstance(raw_rules["pad_kinds_by_id"], dict):
+            raise ValueError("pad_kinds_invalid")
+        pad_kinds = {key: _decode(Fact[str], item) for key, item in raw_rules["pad_kinds_by_id"].items()}
+        for key in ("allowed_rotations", "allowed_layers_by_net", "max_vias_by_net"):
+            if not isinstance(raw_rules[key], dict):
+                raise ValueError("design_policy_invalid")
+        rules.update({"footprint_envelopes": envelopes,
+                      "allowed_rotations": raw_rules["allowed_rotations"],
+                      "pad_kinds_by_id": pad_kinds,
+                      "allowed_layers_by_net": raw_rules["allowed_layers_by_net"],
+                      "max_vias_by_net": raw_rules["max_vias_by_net"]})
+        return matches[0], rules, Decimal(value["grid_pitch_mm"])
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        raise AutodesignIrError("autodesign_ir_rules_invalid") from None
 
 
 def _known(fact, code):

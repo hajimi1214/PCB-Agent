@@ -194,18 +194,33 @@ def default_task_registry() -> TaskRegistry:
 
     async def design_autoplan(value: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
         documents = target.get("documents")
-        placement = value.get("placement") if isinstance(value, dict) else None
-        board = placement.get("board") if isinstance(placement, dict) else None
-        if (not isinstance(documents, list) or len(documents) != 1 or documents[0].get("kind") != "pcb" or
-                not isinstance(board, dict) or board.get("board_id") != target.get("board", {}).get("native_id")):
+        if not isinstance(documents, list) or len(documents) != 1 or documents[0].get("kind") != "pcb":
             raise KernelTaskError("target_mismatch")
 
         def plan() -> dict[str, Any]:
             from pcb_agent.core.autodesign import run_autodesign
+            from pcb_agent.core.autodesign_from_ir import (
+                AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
+            )
 
             try:
-                return run_autodesign(value)
-            except (ValueError, TypeError, ArithmeticError):
+                if "pcb_ir" in value:
+                    board, rules, grid_pitch = decode_autodesign_ir_request(value)
+                    pcb_document = board.pcb_document.value if board.pcb_document.status.value in {"observed", "derived"} else None
+                    if (board.identity.native_id != target.get("board", {}).get("native_id") or pcb_document is None or
+                            pcb_document.native_id != documents[0].get("native_id")):
+                        raise KernelTaskError("target_mismatch")
+                    problem = build_autodesign_problem(board, rules, grid_pitch)
+                else:
+                    placement = value.get("placement") if isinstance(value, dict) else None
+                    board_claim = placement.get("board") if isinstance(placement, dict) else None
+                    if not isinstance(board_claim, dict) or board_claim.get("board_id") != target.get("board", {}).get("native_id"):
+                        raise KernelTaskError("target_mismatch")
+                    problem = value
+                return run_autodesign(problem)
+            except KernelTaskError:
+                raise
+            except (AutodesignIrError, ValueError, TypeError, ArithmeticError):
                 raise KernelTaskError("autodesign_input_invalid") from None
 
         return await asyncio.to_thread(plan)

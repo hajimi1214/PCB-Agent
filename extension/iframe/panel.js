@@ -7097,6 +7097,13 @@ async function submitAutodesignTask() {
   try {
     const task = await modelTasks.submitInput(lastSnapshot, 'design.autoplan', async (_fresh, target) => {
       const submitted = JSON.parse(JSON.stringify(input));
+      if (submitted.pcb_ir && typeof submitted.pcb_ir === 'object' && !Array.isArray(submitted.pcb_ir)) {
+        if (typeof submitted.board_id !== 'string') {
+          throw new Error('自动设计 PCB-IR 输入缺少 board_id，未提交任务。');
+        }
+        submitted.board_id = target.board.native_id;
+        return submitted;
+      }
       if (!submitted.placement || typeof submitted.placement !== 'object' || Array.isArray(submitted.placement) ||
           !submitted.placement.board || typeof submitted.placement.board !== 'object' || Array.isArray(submitted.placement.board)) {
         throw new Error('自动设计输入缺少 placement.board，未提交任务。');

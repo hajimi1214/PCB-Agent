@@ -1,23 +1,30 @@
 from dataclasses import replace
 from decimal import Decimal
+import asyncio
 import unittest
 
 from pcb_agent.core.autodesign import run_autodesign
-from pcb_agent.core.autodesign_from_ir import AutodesignIrError, build_autodesign_problem
+from pcb_agent.core.autodesign_from_ir import (
+    AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
+)
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
-from pcb_agent.core.pcb_ir_v1 import NativeIdentity, PadShape, ShapeKind
+from pcb_agent.core.pcb_ir_v1 import (
+    AdapterVersion, NativeIdentity, PadShape, ShapeKind, _canonical, build_ir, to_dict,
+)
 from tests.test_routing_from_ir import board_fixture, global_rules, observed, q
+from tests.test_pcb_ir_v1 import project_fixture
 
 
 def ir_board_and_rules():
     board = board_fixture()
+    shared_footprint = project_fixture().footprints[0].identity
     envelopes = {}
     components = []
     pad_kinds = {}
     rotations = {}
     for component in board.components:
         reference = component.reference.value
-        footprint_id = f"footprint-{reference}"
+        footprint_id = shared_footprint.native_id
         pad = component.pads[0]
         pad = replace(pad, shape=PadShape(
             observed(ShapeKind.CIRCLE), observed(q("0.4")), observed(q("0.4")),
@@ -25,7 +32,7 @@ def ir_board_and_rules():
         ))
         component = replace(
             component,
-            footprint_identity=observed(NativeIdentity("lceda", "footprint", footprint_id)),
+            footprint_identity=observed(shared_footprint),
             pads=(pad,),
         )
         components.append(component)
@@ -69,6 +76,48 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(result["chosen"]["routing_status"], "routed")
         self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
         self.assertFalse(result["eda_written"])
+
+    def test_json_pcb_ir_request_runs_the_closed_layout_to_route_ipc_task(self):
+        from dataclasses import replace as dc_replace
+        from pcb_agent.ipc.service import default_task_registry
+
+        board, rules = ir_board_and_rules()
+        pcb_document = NativeIdentity("lceda", "pcb", "pcb-document-1")
+        board = dc_replace(board, pcb_document=observed(pcb_document, "/board/pcb_document"))
+        project = dc_replace(project_fixture(), boards=(board,))
+        ir = build_ir(project,
+                      AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
+        raw_rules = {key: _canonical(value) for key, value in rules.items()
+                     if key in {"trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
+                                "edge_clearance_mm"}}
+        raw_rules.update({
+            "footprint_envelopes": {identity: {"width": _canonical(envelope.width),
+                                                 "height": _canonical(envelope.height)}
+                                     for identity, envelope in rules["footprint_envelopes"].items()},
+            "allowed_rotations": rules["allowed_rotations"],
+            "pad_kinds_by_id": {key: _canonical(value) for key, value in rules["pad_kinds_by_id"].items()},
+            "allowed_layers_by_net": rules["allowed_layers_by_net"],
+            "max_vias_by_net": rules["max_vias_by_net"],
+        })
+        request = {"pcb_ir": to_dict(ir), "board_id": "board-1", "grid_pitch_mm": "0.25", "rules": raw_rules}
+        target = {"board": {"native_id": "board-1"},
+                  "documents": [{"kind": "pcb", "native_id": pcb_document.native_id}]}
+
+        decoded_board, decoded_rules, pitch = decode_autodesign_ir_request(request)
+        self.assertEqual(decoded_board.board_id, "board-1")
+        problem = build_autodesign_problem(decoded_board, decoded_rules, pitch)
+        result = run_autodesign(problem)
+        self.assertEqual(result["chosen"]["routing_status"], "routed")
+        self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
+        self.assertFalse(result["eda_written"])
+
+        async def invoke():
+            return await default_task_registry().run("design.autoplan", request, target)
+
+        ipc_result = asyncio.run(invoke())
+        self.assertEqual(ipc_result["chosen"]["routing_status"], "routed")
+        self.assertEqual(ipc_result["chosen"]["independent_verification_status"], "pass")
+        self.assertEqual(ipc_result["design_writes"], 0)
 
     def test_missing_footprint_envelope_fails_instead_of_using_pad_extents(self):
         board, rules = ir_board_and_rules()
