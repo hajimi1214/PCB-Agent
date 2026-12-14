@@ -358,6 +358,20 @@ def _dashboard_callback_registered(functions) -> bool | None:
     )
 
 
+def _bundled_extension_filename() -> str | None:
+    roots = (
+        Path(sys.executable).resolve().parent.parent,
+        Path(sys.executable).resolve().parent,
+        Path(__file__).resolve().parents[2] / "extension" / "build" / "dist",
+    )
+    for root in roots:
+        if root.is_dir():
+            package = next(iter(sorted(root.glob("pcb-agent_v*.eext"))), None)
+            if package is not None:
+                return package.name
+    return None
+
+
 def _open_panel_result(status: str, reason_code: str, *, registered=None, requested=False,
                        session_count=0, next_step="检查 CLI 会话和扩展注册状态后重试") -> dict:
     return {
@@ -606,22 +620,45 @@ def main(argv=None) -> int:
             }
             callback_registered = extension.get("dashboard_callback_registered") if isinstance(extension, dict) and \
                 extension.get("complete") is True and type(extension.get("dashboard_callback_registered")) is bool else None
+            inspected_sessions = extension.get("inspected_sessions") if isinstance(extension, dict) else None
+            session_count = extension.get("session_count") if isinstance(extension, dict) else None
+            if type(inspected_sessions) is int and inspected_sessions == 0:
+                callback_registered = None
             if not isinstance(doctor, dict) or doctor.get("connected") is not True or \
                     doctor.get("version_match") is not True:
                 opening = _open_panel_result(
                     "unavailable", "eda_cli_unavailable", registered=callback_registered,
                     next_step="启动或重启版本匹配的嘉立创 EDA Pro 后重新运行 panel-check",
                 )
+                recovery = {"action": "start_eda", "extension_filename": None}
+            elif type(session_count) is int and session_count == 0:
+                opening = _open_panel_result(
+                    "unknown", "no_user_session", registered=None,
+                    next_step="在 EDA 打开一个用户窗口后重新运行 panel-check；空会话清单不能判断扩展是否已安装",
+                )
+                recovery = {"action": "open_eda_window", "extension_filename": None}
             elif callback_registered is not True:
+                extension_filename = _bundled_extension_filename() if callback_registered is False else None
                 opening = _open_panel_result(
                     "unavailable" if callback_registered is False else "unknown",
                     "dashboard_callback_not_registered" if callback_registered is False
                     else "dashboard_callback_status_unknown",
                     registered=callback_registered,
-                    next_step="在 EDA 扩展管理器确认安装并启用 PCB-Agent，再运行 panel-check",
+                    next_step=(
+                        f"在 EDA 打开 高级 → 扩展管理器 → 导入，选择便携包根目录的 {extension_filename}，"
+                        "安装/启用后重新运行 panel-check。"
+                        if callback_registered is False and extension_filename else
+                        "在 EDA 扩展管理器检查 PCB-Agent 安装和外部交互权限，再运行 panel-check。"
+                        if callback_registered is False else
+                        "先打开一个 EDA 用户窗口并重试；当前 CLI 没有足够会话信息判断扩展状态。"
+                    ),
                 )
+                recovery = {"action": "import_extension" if callback_registered is False else "check_session",
+                            "extension_filename": extension_filename}
             else:
                 opening = _request_dashboard_open(args.executable)
+                recovery = {"action": "confirm_panel" if opening["open_requested"] else "check_panel_status",
+                            "extension_filename": None}
             receipt = {
                 "schema_version": "pcb-agent-panel-check/1",
                 "generated_at": started_at,
@@ -634,6 +671,7 @@ def main(argv=None) -> int:
                     "inspected_sessions": extension.get("inspected_sessions") if isinstance(extension, dict) else None,
                 },
                 "panel_open": opening,
+                "recovery": recovery,
                 "panel_display_confirmed": False,
                 "project_read": False,
                 "design_writes": 0,

@@ -308,10 +308,12 @@ class OfficialCli:
 
         scan_complete = complete and not failed
         return {
-            "recognized": True if recognized else None if failed else False,
+            # No queried sessions means registration was not observed either
+            # way; a complete empty scan is not evidence of non-installation.
+            "recognized": True if recognized else None if failed or not inspected else False,
             "dashboard_callback_registered": (
                 dashboard_callback_registered
-                if scan_complete and not callback_shape_ambiguous else None
+                if scan_complete and inspected and not callback_shape_ambiguous else None
             ),
             "session_count": len(sessions),
             "inspected_sessions": len(requests),

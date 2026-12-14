@@ -168,7 +168,7 @@ class CliContractTests(unittest.TestCase):
             status = client.read_only_extension_status()
 
         self.assertEqual(status, {
-            "recognized": False, "dashboard_callback_registered": False,
+            "recognized": None, "dashboard_callback_registered": None,
             "session_count": 0, "inspected_sessions": 0, "complete": True,
         })
         functions.assert_not_called()

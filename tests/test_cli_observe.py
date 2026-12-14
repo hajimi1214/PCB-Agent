@@ -46,7 +46,8 @@ class ObserveCommandTests(unittest.TestCase):
             "extension_status": {"recognized": False, "dashboard_callback_registered": False,
                                  "session_count": 1, "inspected_sessions": 1, "complete": True},
         }
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("pcb_agent.__main__._bundled_extension_filename", return_value="pcb-agent_v0.1.3.eext"):
             root = Path(directory)
             with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
                     patch("pcb_agent.__main__.read_only_cli_diagnostics", return_value=diagnostics), \
@@ -63,7 +64,35 @@ class ObserveCommandTests(unittest.TestCase):
             self.assertFalse(receipt["panel_display_confirmed"])
             self.assertFalse(receipt["project_read"])
             self.assertEqual(receipt["design_writes"], 0)
+            self.assertEqual(receipt["recovery"]["action"], "import_extension")
+            self.assertEqual(receipt["recovery"]["extension_filename"], "pcb-agent_v0.1.3.eext")
             self.assertIn("receipt_sha256", json.loads(output.getvalue()))
+
+    def test_panel_check_empty_session_inventory_stays_unknown_and_guides_user_to_open_eda(self):
+        diagnostics = {
+            "doctor": {"connected": True, "version_match": True, "client_version": "4.1.126",
+                       "bridge_version": "4.1.126"},
+            "extension_status": {"recognized": None, "dashboard_callback_registered": None,
+                                 "session_count": 0, "inspected_sessions": 0, "complete": True},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch("pcb_agent.__main__.read_only_cli_diagnostics", return_value=diagnostics), \
+                    patch("pcb_agent.__main__._request_dashboard_open") as request_open, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                status = main(["panel-check", "--receipt", "local/panel-check.json"])
+
+            self.assertEqual(status, 2)
+            request_open.assert_not_called()
+            receipt = json.loads((root / "local/panel-check.json").read_text(encoding="utf-8"))
+            self.assertIsNone(receipt["extension_registry"]["recognized"])
+            self.assertIsNone(receipt["extension_registry"]["dashboard_callback_registered"])
+            self.assertEqual(receipt["panel_open"]["reason_code"], "no_user_session")
+            self.assertFalse(receipt["panel_open"]["open_requested"])
+            self.assertEqual(receipt["recovery"]["action"], "open_eda_window")
+            self.assertFalse(receipt["project_read"])
+            self.assertEqual(receipt["design_writes"], 0)
 
     def test_panel_check_requests_open_only_when_callback_registered(self):
         diagnostics = {

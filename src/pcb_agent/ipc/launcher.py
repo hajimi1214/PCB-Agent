@@ -426,8 +426,26 @@ def offline_example_path(filename: str) -> Path | None:
 def _panel_check_receipt(value: object) -> dict | None:
     if not isinstance(value, dict) or value.get("schema_version") != "pcb-agent-panel-check/1":
         return None
-    cli, extension, opening = value.get("cli"), value.get("extension_registry"), value.get("panel_open")
-    if not isinstance(cli, dict) or not isinstance(extension, dict) or not isinstance(opening, dict):
+    cli, extension, opening, recovery = (value.get("cli"), value.get("extension_registry"),
+                                        value.get("panel_open"), value.get("recovery"))
+    if not all(isinstance(item, dict) for item in (cli, extension, opening)):
+        return None
+    if recovery is None:
+        callback = extension.get("dashboard_callback_registered")
+        recovery_action = (
+            "start_eda" if cli.get("connected") is not True else
+            "confirm_panel" if callback is True else
+            "import_extension" if callback is False else "open_eda_window"
+        )
+        recovery = {"action": recovery_action, "extension_filename": None}
+    if not isinstance(recovery, dict):
+        return None
+    if recovery.get("action") not in {"start_eda", "open_eda_window", "import_extension", "check_session",
+                                       "confirm_panel", "check_panel_status"}:
+        return None
+    extension_filename = recovery.get("extension_filename")
+    if extension_filename is not None and (not isinstance(extension_filename, str) or
+            not re.fullmatch(r"pcb-agent_v[A-Za-z0-9._+-]{1,64}\.eext", extension_filename)):
         return None
     if cli.get("status") not in {"observed", "unknown"} or extension.get("status") not in {"observed", "unknown"}:
         return None
@@ -475,6 +493,7 @@ def _panel_check_receipt(value: object) -> dict | None:
             "open_requested": opening["open_requested"],
             "panel_display_confirmed": False,
         },
+        "recovery": {"action": recovery["action"], "extension_filename": extension_filename},
         "panel_display_confirmed": False, "project_read": False,
         "eda_access": True, "design_writes": 0,
     }
@@ -2183,10 +2202,19 @@ class KernelLauncher:
             cli = details["cli"]
             extension = details["extension_registry"]
             opening = details["panel_open"]
+            recovery = details["recovery"]
+            recovery_text = {
+                "start_eda": "启动或重启匹配版本的 EDA 后重试",
+                "open_eda_window": "先在 EDA 打开用户窗口，再重试",
+                "import_extension": f"从高级 → 扩展管理器导入 {recovery['extension_filename']} 并启用",
+                "check_session": "检查 EDA 用户会话后重试",
+                "confirm_panel": "在 EDA 界面确认面板是否显示",
+                "check_panel_status": "检查 EDA 面板和扩展日志",
+            }[recovery["action"]]
             self.analysis_status.set(
                 f"已重新打开面板检查快照：EDA CLI {'已连接' if cli.get('connected') else '未确认连接'} · "
                 f"PCB-Agent 回调 {'已注册' if extension.get('dashboard_callback_registered') else '未注册/未知'} · "
-                f"面板请求 {'已发出' if opening.get('open_requested') else '未发出'}。"
+                f"面板请求 {'已发出' if opening.get('open_requested') else '未发出'}。下一步：{recovery_text}。"
                 "面板显示与真实工程读取未验证；这是保存的检查快照，重开不会重新连接 EDA。"
             )
         elif report["status"] == "complete":
