@@ -394,12 +394,24 @@ def _open_panel_result(status: str, reason_code: str, *, registered=None, reques
 
 
 def _safe_cli_error_code(error: CliError) -> str:
-    """Expose only a bounded machine error code from a failed CLI envelope."""
+    """Expose a normalized machine code, never CLI prose or private details."""
     response = error.response
     payload = response.get("error") if isinstance(response, dict) else None
-    code = payload.get("code") if isinstance(payload, dict) else None
-    if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
-        return code
+    candidates = (
+        payload.get("code") if isinstance(payload, dict) else None,
+        response.get("code") if isinstance(response, dict) else None,
+    )
+    for code in candidates:
+        # CLI builds differ between nested ``error.code`` and top-level
+        # ``code``. Accept only a single bounded token, then normalize common
+        # separator/case variants into this project's stable snake-case codes.
+        if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]{0,63}", code):
+            continue
+        normalized = re.sub(r"[._-]+", "_", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", code)).lower()
+        if re.fullmatch(r"[a-z][a-z0-9_]{0,63}", normalized):
+            return normalized
+    if error.code == "cli_reported_failure":
+        return "cli_reported_failure"
     return error.code
 
 
