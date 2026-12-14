@@ -38,6 +38,7 @@ EXAMPLES = (
     "autodesign.synthetic.json",
     "autodesign.multiterminal.synthetic.json",
     "autodesign-ir.synthetic.json",
+    "autodesign-ir.multiterminal.synthetic.json",
     "kicad-pad-preview.kicad_pcb",
 )
 

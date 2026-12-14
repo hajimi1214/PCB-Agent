@@ -42,6 +42,7 @@ python -m pcb_agent routing-ir-plan --input examples/routing-ir-plan.synthetic.j
 python -m pcb_agent autodesign --input examples/autodesign.synthetic.json --receipt local/autodesign.json
 python -m pcb_agent autodesign --input examples/autodesign.multiterminal.synthetic.json --receipt local/autodesign-multiterminal.json
 python -m pcb_agent autodesign-ir --input examples/autodesign-ir.synthetic.json --receipt local/autodesign-pcb-ir.json
+python -m pcb_agent autodesign-ir --input examples/autodesign-ir.multiterminal.synthetic.json --receipt local/autodesign-ir-multiterminal.json
 ```
 
 布局算法根据明确输入的矩形器件包络、板框、keepout 和连接关系生成合法化候选，并搜索正交旋转。`placement-candidates` 对平衡、连接性、紧凑度和姿态稳定目标分别试算，合并重复布局并标出 Pareto 候选。路由算法使用 A* 网格、多层/过孔代价、障碍膨胀和协商拥塞重布线；`routing-candidates` 对路径长度、过孔、转弯和拥塞成本生成候选，并独立网格复核。输入是公开合成事实，算法不会访问 EDA 或写入设计，也不代表真实封装几何、原生 DRC、电气连通或制造验证。命令将候选方案和验证范围写入 `local/` 新回执；后续 EDA 写入仍须依赖可信身份绑定与登记隔离副本。

@@ -73,6 +73,14 @@
 
 标准输出会显示可行候选和 Pareto 前沿数量、选中候选的估算走线长度/过孔数及布局目标值；回执保留完整候选与独立网格复核结果。该公开样例为合成数据，输出只是软件候选，不是 EDA 原生 DRC、制造验证或设计写入结果。
 
+也可运行包含多端网络的 PCB-IR 合成样例：
+
+```powershell
+.\Start-PCB-Agent.cmd autodesign-ir --input examples\autodesign-ir.multiterminal.synthetic.json --receipt local\autodesign-ir-multiterminal.json
+```
+
+该样例使用公开合成的 PCB-IR 多端网络，验证多端路由候选生成；结果仍是离线软件候选，不访问 EDA，也不执行设计写入。
+
 还可从同一便携包直接运行三端网络布局/布线示例：
 
 ```powershell
