@@ -39,6 +39,28 @@ class ObserveCommandTests(unittest.TestCase):
             self.assertFalse(summary["evidence_write_confirmed"])
             self.assertIn("不会覆盖", summary["next_step"])
 
+    def test_panel_check_receipt_io_failure_reports_recovery_without_claiming_saved(self):
+        diagnostics = {
+            "doctor": {"connected": False, "version_match": None},
+            "extension_status": {"recognized": None, "dashboard_callback_registered": None,
+                                 "session_count": 0, "inspected_sessions": 0, "complete": True},
+        }
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("pcb_agent.__main__.Path.cwd", return_value=Path(directory)), \
+                patch("pcb_agent.__main__.read_only_cli_diagnostics", return_value=diagnostics), \
+                patch("pcb_agent.__main__._write_new_local", side_effect=PermissionError("read-only output")), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            status = main(["panel-check", "--receipt", "local/panel-check.json"])
+
+        self.assertEqual(status, 2)
+        summary = json.loads(output.getvalue())
+        self.assertEqual(summary["reason_code"], "evidence_io_failed")
+        self.assertFalse(summary["evidence_write_confirmed"])
+        self.assertIn("local/", summary["next_step"])
+        self.assertIn("--receipt local/<文件名>.json", summary["next_step"])
+        self.assertTrue(summary["eda_access"])
+        self.assertEqual(summary["design_writes"], 0)
+
     def test_panel_check_reports_registration_and_does_not_open_when_callback_missing(self):
         diagnostics = {
             "doctor": {"connected": True, "version_match": True, "client_version": "4.1.126",

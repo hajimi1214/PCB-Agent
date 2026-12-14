@@ -1233,6 +1233,13 @@ def main(argv=None) -> int:
             )
             print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
             return 2
+        if isinstance(exc, OSError) and args.command in {"panel-check", "host-check"}:
+            summary.update(
+                evidence_write_confirmed=False,
+                next_step=("检查未完成或回执未保存。请确认 EDA CLI/Bridge 状态及工作目录下 local/ 可写，"
+                           "再指定一个新的 --receipt local/<文件名>.json 重跑。"),
+                eda_access=True,
+            )
         if args.command == "validate-ir" and validation_receipt_path is not None:
             summary["receipt_path"] = str(validation_receipt_path)
         if args.command == "extension-status":
