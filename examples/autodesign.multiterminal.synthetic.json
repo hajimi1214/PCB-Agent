@@ -1,0 +1,148 @@
+{
+  "placement": {
+    "board": {
+      "board_id": "synthetic-design-board",
+      "frame_id": "board-mm",
+      "unit": "mm",
+      "x": "0",
+      "y": "0",
+      "width": "32",
+      "height": "24"
+    },
+    "grid_pitch": "2",
+    "clearance": "1",
+    "edge_clearance": "1",
+    "components": [
+      {
+        "reference": "J1",
+        "width": "4",
+        "height": "4",
+        "pose": {
+          "x": "4",
+          "y": "12",
+          "rotation": 90
+        },
+        "locked": true,
+        "allowed_rotations": [
+          90
+        ]
+      },
+      {
+        "reference": "U1",
+        "width": "4",
+        "height": "4",
+        "pose": {
+          "x": "16",
+          "y": "12",
+          "rotation": 0
+        },
+        "locked": false,
+        "allowed_rotations": [
+          0,
+          90,
+          180,
+          270
+        ]
+      },
+      {
+        "reference": "R1",
+        "width": "4",
+        "height": "4",
+        "pose": {
+          "x": "26",
+          "y": "16",
+          "rotation": 0
+        },
+        "locked": false,
+        "allowed_rotations": [
+          0,
+          90,
+          180,
+          270
+        ]
+      }
+    ]
+  },
+  "routing": {
+    "grid_pitch_mm": "0.5",
+    "layers": [
+      "F.Cu",
+      "B.Cu"
+    ],
+    "existing_copper": "empty",
+    "rules": {
+      "trace_width_mm": "0.2",
+      "clearance_mm": "0.2",
+      "via_diameter_mm": "0.6",
+      "via_clearance_mm": "0.2",
+      "edge_clearance_mm": "0.5",
+      "via_cost": 40,
+      "bend_cost": 2,
+      "congestion_cost": 500,
+      "negotiation_iterations": 4,
+      "max_expansions_per_net": 20000
+    },
+    "obstacles": []
+  },
+  "pads": [
+    {
+      "id": "J1.1",
+      "reference": "J1",
+      "kind": "smd",
+      "shape": "circle",
+      "x": "1",
+      "y": "0",
+      "diameter_mm": "0.4",
+      "layer": "F.Cu",
+      "net_id": "signal"
+    },
+    {
+      "id": "U1.1",
+      "reference": "U1",
+      "kind": "smd",
+      "shape": "circle",
+      "x": "-1",
+      "y": "1",
+      "diameter_mm": "0.4",
+      "layer": "F.Cu",
+      "net_id": "signal"
+    },
+    {
+      "id": "U1.2",
+      "reference": "U1",
+      "kind": "smd",
+      "shape": "circle",
+      "x": "1",
+      "y": "-1",
+      "diameter_mm": "0.4",
+      "layer": "F.Cu",
+      "net_id": null
+    },
+    {
+      "id": "R1.1",
+      "reference": "R1",
+      "kind": "smd",
+      "shape": "circle",
+      "x": "0",
+      "y": "0",
+      "diameter_mm": "0.4",
+      "layer": "F.Cu",
+      "net_id": "signal"
+    }
+  ],
+  "nets": [
+    {
+      "id": "signal",
+      "pad_ids": [
+        "R1.1",
+        "J1.1",
+        "U1.1"
+      ],
+      "allowed_layers": [
+        "F.Cu",
+        "B.Cu"
+      ],
+      "max_vias": 2
+    }
+  ]
+}

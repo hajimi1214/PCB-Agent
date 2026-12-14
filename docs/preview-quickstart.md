@@ -73,6 +73,14 @@
 
 标准输出会显示可行候选和 Pareto 前沿数量、选中候选的估算走线长度/过孔数及布局目标值；回执保留完整候选与独立网格复核结果。该公开样例为合成数据，输出只是软件候选，不是 EDA 原生 DRC、制造验证或设计写入结果。
 
+还可从同一便携包直接运行三端网络布局/布线示例：
+
+```powershell
+.\Start-PCB-Agent.cmd autodesign --input examples\autodesign.multiterminal.synthetic.json --receipt local\autodesign-multiterminal.json
+```
+
+该例演示一个逻辑 Net 的多个 Pad 通过网格生成树连成软件候选；树的独立检查只确认候选端点拓扑，不证明 EDA 铜几何连通或原生 DRC。
+
 导出请选择新文件名；程序不覆盖输入和已有结果。再次打开 PCB-IR、几何或 BOM 分析 JSON 时会按其中保存的输入重新分析；KiCad 分析 JSON 恢复已保存的部分解析结果，不重新读取原始板文件。KiCad 的 `partial` 和字段 `unknown` 会保留，不表示已通过电气或制造验证。
 
 插件面板的“运行只读联调检查”会并行读取当前 IFrame 可见文档摘要、EDA CLI 健康与扩展注册状态；点击“导出联调回执”下载 `pcb-agent-host-diagnostics.json`。将文件放入便携包 `local/` 后，可在“离线工程分析”中打开并运行分析；或从包目录运行 `Start-PCB-Agent.cmd analyze --input local\pcb-agent-host-diagnostics.json --receipt local\host-diagnostics-reopened.json`。结果会显示回执原状态、文档类型和对象计数，保留 unknown，并明确标记为保存快照，不会重新连接 EDA 或重新读取工程。该流程仅验证诊断文件的导出/重开可读性，不是原生宿主运行或工程身份认证证据；接收文件未包含工程 UUID、名称或路径。

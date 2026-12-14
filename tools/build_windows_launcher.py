@@ -36,6 +36,7 @@ EXAMPLES = (
     "routing-plan.synthetic.json",
     "routing-ir-plan.synthetic.json",
     "autodesign.synthetic.json",
+    "autodesign.multiterminal.synthetic.json",
     "autodesign-ir.synthetic.json",
     "kicad-pad-preview.kicad_pcb",
 )

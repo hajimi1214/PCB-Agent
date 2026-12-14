@@ -40,6 +40,7 @@ python -m pcb_agent routing-plan --input examples/routing-plan.synthetic.json --
 python -m pcb_agent routing-candidates --input examples/routing-plan.synthetic.json --receipt local/routing-alternatives.json
 python -m pcb_agent routing-ir-plan --input examples/routing-ir-plan.synthetic.json --receipt local/routing-ir-plan.json
 python -m pcb_agent autodesign --input examples/autodesign.synthetic.json --receipt local/autodesign.json
+python -m pcb_agent autodesign --input examples/autodesign.multiterminal.synthetic.json --receipt local/autodesign-multiterminal.json
 python -m pcb_agent autodesign-ir --input examples/autodesign-ir.synthetic.json --receipt local/autodesign-pcb-ir.json
 ```
 
@@ -47,7 +48,7 @@ python -m pcb_agent autodesign-ir --input examples/autodesign-ir.synthetic.json 
 
 `routing-ir-plan` 从 typed PCB-IR 读取板框、焊盘、网络、层和已记录的布线硬约束，再执行多层路由并独立复核网格候选。网格间距是明确的求解分辨率；规则缺失、冲突或无法映射时命令会拒绝规划。示例板为合成数据，不是 EDA 工程验收。
 
-`autodesign` 将布局候选、Pad 局部坐标姿态变换、多层路由和独立网格复核串成一次计算，并返回可审阅的 typed 操作候选。当前样例要求明确矩形空板、器件包络/位姿、圆形单层 SMD Pad、二端网络及布线规则；不支持范围外数据就拒绝，不会猜值。样例运行标记 `eda_access=false`、`design_writes=0`，不代表真实 EDA 板结果、原生 DRC 或电气连通。
+`autodesign` 将布局候选、Pad 局部坐标姿态变换、多层路由和独立网格复核串成一次计算，并返回可审阅的 typed 操作候选。当前样例要求明确矩形空板、器件包络/位姿、圆形单层 SMD Pad、网络和布线规则；多端网络使用确定性曼哈顿生成树拆成分支候选，逐分支独立网格复核并检查端点树连通。PCB-IR 多端成员尚未接入该路径。样例运行标记 `eda_access=false`、`design_writes=0`，不代表真实 EDA 板结果、原生 DRC 或电气连通。
 
 `autodesign-ir` 接受 `{pcb_ir, board_id, grid_pitch_mm, rules}`：从严格解码的 PCB-IR 选择一个 Board，并要求实测/派生证据的板框、姿态、Pad 几何、网络、图层和 DRC/制造规则，以及调用方明确提供并绑定 Footprint ID 的封装外形、允许旋转、Pad 类型和每网路由策略。实测矩形、椭圆和椭圆形非电镀 SMD Pad 用外接圆作为保守避让包络，回执保留原形状与尺寸，不把近似说成原生轮廓。请求方提供的 PCB-IR 不会被 CLI 或内核认证为来自真实 EDA；缺字段、未覆盖、已有铜及当前不支持的几何会拒绝规划。回执只写入 `local/`，候选不写入 EDA，也不代表原生 DRC/制造通过。
 
