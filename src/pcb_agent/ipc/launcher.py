@@ -2708,7 +2708,8 @@ class KernelLauncher:
 def main(argv=None):
     cli_commands = {
         "analyze", "inventory-csv", "geometry-csv", "pad-details-csv", "net-inventory-csv",
-        "export-kicad-bundle", "bom-cost",
+        "export-kicad-bundle", "bom-cost", "manufacturing-cost",
+        "placement-plan", "placement-candidates", "routing-plan", "routing-candidates", "routing-ir-plan",
         "validate-ir", "geometry", "capture-project", "observe", "extension-status", "open-panel", "panel-check", "demo-kicad-bundle",
         "host-check",
     }

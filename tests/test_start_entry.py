@@ -29,6 +29,10 @@ class StartEntryTests(unittest.TestCase):
             missing = run("analyze", "--input", "board input.json")
             self.assertEqual(missing.returncode, 2, missing.stdout + missing.stderr)
             self.assertIn("py -3 -m venv .venv", missing.stdout)
+            missing_cost = run("manufacturing-cost", "--input", "quotes.json",
+                               "--receipt", "local/cost.json")
+            self.assertEqual(missing_cost.returncode, 2, missing_cost.stdout + missing_cost.stderr)
+            self.assertIn("py -3 -m venv .venv", missing_cost.stdout)
             unknown = run("not-a-command")
             self.assertEqual(unknown.returncode, 2)
             self.assertIn("Unsupported command", unknown.stdout)
@@ -42,7 +46,7 @@ class StartEntryTests(unittest.TestCase):
                 encoding="utf-8",
             )
             env["PYTHONPATH"] = str(package.parent)
-            args = ["analyze", "--input", "board input.json", "--receipt", "local/result file.json"]
+            args = ["manufacturing-cost", "--input", "quotes.json", "--receipt", "local/result file.json"]
             routed = run(*args)
             self.assertEqual(routed.returncode, 7, routed.stdout + routed.stderr)
             self.assertEqual(json.loads(routed.stdout), args)

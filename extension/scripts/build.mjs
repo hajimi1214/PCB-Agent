@@ -41,6 +41,11 @@ async function main() {
 
   const entryBundle = await readFile(bundlePath, 'utf8');
   const entryExports = entryBundle.match(/__export\(index_exports,\s*\{([\s\S]*?)\}\);/)?.[1] ?? '';
+  const externalApiNamespace = `pcbAgent_${manifest.uuid}`;
+  if (!entryBundle.includes('sys_ExternalApi.register') || !entryBundle.includes(externalApiNamespace) ||
+      !entryBundle.includes('openDashboard')) {
+    throw new Error('Extension entry must register the fixed PCB-Agent dashboard external API.');
+  }
   const registeredFunctions = Object.values(manifest.headerMenus ?? {})
     .flat()
     .flatMap(menu => menu.menuItems ?? [])

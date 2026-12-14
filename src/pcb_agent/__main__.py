@@ -38,6 +38,13 @@ from pcb_agent.ipc.launcher import (
     pcb_ir_point_distance_input, write_kicad_export_bundle,
 )
 from pcb_agent.ipc.bom_cost_task import run_bom_cost_task
+from pcb_agent.ipc.manufacturing_cost_task import run_manufacturing_cost_task
+
+
+PCB_AGENT_EXTERNAL_NAMESPACE = "pcbAgent_fc2772281b9343f9ad5a1fdcf366c810"
+PCB_AGENT_OPEN_DASHBOARD_CODE = (
+    f"return await external.{PCB_AGENT_EXTERNAL_NAMESPACE}.openDashboard();"
+)
 
 
 def _linked_path(path: Path) -> bool:
@@ -418,7 +425,7 @@ def _safe_cli_error_code(error: CliError) -> str:
 
 
 def _request_dashboard_open(executable=None, runner=None) -> dict:
-    """Invoke openDashboard only after a unique live user session registers it."""
+    """Request the registered dashboard API in one unambiguous user session."""
     try:
         cli = OfficialCli(executable)
         rows = cli.read_only_sessions_value()
@@ -467,7 +474,8 @@ def _request_dashboard_open(executable=None, runner=None) -> dict:
     try:
         process = invoke([
             cli.executable, "invoke", "--session", session_id,
-            "--ext-uuid", PCB_AGENT_EXTENSION_UUID, "--fn", "openDashboard", "--timeout", "30000",
+            "--ext-uuid", PCB_AGENT_EXTENSION_UUID, "--code", PCB_AGENT_OPEN_DASHBOARD_CODE,
+            "--timeout", "30000",
         ], shell=False, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=35, check=False)
     except subprocess.TimeoutExpired:
@@ -630,6 +638,13 @@ def main(argv=None) -> int:
     bom_cost.add_argument("--input", type=Path, required=True, help="BOM cost optimizer JSON input")
     bom_cost.add_argument("--receipt", type=Path, required=True, help="New result receipt under local/")
     bom_cost.add_argument("--csv-output", type=Path, help="Optional scenario/item CSV output under local/")
+    manufacturing_cost = sub.add_parser(
+        "manufacturing-cost", help="Compare explicit PCB fabrication and SMT quotes for board scenarios"
+    )
+    manufacturing_cost.add_argument("--input", type=Path, required=True,
+                                    help="Board scenarios, quantities, quote applicability and price tiers JSON")
+    manufacturing_cost.add_argument("--receipt", type=Path, required=True,
+                                    help="New cost comparison under local/")
     placement_plan = sub.add_parser(
         "placement-plan", help="Generate a deterministic, hard-legal PCB placement candidate offline"
     )
@@ -910,6 +925,34 @@ def main(argv=None) -> int:
                               "receipt_sha256": digest, "csv_sha256": csv_sha256,
                               "scenario_count": scenario_count,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
+            return 0
+        if args.command == "manufacturing-cost":
+            input_artifact = read_json_artifact(args.input)
+            try:
+                result = run_manufacturing_cost_task(input_artifact.value)
+            except (TypeError, ValueError, KeyError) as exc:
+                code = str(exc)
+                if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
+                    code = "input_invalid"
+                raise CaptureError(f"manufacturing_cost_{code}") from None
+            receipt = {
+                "schema_version": "pcb-agent-manufacturing-cost-result/1",
+                "status": "complete",
+                "recorded_at": started_at,
+                "input_sha256": input_artifact.sha256,
+                "input_size": input_artifact.size,
+                "input_facts_provenance": "caller_supplied_not_supplier_authenticated",
+                "result": result,
+                "eda_access": False,
+                "design_writes": 0,
+                "verification_scope": "quote arithmetic and applicability only; no live pricing, design change or manufacturing approval",
+            }
+            digest = _write_new_local(args.receipt, receipt)
+            print(json.dumps({
+                "status": "complete", "scenario_count": len(result["scenarios"]),
+                "unknown_cost_count": sum(row["status"] == "unknown" for row in result["scenarios"]),
+                "receipt_sha256": digest, "eda_access": False, "design_writes": 0,
+            }, sort_keys=True))
             return 0
         if args.command in {"placement-plan", "placement-candidates", "routing-plan", "routing-candidates"}:
             input_artifact = read_json_artifact(args.input)
@@ -1593,9 +1636,11 @@ def main(argv=None) -> int:
             summary.update({"status": "unknown", "eda_access": False})
             print(json.dumps(summary, sort_keys=True))
             return 1
-        elif isinstance(exc, CaptureError) and args.command == "bom-cost":
+        elif isinstance(exc, CaptureError) and args.command in {"bom-cost", "manufacturing-cost"}:
             failure = {
-                "schema_version": "pcb-agent-bom-cost-result/1", "status": "unknown",
+                "schema_version": ("pcb-agent-bom-cost-result/1" if args.command == "bom-cost"
+                                   else "pcb-agent-manufacturing-cost-result/1"),
+                "status": "unknown",
                 "reason_code": exc.code, "recorded_at": datetime.now(timezone.utc).isoformat(),
                 "eda_access": False, "design_writes": 0,
             }

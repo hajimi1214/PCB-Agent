@@ -14,6 +14,12 @@ if /i "%~1"=="geometry-csv" goto portable_cli
 if /i "%~1"=="pad-details-csv" goto portable_cli
 if /i "%~1"=="net-inventory-csv" goto portable_cli
 if /i "%~1"=="bom-cost" goto portable_cli
+if /i "%~1"=="manufacturing-cost" goto portable_cli
+if /i "%~1"=="placement-plan" goto portable_cli
+if /i "%~1"=="placement-candidates" goto portable_cli
+if /i "%~1"=="routing-plan" goto portable_cli
+if /i "%~1"=="routing-candidates" goto portable_cli
+if /i "%~1"=="routing-ir-plan" goto portable_cli
 if /i "%~1"=="validate-ir" goto portable_cli
 if /i "%~1"=="geometry" goto portable_cli
 if /i "%~1"=="export-kicad-bundle" goto portable_cli

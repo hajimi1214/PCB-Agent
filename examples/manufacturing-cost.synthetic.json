@@ -1,0 +1,65 @@
+{
+  "order_quantity": 10,
+  "as_of": "2026-12-14T12:00:00Z",
+  "smt_required": true,
+  "scenarios": [
+    {
+      "name": "baseline",
+      "board": {
+        "width_mm": "60", "height_mm": "40", "area_mm2": "2400",
+        "layer_count": 4, "thickness_mm": "1.6", "surface_finish": "ENIG",
+        "component_count": 20, "smt_sides": 1
+      },
+      "fabrication_quote": {
+        "status": "estimated", "currency": "CNY",
+        "source": "synthetic fabrication estimate; not a supplier quote",
+        "updated_at": "2026-12-01T00:00:00Z", "valid_until": "2026-12-31T23:59:59Z",
+        "applicability": {
+          "layer_count": 4, "thickness_mm": "1.6", "surface_finish": "ENIG",
+          "max_width_mm": "60", "max_height_mm": "40", "max_area_mm2": "2400"
+        },
+        "tiers": [{"quantity_break": 1, "unit_price": "15.00"}, {"quantity_break": 10, "unit_price": "12.00"}]
+      },
+      "smt_quote": {
+        "status": "estimated", "currency": "CNY",
+        "source": "synthetic SMT estimate; not a supplier quote",
+        "updated_at": "2026-12-01T00:00:00Z", "valid_until": "2026-12-31T23:59:59Z",
+        "applicability": {
+          "layer_count": 4, "thickness_mm": "1.6", "surface_finish": "ENIG",
+          "max_width_mm": "60", "max_height_mm": "40", "max_area_mm2": "2400",
+          "max_components": 20, "max_smt_sides": 1
+        },
+        "tiers": [{"quantity_break": 1, "unit_price": "20.00"}]
+      }
+    },
+    {
+      "name": "compact",
+      "board": {
+        "width_mm": "40", "height_mm": "30", "area_mm2": "1200",
+        "layer_count": 4, "thickness_mm": "1.6", "surface_finish": "ENIG",
+        "component_count": 20, "smt_sides": 1
+      },
+      "fabrication_quote": {
+        "status": "estimated", "currency": "CNY",
+        "source": "synthetic compact fabrication estimate; not a supplier quote",
+        "updated_at": "2026-12-01T00:00:00Z", "valid_until": "2026-12-31T23:59:59Z",
+        "applicability": {
+          "layer_count": 4, "thickness_mm": "1.6", "surface_finish": "ENIG",
+          "max_width_mm": "40", "max_height_mm": "30", "max_area_mm2": "1200"
+        },
+        "tiers": [{"quantity_break": 1, "unit_price": "10.00"}, {"quantity_break": 10, "unit_price": "8.50"}]
+      },
+      "smt_quote": {
+        "status": "estimated", "currency": "CNY",
+        "source": "synthetic compact SMT estimate; not a supplier quote",
+        "updated_at": "2026-12-01T00:00:00Z", "valid_until": "2026-12-31T23:59:59Z",
+        "applicability": {
+          "layer_count": 4, "thickness_mm": "1.6", "surface_finish": "ENIG",
+          "max_width_mm": "40", "max_height_mm": "30", "max_area_mm2": "1200",
+          "max_components": 20, "max_smt_sides": 1
+        },
+        "tiers": [{"quantity_break": 1, "unit_price": "20.00"}]
+      }
+    }
+  ]
+}

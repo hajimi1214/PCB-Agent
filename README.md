@@ -80,6 +80,16 @@ BOM Cost Optimizer 也可离线运行确定性候选筛选和成本计算：
 
 它只使用输入中的价格证据和五项硬兼容事实；估算或未知价格会保留原状态，不访问在线器件库，也不会自动替换原理图器件。可选 CSV 输出包含原始、经济、稳定供应三种方案的总价、逐项成本、价格来源及替换确认标记。
 
+还可比较板面积/层数方案对应的 PCB 制造与 SMT 报价，金额、数量阶梯、有效期、适用板型和来源都必须显式提供：
+
+```powershell
+.\.venv\Scripts\python.exe -m pcb_agent manufacturing-cost `
+  --input examples/manufacturing-cost.synthetic.json `
+  --receipt local/manufacturing-cost.json
+```
+
+该示例使用明确标记的合成估价；真实报价必须来自用户或供应商，并按来源、币种、采购数量和更新时间记录。过期、数量不符、适用规格未知或缺报价均不推测总价；这只是报价比较，不是供应商实时报价、DFM 或制造放行。
+
 `geometry.evaluate` 也支持 `operation: "area"` 的单个 typed polygon 面积试算：先校验外环及孔环，再计算外环面积减去孔面积，返回十进制字符串 `area` 和输入单位平方 `area_unit`（例如 `mm^2`）。离线 JSON 与本地几何任务使用同一确定性核心；[快速开始](docs/preview-quickstart.md#无需-eda-的离线几何计算)提供带孔示例。它只度量提交的一个多边形，不合并多个独立轮廓，也不代表可制造板面积、DRC 或制造报价。
 
 当前焦点为 PCB 且字段可用时，面板会绘制已观测器件中心与旋转方向，可按位号搜索并高亮。具有唯一器件归属和唯一 Pad ID 的 Pad 可从 Net/Pad 或 DRC 行查看 API 原始 X/Y；官方 API 未明确 Pad 坐标与器件坐标的框架关系，也未说明 X/Y 是否为 Pad 几何中心，因此只以文本显示，不叠加到空间图或用于几何判定。Net 清单中的 Pad 还可定位所属器件中心示意；这不表示 EDA 中的实际选中状态。生成 PCB-IR V1 本地预览后，可手动导出 JSON 文件供离线检查；工程刷新会清除旧预览并禁用导出。PCB-IR 会把工程归属已确认的 Board 关系元数据单独保存在 `project.board_relations`；它不将未读取的其他 Board 对象伪装成空数据。缺少有效位置或角度的器件不会被猜测绘制，预览也不表示板框、封装轮廓、走线或真实设计写入。
@@ -231,7 +241,7 @@ JSON 与回执均为 `local/` 下的新文件，已存在时拒绝覆盖。回�
 
 该命令按当前工程实际数量运行，不套用 G0 固定工程门槛；可选 `--ir-output` 将捕获声明转换并校验为 PCB-IR，供启动器直接打开。已有六字段 `comparison-input.json` 也可由“离线工程分析”或 `analyze` 读取。独立 Pad、重复编号、网络与显式 NC 会保留，未知几何、原生文档身份和 Pin→Pad 绑定不会猜测补齐。输出属于 CLI 只读声明捕获，不能替代原生插件宿主读取、保存重开或写入验收。模型和原始证据仅保存在 `local/`，按私有 CAD 管理。
 
-Windows 便携包通过 `Start-PCB-Agent.cmd` 将 `analyze`、`inventory-csv`、`geometry-csv`、`pad-details-csv`、`net-inventory-csv`、`export-kicad-bundle`、`export-kicad-ir`、`bom-cost`、`validate-ir` 和 `geometry` 命令转交给控制台版 `PCB-Agent-CLI.exe`；原生预览界面由独立的 `PCB-Agent.exe` 启动。它还支持两个固定只读 CLI 命令。请先在便携包目录打开终端，并保持嘉立创 EDA Pro 正在运行。`observe inspect_project` 读取现有会话的当前工程摘要：
+Windows 便携包通过 `Start-PCB-Agent.cmd` 将 `analyze`、清单/几何 CSV、`export-kicad-bundle`、`bom-cost`、`manufacturing-cost`、`placement-plan`、`placement-candidates`、`routing-plan`、`routing-candidates`、`routing-ir-plan`、`validate-ir`、`geometry` 和只读 EDA 诊断命令转交给控制台版 `PCB-Agent-CLI.exe`；原生预览界面由独立的 `PCB-Agent.exe` 启动。设计计划命令只返回确定性候选并写本地回执，不写 EDA。请先在便携包目录打开终端，并保持嘉立创 EDA Pro 正在运行。`observe inspect_project` 读取现有会话的当前工程摘要：
 
 ```powershell
 .\Start-PCB-Agent.cmd observe inspect_project `

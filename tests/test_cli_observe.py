@@ -200,7 +200,11 @@ class ObserveCommandTests(unittest.TestCase):
         self.assertEqual(result["design_writes"], 0)
         command = run.call_args.args[0]
         self.assertEqual(command[command.index("--session") + 1], "user-session-1")
-        self.assertIn("openDashboard", command)
+        self.assertNotIn("--fn", command)
+        self.assertEqual(
+            command[command.index("--code") + 1],
+            "return await external.pcbAgent_fc2772281b9343f9ad5a1fdcf366c810.openDashboard();",
+        )
 
     def test_open_panel_cli_failure_suggests_manual_menu_recovery(self):
         with patch("pcb_agent.__main__.OfficialCli") as cli, patch("pcb_agent.__main__.subprocess.run") as run:

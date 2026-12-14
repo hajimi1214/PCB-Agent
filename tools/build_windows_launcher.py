@@ -30,6 +30,11 @@ EXAMPLES = (
     "pcb-ir-measurement.json",
     "bom-cost-basic.json",
     "bom-cost-input.csv",
+    "manufacturing-cost.synthetic.json",
+    "placement-plan.synthetic.json",
+    "placement-candidates.synthetic.json",
+    "routing-plan.synthetic.json",
+    "routing-ir-plan.synthetic.json",
     "kicad-pad-preview.kicad_pcb",
 )
 

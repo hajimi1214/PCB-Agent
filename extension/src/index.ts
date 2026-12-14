@@ -4,6 +4,8 @@
  */
 const PANEL_ID = 'pcb-agent.dashboard';
 const PANEL_FILE = '/iframe/index.html';
+const EXTERNAL_API_NAMESPACE = 'pcbAgent_fc2772281b9343f9ad5a1fdcf366c810';
+let dashboardApiRegistered = false;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : '未知错误';
@@ -19,6 +21,26 @@ function log(level: 'info' | 'error', event: string): void {
 
 export function activate(_status?: 'onStartupFinished', _arg?: string): void {
   log('info', 'extension.activate');
+  if (dashboardApiRegistered) return;
+  try {
+    eda.sys_ExternalApi.register(
+      EXTERNAL_API_NAMESPACE,
+      'openDashboard',
+      openDashboard,
+      {
+        title: '打开 PCB-Agent 面板',
+        description: '请求在嘉立创 EDA 中打开 PCB-Agent 面板；调用方仍需确认实际显示状态。',
+        returns: {
+          type: 'Promise<{open_requested: boolean; panel_display_confirmed: false}>',
+          description: '报告是否发出了打开请求；不会宣称已确认显示。',
+        },
+        example: `return await external.${EXTERNAL_API_NAMESPACE}.openDashboard();`,
+      },
+    );
+    dashboardApiRegistered = true;
+  } catch {
+    log('error', 'dashboard.external_api.register.failed');
+  }
 }
 
 export async function openDashboard(): Promise<{ open_requested: boolean; panel_display_confirmed: false }> {
