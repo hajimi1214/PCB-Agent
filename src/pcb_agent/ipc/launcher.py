@@ -561,9 +561,12 @@ def _host_diagnostics_next_step(details: dict) -> str | None:
         return None
 
     capture = details.get("current_project_capture")
+    registry = details.get("extension_registry")
+    callback_registered = isinstance(registry, dict) and registry.get("dashboard_callback_registered") is True
     if isinstance(capture, dict):
         if capture.get("project_selected") is not True:
-            return "先在 EDA 打开并选中工程，再打开 PCB-Agent 面板运行宿主诊断"
+            prefix = "CLI 已发现 PCB-Agent Dashboard 回调；" if callback_registered else ""
+            return f"{prefix}先在 EDA 打开并选中工程，再打开 PCB-Agent 面板运行宿主诊断"
         if capture.get("current_document_selected") is not True:
             return "在 EDA 选中 PCB 或原理图文档，再打开 PCB-Agent 面板运行宿主诊断"
     return "打开 PCB-Agent 面板运行宿主诊断"

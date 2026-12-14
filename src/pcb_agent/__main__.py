@@ -451,17 +451,33 @@ def main(argv=None) -> int:
             )
             current_capture_status = project.get("status") if isinstance(project, dict) else "unknown"
             current_capture_status = "observed" if current_capture_status == "observed" else "unavailable"
+            callback_registered = (
+                extension.get("dashboard_callback_registered")
+                if isinstance(extension, dict) and extension.get("complete") is True else None
+            )
             next_step = (
                 "start_or_restart_client"
                 if not isinstance(doctor, dict) or doctor.get("connected") is not True or
                 doctor.get("version_match") is not True else
+                "open_panel_diagnostics"
+                if callback_registered is True else
                 "open_panel_diagnostics"
                 if isinstance(extension, dict) and extension.get("recognized") is True else
                 "import_extension_then_open_panel"
             )
             next_step_text = {
                 "start_or_restart_client": "启动或重启版本匹配的嘉立创 EDA Pro，再重新运行 host-check。",
-                "open_panel_diagnostics": "打开 PCB-Agent → 打开 PCB-Agent，在面板运行并导出宿主诊断。",
+                "open_panel_diagnostics": (
+                    (
+                        "CLI 已发现 PCB-Agent Dashboard 回调；先在 EDA 打开并选中工程，再打开面板运行宿主诊断。"
+                        if current_capture_status != "observed" else
+                        "CLI 已发现 PCB-Agent Dashboard 回调；先选中 PCB 或原理图文档，再打开面板运行宿主诊断。"
+                        if not isinstance(project, dict) or project.get("current_document_selected") is not True else
+                        "CLI 已发现 PCB-Agent Dashboard 回调；打开 PCB-Agent 面板运行并导出宿主诊断。"
+                    )
+                    if callback_registered is True else
+                    "打开 PCB-Agent → 打开 PCB-Agent，在面板运行并导出宿主诊断。"
+                ),
                 "import_extension_then_open_panel": "通过高级 → 扩展管理器导入 .eext，再打开 PCB-Agent 面板。",
             }[next_step]
             receipt = {

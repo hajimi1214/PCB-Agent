@@ -27,6 +27,10 @@ class PortableLauncherCliTests(unittest.TestCase):
         details["current_project_capture"]["current_document_selected"] = True
         self.assertEqual(_host_diagnostics_next_step(details), "打开 PCB-Agent 面板运行宿主诊断")
 
+        details["extension_registry"] = {"dashboard_callback_registered": True}
+        details["current_project_capture"]["project_selected"] = False
+        self.assertIn("已发现 PCB-Agent Dashboard 回调", _host_diagnostics_next_step(details))
+
     def test_kicad_bundle_cli_exports_read_only_preview_package_under_local(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
