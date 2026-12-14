@@ -1178,13 +1178,23 @@ def main(argv=None) -> int:
         print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
         return 0
     except (CliError, OSError, ValueError) as exc:
-        code = exc.code if isinstance(exc, (CliError, CaptureError)) else "evidence_io_failed"
+        code = exc.code if isinstance(exc, (CliError, CaptureError)) else (
+            "receipt_already_exists" if isinstance(exc, FileExistsError) else "evidence_io_failed"
+        )
         summary = {"status": "unknown", "reason_code": code, "design_writes": 0,
                    **({"eda_access": False, "input_project_identity_authenticated": False}
                       if args.command == "validate-ir" else {}),
                    **({"eda_access": False, "input_project_identity_authenticated": False}
                       if args.command == "export-kicad-ir" else {}),
                    **({"eda_access": False} if args.command == "export-kicad-bundle" else {})}
+        if isinstance(exc, FileExistsError):
+            summary.update(
+                evidence_write_confirmed=False,
+                next_step="回执文件已存在且不会覆盖；请指定一个新的 local/ 文件名后重试。",
+                **({"eda_access": True} if args.command in {"panel-check", "open-panel", "host-check"} else {}),
+            )
+            print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+            return 2
         if args.command == "validate-ir" and validation_receipt_path is not None:
             summary["receipt_path"] = str(validation_receipt_path)
         if args.command == "extension-status":

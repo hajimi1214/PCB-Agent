@@ -16,6 +16,29 @@ from pcb_agent.adapters.lceda.cli import PCB_AGENT_EXTENSION_UUID
 
 
 class ObserveCommandTests(unittest.TestCase):
+    def test_panel_check_existing_receipt_reports_new_filename_without_overwrite(self):
+        diagnostics = {
+            "doctor": {"connected": False, "version_match": None},
+            "extension_status": {"recognized": False, "dashboard_callback_registered": False,
+                                 "session_count": 0, "inspected_sessions": 0, "complete": True},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            existing = root / "local/panel-check.json"
+            existing.parent.mkdir()
+            existing.write_text("keep-existing", encoding="utf-8")
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    patch("pcb_agent.__main__.read_only_cli_diagnostics", return_value=diagnostics), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["panel-check", "--receipt", "local/panel-check.json"])
+
+            self.assertEqual(status, 2)
+            self.assertEqual(existing.read_text(encoding="utf-8"), "keep-existing")
+            summary = json.loads(output.getvalue())
+            self.assertEqual(summary["reason_code"], "receipt_already_exists")
+            self.assertFalse(summary["evidence_write_confirmed"])
+            self.assertIn("不会覆盖", summary["next_step"])
+
     def test_panel_check_reports_registration_and_does_not_open_when_callback_missing(self):
         diagnostics = {
             "doctor": {"connected": True, "version_match": True, "client_version": "4.1.126",
