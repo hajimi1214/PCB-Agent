@@ -46,7 +46,7 @@ _LOGGER = logging.getLogger("pcb_agent.ipc")
 _TRANSPORT_LOGGER = logging.getLogger("pcb_agent.ipc.transport")
 _TRANSPORT_LOGGER.addHandler(logging.NullHandler())
 _TRANSPORT_LOGGER.propagate = False
-_ALLOWED_TASKS = frozenset({"model.validate", "geometry.evaluate", "bom.cost.optimize"})
+_ALLOWED_TASKS = frozenset({"model.validate", "geometry.evaluate", "bom.cost.optimize", "design.autoplan"})
 _MAX_EVENT_COUNT = 256
 _MAX_TASK_COUNT = 128
 _CHALLENGE_SECONDS = 60.0
@@ -191,6 +191,26 @@ def default_task_registry() -> TaskRegistry:
         return await asyncio.to_thread(optimize)
 
     registry.register("bom.cost.optimize", bom_cost_optimize, cancellation_safe=False)
+
+    async def design_autoplan(value: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
+        documents = target.get("documents")
+        placement = value.get("placement") if isinstance(value, dict) else None
+        board = placement.get("board") if isinstance(placement, dict) else None
+        if (not isinstance(documents, list) or len(documents) != 1 or documents[0].get("kind") != "pcb" or
+                not isinstance(board, dict) or board.get("board_id") != target.get("board", {}).get("native_id")):
+            raise KernelTaskError("target_mismatch")
+
+        def plan() -> dict[str, Any]:
+            from pcb_agent.core.autodesign import run_autodesign
+
+            try:
+                return run_autodesign(value)
+            except (ValueError, TypeError, ArithmeticError):
+                raise KernelTaskError("autodesign_input_invalid") from None
+
+        return await asyncio.to_thread(plan)
+
+    registry.register("design.autoplan", design_autoplan, cancellation_safe=False)
     return registry
 
 

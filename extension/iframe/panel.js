@@ -168,6 +168,8 @@ const exportConstraintRegionsCsvButton = byId('export-constraint-regions-csv');
 const compareNetNamesButton = byId('compare-net-names');
 const exportNetNameComparisonCsvButton = byId('export-net-name-comparison-csv');
 const submitGeometryButton = byId('submit-geometry');
+const submitAutodesignButton = byId('submit-autodesign');
+const autodesignInput = byId('autodesign-input');
 const geometryModeSelect = byId('geometry-mode');
 const geometryTrackASelect = byId('geometry-track-a');
 const geometryTrackBSelect = byId('geometry-track-b');
@@ -6641,6 +6643,7 @@ export function renderTaskState(state) {
   taskInventoryButton.disabled = !currentTaskInventory;
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
+  const autodesignTask = active?.taskType === 'design.autoplan';
   const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';
   const geometryDistanceResult = geometryTask && typeof result?.distance === 'string' && typeof result.distance_unit === 'string';
   const capturedOutlineAreaResult = geometryAreaResult && currentGeometryRun?.task_id === active.taskId &&
@@ -6675,6 +6678,19 @@ export function renderTaskState(state) {
     conclusion.textContent = result ? 'BOM 成本方案已生成' : '等待 BOM 成本方案';
     conclusion.className = result ? 'pill good' : 'pill neutral';
     renderBomCostTask(active, result);
+  } else if (autodesignTask) {
+    const selected = result?.selected;
+    const verified = selected?.independent_verification?.status === 'pass';
+    conclusion.textContent = result
+      ? (verified ? '设计候选已通过独立网格复核' : '设计候选已生成，独立复核未通过或未知')
+      : '等待布局与布线候选';
+    conclusion.className = verified ? 'pill good' : result ? 'pill bad' : 'pill neutral';
+    byId('autodesign-result-json').textContent = result
+      ? JSON.stringify(result, null, 2)
+      : active?.error?.code ? `任务失败：${active.error.code}` : `任务状态：${taskStatusText[status] || '等待操作'}`;
+    byId('autodesign-result').textContent = result
+      ? `布局候选 ${result.layout_candidate_count ?? '未知'} 个 · 布线状态 ${selected?.routing?.status ?? '未知'} · 独立网格复核 ${selected?.independent_verification?.status ?? '未知'}。没有写入 EDA，未执行原生 DRC。`
+      : '任务运行中；自动读取完成状态。';
   } else if (result?.valid === true) {
     conclusion.textContent = '结构/语义校验通过';
     conclusion.className = 'pill good';
@@ -6685,7 +6701,9 @@ export function renderTaskState(state) {
     conclusion.textContent = '尚无可判定结果';
     conclusion.className = 'pill neutral';
   }
-  byId('task-conclusion-note').textContent = geometryTask
+  byId('task-conclusion-note').textContent = autodesignTask
+    ? '候选由确定性布局/布线内核根据本次提交的显式 JSON 事实生成；独立网格复核只覆盖模型内障碍与间距约束，不认证这些事实来自当前工程，也不替代嘉立创 EDA DRC、电气连通、制造验证或工程写入。'
+    : geometryTask
     ? geometryAreaResult
       ? capturedOutlineAreaResult
         ? `面积按单个捕获轮廓的原始坐标计算；单位 ${currentGeometryRun.input_origin.unit} 由用户指定，未经 EDA 验证。未合并其他轮廓或推断洞区，也不代表可制造板面积、DRC、电气或制造验证。`
@@ -6696,7 +6714,7 @@ export function renderTaskState(state) {
     : bomCostTask
       ? '成本方案仅按提交的 BOM、兼容性与价格事实计算；unknown 硬约束不通过。它不会修改原理图，所有替换都须用户确认。'
       : '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
-  renderDiagnosticSummary(geometryTask || bomCostTask ? null : result, active?.target);
+  renderDiagnosticSummary(geometryTask || bomCostTask || autodesignTask ? null : result, active?.target);
 
   const eventReceipt = Array.isArray(active?.events) ? active.events.map(event => ({
     sequence: Number.isSafeInteger(event?.sequence) && event.sequence > 0 ? event.sequence : null,
@@ -6711,7 +6729,7 @@ export function renderTaskState(state) {
     schema: 'pcb-agent-task-receipt/1',
     task_id: typeof active.taskId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(active.taskId)
       ? active.taskId : null,
-    task_type: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize'].includes(active.taskType)
+    task_type: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan'].includes(active.taskType)
       ? active.taskType : null,
     status: ['accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown']
       .includes(active.status) ? active.status : 'unknown',
@@ -6732,6 +6750,10 @@ export function renderTaskState(state) {
   submitGeometryButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || Boolean(active && !isFinishedTask(active.status));
+  submitAutodesignButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+    refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
+    lastSnapshot?.currentDocument?.value?.documentType !== 3 || !autodesignInput.value.trim() ||
+    Boolean(active && !isFinishedTask(active.status));
   submitBomCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 1 || Boolean(active && !isFinishedTask(active.status));
@@ -7052,6 +7074,39 @@ async function submitGeometryTask() {
       };
       renderTaskState({ busy: modelTasks.busy, active: modelTasks.active, error: modelTasks.error });
     }
+  }
+}
+
+async function submitAutodesignTask() {
+  if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
+    byId('autodesign-result').textContent = '请先读取当前 PCB 文档。';
+    return;
+  }
+  let input;
+  try { input = JSON.parse(autodesignInput.value); }
+  catch {
+    byId('autodesign-result').textContent = 'JSON 格式错误；没有提交自动设计任务。';
+    return;
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    byId('autodesign-result').textContent = '自动设计输入必须是 JSON 对象。';
+    return;
+  }
+  byId('autodesign-result').textContent = '正在重新捕获当前 PCB 身份并提交布局/布线任务…';
+  try {
+    const task = await modelTasks.submitInput(lastSnapshot, 'design.autoplan', async (_fresh, target) => {
+      const submitted = JSON.parse(JSON.stringify(input));
+      if (!submitted.placement || typeof submitted.placement !== 'object' || Array.isArray(submitted.placement) ||
+          !submitted.placement.board || typeof submitted.placement.board !== 'object' || Array.isArray(submitted.placement.board)) {
+        throw new Error('自动设计输入缺少 placement.board，未提交任务。');
+      }
+      submitted.placement.board.board_id = target.board.native_id;
+      return submitted;
+    });
+    byId('autodesign-result').textContent = `自动设计任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；正在自动读取结果。`;
+  } catch (error) {
+    byId('autodesign-result').textContent = error instanceof Error ? error.message : '自动设计任务提交失败。';
   }
 }
 
@@ -8323,6 +8378,10 @@ byId('submit-ir').addEventListener('click', () => runTaskAction(() => modelTasks
 byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTasks.refresh()));
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
 submitGeometryButton.addEventListener('click', submitGeometryTask);
+submitAutodesignButton.addEventListener('click', () => runTaskAction(submitAutodesignTask));
+autodesignInput.addEventListener('input', () => renderTaskState({
+  busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
+}));
 runPcbDrcButton.addEventListener('click', runCurrentPcbDrc);
 exportDrcButton.addEventListener('click', exportCapturedDrc);
 exportDrcCsvButton.addEventListener('click', exportCapturedDrcCsv);

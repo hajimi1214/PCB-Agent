@@ -131,7 +131,7 @@ test('JavaScript IPC client authenticates against the running Python kernel over
     });
     assert.equal(health.ready, true);
     assert.equal(health.protocol, 'pcb-agent-ipc/1');
-    assert.deepEqual(health.capabilities, ['bom.cost.optimize', 'geometry.evaluate', 'model.validate']);
+    assert.deepEqual(health.capabilities, ['bom.cost.optimize', 'design.autoplan', 'geometry.evaluate', 'model.validate']);
     assert.equal(client.connected, true);
     const fixture = captureSnapshot('pcb');
     fixture.details.boardInventory = {
@@ -224,6 +224,43 @@ test('JavaScript IPC client authenticates against the running Python kernel over
     assert.equal(costTask.result.economic.items[0].selected_part_number, 'R-ECONOMIC');
     assert.equal(costTask.result.economic.items[0].cost.source, 'https://parts.example/economic');
     assert.equal(costTask.result.economic.items[0].requires_user_confirmation, true);
+
+    const designTasks = new ModelValidationTasks({
+      capture: async () => fixture, getKernel: () => client,
+      store: { load: async () => null, save: async () => {} },
+    });
+    const designInput = JSON.parse(readFileSync(path.join(projectRoot, 'examples', 'autodesign.synthetic.json'), 'utf8'));
+    const designTask = await designTasks.submitInput(fixture, 'design.autoplan', async (_fresh, target) => {
+      designInput.placement.board.board_id = target.board.native_id;
+      return designInput;
+    });
+    const designDeadline = Date.now() + 10_000;
+    do {
+      await designTasks.refresh();
+      if (isFinishedTask(designTask.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    } while (Date.now() < designDeadline);
+    assert.equal(designTask.status, 'succeeded', designTask.error?.code);
+    assert.equal(designTask.result.status, 'candidate');
+    assert.equal(designTask.result.chosen.routing_status, 'routed');
+    assert.equal(designTask.result.chosen.independent_verification_status, 'pass');
+    assert.equal(designTask.result.selected.routing.routes.length, 2);
+    assert.equal(designTask.result.design_writes, 0);
+    const mismatchedInput = JSON.parse(JSON.stringify(designInput));
+    mismatchedInput.placement.board.board_id = 'different-board-claim';
+    const mismatchedTasks = new ModelValidationTasks({
+      capture: async () => fixture, getKernel: () => client,
+      store: { load: async () => null, save: async () => {} },
+    });
+    const mismatchedTask = await mismatchedTasks.submitInput(fixture, 'design.autoplan', async () => mismatchedInput);
+    const mismatchDeadline = Date.now() + 5000;
+    do {
+      await mismatchedTasks.refresh();
+      if (isFinishedTask(mismatchedTask.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    } while (Date.now() < mismatchDeadline);
+    assert.equal(mismatchedTask.status, 'failed');
+    assert.equal(mismatchedTask.error.code, 'target_mismatch');
     client.disconnect();
   } finally {
     socket?.close();

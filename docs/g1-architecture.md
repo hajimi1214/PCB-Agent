@@ -2,7 +2,7 @@
 
 状态：**设计合同，附软件实现快照；不代表真实 EDA 验收。** 本文以冻结 G0 提交 `3bdd1a2c8aa445b3c98b0c797270206236ff2a06` 为基线。现有 `ProjectIR` 1.0.0、只读 CLI 封装、固定动作运行层和 G0 回归继续有效；本设计不会修改它们的既有序列化语义。G1 已有 TypeScript 面板/捕获/任务模块、Python IPC 服务、PCB-IR V1 Schema/校验器和确定性几何基础的**软件实现及自动化测试**。完整官方 SDK 1.6.31 已对冻结提交 `0efea4c98f442bdd7a80094f40fbd20408bb9c85` 编译并打包十项资源，资源逐项核对通过。产物 35,688 bytes，SHA-256 `5f47636b359eec5551e32c90206fc3a5935e17bfda3e83db338b0c30df06b2c1`；构建回执留在忽略目录。该提交之后的改动需要各自构建验证。官方 Pro 导入器尚未实测。截至本修订，这些还没有在目标 Pro 客户端安装和运行，插件宿主 WebSocket 到 Python 服务也没有端到端验证；更没有执行 G1 隔离工程写入、保存和独立重开。每个接口只有经目标 JLCEDA 版本实际安装、运行和读回后，才可在能力记录中标成通过。
 
-G1 的目标是形成可安装、可启动的原生扩展产品骨架，以及把真实工程事实安全送入既有 Python 核心的通路。它不实现电路语义推理、自动布局、自动布线、自治纠错或经验学习；这些能力留在 G2 或后续阶段。
+阶段研发不再串行封锁核心算法。除原生扩展产品骨架和真实事实接线外，独立确定性布局/布线、电路理解、约束、纠错、成本与学习能力均可并行交付；算法软件结果和真实 EDA 宿主验收分别记录。当前 `autodesign` 已把显式器件矩形包络/位姿、空板模型、Pad 姿态变换、多层布线与独立网格复核串成 CLI 及 `design.autoplan` 内核任务。其合成样例已通过软件 IPC 往返；空矩形板、圆形单层 SMD、二端网络等适用限制以及没有原生 DRC/工程写入均明确保留。真实 IFrame→内核运行和 PCB-IR 自动提取仍待接通。
 
 长期核心研发包含独立的 **BOM Cost Optimizer**。G1 已开始交付确定性成本计算、原理图页 BOM 草稿、报价 CSV 导入/导出与三方案展示；候选器件参数库、官方价格/库存/阶梯采购/SMT 实时接口仍待研究和接入。数据接口需携带来源、币种、采购数量和更新时间；接口或报价未实测时标记未知/估算。本机 Pro 4.1.126 安装端 API 文档搜索 `price` 与 `stock` 均返回 0 项；目前没有已验证的价格/库存 API，不预设其存在或可用，成本输入中的报价继续由用户提供并保留证据来源。
 
@@ -27,7 +27,7 @@ flowchart LR
     VERIFY --> SERVICE
 ```
 
-扩展和计算内核有意分开。当前软件包开放 EDA 只读捕获、身份与库存展示，以及发送给 Python 内核的 `model.validate`、`geometry.evaluate` 和 `bom.cost.optimize` 任务。BOM 成本优化器按用户提供的报价与五项硬兼容事实生成原始、经济、稳定供应方案；它不联网认证报价，也不替换原理图器件。几何输入既可由用户编辑，也可从当前 PCB-IR 中唯一匹配的已知走线/过孔加载；提交前会对当前 Board 和原生图元 ID 重新读取，再用最新端点、宽度或过孔外径构造试算输入。此映射仅用于几何关系计算，不代表 DRC、电气间距、铜连通或制造检查；过孔是外径圆盘模型，未表示钻孔环形铜或跨层导通。该软件 IPC/面板路径已通过定向测试，但真实 EDA 宿主 IPC 尚未验证，也没有 PCB 写入 dispatcher。当前官方 API 缺少可信的宿主 session 与工程路径 attestation，因此相同 UUID、手填 session/path 或 CLI session inventory 都不能授权写入。未来若恢复写入，仍须通过可信目标绑定和隔离副本复核；BOM 优化只用确定性核心算法处理用户报价，缺失价格保持 unknown，替换方案必须由用户确认；Python 内核不得返回可执行脚本。
+扩展和计算内核有意分开。当前软件包开放 EDA 只读捕获、身份与库存展示，以及发送给 Python 内核的 `model.validate`、`geometry.evaluate`、`bom.cost.optimize` 和 `design.autoplan` 任务。BOM 成本优化器按用户提供的报价与五项硬兼容事实生成原始、经济、稳定供应方案；它不联网认证报价，也不替换原理图器件。几何输入既可由用户编辑，也可从当前 PCB-IR 中唯一匹配的已知走线/过孔加载；提交前会对当前 Board 和原生图元 ID 重新读取，再用最新端点、宽度或过孔外径构造试算输入。`design.autoplan` 当前使用明确的空矩形板/器件/Pad/网/规则 JSON，交付布局候选→姿态变换→多层布线→独立网格复核；合成任务经 Python 服务和 JS IPC 客户端往返通过，但来自真实 PCB-IR 的几何自动提取及 EDA 宿主 IPC 仍未验证。算法网格复核仅适用于明示子集，不代表 DRC、电气间距、铜连通或制造检查；过孔是外径圆盘模型，未表示钻孔环形铜或跨层导通。当前没有 PCB 写入 dispatcher。当前官方 API 缺少可信的宿主 session 与工程路径 attestation，因此相同 UUID、手填 session/path 或 CLI session inventory 都不能授权写入。未来若恢复写入，仍须通过可信目标绑定和隔离副本复核；BOM 优化只用确定性核心算法处理用户报价，缺失价格保持 unknown，替换方案必须由用户确认；Python 内核不得返回可执行脚本。
 
 当前安装端 Pro **4.1.126.e878aa07** 提供公开 `SYS_WebSocket.register/send/close`，示例 URI 使用 `ws://127.0.0.1`；扩展须获用户开启的“外部交互”权限，否则方法会抛错。安装端签名为 `register(id, serviceUri, receiveMessageCallFn?, connectedCallFn?, protocols?)`；它没有可依赖的返回字段，连接状态由回调判断；同 ID 连接活跃时，再以不同参数注册不会更新既有连接，URI 变化时应先 `close` 再按真实行为重连。Pro V3 官方使用指南指出在 **Advanced → Extension Manager → Installed → 选择该扩展 → enabled/permissions** 管理开关；V2 入口不同，不硬编码旧版路径。`SYS_MessageBus` 的 RPC/topic/service 是扩展内 RPC，不能作为 Python 服务传输；`SYS_IFrame` 当前参考没有 message callback 合同；SDK 的 `ws://localhost:59394` 仅为开发热推送，不能用于产品数据通道。故 G1 应以官方 `SYS_WebSocket` 作为 Extension → 本机 Python kernel 的正式传输入口，同时验证连接生命周期、权限 UI、三种 EDA 运行模式和断连恢复。扩展没有已证实的启动本机进程 API，服务必须由单独安装的用户态 kernel launcher/service 启动；不能假设 `fetch`、Node `child_process`、任意文件访问或私有宿主接口可用。
 

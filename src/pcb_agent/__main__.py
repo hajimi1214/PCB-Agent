@@ -27,11 +27,14 @@ from pcb_agent.adapters.lceda.g0_runner import G0RunnerError, capture_g0
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.placement import PlacementError, optimize_placement
 from pcb_agent.core.placement_candidates import generate_placement_candidates
+from pcb_agent.core.placement_from_schematic import generate_schematic_placement_candidates
+from pcb_agent.core.model import Schematic, from_jsonable
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
 from pcb_agent.core.routing import RoutingError, route_board
 from pcb_agent.core.routing_candidates import RoutingCandidatesError, generate_routing_candidates
 from pcb_agent.core.route_verifier import verify_route_candidate
 from pcb_agent.core.routing_from_ir import RoutingIrError, route_board_ir
+from pcb_agent.core.autodesign import AutodesignError, run_autodesign
 from pcb_agent.ipc.launcher import (
     analyze_offline_file, kicad_geometry_csv, kicad_inventory_csv, kicad_pad_details_csv,
     pcb_ir_inventory_csv, pcb_ir_measurement_points, read_only_cli_diagnostics,
@@ -657,6 +660,14 @@ def main(argv=None) -> int:
                                       help="Explicit board/component/net facts JSON")
     placement_candidates.add_argument("--receipt", type=Path, required=True,
                                       help="New candidate-set receipt under local/")
+    schematic_candidates = sub.add_parser(
+        "schematic-placement-candidates",
+        help="Generate placement alternatives from one evidence-bearing schematic and explicit geometry"
+    )
+    schematic_candidates.add_argument("--input", type=Path, required=True,
+                                      help="JSON with schematic and explicit placement_problem facts")
+    schematic_candidates.add_argument("--receipt", type=Path, required=True,
+                                      help="New candidate-set receipt under local/")
     routing_plan = sub.add_parser(
         "routing-plan", help="Generate a deterministic multilayer grid-routing candidate offline"
     )
@@ -675,6 +686,9 @@ def main(argv=None) -> int:
     routing_ir_plan.add_argument("--input", type=Path, required=True,
                                  help="JSON object with pcb_ir, board_id, and explicit grid_pitch_mm")
     routing_ir_plan.add_argument("--receipt", type=Path, required=True, help="New candidate receipt under local/")
+    autodesign = sub.add_parser("autodesign", help="Generate a deterministic layout-to-route design candidate offline")
+    autodesign.add_argument("--input", type=Path, required=True, help="Explicit placement, pad, net and routing facts JSON")
+    autodesign.add_argument("--receipt", type=Path, required=True, help="New design candidate receipt under local/")
     host_check = sub.add_parser("host-check", help="Check installed EDA CLI and extension registration without project writes")
     host_check.add_argument("--executable", type=Path, help="Optional lceda-pro executable")
     host_check.add_argument("--receipt", type=Path, required=True, help="New sanitized report under local/")
@@ -954,6 +968,41 @@ def main(argv=None) -> int:
                 "receipt_sha256": digest, "eda_access": False, "design_writes": 0,
             }, sort_keys=True))
             return 0
+        if args.command == "autodesign":
+            input_artifact = read_json_artifact(args.input)
+            if not isinstance(input_artifact.value, dict):
+                raise CaptureError("autodesign_input_object_required")
+            try:
+                result = run_autodesign(input_artifact.value)
+            except (AutodesignError, TypeError, ValueError, ArithmeticError) as exc:
+                code = exc.args[0] if isinstance(exc, AutodesignError) and exc.args else str(exc)
+                if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
+                    code = "input_invalid"
+                raise CaptureError(f"autodesign_{code}") from None
+            receipt = {
+                "schema_version": "pcb-agent-autodesign-receipt/1",
+                "status": result.get("status", "candidate"),
+                "recorded_at": started_at,
+                "input_sha256": input_artifact.sha256,
+                "input_size": input_artifact.size,
+                "input_facts_provenance": "caller_supplied_not_eda_authenticated",
+                "result": result,
+                "eda_access": False,
+                "design_writes": 0,
+                "verification_scope": "deterministic layout-to-route candidate and independent grid verification; native DRC, electrical connectivity, manufacturing and EDA write-back not performed",
+            }
+            digest = _write_new_local(args.receipt, receipt)
+            selected = result.get("selected") or {}
+            print(json.dumps({
+                "status": receipt["status"],
+                "candidate_count": len(result.get("candidates", [])),
+                "routing_status": (result.get("chosen") or {}).get("routing_status"),
+                "independent_verification_status": (result.get("chosen") or {}).get("independent_verification_status"),
+                "receipt_sha256": digest,
+                "eda_access": False,
+                "design_writes": 0,
+            }, ensure_ascii=False, sort_keys=True))
+            return 0
         if args.command in {"placement-plan", "placement-candidates", "routing-plan", "routing-candidates"}:
             input_artifact = read_json_artifact(args.input)
             if not isinstance(input_artifact.value, dict):
@@ -1012,6 +1061,48 @@ def main(argv=None) -> int:
                 summary["route_summary"] = result.get("summary")
                 summary["independent_grid_verification"] = independent_verification.get("status")
             print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+            return 0
+        if args.command == "schematic-placement-candidates":
+            input_artifact = read_json_artifact(args.input)
+            request = input_artifact.value
+            if (not isinstance(request, dict) or not isinstance(request.get("schematic"), dict) or
+                    not isinstance(request.get("placement_problem"), dict)):
+                raise CaptureError("schematic_placement_request_invalid")
+            try:
+                schematic = from_jsonable(Schematic, request["schematic"])
+            except (TypeError, ValueError, KeyError, RecursionError):
+                raise CaptureError("schematic_placement_document_invalid") from None
+            try:
+                result = generate_schematic_placement_candidates(schematic, request["placement_problem"])
+            except (PlacementError, ValueError, TypeError, KeyError) as exc:
+                code = exc.code if isinstance(exc, PlacementError) else str(exc)
+                if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
+                    code = "schematic_placement_input_invalid"
+                raise CaptureError(code) from None
+            candidate_set = result["candidate_set"]
+            receipt = {
+                "schema_version": "pcb-agent-design-plan-receipt/1",
+                "status": candidate_set["status"],
+                "plan_kind": "placement_candidates_from_schematic",
+                "recorded_at": started_at,
+                "input_sha256": input_artifact.sha256,
+                "input_size": input_artifact.size,
+                "input_facts_provenance": "caller_supplied_schematic_and_geometry_not_eda_authenticated",
+                "result": result,
+                "input_project_identity_authenticated": False,
+                "eda_access": False,
+                "design_writes": 0,
+                "verification_scope": "schematic-derived geometric placement candidates only; component envelopes and poses are explicit caller facts; native DRC, electrical connectivity, manufacturing and EDA write-back not performed",
+            }
+            digest = _write_new_local(args.receipt, receipt)
+            print(json.dumps({
+                "status": receipt["status"], "plan_kind": receipt["plan_kind"],
+                "candidate_count": candidate_set["candidate_count"],
+                "pareto_candidate_count": len(candidate_set["pareto_candidate_ids"]),
+                "skipped_net_count": len(result["skipped_nets"]),
+                "input_sha256": input_artifact.sha256, "receipt_sha256": digest,
+                "eda_access": False, "design_writes": 0,
+            }, ensure_ascii=False, sort_keys=True))
             return 0
         if args.command == "routing-ir-plan":
             input_artifact = read_json_artifact(args.input)
@@ -1652,9 +1743,12 @@ def main(argv=None) -> int:
             print(json.dumps(summary, sort_keys=True))
             return 1
         elif isinstance(exc, CaptureError) and args.command in {
-                "placement-plan", "placement-candidates", "routing-plan", "routing-candidates", "routing-ir-plan"}:
-            plan_kind = ("placement" if args.command == "placement-plan" else
+                "placement-plan", "placement-candidates", "schematic-placement-candidates",
+                "routing-plan", "routing-candidates", "routing-ir-plan", "autodesign"}:
+            plan_kind = ("autodesign" if args.command == "autodesign" else
+                         "placement" if args.command == "placement-plan" else
                          "placement_candidates" if args.command == "placement-candidates" else
+                         "placement_candidates_from_schematic" if args.command == "schematic-placement-candidates" else
                          "routing_candidates" if args.command == "routing-candidates" else
                          "routing_from_pcb_ir" if args.command == "routing-ir-plan" else "routing")
             failure = {

@@ -121,6 +121,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(accepted["task_type"], "geometry.evaluate")
         accepted = validate_task_payload({**payload, "task_type": "bom.cost.optimize"})
         self.assertEqual(accepted["task_type"], "bom.cost.optimize")
+        accepted = validate_task_payload({**payload, "task_type": "design.autoplan"})
+        self.assertEqual(accepted["task_type"], "design.autoplan")
         for task_type in ("g0.compare", "native.execute"):
             with self.subTest(task_type=task_type), self.assertRaises(ProtocolError) as caught:
                 validate_task_payload({**payload, "task_type": task_type})

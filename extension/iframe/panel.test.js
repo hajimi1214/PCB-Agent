@@ -225,9 +225,9 @@ test('authentication failure state callback immediately disables the real task c
             const message = ['pcb-agent-ipc/1', challenge.challenge_id, challenge.session_id, challenge.client_nonce, challenge.server_nonce].join('\0');
             assert.equal(request.payload.proof, await hmacSha256Hex(token, message));
             sessionKey = await deriveSessionKey(token, message, request.payload.proof);
-            await emitResponse(request, 'succeeded', { authenticated: true, session_id: challenge.session_id, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize'] });
+            await emitResponse(request, 'succeeded', { authenticated: true, session_id: challenge.session_id, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan'] });
           } else if (request.operation === 'health.get') {
-            await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize'] });
+            await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan'] });
           } else if (request.operation === 'eda.status.get') {
             cliStatusRequests.push(request);
             if (cliStatusError) {
@@ -256,6 +256,12 @@ test('authentication failure state callback immediately disables the real task c
             const taskType = submittedTasks.at(-1)?.payload?.task_type;
             const result = taskType === 'bom.cost.optimize'
               ? bomCostFixtureResult
+              : taskType === 'design.autoplan' ? {
+                status: 'candidate', layout_candidate_count: 2,
+                chosen: { routing_status: 'routed', independent_verification_status: 'pass' },
+                selected: { independent_verification: { status: 'pass' }, routing: { status: 'routed' } },
+                design_writes: 0,
+              }
               : taskType === 'model.validate' ? { valid: true, diagnostics: [] }
                 : { relation: 'contains', reason: null, scope: 'geometry_only_not_drc' };
             const status = taskType === 'geometry.evaluate' && request.payload.after_sequence === 0
@@ -390,6 +396,8 @@ test('authentication failure state callback immediately disables the real task c
     await nodes.get('refresh').click();
     assert.equal(nodes.get('submit-ir').disabled, false);
     assert.equal(nodes.get('submit-geometry').disabled, false);
+    assert.equal(nodes.get('submit-autodesign').disabled, true,
+      'Automatic design remains unavailable until the caller supplies explicit geometry and routing facts.');
     assert.equal(nodes.get('refresh-task').disabled, true);
     assert.equal(nodes.get('query-cli-extension-status').disabled, false);
     assert.equal(nodes.get('query-cli-capabilities').disabled, false);
@@ -4724,6 +4732,34 @@ test('model validation inventory reflects the submitted model and clears stale r
     render(task('model.validate', 'succeeded', null));
     assert.equal(inventoryRows().length, 0);
     assert.match(nodes.get('task-inventory-status').textContent, /清单暂不可用/);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
+test('autodesign task displays routed candidate and keeps native DRC separate', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    const { renderTaskState } = await import('./panel.js?autodesign-display');
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'autodesign-task', taskType: 'design.autoplan', status: 'succeeded',
+      result: {
+        status: 'candidate', layout_candidate_count: 2,
+        chosen: { routing_status: 'routed', independent_verification_status: 'pass' },
+        selected: { independent_verification: { status: 'pass' }, routing: { status: 'routed' } },
+        design_writes: 0,
+      }, target: { target_sha256: 'a'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.equal(nodes.get('task-conclusion').textContent, '设计候选已通过独立网格复核');
+    assert.match(nodes.get('autodesign-result').textContent, /布局候选 2 个 · 布线状态 routed · 独立网格复核 pass/);
+    assert.match(nodes.get('task-conclusion-note').textContent, /不替代嘉立创 EDA DRC/);
+    assert.equal(JSON.parse(nodes.get('autodesign-result-json').textContent).design_writes, 0);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

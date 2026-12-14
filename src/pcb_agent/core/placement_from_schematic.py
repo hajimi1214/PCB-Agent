@@ -6,19 +6,14 @@ from decimal import Decimal
 from pcb_agent.core.circuit_graph import analyze_schematic_topology
 from pcb_agent.core.model import EvidenceStatus, Schematic
 from pcb_agent.core.placement import PlacementError, optimize_placement
+from pcb_agent.core.placement_candidates import generate_placement_candidates
 
 
 _USABLE = {EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED}
 
 
-def optimize_schematic_placement(schematic: Schematic, placement_problem: dict) -> dict:
-    """Score layout candidates using known schematic connectivity.
-
-    Board dimensions, component envelopes, current poses and lock states must
-    be supplied explicitly in ``placement_problem``. This adapter replaces any
-    caller-provided net list with nets derived from usable schematic evidence;
-    unknown/conflicting nets never influence placement weights.
-    """
+def _placement_problem_from_schematic(schematic: Schematic, placement_problem: dict) -> tuple[dict, dict, list]:
+    """Replace caller net guesses with connectivity supported by evidence."""
     topology = analyze_schematic_topology(schematic)
     if not isinstance(placement_problem, dict):
         raise PlacementError("placement_problem_invalid")
@@ -71,12 +66,53 @@ def optimize_schematic_placement(schematic: Schematic, placement_problem: dict) 
             "weight": str(weight),
         })
 
-    problem = {**placement_problem, "nets": derived_nets}
+    return topology, {**placement_problem, "nets": derived_nets}, skipped_nets
+
+
+def optimize_schematic_placement(schematic: Schematic, placement_problem: dict) -> dict:
+    """Score one layout candidate using known schematic connectivity.
+
+    Board dimensions, component envelopes, current poses and lock states must
+    be supplied explicitly in ``placement_problem``. This adapter replaces any
+    caller-provided net list with nets derived from usable schematic evidence;
+    unknown/conflicting nets never influence placement weights.
+    """
+    topology, problem, skipped_nets = _placement_problem_from_schematic(schematic, placement_problem)
     candidate = optimize_placement(problem)
     return {
         "schema": "pcb-agent-schematic-placement/1",
         "topology": topology,
         "candidate": candidate,
+        "skipped_nets": skipped_nets,
+        "design_writes": 0,
+        "eda_written": False,
+        "drc_verified": False,
+    }
+
+
+def generate_schematic_placement_candidates(schematic: Schematic, placement_problem: dict) -> dict:
+    """Generate Pareto-labelled candidates from usable schematic topology.
+
+    The board frame, rectangular component envelopes and each component's
+    current center must be explicit. Coordinates are interpreted in the
+    declared board frame; schematic connectivity supplies only soft geometric
+    objectives. Candidate generation retains the placement engine's hard
+    legalization and never writes to EDA or claims DRC validation.
+    """
+    topology, problem, skipped_nets = _placement_problem_from_schematic(schematic, placement_problem)
+    for component in problem["components"]:
+        if not isinstance(component, dict):
+            # The placement engine owns the stable invalid-component diagnostic.
+            continue
+        pose = component.get("pose")
+        if not isinstance(pose, dict) or "x" not in pose or "y" not in pose:
+            raise PlacementError("placement_component_pose_required")
+
+    candidate_set = generate_placement_candidates(problem)
+    return {
+        "schema": "pcb-agent-schematic-placement-candidates/1",
+        "topology": topology,
+        "candidate_set": candidate_set,
         "skipped_nets": skipped_nets,
         "design_writes": 0,
         "eda_written": False,

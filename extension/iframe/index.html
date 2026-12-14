@@ -528,6 +528,15 @@
           <button id="export-geometry-result" type="button" class="secondary" disabled>导出几何试算报告 JSON</button>
           <p id="geometry-result-export-status" class="message" role="status" aria-live="polite">结果或内核错误可用后，导出任务 ID、实际输入、结果与捕获时间；这不是 DRC 报告。</p>
         </details>
+        <details id="autodesign-input-details" class="task-details">
+          <summary>自主布局与布线候选</summary>
+          <p class="message">将有证据支持的 Board、封装外形/器件位姿、网络端点及制造规则作为显式 JSON 输入本地确定性算法。不会猜坐标或放宽规则；输出为布局/布线候选与独立网格复核，不写入 EDA，也不代替原生 DRC、电气连通或制造验证。</p>
+          <label for="autodesign-input">PCB 自动设计输入 JSON</label>
+          <textarea id="autodesign-input" class="task-result" spellcheck="false" placeholder="粘贴符合 pcb-agent-autodesign/1 输入结构的 PCB、布局与网络事实。未知或缺失的硬约束会阻止候选生成。"></textarea>
+          <div class="task-controls"><button id="submit-autodesign" type="button" disabled>生成并复核设计候选</button></div>
+          <p id="autodesign-result" class="message" role="status">连接本地内核并读取 PCB 后可运行；当前还没有自动设计输入。</p>
+          <pre id="autodesign-result-json" class="task-result" aria-live="polite">尚无自动设计结果。</pre>
+        </details>
         <div class="status-row"><span>任务状态</span><span id="task-state" class="pill neutral">尚无任务</span></div>
         <p id="task-message" class="message" role="status">需要先读取工程身份并连接本地计算内核。</p>
         <p id="task-auto-refresh-status" class="message" role="status" aria-live="polite">提交任务后自动读取状态；保留手动刷新入口。</p>
