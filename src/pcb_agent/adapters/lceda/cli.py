@@ -264,6 +264,7 @@ class OfficialCli:
         inspected = queryable_sessions[:MAX_DIAGNOSTIC_SESSIONS]
         complete = len(queryable_sessions) <= MAX_DIAGNOSTIC_SESSIONS
         failed = False
+        callback_shape_ambiguous = False
         recognized = False
         dashboard_callback_registered = False
         requests = []
@@ -283,10 +284,24 @@ class OfficialCli:
                     if not isinstance(value, list):
                         failed = True
                         continue
-                    has_extension = self._contains_extension_uuid(value)
+                    # The CLI returns a list of registration items. Keep the
+                    # UUID/callback association within one item: independent
+                    # recursive searches across the entire list can combine
+                    # PCB-Agent's UUID with another extension's callback.
+                    if any(not isinstance(item, dict) for item in value):
+                        # A non-object entry has no reliable registration-item
+                        # boundary, so a complete scan still cannot establish
+                        # whether a callback belongs to PCB-Agent.
+                        callback_shape_ambiguous = True
+                    has_extension = any(self._contains_extension_uuid(item) for item in value)
                     if has_extension:
                         recognized = True
-                        if self._contains_string(value, "openDashboard"):
+                        if any(
+                            isinstance(item, dict) and
+                            self._contains_extension_uuid(item) and
+                            self._contains_string(item, "openDashboard")
+                            for item in value
+                        ):
                             dashboard_callback_registered = True
                 except Exception:
                     failed = True
@@ -295,7 +310,8 @@ class OfficialCli:
         return {
             "recognized": True if recognized else None if failed else False,
             "dashboard_callback_registered": (
-                dashboard_callback_registered if scan_complete else None
+                dashboard_callback_registered
+                if scan_complete and not callback_shape_ambiguous else None
             ),
             "session_count": len(sessions),
             "inspected_sessions": len(requests),

@@ -131,6 +131,36 @@ class CliContractTests(unittest.TestCase):
                 status = client.read_only_extension_status()
             self.assertEqual(status["dashboard_callback_registered"], expected)
 
+    def test_read_only_extension_status_does_not_join_uuid_and_callback_from_separate_items(self):
+        client = OfficialCli("synthetic-cli.exe")
+        sessions = [{"sessionId": "session-1"}]
+        response = {"ok": True, "value": [
+            {"extensionUuid": "fc2772281b9343f9ad5a1fdcf366c810", "registerFn": "otherCallback"},
+            {"extensionUuid": "another-extension", "registerFn": "openDashboard"},
+        ]}
+        with patch.object(client, "read_only_sessions_value", return_value=sessions), \
+                patch.object(client, "functions_for_session", return_value=response):
+            status = client.read_only_extension_status()
+
+        self.assertTrue(status["recognized"])
+        self.assertTrue(status["complete"])
+        self.assertFalse(status["dashboard_callback_registered"])
+
+    def test_read_only_extension_status_keeps_ambiguous_registration_shape_unknown(self):
+        client = OfficialCli("synthetic-cli.exe")
+        sessions = [{"sessionId": "session-1"}]
+        response = {"ok": True, "value": [
+            {"extensionUuid": "fc2772281b9343f9ad5a1fdcf366c810", "registerFn": "otherCallback"},
+            "openDashboard",
+        ]}
+        with patch.object(client, "read_only_sessions_value", return_value=sessions), \
+                patch.object(client, "functions_for_session", return_value=response):
+            status = client.read_only_extension_status()
+
+        self.assertTrue(status["recognized"])
+        self.assertTrue(status["complete"])
+        self.assertIsNone(status["dashboard_callback_registered"])
+
     def test_read_only_extension_status_reports_empty_session_inventory(self):
         client = OfficialCli("synthetic-cli.exe")
         with patch.object(client, "read_only_sessions_value", return_value=[]), \
