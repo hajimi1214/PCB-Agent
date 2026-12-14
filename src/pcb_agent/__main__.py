@@ -480,6 +480,7 @@ def main(argv=None) -> int:
                     "status": "observed" if extension_observed else "unknown",
                     **({
                         "recognized": extension["recognized"], "complete": extension["complete"],
+                        "dashboard_callback_registered": extension.get("dashboard_callback_registered"),
                         "session_count": extension["session_count"],
                         "inspected_sessions": extension["inspected_sessions"],
                     } if extension_observed else {"reason": "cli_extension_scan_incomplete"}),
@@ -508,6 +509,8 @@ def main(argv=None) -> int:
                 "cli_connected": doctor.get("connected") if isinstance(doctor, dict) else None,
                 "version_match": doctor.get("version_match") if isinstance(doctor, dict) else None,
                 "extension_recognized": extension.get("recognized") if isinstance(extension, dict) else None,
+                "dashboard_callback_registered": extension.get("dashboard_callback_registered")
+                if isinstance(extension, dict) else None,
                 "project_observation": project.get("status") if isinstance(project, dict) else "unknown",
                 "plugin_host_transport": receipt["host_transport"],
                 "next_step": receipt["next_step"],
@@ -912,7 +915,9 @@ def main(argv=None) -> int:
             session_count = value.get("session_count") if isinstance(value, dict) else None
             inspected = value.get("inspected_sessions") if isinstance(value, dict) else None
             complete = value.get("complete") if isinstance(value, dict) else None
+            dashboard_callback_registered = value.get("dashboard_callback_registered") if isinstance(value, dict) else None
             if (recognized is not None and type(recognized) is not bool or
+                    dashboard_callback_registered is not None and type(dashboard_callback_registered) is not bool or
                     type(session_count) is not int or session_count < 0 or
                     type(inspected) is not int or inspected < 0 or inspected > session_count or
                     type(complete) is not bool):
@@ -921,6 +926,7 @@ def main(argv=None) -> int:
                 "schema_version": "pcb-agent-cli-extension-status/1",
                 "status": "unknown" if recognized is None else "observed" if complete else "partial",
                 "recognized": recognized,
+                "dashboard_callback_registered": dashboard_callback_registered,
                 "session_count": session_count,
                 "inspected_sessions": inspected,
                 "complete": complete,
@@ -929,7 +935,8 @@ def main(argv=None) -> int:
                 "design_writes": 0,
             }
             summary.update({key: receipt[key] for key in (
-                "status", "recognized", "session_count", "inspected_sessions", "complete", "scope",
+                "status", "recognized", "dashboard_callback_registered", "session_count",
+                "inspected_sessions", "complete", "scope",
             )})
             summary.update(eda_access=True, design_writes=0)
             summary["receipt_sha256"] = _write_new_local(args.receipt, receipt)
@@ -965,6 +972,7 @@ def main(argv=None) -> int:
             failure = {
                 "schema_version": "pcb-agent-cli-extension-status/1", "status": "unknown",
                 "recognized": None, "session_count": None, "inspected_sessions": None,
+                "dashboard_callback_registered": None,
                 "complete": False,
                 "scope": "cli_session_function_registration_only_not_panel_or_project_validation",
                 "reason_code": code, "eda_access": True, "design_writes": 0,
@@ -974,7 +982,8 @@ def main(argv=None) -> int:
             except (OSError, ValueError):
                 summary["evidence_write_confirmed"] = False
             summary.update({key: failure[key] for key in (
-                "status", "recognized", "session_count", "inspected_sessions", "complete", "scope",
+                "status", "recognized", "dashboard_callback_registered", "session_count",
+                "inspected_sessions", "complete", "scope",
             )})
             summary["eda_access"] = True
             print(json.dumps(summary, ensure_ascii=False, sort_keys=True))

@@ -21,7 +21,8 @@ class ObserveCommandTests(unittest.TestCase):
                        "bridge_version": "4.1.126", "mode": "online", "session_id": "private"},
             "capabilities": {},
             "extension_status": {"recognized": True, "session_count": 2,
-                                 "inspected_sessions": 2, "complete": True},
+                                 "inspected_sessions": 2, "complete": True,
+                                 "dashboard_callback_registered": True},
             "project_observation": {"status": "unavailable", "reason": "no_active_user_session"},
             "errors": [], "design_writes": 0,
         }
@@ -40,6 +41,7 @@ class ObserveCommandTests(unittest.TestCase):
             self.assertEqual(receipt["schema_version"], "pcb-agent-host-diagnostics/1")
             self.assertEqual(receipt["status"], "partial")
             self.assertEqual(receipt["extension_registry"]["recognized"], True)
+            self.assertEqual(receipt["extension_registry"]["dashboard_callback_registered"], True)
             self.assertEqual(receipt["current_project_capture"]["status"], "unavailable")
             self.assertEqual(receipt["host_transport"]["status"], "unknown")
             self.assertEqual(receipt["next_step"], "open_panel_diagnostics")
@@ -61,6 +63,7 @@ class ObserveCommandTests(unittest.TestCase):
                 "status": "unknown", "reason": "requires_running_plugin_iframe",
             })
             self.assertEqual(safe["extension_registry"]["recognized"], True)
+            self.assertEqual(safe["extension_registry"]["dashboard_callback_registered"], True)
             self.assertEqual(safe["next_step"], "open_panel_diagnostics")
             self.assertNotIn("private", json.dumps(reopened))
             self.assertEqual(reopened["design_writes"], 0)
@@ -184,7 +187,8 @@ class ObserveCommandTests(unittest.TestCase):
             "cli": {"status": "observed", "connected": True, "version_match": True,
                     "client_version": "4.1.126", "bridge_version": "4.1.126", "mode": "online"},
             "extension_registry": {"status": "observed", "recognized": False, "complete": True,
-                                   "session_count": 1, "inspected_sessions": 1},
+                                   "session_count": 1, "inspected_sessions": 1,
+                                   "dashboard_callback_registered": False},
             "current_project_capture": {"status": "observed", "project_selected": True,
                 "current_document_selected": True, "document_type": "pcb", "statistics": {
                     "components": {"status": "observed", "count": 2},

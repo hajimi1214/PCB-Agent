@@ -509,13 +509,16 @@ def _host_diagnostics_receipt(value: object) -> dict | None:
         return None
     safe_extension = {"status": extension["status"]}
     if extension["status"] == "observed":
+        dashboard_callback_registered = extension.get("dashboard_callback_registered")
         if type(extension.get("recognized")) is not bool or type(extension.get("complete")) is not bool or \
+                dashboard_callback_registered is not None and type(dashboard_callback_registered) is not bool or \
                 any(type(extension.get(key)) is not int or extension[key] < 0
                     for key in ("session_count", "inspected_sessions")) or \
                 extension["inspected_sessions"] > extension["session_count"]:
             return None
         safe_extension.update({key: extension[key] for key in
                                ("recognized", "complete", "session_count", "inspected_sessions")})
+        safe_extension["dashboard_callback_registered"] = dashboard_callback_registered
     elif not isinstance(extension.get("reason"), str) or not extension["reason"] or len(extension["reason"]) > 64 or \
             any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for char in extension["reason"]):
         return None
@@ -2339,6 +2342,10 @@ class KernelLauncher:
         extension_status = report.get("extension_status") or {}
         recognized = extension_status.get("recognized")
         recognized_text = "已识别" if recognized is True else "未识别" if recognized is False else "未知"
+        dashboard_registered = extension_status.get("dashboard_callback_registered")
+        dashboard_registered_text = "已观察" if dashboard_registered is True else (
+            "未观察" if dashboard_registered is False else "未知"
+        )
         project = _safe_project_observation(report.get("project_observation"))
         if project["status"] == "observed":
             counts = "/".join(str(project[key]) if isinstance(project.get(key), int) else "unknown"
@@ -2360,6 +2367,7 @@ class KernelLauncher:
                 f"Bridge={doctor.get('bridge_version', 'unknown')}",
                 f"模式={doctor.get('mode', 'unknown')}",
                 f"PCB-Agent 扩展={recognized_text}",
+                f"CLI 菜单回调注册={dashboard_registered_text}",
                 project_text,
                 f"文档化能力({len(capability_rows)})={capability_text}",
                 "design_writes=0",

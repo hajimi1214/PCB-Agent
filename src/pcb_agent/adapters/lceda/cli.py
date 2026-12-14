@@ -244,6 +244,19 @@ class OfficialCli:
                 pending.extend(item)
         return False
 
+    @staticmethod
+    def _contains_string(value: Any, expected: str) -> bool:
+        pending = [value]
+        while pending:
+            item = pending.pop()
+            if item == expected and isinstance(item, str):
+                return True
+            if isinstance(item, dict):
+                pending.extend(item.values())
+            elif isinstance(item, list):
+                pending.extend(item)
+        return False
+
     def read_only_extension_status(self) -> dict[str, Any]:
         """Summarize whether the CLI sees PCB-Agent without returning session identities."""
         sessions = self.read_only_sessions_value()
@@ -252,6 +265,7 @@ class OfficialCli:
         complete = len(queryable_sessions) <= MAX_DIAGNOSTIC_SESSIONS
         failed = False
         recognized = False
+        dashboard_callback_registered = False
         requests = []
         for row in inspected:
             session_id = self._session_id_argument(row.get("sessionId"))
@@ -269,16 +283,23 @@ class OfficialCli:
                     if not isinstance(value, list):
                         failed = True
                         continue
-                    if self._contains_extension_uuid(value):
+                    has_extension = self._contains_extension_uuid(value)
+                    if has_extension:
                         recognized = True
+                        if self._contains_string(value, "openDashboard"):
+                            dashboard_callback_registered = True
                 except Exception:
                     failed = True
 
+        scan_complete = complete and not failed
         return {
             "recognized": True if recognized else None if failed else False,
+            "dashboard_callback_registered": (
+                dashboard_callback_registered if scan_complete else None
+            ),
             "session_count": len(sessions),
             "inspected_sessions": len(requests),
-            "complete": complete and not failed,
+            "complete": scan_complete,
         }
 
     def read_only_capability_summary(self) -> dict[str, Any]:

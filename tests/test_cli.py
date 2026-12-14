@@ -97,7 +97,8 @@ class CliContractTests(unittest.TestCase):
             {"sessionId": 7, "path": "another/private/project.eprj3", "title": "another title"},
         ]
         responses = {
-            "cli-session-1": {"ok": True, "value": [{"extensionUuid": "fc2772281b9343f9ad5a1fdcf366c810"}]},
+            "cli-session-1": {"ok": True, "value": [{"extensionUuid": "fc2772281b9343f9ad5a1fdcf366c810",
+                                                       "registerFn": "openDashboard"}]},
             "7": {"ok": True, "value": [{"extensionUuid": "another-extension"}]},
         }
         with patch.object(client, "read_only_sessions_value", return_value=sessions), \
@@ -105,12 +106,30 @@ class CliContractTests(unittest.TestCase):
             status = client.read_only_extension_status()
 
         self.assertEqual(status, {
-            "recognized": True, "session_count": 2, "inspected_sessions": 2, "complete": True,
+            "recognized": True, "dashboard_callback_registered": True,
+            "session_count": 2, "inspected_sessions": 2, "complete": True,
         })
         self.assertEqual({call.args[0] for call in functions.call_args_list}, {"cli-session-1", "7"})
         self.assertNotIn("path", status)
         self.assertNotIn("sessionId", status)
         self.assertNotIn("private title", str(status))
+
+    def test_read_only_extension_status_reports_dashboard_callback_only_with_registered_extension(self):
+        client = OfficialCli("synthetic-cli.exe")
+        sessions = [{"sessionId": "session-1"}]
+        responses = [
+            {"ok": True, "value": [{"extensionUuid": "fc2772281b9343f9ad5a1fdcf366c810",
+                                     "registerFn": "openDashboard"}]},
+            {"ok": True, "value": [{"extensionUuid": "fc2772281b9343f9ad5a1fdcf366c810",
+                                     "registerFn": "someOtherCallback"}]},
+            CliError("cli_timeout"),
+        ]
+        for response, expected in zip(responses, (True, False, None)):
+            with self.subTest(expected=expected), \
+                    patch.object(client, "read_only_sessions_value", return_value=sessions), \
+                    patch.object(client, "functions_for_session", side_effect=[response]):
+                status = client.read_only_extension_status()
+            self.assertEqual(status["dashboard_callback_registered"], expected)
 
     def test_read_only_extension_status_reports_empty_session_inventory(self):
         client = OfficialCli("synthetic-cli.exe")
@@ -119,7 +138,8 @@ class CliContractTests(unittest.TestCase):
             status = client.read_only_extension_status()
 
         self.assertEqual(status, {
-            "recognized": False, "session_count": 0, "inspected_sessions": 0, "complete": True,
+            "recognized": False, "dashboard_callback_registered": False,
+            "session_count": 0, "inspected_sessions": 0, "complete": True,
         })
         functions.assert_not_called()
 
@@ -136,7 +156,8 @@ class CliContractTests(unittest.TestCase):
             status = client.read_only_extension_status()
 
         self.assertEqual(status, {
-            "recognized": False, "session_count": 9, "inspected_sessions": 1, "complete": True,
+            "recognized": False, "dashboard_callback_registered": False,
+            "session_count": 9, "inspected_sessions": 1, "complete": True,
         })
         functions.assert_called_once_with("active-session")
 
@@ -175,7 +196,8 @@ class CliContractTests(unittest.TestCase):
             status = client.read_only_extension_status()
 
         self.assertEqual(status, {
-            "recognized": None, "session_count": 2, "inspected_sessions": 1, "complete": False,
+            "recognized": None, "dashboard_callback_registered": None,
+            "session_count": 2, "inspected_sessions": 1, "complete": False,
         })
         functions.assert_called_once_with("valid-session")
 
@@ -187,7 +209,8 @@ class CliContractTests(unittest.TestCase):
             status = client.read_only_extension_status()
 
         self.assertEqual(status, {
-            "recognized": False, "session_count": 9, "inspected_sessions": 8, "complete": False,
+            "recognized": False, "dashboard_callback_registered": None,
+            "session_count": 9, "inspected_sessions": 8, "complete": False,
         })
         self.assertEqual(functions.call_count, 8)
 
