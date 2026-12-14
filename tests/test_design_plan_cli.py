@@ -44,6 +44,8 @@ class DesignPlanCliTests(unittest.TestCase):
         self.assertEqual(receipt["result"]["summary"]["total_nets"], 2)
         self.assertGreater(receipt["result"]["summary"]["routed_nets"], 0)
         self.assertEqual(summary["plan_kind"], "routing")
+        self.assertEqual(receipt["independent_grid_verification"]["status"], "pass")
+        self.assertEqual(summary["independent_grid_verification"], "pass")
         self.assertFalse(receipt["eda_access"])
         self.assertEqual(receipt["design_writes"], 0)
 

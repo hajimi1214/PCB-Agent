@@ -28,6 +28,7 @@ from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.placement import PlacementError, optimize_placement
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
 from pcb_agent.core.routing import RoutingError, route_board
+from pcb_agent.core.route_verifier import verify_route_candidate
 from pcb_agent.ipc.launcher import (
     analyze_offline_file, kicad_geometry_csv, kicad_inventory_csv, kicad_pad_details_csv,
     pcb_ir_inventory_csv, pcb_ir_measurement_points, read_only_cli_diagnostics,
@@ -887,6 +888,8 @@ def main(argv=None) -> int:
                 if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
                     code = "design_plan_input_invalid"
                 raise CaptureError(f"design_plan_{code}") from None
+            independent_verification = (None if args.command == "placement-plan" else
+                                        verify_route_candidate(input_artifact.value, result))
             receipt = {
                 "schema_version": "pcb-agent-design-plan-receipt/1",
                 "status": result.get("status", "candidate"),
@@ -896,6 +899,7 @@ def main(argv=None) -> int:
                 "input_size": input_artifact.size,
                 "input_facts_provenance": "caller_supplied_not_eda_authenticated",
                 "result": result,
+                "independent_grid_verification": independent_verification,
                 "eda_access": False,
                 "design_writes": 0,
                 "verification_scope": "deterministic algorithm candidate only; native DRC, electrical connectivity, manufacturing and EDA write-back not performed",
@@ -909,6 +913,7 @@ def main(argv=None) -> int:
                 summary["candidate_id"] = result.get("candidate_id")
             else:
                 summary["route_summary"] = result.get("summary")
+                summary["independent_grid_verification"] = independent_verification.get("status")
             print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
             return 0
         if args.command == "compare":
