@@ -83,6 +83,34 @@ class KicadLauncherFlowTests(unittest.TestCase):
         self.assertEqual(report["reason_code"], "host_diagnostics_receipt_invalid")
         self.assertFalse(report["report_reopened"])
 
+    def test_panel_check_receipt_reopens_as_sanitized_offline_report(self):
+        receipt = {
+            "schema_version": "pcb-agent-panel-check/1", "generated_at": "2026-12-14T10:00:00Z",
+            "cli": {"status": "observed", "connected": False, "version_match": None,
+                    "client_version": "4.1.126", "bridge_version": None},
+            "extension_registry": {"status": "observed", "recognized": False,
+                "dashboard_callback_registered": False, "session_count": 0, "inspected_sessions": 0},
+            "panel_open": {"status": "unavailable", "reason_code": "eda_cli_unavailable",
+                "callback_registered": False, "live_user_session_count": 0, "open_requested": False,
+                "panel_display_confirmed": False, "design_writes": 0,
+                "next_step": "启动 EDA"},
+            "panel_display_confirmed": False, "project_read": False,
+            "design_writes": 0, "private_path": "D:/private/project.eprj3",
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "panel-check.json"
+            source.write_text(json.dumps(receipt), encoding="utf-8")
+            report = analyze_offline_file(source)
+
+        self.assertEqual(report["analysis"], "panel_check_report")
+        self.assertEqual(report["status"], "observed")
+        self.assertTrue(report["report_reopened"])
+        self.assertEqual(report["panel_check"]["panel_open"]["status"], "unavailable")
+        self.assertFalse(report["panel_check"]["project_read"])
+        self.assertEqual(report["panel_check"]["design_writes"], 0)
+        self.assertNotIn("private_path", json.dumps(report))
+        self.assertNotIn("private.eprj3", json.dumps(report))
+
     def test_imported_native_preview_projects_dict_coordinates(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "synthetic.kicad_pcb"

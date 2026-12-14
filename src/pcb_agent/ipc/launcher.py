@@ -423,6 +423,63 @@ def offline_example_path(filename: str) -> Path | None:
     return next((root / filename for root in roots if (root / filename).is_file()), None)
 
 
+def _panel_check_receipt(value: object) -> dict | None:
+    if not isinstance(value, dict) or value.get("schema_version") != "pcb-agent-panel-check/1":
+        return None
+    cli, extension, opening = value.get("cli"), value.get("extension_registry"), value.get("panel_open")
+    if not isinstance(cli, dict) or not isinstance(extension, dict) or not isinstance(opening, dict):
+        return None
+    if cli.get("status") not in {"observed", "unknown"} or extension.get("status") not in {"observed", "unknown"}:
+        return None
+    if any(cli.get(key) is not None and type(cli.get(key)) is not bool for key in ("connected", "version_match")):
+        return None
+    for key in ("client_version", "bridge_version"):
+        if cli.get(key) is not None and (not isinstance(cli[key], str) or len(cli[key]) > 128):
+            return None
+    if extension.get("recognized") is not None and type(extension.get("recognized")) is not bool:
+        return None
+    if extension.get("dashboard_callback_registered") is not None and \
+            type(extension.get("dashboard_callback_registered")) is not bool:
+        return None
+    for key in ("session_count", "inspected_sessions"):
+        if extension.get(key) is not None and (type(extension[key]) is not int or extension[key] < 0):
+            return None
+    if extension.get("session_count") is not None and extension.get("inspected_sessions") is not None and \
+            extension["inspected_sessions"] > extension["session_count"]:
+        return None
+    if opening.get("status") not in {"open_requested_unconfirmed", "unavailable", "ambiguous", "unknown"} or \
+            type(opening.get("open_requested")) is not bool or type(opening.get("panel_display_confirmed")) is not bool or \
+            opening.get("panel_display_confirmed") is not False or opening.get("design_writes") != 0:
+        return None
+    if type(value.get("panel_display_confirmed")) is not bool or value["panel_display_confirmed"] or \
+            value.get("project_read") is not False or value.get("design_writes") != 0:
+        return None
+    live_sessions = opening.get("live_user_session_count")
+    if type(live_sessions) is not int or live_sessions < 0:
+        return None
+    recorded_at = value.get("generated_at")
+    if not isinstance(recorded_at, str) or len(recorded_at) > 40:
+        return None
+    return {
+        "schema_version": value["schema_version"], "generated_at": recorded_at,
+        "cli": {key: cli.get(key) for key in
+                ("status", "connected", "version_match", "client_version", "bridge_version")},
+        "extension_registry": {key: extension.get(key) for key in
+                               ("status", "recognized", "dashboard_callback_registered", "session_count", "inspected_sessions")},
+        "panel_open": {
+            "status": opening["status"], "reason_code": opening.get("reason_code")
+            if isinstance(opening.get("reason_code"), str) and len(opening["reason_code"]) <= 64 else "unknown",
+            "callback_registered": opening.get("callback_registered")
+            if type(opening.get("callback_registered")) is bool else None,
+            "live_user_session_count": live_sessions,
+            "open_requested": opening["open_requested"],
+            "panel_display_confirmed": False,
+        },
+        "panel_display_confirmed": False, "project_read": False,
+        "eda_access": True, "design_writes": 0,
+    }
+
+
 def _host_diagnostics_receipt(value: object) -> dict | None:
     if not isinstance(value, dict) or value.get("schema_version") != "pcb-agent-host-diagnostics/1":
         return None
@@ -635,6 +692,20 @@ def analyze_offline_file(path: Path) -> dict:
         report.update(input_sha256=artifact.sha256, input_size=artifact.size)
         payload = artifact.value
         source_report = None
+        panel_check = _panel_check_receipt(payload)
+        if panel_check is not None:
+            report.update(
+                schema_version="pcb-agent-panel-check/1", analysis="panel_check_report",
+                status="observed" if panel_check["cli"]["status"] == "observed" and
+                panel_check["extension_registry"]["status"] == "observed" else "partial",
+                panel_check=panel_check, report_reopened=True,
+                input_project_identity_authenticated=False,
+            )
+            return report
+        if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-panel-check/1":
+            report.update(analysis="panel_check_report", status="invalid",
+                          reason_code="panel_check_receipt_invalid", report_reopened=False)
+            return report
         host_diagnostics = _host_diagnostics_receipt(payload)
         if host_diagnostics is not None:
             report.update(
@@ -2106,6 +2177,17 @@ class KernelLauncher:
                 f"{capture['document_type']} · 工程已选择 {'是' if capture['project_selected'] else '否'}。"
                 + (f"下一步：{next_step}。" if next_step else "")
                 + "这是保存的诊断快照，不会重新连接 EDA 或重新采集工程。"
+            )
+        elif report.get("analysis") == "panel_check_report" and report.get("status") in {"observed", "partial"}:
+            details = report["panel_check"]
+            cli = details["cli"]
+            extension = details["extension_registry"]
+            opening = details["panel_open"]
+            self.analysis_status.set(
+                f"已重新打开面板检查快照：EDA CLI {'已连接' if cli.get('connected') else '未确认连接'} · "
+                f"PCB-Agent 回调 {'已注册' if extension.get('dashboard_callback_registered') else '未注册/未知'} · "
+                f"面板请求 {'已发出' if opening.get('open_requested') else '未发出'}。"
+                "面板显示与真实工程读取未验证；这是保存的检查快照，重开不会重新连接 EDA。"
             )
         elif report["status"] == "complete":
             result = report["result"]
