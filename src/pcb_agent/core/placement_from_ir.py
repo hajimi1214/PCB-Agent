@@ -1,0 +1,392 @@
+"""Build deterministic placement candidates from typed, evidence-bearing PCB-IR.
+
+Mechanical component envelopes are deliberately supplied as separate observed
+footprint facts: PCB-IR currently captures physical pads but not package-body
+outlines, and pad extents are not a safe substitute for component dimensions.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from typing import Any, Mapping, Sequence
+
+from pcb_agent.core.model import EvidenceStatus
+from pcb_agent.core.placement import PlacementError, optimize_placement
+from pcb_agent.core.pcb_ir_v1 import (
+    Board, CoverageStatus, Fact, FrameKind, Geometry, LengthUnit,
+    PcbProjectIRV1, Point2D,
+    PrimitiveKind, Quantity, ShapeKind, validate_ir,
+)
+
+
+_USABLE = {EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED}
+_UNIT_NAMES = {
+    LengthUnit.MM: "mm",
+    LengthUnit.MIL: "mil",
+    LengthUnit.UM: "um",
+    LengthUnit.INCH: "inch",
+}
+_UNIT_TO_MM = {
+    LengthUnit.MM: Decimal("1"),
+    LengthUnit.MIL: Decimal("0.0254"),
+    LengthUnit.UM: Decimal("0.001"),
+    LengthUnit.INCH: Decimal("25.4"),
+}
+
+
+class IRPlacementError(ValueError):
+    """Stable preflight error for malformed PCB-IR placement requests."""
+
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__(code)
+
+
+@dataclass(frozen=True)
+class FootprintEnvelope:
+    """Observed package-body dimensions keyed to one exact footprint identity."""
+
+    footprint_id: str
+    width: Fact[Quantity]
+    height: Fact[Quantity]
+
+
+def _usable(fact: Any) -> bool:
+    return (isinstance(fact, Fact) and fact.status in _USABLE and fact.value is not None
+            and bool(fact.evidence_refs))
+
+
+def _as_decimal(value: Any, code: str) -> Decimal:
+    if isinstance(value, bool):
+        raise IRPlacementError(code)
+    try:
+        result = value if isinstance(value, Decimal) else Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        raise IRPlacementError(code) from None
+    if not result.is_finite():
+        raise IRPlacementError(code)
+    return result
+
+
+def _length_value(value: Quantity, unit: LengthUnit) -> Decimal:
+    if not isinstance(value, Quantity):
+        raise IRPlacementError("placement_quantity_invalid")
+    try:
+        return value.value * _UNIT_TO_MM[value.unit] / _UNIT_TO_MM[unit]
+    except (KeyError, TypeError):
+        raise IRPlacementError("placement_coordinate_unit_unknown") from None
+
+
+def _evidence_summary(facts: Sequence[Fact]) -> list[dict[str, str]]:
+    refs: dict[tuple[str, str, str], dict[str, str]] = {}
+    for fact in facts:
+        if not isinstance(fact, Fact):
+            continue
+        for ref in fact.evidence_refs:
+            key = (ref.artifact_sha256, ref.field_path, ref.native_object_id or "")
+            refs[key] = {"artifact_sha256": ref.artifact_sha256,
+                         "field_path": ref.field_path,
+                         "native_object_id": ref.native_object_id or ""}
+    return [refs[key] for key in sorted(refs)]
+
+
+def _point(point: Point2D, frame_id: str, unit: LengthUnit) -> tuple[Decimal, Decimal]:
+    if not isinstance(point, Point2D) or point.frame_id != frame_id:
+        raise IRPlacementError("placement_coordinate_frame_unknown")
+    x = _length_value(point.x, unit)
+    y = _length_value(point.y, unit)
+    return _as_decimal(x, "placement_coordinate_invalid"), _as_decimal(y, "placement_coordinate_invalid")
+
+
+def _rectangle_from_geometry(geometry: Geometry, frame_id: str,
+                             unit: LengthUnit) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """Return axis-aligned bounds only for an explicitly observed rectangle."""
+    if geometry.frame_id != frame_id:
+        raise IRPlacementError("placement_geometry_frame_unknown")
+
+    if geometry.kind == ShapeKind.RECTANGLE and _usable(geometry.center) and \
+            _usable(geometry.width) and _usable(geometry.height):
+        center_x, center_y = _point(geometry.center.value, frame_id, unit)
+        width = _length_value(geometry.width.value, unit)
+        height = _length_value(geometry.height.value, unit)
+        width = _as_decimal(width, "placement_geometry_dimensions_invalid")
+        height = _as_decimal(height, "placement_geometry_dimensions_invalid")
+        if width <= 0 or height <= 0:
+            raise IRPlacementError("placement_geometry_dimensions_invalid")
+        return center_x - width / 2, center_y - height / 2, center_x + width / 2, center_y + height / 2
+
+    if geometry.kind != ShapeKind.POLYGON or not _usable(geometry.holes) or geometry.holes.value:
+        raise IRPlacementError("placement_geometry_shape_unsupported")
+    points = [_point(point, frame_id, unit) for point in geometry.points]
+    if len(points) == 5 and points[0] == points[-1]:
+        points.pop()
+    if len(points) != 4 or len(set(points)) != 4:
+        raise IRPlacementError("placement_rectangle_not_observed")
+    edges = list(zip(points, points[1:] + points[:1]))
+    if any((start[0] == end[0]) == (start[1] == end[1]) for start, end in edges):
+        # Each edge must change exactly one axis; diagonal and zero-length edges fail.
+        raise IRPlacementError("placement_rectangle_not_observed")
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    expected = {(x0, y0), (x0, y1), (x1, y0), (x1, y1)}
+    if x0 >= x1 or y0 >= y1 or set(points) != expected:
+        raise IRPlacementError("placement_rectangle_not_observed")
+    return x0, y0, x1, y1
+
+
+def _board_bounds(board: Board, frame_id: str, unit: LengthUnit) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    if board.coverage.get("primitives") is None or \
+            board.coverage["primitives"].status != CoverageStatus.COMPLETE:
+        raise IRPlacementError("placement_board_geometry_incomplete")
+    outlines = [item for item in board.primitives if item.kind == PrimitiveKind.BOARD_OUTLINE]
+    if len(outlines) != 1 or not _usable(outlines[0].geometry):
+        raise IRPlacementError("placement_board_outline_unknown")
+    return _rectangle_from_geometry(outlines[0].geometry.value, frame_id, unit)
+
+
+def _keepouts(board: Board, frame_id: str, unit: LengthUnit) -> list[dict[str, str]]:
+    values: list[dict[str, str]] = []
+    unsupported_obstacles = {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE,
+                             PrimitiveKind.MECHANICAL_BOUNDARY}
+    for primitive in board.primitives:
+        if primitive.kind in unsupported_obstacles:
+            raise IRPlacementError("placement_internal_obstacle_unsupported")
+        if primitive.kind != PrimitiveKind.KEEPOUT:
+            continue
+        if not _usable(primitive.geometry):
+            raise IRPlacementError("placement_keepout_unknown")
+        x0, y0, x1, y1 = _rectangle_from_geometry(primitive.geometry.value, frame_id, unit)
+        values.append({"x": str(x0), "y": str(y0),
+                       "width": str(x1 - x0), "height": str(y1 - y0)})
+    return values
+
+
+def _nets(board: Board, references: Mapping[str, str]) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    derived: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    for net in sorted(board.nets, key=lambda item: item.net_id):
+        if net.member_coverage.status != CoverageStatus.COMPLETE:
+            skipped.append({"net_id": net.net_id, "reason": "net_member_coverage_incomplete"})
+            continue
+        component_ids = {member.component_id for member in net.members}
+        if any(component_id not in references for component_id in component_ids):
+            skipped.append({"net_id": net.net_id, "reason": "net_component_reference_unknown"})
+            continue
+        refs = sorted({references[component_id] for component_id in component_ids})
+        if len(refs) < 2:
+            continue
+        name = net.name.value if _usable(net.name) else net.net_id
+        derived.append({"name": name, "components": refs,
+                        "weight": str(Decimal(1) / Decimal(len(refs) - 1))})
+    return derived, skipped
+
+
+def _preflight_constraints(board: Board) -> list[str]:
+    """Refuse to optimize when captured hard rules are not represented by the engine."""
+    blocking = []
+    for constraint in board.constraints:
+        kind = constraint.kind.value if _usable(constraint.kind) else None
+        if kind is not None and getattr(kind, "value", None) in {
+                "clearance", "width", "via", "copper", "manufacturing", "mechanical"}:
+            blocking.append(constraint.constraint_id)
+    return blocking
+
+
+def _blocked(ir: PcbProjectIRV1, board_id: str, code: str,
+             unresolved: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    return {
+        "schema": "pcb-agent-ir-placement/1",
+        "status": "blocked",
+        "reason_code": code,
+        "input_ir_sha256": ir.payload_sha256,
+        "board_id": board_id,
+        "unresolved": unresolved or [],
+        "candidate": None,
+        "input_project_identity_authenticated": False,
+        "eda_written": False,
+        "drc_verified": False,
+        "manufacturing_verified": False,
+        "design_writes": 0,
+    }
+
+
+def optimize_ir_placement(
+    ir: PcbProjectIRV1,
+    board_id: str,
+    footprint_envelopes: Mapping[str, FootprintEnvelope],
+    *,
+    grid_pitch: str | int | Decimal,
+    clearance: str | int | Decimal,
+    edge_clearance: str | int | Decimal,
+    allowed_rotations: Mapping[str, Sequence[int]],
+    improvement_passes: int = 3,
+) -> dict[str, Any]:
+    """Create a placement candidate from one typed PCB-IR board.
+
+    ``footprint_envelopes`` must contain observed/derived mechanical body
+    dimensions, keyed by the exact native footprint ID. Pad dimensions are not
+    used as a body-size proxy. Rotation options and clearances are explicit
+    caller inputs; they are not inferred from absent manufacturing rules.
+    """
+    if not isinstance(ir, PcbProjectIRV1) or not isinstance(board_id, str) or not board_id:
+        raise IRPlacementError("placement_ir_input_invalid")
+    if not isinstance(footprint_envelopes, Mapping) or not isinstance(allowed_rotations, Mapping):
+        raise IRPlacementError("placement_input_facts_invalid")
+    errors = [item.code for item in validate_ir(ir) if item.level.value == "error"]
+    if errors:
+        return _blocked(ir, board_id, "placement_ir_invalid",
+                        [{"reason_code": code} for code in sorted(set(errors))])
+    matching = [item for item in ir.project.boards if item.board_id == board_id]
+    if len(matching) != 1:
+        return _blocked(ir, board_id, "placement_board_identity_ambiguous")
+    board = matching[0]
+    frames = [item for item in board.frames if item.kind == FrameKind.BOARD]
+    if len(frames) != 1:
+        return _blocked(ir, board_id, "placement_board_frame_unknown")
+    frame = frames[0]
+    unit = frame.unit
+    frame_id = frame.frame_id
+    try:
+        x0, y0, x1, y1 = _board_bounds(board, frame_id, unit)
+        keepouts = _keepouts(board, frame_id, unit)
+    except IRPlacementError as exc:
+        return _blocked(ir, board_id, exc.code)
+
+    unmapped_rules = _preflight_constraints(board)
+    if unmapped_rules:
+        return _blocked(ir, board_id, "placement_captured_hard_rules_not_mapped",
+                        [{"constraint_id": item} for item in unmapped_rules])
+
+    components = []
+    ref_by_component_id: dict[str, str] = {}
+    evidence_facts: list[Fact] = []
+    unresolved: list[dict[str, str]] = []
+    references_seen: set[str] = set()
+    unit_name = _UNIT_NAMES[unit]
+    for component in board.components:
+        reference = component.reference.value if _usable(component.reference) else None
+        footprint = component.footprint_identity.value if _usable(component.footprint_identity) else None
+        envelope = footprint_envelopes.get(footprint.native_id) if footprint is not None else None
+        problems: list[str] = []
+        if reference is None:
+            problems.append("component_reference_unknown")
+        elif reference in references_seen:
+            problems.append("component_reference_duplicate")
+        if footprint is None:
+            problems.append("component_footprint_identity_unknown")
+        elif not isinstance(envelope, FootprintEnvelope) or envelope.footprint_id != footprint.native_id:
+            problems.append("component_footprint_envelope_missing")
+
+        if not isinstance(envelope, FootprintEnvelope) or \
+                envelope.footprint_id != footprint.native_id or \
+                not _usable(envelope.width) or not _usable(envelope.height):
+            problems.append("component_envelope_unknown")
+
+        pose_fact = component.pose
+        if not _usable(pose_fact):
+            problems.append("component_pose_unknown")
+            pose = None
+        else:
+            pose = pose_fact.value
+            if pose.position.frame_id != frame_id:
+                problems.append("component_pose_frame_mismatch")
+            if pose.angle_convention != "counterclockwise_from_x":
+                problems.append("component_angle_convention_unsupported")
+            if pose.mirrored_x.status not in _USABLE or pose.mirrored_x.value is not False:
+                problems.append("component_mirror_unknown_or_unsupported")
+            if pose.side.status not in _USABLE or pose.side.value is None:
+                problems.append("component_side_unknown")
+        if reference is None or footprint is None or not isinstance(envelope, FootprintEnvelope) or pose is None:
+            if problems:
+                unresolved.extend({"component_id": component.component_id, "reason_code": code}
+                                  for code in sorted(set(problems)))
+            continue
+        if problems:
+            unresolved.extend({"component_id": component.component_id, "reason_code": code}
+                              for code in sorted(set(problems)))
+            continue
+
+        try:
+            current_x, current_y = _point(pose.position, frame_id, unit)
+            width = _length_value(envelope.width.value, unit)
+            height = _length_value(envelope.height.value, unit)
+            current_rotation = _as_decimal(pose.angle_degrees, "placement_rotation_invalid")
+            width = _as_decimal(width, "placement_envelope_invalid")
+            height = _as_decimal(height, "placement_envelope_invalid")
+        except (IRPlacementError, ValueError):
+            unresolved.append({"component_id": component.component_id,
+                               "reason_code": "component_pose_or_envelope_invalid"})
+            continue
+        if width <= 0 or height <= 0 or current_rotation not in map(Decimal, (0, 90, 180, 270)):
+            unresolved.append({"component_id": component.component_id,
+                               "reason_code": "component_pose_or_envelope_invalid"})
+            continue
+
+        rotation_options = allowed_rotations.get(reference)
+        if not isinstance(rotation_options, Sequence) or isinstance(rotation_options, (str, bytes)) or not rotation_options:
+            unresolved.append({"component_id": component.component_id,
+                               "reason_code": "component_rotation_options_unknown"})
+            continue
+        # Unknown lock/fixed state freezes the observed pose instead of granting movement.
+        lock_known = _usable(component.locked) and _usable(component.fixed)
+        locked = (component.locked.value is True or component.fixed.value is True) if lock_known else True
+        if locked:
+            rotation_options = [int(current_rotation)]
+        components.append({
+            "reference": reference,
+            "width": str(width),
+            "height": str(height),
+            "pose": {"x": str(current_x), "y": str(current_y),
+                     "rotation": int(current_rotation)},
+            "locked": locked,
+            "allowed_rotations": list(rotation_options),
+        })
+        references_seen.add(reference)
+        ref_by_component_id[component.component_id] = reference
+        evidence_facts.extend([component.reference, component.footprint_identity, component.pose,
+                               envelope.width, envelope.height])
+
+    if unresolved:
+        return _blocked(ir, board_id, "placement_component_facts_incomplete", unresolved)
+    if not components:
+        return _blocked(ir, board_id, "placement_components_unknown")
+    nets, skipped_nets = _nets(board, ref_by_component_id)
+    try:
+        problem = {
+            "board": {"board_id": board.board_id, "frame_id": frame_id, "unit": unit_name,
+                      "x": str(x0), "y": str(y0), "width": str(x1 - x0), "height": str(y1 - y0)},
+            "grid_pitch": str(_as_decimal(grid_pitch, "placement_grid_pitch_invalid")),
+            "clearance": str(_as_decimal(clearance, "placement_clearance_invalid")),
+            "edge_clearance": str(_as_decimal(edge_clearance, "placement_edge_clearance_invalid")),
+            "keepouts": keepouts,
+            "components": components,
+            "nets": nets,
+            "improvement_passes": improvement_passes,
+        }
+        candidate = optimize_placement(problem)
+    except (PlacementError, IRPlacementError) as exc:
+        return _blocked(ir, board_id, getattr(exc, "code", "placement_input_invalid"))
+
+    return {
+        "schema": "pcb-agent-ir-placement/1",
+        "status": candidate["status"],
+        "reason_code": None if candidate["feasible"] else candidate.get("reason"),
+        "input_ir_sha256": ir.payload_sha256,
+        "board_id": board.board_id,
+        "frame_id": frame_id,
+        "source_evidence": _evidence_summary(evidence_facts),
+        "skipped_nets": skipped_nets,
+        "limitations": [
+            "候选仅覆盖已观测矩形板框及矩形 keepout；不执行 EDA 写入、原生 DRC 或制造验证。",
+            "器件外形来自 footprint_envelopes 的独立观测证据，不以焊盘尺寸推算封装本体。",
+            "clearance、edge_clearance、grid_pitch 和允许旋转由调用方明确提供，不代表已读取嘉立创设计规则。",
+            "现有走线、铜区、孔和未映射规则不用于本候选的几何合法化。",
+        ],
+        "candidate": candidate,
+        "input_project_identity_authenticated": False,
+        "eda_written": False,
+        "drc_verified": False,
+        "manufacturing_verified": False,
+        "design_writes": 0,
+    }
