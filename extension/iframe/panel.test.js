@@ -4738,6 +4738,59 @@ test('model validation inventory reflects the submitted model and clears stale r
   }
 });
 
+test('autodesign receipt import previews millimeter geometry without an EDA session', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    const { renderTaskState } = await import('./panel.js?autodesign-receipt-preview');
+    const result = {
+      schema: 'pcb-agent-autodesign/1', status: 'candidate', design_writes: 0,
+      chosen: { routing_status: 'routed', independent_verification_status: 'pass' },
+      selected: {
+        placement: { placements: [{ reference: 'U1', center: { x: '2', y: '3', unit: 'mm' },
+          envelope: { width: '1', height: '2', unit: 'mm' } }] },
+        pads: [{ id: 'p1', x_mm: '2', y_mm: '3', diameter_mm: '0.4', layer: 'F.Cu' }],
+        operations: [{ type: 'track.create', start_mm: { x: '2', y: '3' },
+          end_mm: { x: '4', y: '3' }, width_mm: '0.2', layer: 'F.Cu' }],
+        routing: { routes: [{ status: 'routed' }], independent_verification: { status: 'pass' } },
+      },
+    };
+    const file = nodes.get('autodesign-result-file');
+    file.files = [{ size: 1024, text: async () => JSON.stringify({
+      schema_version: 'pcb-agent-autodesign-receipt/1', result,
+    }) }];
+    await file.listeners.get('change')();
+    assert.match(nodes.get('autodesign-preview-source').textContent, /本地导入文件（未经认证）.*1 个器件包络、1 条已布分支/);
+    assert.match(nodes.get('autodesign-preview-source').textContent, /未提交任务、未读取或修改当前工程/);
+    assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
+    assert.equal(nodes.get('submit-autodesign').disabled, true);
+
+    file.files = [{ size: 8, text: async () => '{invalid' }];
+    await file.listeners.get('change')();
+    assert.match(nodes.get('autodesign-preview-source').textContent, /JSON 格式错误，旧预览已清除/);
+    assert.doesNotMatch(deepText(nodes.get('autodesign-preview')), /U1/);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'preview-task', taskType: 'design.autoplan', status: 'succeeded', result,
+      events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('autodesign-preview-source').textContent, /本次内核任务/);
+    assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
+    renderTaskState({ ready: true, storageAvailable: true, busy: true, error: null, active: {
+      taskId: 'preview-task-next', taskType: 'design.autoplan', status: 'running',
+      events: [], lastSequence: 1,
+    } });
+    assert.doesNotMatch(deepText(nodes.get('autodesign-preview')), /U1/);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('autodesign task displays routed candidate and keeps native DRC separate', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));

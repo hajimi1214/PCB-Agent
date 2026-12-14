@@ -535,6 +535,10 @@
           <textarea id="autodesign-input" class="task-result" spellcheck="false" placeholder="粘贴符合 pcb-agent-autodesign/1 输入结构的 PCB、布局与网络事实。未知或缺失的硬约束会阻止候选生成。"></textarea>
           <div class="task-controls"><button id="submit-autodesign" type="button" disabled>生成并复核设计候选</button></div>
           <p id="autodesign-result" class="message" role="status">连接本地内核并读取 PCB 后可运行；当前还没有自动设计输入。</p>
+          <label for="autodesign-result-file">打开已有自动设计结果 JSON（只预览，无需连接内核）</label>
+          <input id="autodesign-result-file" type="file" accept=".json,application/json">
+          <p id="autodesign-preview-source" class="message" role="status">内核返回候选后自动显示；也可导入 CLI 生成的自动设计回执，不会执行其中的操作。</p>
+          <div id="autodesign-preview" class="preview-canvas"></div>
           <pre id="autodesign-result-json" class="task-result" aria-live="polite">尚无自动设计结果。</pre>
         </details>
         <div class="status-row"><span>任务状态</span><span id="task-state" class="pill neutral">尚无任务</span></div>

@@ -53,6 +53,8 @@ python -m pcb_agent autodesign-ir --input examples/autodesign-ir.multiterminal.s
 
 `autodesign-ir` 接受 `{pcb_ir, board_id, grid_pitch_mm, rules}`：从严格解码的 PCB-IR 选择一个 Board，并要求实测/派生证据的板框、姿态、Pad 几何、网络、图层和 DRC/制造规则，以及调用方明确提供并绑定 Footprint ID 的封装外形、允许旋转、Pad 类型和每网路由策略。实测矩形、椭圆和椭圆形非电镀 SMD Pad 用外接圆作为保守避让包络，回执保留原形状与尺寸，不把近似说成原生轮廓。请求方提供的 PCB-IR 不会被 CLI 或内核认证为来自真实 EDA；缺字段、未覆盖、已有铜及当前不支持的几何会拒绝规划。回执只写入 `local/`，候选不写入 EDA，也不代表原生 DRC/制造通过。
 
+插件的“自主布局与布线候选”区域可直接显示内核返回的已选候选：器件包络、Pad、按铜层着色的走线与过孔位置。也可用“打开已有自动设计结果 JSON”导入上述 CLI 回执，无需选中工程或连接内核；导入仅预览，不执行回执中的操作。预览只使用明确的毫米坐标，缺少板框时按对象范围缩放，不能当作真实 EDA 画布或 DRC 结果。
+
 `schematic-placement-candidates` 的输入 JSON 包含一个按工程核心 `Schematic` 结构序列化的已选定 `schematic`，以及独立的 `placement_problem`。后者须明确给出板框/坐标系、单位、网格间距、器件矩形包络和当前中心坐标；工具不从原理图或焊盘范围猜测几何。只有 observed/derived 网络及端点参与连接目标，unknown/conflict 等网络保留跳过原因；调用方提供的 `nets` 会被原理图证据替换。回执包含四种目标下的去重候选和 Pareto 标记，仅供软件试算，不访问或写入真实 EDA，也不宣称原生 DRC 通过。
 
 点距模式可从捕获走线中选择起点/终点，或选择过孔中心。面板绘制 A/B 点及连线，提交前重新读取所选坐标，由 Python 返回距离与单位。导出的几何报告可在便携启动器中重开并复算；点距不等于焊盘边缘间距或 DRC。[使用步骤](docs/preview-quickstart.md#走通几何试算)包含操作与范围说明。

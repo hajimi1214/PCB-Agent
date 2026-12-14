@@ -2,6 +2,7 @@ import { captureCurrentScope } from './capture.js';
 import { KernelConnection, targetForSnapshot } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
 import { createPcbPreview } from './preview.js';
+import { renderAutodesignPreview } from './autodesign-preview.js';
 import { createBoardOutlinePreview } from './board-outline-preview.js';
 import { buildCapturedBoardOutlineAreaInputs } from './board-outline-area.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
@@ -170,6 +171,7 @@ const exportNetNameComparisonCsvButton = byId('export-net-name-comparison-csv');
 const submitGeometryButton = byId('submit-geometry');
 const submitAutodesignButton = byId('submit-autodesign');
 const autodesignInput = byId('autodesign-input');
+const autodesignResultFile = byId('autodesign-result-file');
 const geometryModeSelect = byId('geometry-mode');
 const geometryTrackASelect = byId('geometry-track-a');
 const geometryTrackBSelect = byId('geometry-track-b');
@@ -6649,6 +6651,10 @@ export function renderTaskState(state) {
   const capturedOutlineAreaResult = geometryAreaResult && currentGeometryRun?.task_id === active.taskId &&
     currentGeometryRun.input_origin?.kind === 'captured_outline_with_user_supplied_unit';
   const bomCostTask = active?.taskType === 'bom.cost.optimize';
+  if (autodesignTask) {
+    renderAutodesignPreview(byId('autodesign-preview'), result);
+    byId('autodesign-preview-source').textContent = '来源：本次内核任务返回的候选；未写入 EDA。';
+  }
   if (geometryTask && currentGeometryRun?.task_id === active.taskId) {
     currentGeometryRun.status = active.status;
     currentGeometryRun.result = active.status === 'succeeded' ? active.result ?? null : null;
@@ -7126,6 +7132,32 @@ async function submitAutodesignTask() {
     byId('autodesign-result').textContent = error instanceof Error ? error.message : '自动设计任务提交失败。';
   }
 }
+
+async function importAutodesignResult() {
+  const file = autodesignResultFile.files?.[0];
+  if (!file || typeof file.text !== 'function') return;
+  const source = byId('autodesign-preview-source');
+  renderAutodesignPreview(byId('autodesign-preview'), null);
+  try {
+    if (file.size > 8 * 1024 * 1024) throw new Error('候选文件超过 8 MB，请选择单次自动设计回执。');
+    const value = JSON.parse(await file.text());
+    const result = value?.schema_version === 'pcb-agent-autodesign-receipt/1' ||
+      (value?.schema === 'pcb-agent-task-receipt/1' && value.task_type === 'design.autoplan')
+      ? value.result : value;
+    if (result?.schema !== 'pcb-agent-autodesign/1') throw new Error('请选择自动设计结果或 autodesign/autodesign-ir 生成的 JSON 回执。');
+    const preview = renderAutodesignPreview(byId('autodesign-preview'), result);
+    source.textContent = preview.status === 'rendered'
+      ? `来源：本地导入文件（未经认证），${preview.componentCount} 个器件包络、${preview.branchCount} 条已布分支。未提交任务、未读取或修改当前工程。`
+      : '来源：本地导入文件（未经认证），当前结果没有可显示的毫米坐标候选。';
+  } catch (error) {
+    source.textContent = error instanceof SyntaxError ? 'JSON 格式错误，旧预览已清除。'
+      : error instanceof Error ? error.message : '候选文件读取失败，旧预览已清除。';
+  } finally {
+    autodesignResultFile.value = '';
+  }
+}
+
+autodesignResultFile.addEventListener('change', importAutodesignResult);
 
 submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostTask));
 captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
