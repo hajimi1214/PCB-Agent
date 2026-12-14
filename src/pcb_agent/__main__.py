@@ -464,11 +464,17 @@ def _request_dashboard_open(executable=None, runner=None) -> dict:
     if getattr(process, "returncode", None) != 0 or not isinstance(stdout, (bytes, bytearray)) \
             or len(stdout) > MAX_OUTPUT_BYTES:
         return _open_panel_result("unknown", "dashboard_invoke_failed", registered=True,
-                                  session_count=1)
+                                  session_count=1,
+                                  next_step="关闭扩展管理器后，从 EDA 顶部 PCB-Agent 菜单手动打开面板；"
+                                            "若仍失败，请检查扩展运行日志")
     try:
         response = parse_envelope(bytes(stdout))
     except CliError as exc:
-        return _open_panel_result("unknown", _safe_cli_error_code(exc), registered=True, session_count=1)
+        return _open_panel_result(
+            "unknown", _safe_cli_error_code(exc), registered=True, session_count=1,
+            next_step="关闭扩展管理器后，从 EDA 顶部 PCB-Agent 菜单手动打开面板；"
+                      "若仍失败，请检查扩展运行日志",
+        )
     if response.get("ok") is not True:
         return _open_panel_result("unknown", "dashboard_invoke_not_accepted", registered=True,
                                   session_count=1)

@@ -202,6 +202,33 @@ class ObserveCommandTests(unittest.TestCase):
         self.assertEqual(command[command.index("--session") + 1], "user-session-1")
         self.assertIn("openDashboard", command)
 
+    def test_open_panel_cli_failure_suggests_manual_menu_recovery(self):
+        with patch("pcb_agent.__main__.OfficialCli") as cli, patch("pcb_agent.__main__.subprocess.run") as run:
+            cli.return_value.executable = "lceda-pro"
+            cli.return_value._session_id_argument.side_effect = lambda value: value
+            cli.return_value.read_only_sessions_value.return_value = [
+                {"sessionId": "user-session-1", "origin": "user", "status": "alive"},
+            ]
+            cli.return_value.functions_for_session.return_value = {"ok": True, "value": [
+                {"extensionUuid": PCB_AGENT_EXTENSION_UUID, "functions": ["openDashboard"]},
+            ]}
+            run.return_value = subprocess.CompletedProcess(
+                [], 1, stdout=b"private CLI output", stderr=b"private CLI error",
+            )
+
+            result = _request_dashboard_open("lceda-pro")
+
+        self.assertEqual(result["status"], "unknown")
+        self.assertEqual(result["reason_code"], "dashboard_invoke_failed")
+        self.assertFalse(result["panel_display_confirmed"])
+        self.assertEqual(result["design_writes"], 0)
+        self.assertIn("关闭扩展管理器", result["next_step"])
+        self.assertIn("EDA 顶部 PCB-Agent 菜单", result["next_step"])
+        self.assertIn("扩展运行日志", result["next_step"])
+        serialized = json.dumps(result)
+        self.assertNotIn("private CLI output", serialized)
+        self.assertNotIn("private CLI error", serialized)
+
     def test_open_panel_reports_safe_callback_error_code_without_raw_message(self):
         with patch("pcb_agent.__main__.OfficialCli") as cli, patch("pcb_agent.__main__.subprocess.run") as run:
             cli.return_value.executable = "lceda-pro"
