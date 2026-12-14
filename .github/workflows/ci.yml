@@ -44,22 +44,34 @@ jobs:
         run: |
           import hashlib
           import json
+          import subprocess
           from pathlib import Path
 
-          root = Path.cwd().resolve()
           manifest = json.loads(Path("docs/migration-manifest.json").read_text(encoding="utf-8"))
+          snapshot = manifest["migration_snapshot_commit"]
+          subprocess.run(["git", "merge-base", "--is-ancestor", snapshot, "HEAD"], check=True)
           records = manifest["files"]
           assert records, "Migration provenance must not be empty"
           targets = [record["target_path"] for record in records]
           assert len(targets) == len(set(targets)), "Migration targets must be unique"
           for record in records:
-              target = root / record["target_path"]
-              assert not target.is_symlink(), "Migrated targets must be regular files"
-              assert target.resolve(strict=True).is_relative_to(root), "Migrated target escaped the checkout"
-              data = target.read_bytes()
+              target_path = record["target_path"]
+              tree_entry = subprocess.run(
+                  ["git", "ls-tree", "-z", "--full-tree", snapshot, "--", target_path],
+                  check=True, stdout=subprocess.PIPE,
+              ).stdout
+              entries = [entry for entry in tree_entry.split(b"\0") if entry]
+              assert len(entries) == 1, "Migration snapshot target must be unique"
+              metadata, path = entries[0].split(b"\t", 1)
+              mode, kind, blob = metadata.decode("ascii").split(" ")
+              assert path.decode("utf-8") == target_path, "Migration snapshot path differs"
+              assert mode in {"100644", "100755"} and kind == "blob", "Migrated snapshot target must be a regular file"
+              data = subprocess.run(
+                  ["git", "cat-file", "blob", blob], check=True, stdout=subprocess.PIPE,
+              ).stdout
               assert len(data) == record["target_bytes"], "Migrated target size differs"
               assert hashlib.sha256(data).hexdigest() == record["target_sha256"], "Migrated target hash differs"
-          print(f"Verified {len(records)} migrated target hashes")
+          print(f"Verified {len(records)} immutable migration snapshot hashes at {snapshot}")
       - name: Run unit tests
         shell: python
         run: |

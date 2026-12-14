@@ -2,6 +2,7 @@
   "schema_version": "pcb-agent-migration/1",
   "source_repository": "https://github.com/hajimi1214/PCB",
   "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",
+  "migration_snapshot_commit": "f55fa9e25ece734f65928a91df53072936e2814e",
   "migrated_at": "2026-12-07T07:15:20.783688+00:00",
   "history_policy": "Original repository/history preserved unchanged; no old Git objects are published in this repository. Full local Git bundle is ignored.",
   "license_policy": "No open-source license was selected by the source owner; owner-authorized migration preserves that status and attribution.",
