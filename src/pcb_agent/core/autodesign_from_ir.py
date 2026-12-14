@@ -1,0 +1,253 @@
+"""Build the supported auto-design request from evidence-bearing PCB-IR."""
+from __future__ import annotations
+
+from decimal import Decimal, InvalidOperation
+from typing import Mapping, Sequence
+
+from pcb_agent.core.model import EvidenceStatus
+from pcb_agent.core.pcb_ir_v1 import (
+    Board, CoverageStatus, Fact, FrameKind, Handedness,
+    LengthUnit, NetReference,
+    Quantity, ShapeKind, Side,
+)
+from pcb_agent.core.placement_from_ir import FootprintEnvelope
+from pcb_agent.core.routing_from_ir import (
+    RoutingIrError, _board_outline, _graph_for_pad_frames, _point_to_board,
+    build_routing_problem,
+)
+from pcb_agent.core.design_constraints import extract_design_constraints
+
+
+_USABLE = {EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED}
+_ROUTE_RULES = ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm")
+
+
+class AutodesignIrError(ValueError):
+    """Stable fail-closed diagnostic for PCB-IR auto-design adaptation."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _known(fact, code):
+    if not isinstance(fact, Fact) or fact.status not in _USABLE or fact.value is None:
+        raise AutodesignIrError(code)
+    if not fact.evidence_refs:
+        raise AutodesignIrError("autodesign_ir_evidence_missing")
+    return fact.value
+
+
+def _mm(quantity, code):
+    if not isinstance(quantity, Quantity):
+        raise AutodesignIrError(code)
+    factors = {LengthUnit.MM: Decimal("1"), LengthUnit.MIL: Decimal("0.0254"),
+               LengthUnit.UM: Decimal("0.001"), LengthUnit.INCH: Decimal("25.4")}
+    try:
+        value = Decimal(str(quantity.value)) * factors[quantity.unit]
+    except (InvalidOperation, TypeError, KeyError):
+        raise AutodesignIrError(code) from None
+    if not value.is_finite():
+        raise AutodesignIrError(code)
+    return value
+
+
+def _rules_for_board(board: Board, rules: Mapping) -> dict:
+    if not isinstance(rules, Mapping):
+        raise AutodesignIrError("autodesign_ir_rules_required")
+    route_rules = {key: value for key, value in rules.items()
+                   if key in {*_ROUTE_RULES, "edge_clearance_mm"}}
+    for key in (*_ROUTE_RULES, "edge_clearance_mm"):
+        if key not in route_rules:
+            raise AutodesignIrError("autodesign_ir_global_rules_incomplete")
+    report = extract_design_constraints(board)
+    if board.constraints:
+        if report.unresolved_constraints:
+            raise AutodesignIrError("autodesign_ir_constraints_unresolved")
+        for key in ("clearance_mm", "edge_clearance_mm"):
+            fact = report.placement[key]
+            if fact.status is not EvidenceStatus.OBSERVED or not fact.evidence_refs:
+                raise AutodesignIrError("autodesign_ir_placement_rules_incomplete")
+            supplied = route_rules[key]
+            if not isinstance(supplied, Fact) or supplied.status not in _USABLE or supplied.value is None or \
+                    _mm(supplied.value, "autodesign_ir_placement_rules_invalid") != Decimal(str(fact.value)):
+                # The routing adapter below independently checks all four rule facts.
+                raise AutodesignIrError("autodesign_ir_captured_rule_override")
+    values = {key: _mm(_known(route_rules[key], "autodesign_ir_global_rule_unknown"),
+                       "autodesign_ir_global_rule_invalid") for key in (*_ROUTE_RULES, "edge_clearance_mm")}
+    if values["trace_width_mm"] <= 0 or values["via_diameter_mm"] <= 0 or any(
+            values[key] < 0 for key in ("clearance_mm", "via_clearance_mm", "edge_clearance_mm")):
+        raise AutodesignIrError("autodesign_ir_global_rule_invalid")
+    return route_rules
+
+
+def _component_pose(component, frame_id: str):
+    pose = _known(component.pose, "autodesign_ir_component_pose_unknown")
+    if (pose.position.frame_id != frame_id or pose.angle_convention != "counterclockwise_from_x" or
+            pose.side.status not in _USABLE or pose.side.value is not Side.TOP or
+            pose.mirrored_x.status not in _USABLE or pose.mirrored_x.value is not False):
+        raise AutodesignIrError("autodesign_ir_component_pose_unsupported")
+    angle = Decimal(str(pose.angle_degrees))
+    if not angle.is_finite() or angle not in {Decimal(0), Decimal(90), Decimal(180), Decimal(270)}:
+        raise AutodesignIrError("autodesign_ir_component_rotation_unsupported")
+    return pose, angle, _mm(pose.position.x, "autodesign_ir_component_pose_invalid"), \
+        _mm(pose.position.y, "autodesign_ir_component_pose_invalid")
+
+
+def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | Decimal) -> dict:
+    """Construct ``run_autodesign`` input without deriving missing hard facts.
+
+    In addition to canonical routing rule facts, ``rules`` must provide explicit
+    ``footprint_envelopes``, ``allowed_rotations``, ``pad_kinds_by_id``,
+    ``allowed_layers_by_net`` and ``max_vias_by_net`` mappings. Pad kinds are
+    retained as input facts because the PCB-IR shape alone cannot certify SMD.
+    """
+    if not isinstance(board, Board):
+        raise AutodesignIrError("autodesign_ir_board_required")
+    if board.unassigned_pads:
+        raise AutodesignIrError("autodesign_ir_unassigned_pad_unsupported")
+    for key in ("frames", "components", "nets", "layers", "primitives", "pads", "constraints"):
+        coverage = board.coverage.get(key)
+        if coverage is None or coverage.status is not CoverageStatus.COMPLETE:
+            raise AutodesignIrError(f"autodesign_ir_{key}_coverage_incomplete")
+    supplied_rules = _rules_for_board(board, rules)
+    envelopes = rules.get("footprint_envelopes")
+    rotations = rules.get("allowed_rotations")
+    pad_kinds = rules.get("pad_kinds_by_id")
+    layers_by_net = rules.get("allowed_layers_by_net")
+    vias_by_net = rules.get("max_vias_by_net")
+    if not all(isinstance(value, Mapping) for value in (envelopes, rotations, pad_kinds, layers_by_net, vias_by_net)):
+        raise AutodesignIrError("autodesign_ir_explicit_design_facts_required")
+
+    board_frames = [frame for frame in board.frames if frame.kind is FrameKind.BOARD]
+    if len(board_frames) != 1:
+        raise AutodesignIrError("autodesign_ir_board_frame_ambiguous")
+    frame = board_frames[0]
+    if frame.unit is not LengthUnit.MM or _known(frame.handedness, "autodesign_ir_board_handedness_unknown") is not Handedness.RIGHT:
+        raise AutodesignIrError("autodesign_ir_board_frame_unsupported")
+    components = {}
+    placements = []
+    for component in board.components:
+        reference = _known(component.reference, "autodesign_ir_component_reference_unknown")
+        footprint = _known(component.footprint_identity, "autodesign_ir_footprint_identity_unknown")
+        envelope = envelopes.get(footprint.native_id)
+        if not isinstance(envelope, FootprintEnvelope) or envelope.footprint_id != footprint.native_id:
+            raise AutodesignIrError("autodesign_ir_component_envelope_unknown")
+        width = _mm(_known(envelope.width, "autodesign_ir_component_envelope_unknown"),
+                    "autodesign_ir_component_envelope_invalid")
+        height = _mm(_known(envelope.height, "autodesign_ir_component_envelope_unknown"),
+                     "autodesign_ir_component_envelope_invalid")
+        if width <= 0 or height <= 0 or reference in components:
+            raise AutodesignIrError("autodesign_ir_component_identity_or_envelope_invalid")
+        pose, angle, x, y = _component_pose(component, frame.frame_id)
+        lock_known = (component.locked.status in _USABLE and component.fixed.status in _USABLE and
+                      component.locked.value is not None and component.fixed.value is not None)
+        locked = (component.locked.value is True or component.fixed.value is True) if lock_known else True
+        allowed = [int(angle)] if locked else rotations.get(reference)
+        if (not isinstance(allowed, Sequence) or isinstance(allowed, (str, bytes)) or not allowed or
+                any(type(item) is not int or item not in (0, 90, 180, 270) for item in allowed)):
+            raise AutodesignIrError("autodesign_ir_allowed_rotations_unknown")
+        components[component.component_id] = {"reference": reference, "pose": pose,
+                                                "width": width, "height": height,
+                                                "rotation": int(angle), "locked": locked}
+        placements.append({"reference": reference, "width": str(width), "height": str(height),
+                           "pose": {"x": str(x), "y": str(y), "rotation": int(angle)},
+                           "locked": locked, "allowed_rotations": list(allowed)})
+
+    pad_rows = tuple((component.component_id, pad) for component in board.components for pad in component.pads)
+    try:
+        graph, _ = _graph_for_pad_frames(board, pad_rows, frame)
+        x0, y0, x1, y1 = _board_outline(board, graph, frame)
+    except RoutingIrError as error:
+        raise AutodesignIrError("autodesign_ir_" + error.code.removeprefix("routing_ir_")) from None
+    pitch = Decimal(str(grid_pitch_mm))
+    if not pitch.is_finite() or pitch <= 0:
+        raise AutodesignIrError("autodesign_ir_grid_pitch_invalid")
+    try:
+        route_problem, provenance = build_routing_problem(board, grid_pitch_mm=pitch, rules=supplied_rules)
+    except RoutingIrError as error:
+        raise AutodesignIrError("autodesign_ir_" + error.code.removeprefix("routing_ir_")) from None
+    active_layers = route_problem["board"]["layers"]
+    layer_name = {}
+    for layer in board.layers:
+        if layer.copper.status in _USABLE and layer.copper.value is True and layer.enabled.status in _USABLE and layer.enabled.value is True:
+            layer_name[layer.layer_id] = _known(layer.name, "autodesign_ir_layer_name_unknown")
+
+    pad_facts = {}
+    for component in board.components:
+        owner = components[component.component_id]
+        for pad in component.pads:
+            position = _known(pad.local_position, "autodesign_ir_pad_position_unknown")
+            local_frame = next((item for item in board.frames if item.frame_id == position.frame_id), None)
+            if (local_frame is None or local_frame.kind is not FrameKind.FOOTPRINT_LOCAL or
+                    local_frame.parent_id != frame.frame_id or local_frame.to_parent is None):
+                raise AutodesignIrError("autodesign_ir_pad_frame_unsupported")
+            transform = _known(local_frame.to_parent, "autodesign_ir_pad_frame_transform_unknown")
+            angle = owner["rotation"]
+            expected_matrix = {0: (Decimal(1), Decimal(0), Decimal(0), Decimal(1)),
+                               90: (Decimal(0), Decimal(1), Decimal(-1), Decimal(0)),
+                               180: (Decimal(-1), Decimal(0), Decimal(0), Decimal(-1)),
+                               270: (Decimal(0), Decimal(-1), Decimal(1), Decimal(0))}[angle]
+            if transform.matrix != expected_matrix or _mm(transform.offset_x, "autodesign_ir_pad_frame_transform_invalid") != \
+                    _mm(owner["pose"].position.x, "autodesign_ir_component_pose_invalid") or \
+                    _mm(transform.offset_y, "autodesign_ir_pad_frame_transform_invalid") != \
+                    _mm(owner["pose"].position.y, "autodesign_ir_component_pose_invalid"):
+                raise AutodesignIrError("autodesign_ir_pad_frame_component_pose_mismatch")
+            kind = _known(pad.shape.kind, "autodesign_ir_pad_shape_unknown")
+            width = _mm(_known(pad.shape.width, "autodesign_ir_pad_dimension_unknown"),
+                        "autodesign_ir_pad_dimension_invalid")
+            height = _mm(_known(pad.shape.height, "autodesign_ir_pad_dimension_unknown"),
+                         "autodesign_ir_pad_dimension_invalid")
+            pad_kind = _known(pad_kinds.get(pad.pad_id), "autodesign_ir_pad_kind_unknown")
+            if kind is not ShapeKind.CIRCLE or width != height or width <= 0 or pad_kind != "smd":
+                raise AutodesignIrError("autodesign_ir_circular_smd_pad_required")
+            if _known(pad.plated, "autodesign_ir_pad_plating_unknown") is not False:
+                raise AutodesignIrError("autodesign_ir_nonplated_smd_pad_required")
+            layer_ids = _known(pad.layer_ids, "autodesign_ir_pad_layers_unknown")
+            if len(layer_ids) != 1 or layer_ids[0] not in layer_name:
+                raise AutodesignIrError("autodesign_ir_single_active_pad_layer_required")
+            pad_net = _known(pad.net_id, "autodesign_ir_pad_net_unknown")
+            if not isinstance(pad_net, NetReference):
+                raise AutodesignIrError("autodesign_ir_pad_net_unknown")
+            # IR footprint frames are kept separate from component poses; require
+            # the observed frame transform and pose to agree before reusing offsets.
+            pad_facts[pad.pad_id] = {"id": pad.pad_id, "reference": owner["reference"], "kind": "smd",
+                                     "shape": "circle", "x": str(_mm(position.x, "autodesign_ir_pad_position_invalid")),
+                                     "y": str(_mm(position.y, "autodesign_ir_pad_position_invalid")),
+                                     "diameter_mm": str(width), "layer": layer_name[layer_ids[0]],
+                                     "net_id": pad_net.net_id}
+
+    nets = []
+    for source in route_problem["nets"]:
+        net_id = source["id"]
+        pad_ids = source["terminal_pad_ids"]
+        allowed = layers_by_net.get(net_id)
+        max_vias = vias_by_net.get(net_id)
+        if (not isinstance(allowed, Sequence) or isinstance(allowed, (str, bytes)) or not allowed or
+                any(layer not in active_layers for layer in allowed) or type(max_vias) is not int or
+                not 0 <= max_vias <= 32):
+            raise AutodesignIrError("autodesign_ir_net_routing_policy_unknown")
+        nets.append({"id": net_id, "pad_ids": list(pad_ids),
+                     "allowed_layers": list(allowed), "max_vias": max_vias})
+    if provenance["omitted_nets"]:
+        raise AutodesignIrError("autodesign_ir_net_topology_unsupported")
+    used_pads = {pad_id for net in nets for pad_id in net["pad_ids"]}
+    if any(row["net_id"] is not None and row["id"] not in used_pads for row in pad_facts.values()):
+        raise AutodesignIrError("autodesign_ir_net_inventory_incomplete")
+
+    board_width, board_height = x1 - x0, y1 - y0
+    placement_clearance = _mm(_known(supplied_rules["clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
+                              "autodesign_ir_placement_rules_invalid")
+    edge_clearance = _mm(_known(supplied_rules["edge_clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
+                         "autodesign_ir_placement_rules_invalid")
+    return {
+        "placement": {"board": {"board_id": board.identity.native_id, "frame_id": frame.frame_id,
+                                  "unit": "mm", "x": str(x0), "y": str(y0),
+                                  "width": str(board_width), "height": str(board_height)},
+                      "grid_pitch": str(pitch), "clearance": str(placement_clearance),
+                      "edge_clearance": str(edge_clearance), "components": placements, "nets": []},
+        "routing": {"grid_pitch_mm": str(pitch), "layers": active_layers, "existing_copper": "empty",
+                    "rules": {**route_problem["rules"], "edge_clearance_mm": str(edge_clearance)},
+                    "obstacles": []},
+        "pads": list(pad_facts.values()), "nets": nets,
+    }
