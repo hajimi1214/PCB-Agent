@@ -7979,11 +7979,12 @@ function clearEdaCliStatus() {
 }
 
 function clearCliExtensionStatus() {
-  const recognition = byId('cli-extension-recognition');
-  recognition.textContent = '未知';
-  recognition.className = 'pill neutral';
+  for (const id of ['cli-extension-recognition', 'cli-dashboard-callback']) {
+    byId(id).textContent = '未知';
+    byId(id).className = 'pill neutral';
+  }
   byId('cli-extension-status-message').textContent =
-    '只表示 CLI 会话注册表是否列出 PCB-Agent 扩展；不证明面板正在运行、当前 IFrame 工程绑定或写入授权。';
+    'CLI 注册项和 Dashboard 回调状态不证明菜单可见或可点击，也不证明面板正在运行、当前 IFrame 工程绑定或写入授权。';
 }
 
 const cliCapabilityLabels = Object.freeze({
@@ -8084,8 +8085,9 @@ async function queryEdaCliStatus() {
 function validateCliExtensionStatus(response) {
   const status = response?.result;
   if (response?.status !== 'succeeded' || !status || typeof status !== 'object' || Array.isArray(status) ||
-    Object.keys(status).sort().join(',') !== 'complete,inspected_sessions,recognized,session_count' ||
+    Object.keys(status).sort().join(',') !== 'complete,dashboard_callback_registered,inspected_sessions,recognized,session_count' ||
     !(status.recognized === null || typeof status.recognized === 'boolean') ||
+    !(status.dashboard_callback_registered === null || typeof status.dashboard_callback_registered === 'boolean') ||
     !Number.isSafeInteger(status.session_count) || status.session_count < 0 ||
     !Number.isSafeInteger(status.inspected_sessions) || status.inspected_sessions < 0 ||
     status.inspected_sessions > status.session_count || typeof status.complete !== 'boolean' ||
@@ -8108,9 +8110,17 @@ function renderCliExtensionStatus(status) {
     recognition.textContent = '未知';
     recognition.className = 'pill neutral';
   }
+  const callback = byId('cli-dashboard-callback');
+  if (status.complete && typeof status.dashboard_callback_registered === 'boolean') {
+    callback.textContent = status.dashboard_callback_registered ? '已注册' : '未注册';
+    callback.className = `pill ${status.dashboard_callback_registered ? 'good' : 'neutral'}`;
+  } else {
+    callback.textContent = '未知';
+    callback.className = 'pill neutral';
+  }
   byId('cli-extension-status-message').textContent =
     `已检查 ${status.inspected_sessions} / ${status.session_count} 个 CLI 会话（总清单包括已关闭会话），${status.complete ? '检查完整' : '检查不完整'}。` +
-    '这只表示 CLI 注册表信息；未发现注册项不等于扩展未安装或不可用，也不证明面板正在运行、当前 IFrame 工程绑定或授权 EDA 写入。';
+    '回调注册不证明菜单可见或可点击，也不证明面板正在运行；CLI 注册信息不提供当前 IFrame 工程绑定或 EDA 写入授权。';
 }
 
 async function queryCliExtensionStatus() {
@@ -8118,7 +8128,7 @@ async function queryCliExtensionStatus() {
   const recognition = byId('cli-extension-recognition');
   const message = byId('cli-extension-status-message');
   if (!kernel?.connected) {
-    recognition.textContent = '未知';
+    clearCliExtensionStatus();
     message.textContent = '请先连接并认证本地计算内核。';
     return;
   }
@@ -8130,8 +8140,7 @@ async function queryCliExtensionStatus() {
     const response = await kernel.getEdaExtensionStatus();
     renderCliExtensionStatus(validateCliExtensionStatus(response));
   } catch (error) {
-    recognition.textContent = '未知';
-    recognition.className = 'pill neutral';
+    clearCliExtensionStatus();
     const messageCode = error instanceof Error && /^内核请求失败：([a-z0-9_-]{1,64})$/i.exec(error.message)?.[1];
     const directCode = error instanceof Error && /^[a-z0-9_-]{1,64}$/i.test(error.message) ? error.message : null;
     const code = typeof error?.code === 'string' && /^[a-z0-9_-]{1,64}$/i.test(error.code)
@@ -8189,6 +8198,21 @@ function summarizeHostTransport(api, connection) {
   return { status: 'unknown', reason: 'kernel_transport_state_unknown' };
 }
 
+function hostDiagnosticsNextStep(hostTransport, capture) {
+  if (hostTransport.status === 'connected') {
+    return capture.status === 'observed'
+      ? '下一步：核对当前文档只读摘要；这不认证工程身份，设计写入仍保持关闭。'
+      : '下一步：先在 EDA 打开并选中工程，再刷新当前文档只读捕获。';
+  }
+  if (hostTransport.status === 'unavailable') {
+    return '下一步：确认在支持 SYS_WebSocket 的 EDA Pro 插件面板中运行，然后重试只读联调检查。';
+  }
+  if (hostTransport.reason === 'kernel_transport_not_established') {
+    return '下一步：点击“连接本机内核”完成配对；认证往返成功前状态保持 unknown。';
+  }
+  return '下一步：导出脱敏联调回执，检查当前 IFrame API 与内核连接状态后重试。';
+}
+
 async function runHostDiagnostics() {
   const button = byId('run-host-diagnostics');
   const message = byId('host-diagnostics-message');
@@ -8237,10 +8261,12 @@ async function runHostDiagnostics() {
   const captureText = capture.status === 'observed'
     ? `当前文档 ${capture.document_type} 已读取`
     : '当前工程尚未读取或读取不可用';
-  const transportText = hostTransport.status === 'connected' ? '插件→内核 SYS_WebSocket 已认证' :
-    hostTransport.status === 'unavailable' ? '插件→内核链路不可用' : '插件→内核链路未知';
+  const transportText = hostTransport.status === 'connected'
+    ? '插件→内核链路 connected（SYS_WebSocket 已认证）'
+    : hostTransport.status === 'unavailable'
+      ? '插件→内核链路 unavailable' : '插件→内核链路 unknown';
   message.textContent = `${transportText}；${captureText}；CLI ${cli.status === 'observed' ? '已查询' : '未知'}；扩展注册 ${extension.status === 'observed' ? '已查询' : '未知'}。` +
-    '回执仅含计数与连接状态，不含工程标识；不证明工程身份授权，也不执行设计写入。';
+    `回执仅含计数与连接状态，不含工程标识；不证明工程身份授权，也不执行设计写入。${hostDiagnosticsNextStep(hostTransport, capture)}`;
   button.removeAttribute('aria-busy');
   button.disabled = false;
 }

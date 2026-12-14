@@ -96,7 +96,8 @@ test('authentication failure state callback immediately disables the real task c
   let cliStatusResult = { connected: true, version_match: true, client_version: '4.1.126.e878aa07',
     bridge_version: '4.1.126.e878aa07', mode: 'online' };
   let cliStatusError = null;
-  let cliExtensionStatusResult = { recognized: true, session_count: 2, inspected_sessions: 2, complete: true };
+  let cliExtensionStatusResult = { recognized: true, dashboard_callback_registered: true,
+    session_count: 2, inspected_sessions: 2, complete: true };
   const cliCapabilityRequests = [];
   let cliCapabilityResult = {
     schema_version: 'jlc-eda-cli-capabilities/1',
@@ -414,26 +415,38 @@ test('authentication failure state callback immediately disables the real task c
     const queryCliExtensionStatus = nodes.get('query-cli-extension-status');
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-extension-recognition').textContent, 'CLI 发现 PCB-Agent 扩展注册项');
+    assert.equal(nodes.get('cli-dashboard-callback').textContent, '已注册');
     assert.match(nodes.get('cli-extension-status-message').textContent,
       /已检查 2 \/ 2 个 CLI 会话（总清单包括已关闭会话），检查完整/);
     assert.match(nodes.get('cli-extension-status-message').textContent,
-      /未发现注册项不等于扩展未安装或不可用.*不证明面板正在运行.*当前 IFrame 工程绑定或授权 EDA 写入/);
+      /回调注册不证明菜单可见或可点击，也不证明面板正在运行/);
     assert.equal(cliExtensionStatusRequests[0].operation, 'eda.extension.status.get');
     assert.deepEqual(cliExtensionStatusRequests[0].payload, {});
     assert.equal(cliExtensionStatusRequests[0].target, null);
     assert.equal(cliExtensionStatusRequests[0].task_id, null);
-    cliExtensionStatusResult = { recognized: false, session_count: 2, inspected_sessions: 1, complete: true };
+    cliExtensionStatusResult = { recognized: false, dashboard_callback_registered: false,
+      session_count: 2, inspected_sessions: 1, complete: true };
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-extension-recognition').textContent, 'CLI 未发现 PCB-Agent 扩展注册项');
+    assert.equal(nodes.get('cli-dashboard-callback').textContent, '未注册');
     assert.match(nodes.get('cli-extension-status-message').textContent,
       /已检查 1 \/ 2 个 CLI 会话（总清单包括已关闭会话），检查完整/);
-    cliExtensionStatusResult = { recognized: false, session_count: 2, inspected_sessions: 1, complete: false };
+    cliExtensionStatusResult = { recognized: false, dashboard_callback_registered: null,
+      session_count: 2, inspected_sessions: 1, complete: true };
+    await queryCliExtensionStatus.click();
+    assert.equal(nodes.get('cli-dashboard-callback').textContent, '未知',
+      'A null callback registration value stays unknown even after a complete scan.');
+    cliExtensionStatusResult = { recognized: false, dashboard_callback_registered: true,
+      session_count: 2, inspected_sessions: 1, complete: false };
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-extension-recognition').textContent, '未知',
       'An incomplete scan cannot claim the extension is not registered.');
+    assert.equal(nodes.get('cli-dashboard-callback').textContent, '未知',
+      'An incomplete scan cannot report Dashboard callback registration.');
     assert.match(nodes.get('cli-extension-status-message').textContent,
       /已检查 1 \/ 2 个 CLI 会话（总清单包括已关闭会话），检查不完整/);
-    cliExtensionStatusResult = { recognized: false, session_count: 2, inspected_sessions: 1,
+    cliExtensionStatusResult = { recognized: false, dashboard_callback_registered: false,
+      session_count: 2, inspected_sessions: 1,
       complete: false, private_path: 'C:/private/project.eprj3' };
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-extension-recognition').textContent, '未知');
@@ -444,7 +457,8 @@ test('authentication failure state callback immediately disables the real task c
     cliStatusError = null;
     cliStatusResult = { connected: true, version_match: true, client_version: '4.1.126.e878aa07',
       bridge_version: '4.1.126.e878aa07', mode: 'online' };
-    cliExtensionStatusResult = { recognized: true, session_count: 2, inspected_sessions: 2, complete: true };
+    cliExtensionStatusResult = { recognized: true, dashboard_callback_registered: true,
+      session_count: 2, inspected_sessions: 2, complete: true };
     await nodes.get('run-host-diagnostics').click();
     let hostDiagnostics = JSON.parse(nodes.get('host-diagnostics-result').textContent);
     assert.equal(hostDiagnostics.schema_version, 'pcb-agent-host-diagnostics/1');
