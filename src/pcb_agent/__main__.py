@@ -9,6 +9,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -388,6 +389,16 @@ def _open_panel_result(status: str, reason_code: str, *, registered=None, reques
     }
 
 
+def _safe_cli_error_code(error: CliError) -> str:
+    """Expose only a bounded machine error code from a failed CLI envelope."""
+    response = error.response
+    payload = response.get("error") if isinstance(response, dict) else None
+    code = payload.get("code") if isinstance(payload, dict) else None
+    if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
+        return code
+    return error.code
+
+
 def _request_dashboard_open(executable=None, runner=None) -> dict:
     """Invoke openDashboard only after a unique live user session registers it."""
     try:
@@ -420,7 +431,7 @@ def _request_dashboard_open(executable=None, runner=None) -> dict:
     try:
         functions = cli.functions_for_session(session_id)
     except (CliError, OSError, ValueError) as exc:
-        code = exc.code if isinstance(exc, CliError) else "functions_query_failed"
+        code = _safe_cli_error_code(exc) if isinstance(exc, CliError) else "functions_query_failed"
         return _open_panel_result("unknown", code, session_count=1)
     if not isinstance(functions, dict) or functions.get("ok") is not True:
         return _open_panel_result("unknown", "functions_envelope_unavailable", session_count=1)
@@ -457,7 +468,7 @@ def _request_dashboard_open(executable=None, runner=None) -> dict:
     try:
         response = parse_envelope(bytes(stdout))
     except CliError as exc:
-        return _open_panel_result("unknown", exc.code, registered=True, session_count=1)
+        return _open_panel_result("unknown", _safe_cli_error_code(exc), registered=True, session_count=1)
     if response.get("ok") is not True:
         return _open_panel_result("unknown", "dashboard_invoke_not_accepted", registered=True,
                                   session_count=1)
@@ -796,7 +807,7 @@ def main(argv=None) -> int:
                               "input_sha256": report.get("input_sha256", report.get("source_sha256")),
                               "receipt_sha256": digest,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
-            return 0 if report.get("status") in {"valid", "complete", "partial"} else 1
+            return 0 if report.get("status") in {"valid", "complete", "partial", "observed"} else 1
         if args.command == "bom-cost":
             try:
                 if args.input.suffix.lower() == ".csv":

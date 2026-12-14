@@ -148,6 +148,18 @@ class ObserveCommandTests(unittest.TestCase):
             self.assertEqual(receipt["design_writes"], 0)
             self.assertTrue(json.loads(output.getvalue())["panel_display_confirmed"] is False)
 
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as reopen_output:
+                reopen_status = main(["analyze", "--input", str(root / "local/panel-check.json"),
+                                      "--receipt", "local/panel-check-reopened.json"])
+
+            self.assertEqual(reopen_status, 0, reopen_output.getvalue())
+            reopened = json.loads((root / "local/panel-check-reopened.json").read_text(encoding="utf-8"))
+            self.assertTrue(reopened["report_reopened"])
+            self.assertEqual(reopened["status"], "observed")
+            self.assertFalse(reopened["panel_check"]["panel_display_confirmed"])
+            self.assertEqual(reopened["design_writes"], 0)
+
     def test_open_panel_refuses_multiple_live_user_sessions(self):
         with patch("pcb_agent.__main__.OfficialCli") as cli, patch("pcb_agent.__main__.subprocess.run") as run:
             cli.return_value.read_only_sessions_value.return_value = [
@@ -189,6 +201,29 @@ class ObserveCommandTests(unittest.TestCase):
         command = run.call_args.args[0]
         self.assertEqual(command[command.index("--session") + 1], "user-session-1")
         self.assertIn("openDashboard", command)
+
+    def test_open_panel_reports_safe_callback_error_code_without_raw_message(self):
+        with patch("pcb_agent.__main__.OfficialCli") as cli, patch("pcb_agent.__main__.subprocess.run") as run:
+            cli.return_value.executable = "lceda-pro"
+            cli.return_value._session_id_argument.side_effect = lambda value: value
+            cli.return_value.read_only_sessions_value.return_value = [
+                {"sessionId": "user-session-1", "origin": "user", "status": "alive"},
+            ]
+            cli.return_value.functions_for_session.return_value = {"ok": True, "value": [
+                {"extensionUuid": PCB_AGENT_EXTENSION_UUID, "functions": ["openDashboard"]},
+            ]}
+            run.return_value = subprocess.CompletedProcess(
+                [], 0, stdout=b'{"ok":false,"error":{"code":"iframe_open_failed",'
+                               b'"message":"private response details"}}', stderr=b"",
+            )
+
+            result = _request_dashboard_open("lceda-pro")
+
+        self.assertEqual(result["reason_code"], "iframe_open_failed")
+        self.assertFalse(result["open_requested"])
+        self.assertFalse(result["panel_display_confirmed"])
+        self.assertEqual(result["design_writes"], 0)
+        self.assertNotIn("private response details", json.dumps(result))
 
     def test_open_panel_command_saves_unconfirmed_request_receipt(self):
         result = {

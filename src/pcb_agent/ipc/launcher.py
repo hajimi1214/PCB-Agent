@@ -12,6 +12,7 @@ import json
 import math
 from pathlib import Path
 from queue import Empty, Queue
+import re
 import shutil
 import sys
 import tempfile
