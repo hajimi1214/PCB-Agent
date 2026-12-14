@@ -268,6 +268,26 @@ def _operations(placement, routing, origin, pitch, rules):
     return operations
 
 
+def _objective_values(candidate: dict) -> dict[str, Decimal]:
+    routing = candidate["routing"]["summary"]
+    placement = candidate["placement_objectives"]
+    return {
+        "via_count": Decimal(routing["via_count"]),
+        "route_length_mm": Decimal(routing["length_mm_estimate"]),
+        "hpwl": Decimal(placement["hpwl"]),
+        "functional_group_spread": Decimal(placement["functional_group_spread"]),
+        "movement_from_current": Decimal(placement["movement_from_current"]),
+        "placement_spread": Decimal(placement["placement_spread"]),
+    }
+
+
+def _dominates(left: dict[str, Decimal], right: dict[str, Decimal]) -> bool:
+    """Return true when every design objective is no worse and one is better."""
+    return all(left[name] <= right[name] for name in left) and any(
+        left[name] < right[name] for name in left
+    )
+
+
 def run_autodesign(problem: dict) -> dict:
     """Place components, transform their pads, route and select a grid-legal plan.
 
@@ -285,15 +305,35 @@ def run_autodesign(problem: dict) -> dict:
             if str(error) != "autodesign_pad_off_grid":
                 raise
             candidates.append({"placement_candidate_id": row["candidate_id"], "eligible": False,
-                               "reason": "autodesign_pad_off_grid"})
+                               "reason": "autodesign_pad_off_grid", "pareto_optimal": False})
             continue
         routed = _route_layout(transformed, nets, request, obstacles)
         candidates.append({"placement_candidate_id": row["candidate_id"], "eligible": routed["eligible"],
-                           "placement": row["candidate"], "pads": list(transformed.values()), "routing": routed})
+                           "placement": row["candidate"], "placement_objectives": row["raw_objectives"],
+                           "pads": list(transformed.values()), "routing": routed, "pareto_optimal": False})
     eligible = [row for row in candidates if row["eligible"]]
-    eligible.sort(key=lambda row: (row["routing"]["summary"]["via_count"],
-                                  Decimal(row["routing"]["summary"]["length_mm_estimate"]),
-                                  row["placement_candidate_id"]))
+    objective_values = {row["placement_candidate_id"]: _objective_values(row) for row in eligible}
+    pareto = [row for row in eligible if not any(
+        other["placement_candidate_id"] != row["placement_candidate_id"] and
+        _dominates(objective_values[other["placement_candidate_id"]],
+                   objective_values[row["placement_candidate_id"]])
+        for other in eligible
+    )]
+    pareto_ids = {row["placement_candidate_id"] for row in pareto}
+    for row in eligible:
+        row["pareto_optimal"] = row["placement_candidate_id"] in pareto_ids
+    # Hard-validator failures never enter the objective comparison. Among the
+    # feasible frontier, use a stable priority: fewer vias, shorter routing,
+    # then placement quality and movement, finally the content-derived ID.
+    eligible.sort(key=lambda row: (
+        objective_values[row["placement_candidate_id"]]["via_count"],
+        objective_values[row["placement_candidate_id"]]["route_length_mm"],
+        objective_values[row["placement_candidate_id"]]["hpwl"],
+        objective_values[row["placement_candidate_id"]]["functional_group_spread"],
+        objective_values[row["placement_candidate_id"]]["movement_from_current"],
+        objective_values[row["placement_candidate_id"]]["placement_spread"],
+        row["placement_candidate_id"],
+    ))
     selected = deepcopy(eligible[0]) if eligible else None
     if selected is not None:
         selected["operations"] = _operations(selected["placement"], selected["routing"], origin, pitch, request["rules"])
@@ -305,6 +345,8 @@ def run_autodesign(problem: dict) -> dict:
     return {"schema": "pcb-agent-autodesign/1", "status": "candidate" if selected else "infeasible",
             "candidate_only": True, "candidate_count": len(candidates), "eligible_candidate_count": len(eligible),
             "chosen": chosen, "selected": selected, "candidates": candidates,
+            "pareto_candidate_ids": [row["placement_candidate_id"] for row in candidates
+                                     if row["placement_candidate_id"] in pareto_ids],
             "eda_access": False, "design_writes": 0,
             "eda_written": False, "drc_verified": False, "manufacturing_verified": False,
             "limitations": ["Explicit empty rectangular mm board, circular single-layer SMD pads and two-terminal nets only.",

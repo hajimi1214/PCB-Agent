@@ -24,6 +24,17 @@ class AutodesignTests(unittest.TestCase):
         selected = result["selected"]
         self.assertEqual(selected["routing"]["independent_verification"]["status"], "pass")
         self.assertEqual(selected["routing"]["summary"]["routed_nets"], 2)
+        eligible = [row for row in result["candidates"] if row["eligible"]]
+        self.assertEqual(len(eligible), 2)
+        self.assertTrue(selected["pareto_optimal"])
+        self.assertEqual(set(result["pareto_candidate_ids"]),
+                         {row["placement_candidate_id"] for row in eligible})
+        alternate = next(row for row in eligible if row["placement_candidate_id"] !=
+                         selected["placement_candidate_id"])
+        self.assertLess(Decimal(selected["routing"]["summary"]["length_mm_estimate"]),
+                        Decimal(alternate["routing"]["summary"]["length_mm_estimate"]))
+        self.assertLess(Decimal(selected["placement_objectives"]["hpwl"]),
+                        Decimal(alternate["placement_objectives"]["hpwl"]))
         locked = next(row for row in selected["placement"]["placements"] if row["reference"] == "J1")
         self.assertEqual((locked["center"]["x"], locked["center"]["y"], locked["rotation_degrees"]), ("4", "12", 90))
         pad = next(row for row in selected["pads"] if row["id"] == "J1.1")

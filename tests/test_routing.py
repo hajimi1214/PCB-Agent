@@ -95,6 +95,20 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(first["summary"]["congestion_cells"], 0)
         self.assertTrue(all(row["status"] == "routed" for row in first["routes"]))
 
+    def test_detects_and_negotiates_diagonal_crossings_between_grid_cells(self):
+        result = route_board(request(
+            9, 9,
+            nets=[net("A", (1, 1), (7, 7)), net("B", (1, 7), (7, 1))],
+            layers=("F.Cu",),
+        ))
+
+        self.assertEqual(result["summary"]["routed_nets"], 2)
+        self.assertEqual(result["summary"]["congested_nets"], 0)
+        self.assertEqual(result["summary"]["congestion_cells"], 0)
+        self.assertGreater(result["summary"]["negotiation_iterations"], 1,
+                           "the crossing should trigger a negotiated reroute")
+        self.assertTrue(all(row["status"] == "routed" for row in result["routes"]))
+
     def test_rejects_missing_dimensions_rules_and_unknown_layers(self):
         payload = request(nets=[net("N1", (1, 1), (5, 5))], layers=("F.Cu",))
         del payload["board"]["grid_pitch_mm"]

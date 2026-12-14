@@ -397,6 +397,17 @@ def _conflict_cells(routes: dict[str, dict], pitch: Decimal) -> tuple[set[tuple[
                             conflict_nets.add(route["net_id"])
             occupancy.setdefault((x, y, layer), []).append((route["net_id"], radius))
             layer_max_radius[layer] = max(layer_max_radius.get(layer, Decimal(0)), radius)
+    # Cell-centre occupancy cannot see two diagonal traces crossing inside a
+    # cell. Flag both segments' endpoints so the next negotiated pass can steer
+    # away from that crossing, and report both nets as conflicted.
+    for (layer, *_bounds), segments in _same_cell_segments(routes).items():
+        for index, (owner, a, b) in enumerate(segments):
+            for other_owner, c, d in segments[index + 1:]:
+                if owner == other_owner or not _segment_crosses(a, b, c, d):
+                    continue
+                conflicts.update(((a[0], a[1], layer), (b[0], b[1], layer),
+                                  (c[0], c[1], layer), (d[0], d[1], layer)))
+                conflict_nets.update((owner, other_owner))
     return conflicts, conflict_nets
 
 
@@ -412,6 +423,50 @@ def _insert_usage(route: dict, usage: dict[tuple[int, int, str], list[tuple[str,
                 usage[cell] = remaining
             else:
                 usage.pop(cell, None)
+
+
+def _segment_crosses(a: tuple[int, int], b: tuple[int, int],
+                     c: tuple[int, int], d: tuple[int, int]) -> bool:
+    """Return whether two one-cell grid segments share any point.
+
+    A route's path is made of unit horizontal, vertical, or diagonal moves.
+    Point occupancy catches shared grid vertices, but two opposite diagonal
+    moves can cross at the centre of a cell without sharing a sampled point.
+    Keep this predicate integer-only so the conflict decision does not depend
+    on a floating-point tolerance.
+    """
+    def orientation(p: tuple[int, int], q: tuple[int, int], r: tuple[int, int]) -> int:
+        cross = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+        return (cross > 0) - (cross < 0)
+
+    def on_segment(p: tuple[int, int], q: tuple[int, int], r: tuple[int, int]) -> bool:
+        return (min(p[0], r[0]) <= q[0] <= max(p[0], r[0]) and
+                min(p[1], r[1]) <= q[1] <= max(p[1], r[1]))
+
+    first = (orientation(a, b, c), orientation(a, b, d))
+    second = (orientation(c, d, a), orientation(c, d, b))
+    if first[0] * first[1] < 0 and second[0] * second[1] < 0:
+        return True
+    return ((first[0] == 0 and on_segment(a, c, b)) or
+            (first[1] == 0 and on_segment(a, d, b)) or
+            (second[0] == 0 and on_segment(c, a, d)) or
+            (second[1] == 0 and on_segment(c, b, d)))
+
+
+def _same_cell_segments(routes: dict[str, dict]) -> dict[tuple[str, int, int, int, int], list[tuple[str, tuple[int, int], tuple[int, int]]]]:
+    """Index unit path segments by their inclusive grid-cell bounding box."""
+    bins: dict[tuple[str, int, int, int, int], list[tuple[str, tuple[int, int], tuple[int, int]]]] = {}
+    for route in routes.values():
+        path = route.get("path", ())
+        for previous, current in zip(path, path[1:]):
+            if previous.get("layer") != current.get("layer"):
+                continue
+            a = (previous["x"], previous["y"])
+            b = (current["x"], current["y"])
+            key = (previous["layer"], min(a[0], b[0]), min(a[1], b[1]),
+                   max(a[0], b[0]), max(a[1], b[1]))
+            bins.setdefault(key, []).append((route["net_id"], a, b))
+    return bins
 
 
 def _route_length(route: dict) -> int:
