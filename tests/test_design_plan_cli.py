@@ -36,6 +36,23 @@ class DesignPlanCliTests(unittest.TestCase):
         self.assertFalse(receipt["eda_access"])
         self.assertEqual(receipt["design_writes"], 0)
 
+    def test_placement_candidates_command_exports_tradeoff_set(self):
+        with tempfile.TemporaryDirectory() as directory:
+            status, summary, receipt = self._run(
+                "placement-candidates", "placement-candidates.synthetic.json", Path(directory))
+        result = receipt["result"]
+        self.assertEqual(status, 0)
+        self.assertEqual(summary["plan_kind"], "placement_candidates")
+        self.assertEqual(result["profile_count"], 4)
+        self.assertGreater(summary["candidate_count"], 1)
+        self.assertGreater(summary["pareto_candidate_count"], 0)
+        self.assertEqual(summary["candidate_count"], len(result["candidates"]))
+        self.assertTrue(result["hard_constraints_preserved"])
+        self.assertFalse(result["eda_written"])
+        self.assertFalse(result["drc_verified"])
+        self.assertFalse(receipt["eda_access"])
+        self.assertEqual(receipt["design_writes"], 0)
+
     def test_routing_plan_command_generates_multilayer_candidate(self):
         with tempfile.TemporaryDirectory() as directory:
             status, summary, receipt = self._run(
@@ -46,6 +63,22 @@ class DesignPlanCliTests(unittest.TestCase):
         self.assertEqual(summary["plan_kind"], "routing")
         self.assertEqual(receipt["independent_grid_verification"]["status"], "pass")
         self.assertEqual(summary["independent_grid_verification"], "pass")
+        self.assertFalse(receipt["eda_access"])
+        self.assertEqual(receipt["design_writes"], 0)
+
+    def test_routing_candidates_command_exports_verified_tradeoffs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            status, summary, receipt = self._run(
+                "routing-candidates", "routing-plan.synthetic.json", Path(directory))
+        result = receipt["result"]
+        self.assertEqual(status, 0)
+        self.assertEqual(summary["plan_kind"], "routing_candidates")
+        self.assertEqual(result["summary"]["profile_runs"], 5)
+        self.assertGreater(summary["candidate_count"], 0)
+        self.assertGreater(summary["independently_verified_count"], 0)
+        self.assertEqual(summary["candidate_count"], len(result["candidates"]))
+        self.assertTrue(all(candidate["eligible"] for candidate in result["candidates"]))
+        self.assertFalse(result["hard_rules_modified"])
         self.assertFalse(receipt["eda_access"])
         self.assertEqual(receipt["design_writes"], 0)
 

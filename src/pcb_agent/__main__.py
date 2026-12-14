@@ -26,8 +26,10 @@ from pcb_agent.adapters.lceda.g0_capture import (
 from pcb_agent.adapters.lceda.g0_runner import G0RunnerError, capture_g0
 from pcb_agent.core.geometry import GeometryError, evaluate_geometry
 from pcb_agent.core.placement import PlacementError, optimize_placement
+from pcb_agent.core.placement_candidates import generate_placement_candidates
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
 from pcb_agent.core.routing import RoutingError, route_board
+from pcb_agent.core.routing_candidates import RoutingCandidatesError, generate_routing_candidates
 from pcb_agent.core.route_verifier import verify_route_candidate
 from pcb_agent.core.routing_from_ir import RoutingIrError, route_board_ir
 from pcb_agent.ipc.launcher import (
@@ -633,11 +635,25 @@ def main(argv=None) -> int:
     )
     placement_plan.add_argument("--input", type=Path, required=True, help="Explicit board/component/net facts JSON")
     placement_plan.add_argument("--receipt", type=Path, required=True, help="New candidate receipt under local/")
+    placement_candidates = sub.add_parser(
+        "placement-candidates", help="Generate balanced, connectivity, compact and stable placement alternatives"
+    )
+    placement_candidates.add_argument("--input", type=Path, required=True,
+                                      help="Explicit board/component/net facts JSON")
+    placement_candidates.add_argument("--receipt", type=Path, required=True,
+                                      help="New candidate-set receipt under local/")
     routing_plan = sub.add_parser(
         "routing-plan", help="Generate a deterministic multilayer grid-routing candidate offline"
     )
     routing_plan.add_argument("--input", type=Path, required=True, help="Explicit board/layer/net/rule facts JSON")
     routing_plan.add_argument("--receipt", type=Path, required=True, help="New candidate receipt under local/")
+    routing_candidates = sub.add_parser(
+        "routing-candidates", help="Generate independently checked route alternatives for different objectives"
+    )
+    routing_candidates.add_argument("--input", type=Path, required=True,
+                                    help="Explicit board/layer/net/rule facts JSON")
+    routing_candidates.add_argument("--receipt", type=Path, required=True,
+                                    help="New candidate-set receipt under local/")
     routing_ir_plan = sub.add_parser(
         "routing-ir-plan", help="Generate and independently check routes from typed PCB-IR"
     )
@@ -895,24 +911,36 @@ def main(argv=None) -> int:
                               "scenario_count": scenario_count,
                               "eda_access": False, "design_writes": 0}, sort_keys=True))
             return 0
-        if args.command in {"placement-plan", "routing-plan"}:
+        if args.command in {"placement-plan", "placement-candidates", "routing-plan", "routing-candidates"}:
             input_artifact = read_json_artifact(args.input)
             if not isinstance(input_artifact.value, dict):
                 raise CaptureError("design_plan_input_object_required")
             try:
-                result = (optimize_placement(input_artifact.value) if args.command == "placement-plan"
-                          else route_board(input_artifact.value))
-            except (PlacementError, RoutingError) as exc:
-                code = exc.code if isinstance(exc, PlacementError) else str(exc)
+                if args.command == "placement-plan":
+                    result = optimize_placement(input_artifact.value)
+                elif args.command == "placement-candidates":
+                    result = generate_placement_candidates(input_artifact.value)
+                elif args.command == "routing-candidates":
+                    result = generate_routing_candidates(input_artifact.value)
+                else:
+                    result = route_board(input_artifact.value)
+            except (PlacementError, RoutingError, RoutingCandidatesError) as exc:
+                code = (exc.code if isinstance(exc, PlacementError) else
+                        str(exc) if isinstance(exc, RoutingError) else exc.args[0])
                 if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
                     code = "design_plan_input_invalid"
                 raise CaptureError(f"design_plan_{code}") from None
-            independent_verification = (None if args.command == "placement-plan" else
+            placement_command = args.command in {"placement-plan", "placement-candidates"}
+            independent_verification = (None if placement_command or args.command == "routing-candidates" else
                                         verify_route_candidate(input_artifact.value, result))
+            plan_kind = ("placement" if args.command == "placement-plan" else
+                         "placement_candidates" if args.command == "placement-candidates" else "routing")
+            if args.command == "routing-candidates":
+                plan_kind = "routing_candidates"
             receipt = {
                 "schema_version": "pcb-agent-design-plan-receipt/1",
                 "status": result.get("status", "candidate"),
-                "plan_kind": "placement" if args.command == "placement-plan" else "routing",
+                "plan_kind": plan_kind,
                 "recorded_at": started_at,
                 "input_sha256": input_artifact.sha256,
                 "input_size": input_artifact.size,
@@ -924,12 +952,19 @@ def main(argv=None) -> int:
                 "verification_scope": "deterministic algorithm candidate only; native DRC, electrical connectivity, manufacturing and EDA write-back not performed",
             }
             digest = _write_new_local(args.receipt, receipt)
-            summary = {"status": receipt["status"], "plan_kind": receipt["plan_kind"],
+            summary = {"status": receipt["status"], "plan_kind": plan_kind,
                        "input_sha256": input_artifact.sha256, "receipt_sha256": digest,
                        "eda_access": False, "design_writes": 0}
             if args.command == "placement-plan":
                 summary["feasible"] = result.get("feasible")
                 summary["candidate_id"] = result.get("candidate_id")
+            elif args.command == "placement-candidates":
+                summary["candidate_count"] = result.get("candidate_count", 0)
+                summary["pareto_candidate_count"] = len(result.get("pareto_candidate_ids", []))
+            elif args.command == "routing-candidates":
+                summary["candidate_count"] = result.get("summary", {}).get("unique_candidates", 0)
+                summary["independently_verified_count"] = result.get("summary", {}).get(
+                    "independently_verified_candidates", 0)
             else:
                 summary["route_summary"] = result.get("summary")
                 summary["independent_grid_verification"] = independent_verification.get("status")
@@ -1571,8 +1606,11 @@ def main(argv=None) -> int:
             summary["eda_access"] = False
             print(json.dumps(summary, sort_keys=True))
             return 1
-        elif isinstance(exc, CaptureError) and args.command in {"placement-plan", "routing-plan", "routing-ir-plan"}:
+        elif isinstance(exc, CaptureError) and args.command in {
+                "placement-plan", "placement-candidates", "routing-plan", "routing-candidates", "routing-ir-plan"}:
             plan_kind = ("placement" if args.command == "placement-plan" else
+                         "placement_candidates" if args.command == "placement-candidates" else
+                         "routing_candidates" if args.command == "routing-candidates" else
                          "routing_from_pcb_ir" if args.command == "routing-ir-plan" else "routing")
             failure = {
                 "schema_version": "pcb-agent-design-plan-receipt/1",

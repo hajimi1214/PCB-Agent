@@ -34,11 +34,13 @@ Windows 可交付预览包把 `.eext`、本地内核、KiCad 合成示例和启�
 
 ```powershell
 python -m pcb_agent placement-plan --input examples/placement-plan.synthetic.json --receipt local/placement-plan.json
+python -m pcb_agent placement-candidates --input examples/placement-candidates.synthetic.json --receipt local/placement-alternatives.json
 python -m pcb_agent routing-plan --input examples/routing-plan.synthetic.json --receipt local/routing-plan.json
+python -m pcb_agent routing-candidates --input examples/routing-plan.synthetic.json --receipt local/routing-alternatives.json
 python -m pcb_agent routing-ir-plan --input examples/routing-ir-plan.synthetic.json --receipt local/routing-ir-plan.json
 ```
 
-布局算法根据明确输入的矩形器件包络、板框、keepout 和连接关系生成合法化候选，并搜索正交旋转；路由算法使用 A* 网格、多层/过孔代价、障碍膨胀和协商拥塞重布线。输入是公开合成事实，算法不会访问 EDA 或写入设计，也不代表真实封装几何、原生 DRC、电气连通或制造验证。两条命令将输入摘要、候选结果和验证范围写入 `local/` 新回执；后续 EDA 写入仍须依赖可信身份绑定与登记隔离副本。
+布局算法根据明确输入的矩形器件包络、板框、keepout 和连接关系生成合法化候选，并搜索正交旋转。`placement-candidates` 对平衡、连接性、紧凑度和姿态稳定目标分别试算，合并重复布局并标出 Pareto 候选。路由算法使用 A* 网格、多层/过孔代价、障碍膨胀和协商拥塞重布线；`routing-candidates` 对路径长度、过孔、转弯和拥塞成本生成候选，并独立网格复核。输入是公开合成事实，算法不会访问 EDA 或写入设计，也不代表真实封装几何、原生 DRC、电气连通或制造验证。命令将候选方案和验证范围写入 `local/` 新回执；后续 EDA 写入仍须依赖可信身份绑定与登记隔离副本。
 
 `routing-ir-plan` 从 typed PCB-IR 读取板框、焊盘、网络、层和已记录的布线硬约束，再执行多层路由并独立复核网格候选。网格间距是明确的求解分辨率；规则缺失、冲突或无法映射时命令会拒绝规划。示例板为合成数据，不是 EDA 工程验收。
 

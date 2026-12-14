@@ -1,0 +1,27 @@
+{
+  "board": {
+    "board_id": "tradeoff-board",
+    "frame_id": "board-frame",
+    "unit": "mm",
+    "x": "0",
+    "y": "0",
+    "width": "20",
+    "height": "20"
+  },
+  "grid_pitch": "1",
+  "clearance": "0",
+  "components": [
+    {"reference": "U1", "width": "2", "height": "2", "pose": {"x": "2", "y": "2", "rotation": 0}},
+    {"reference": "R1", "width": "1", "height": "1", "pose": {"x": "18", "y": "18", "rotation": 0}},
+    {"reference": "C1", "width": "1", "height": "1", "pose": {"x": "18", "y": "2", "rotation": 0}},
+    {"reference": "J1", "width": "2", "height": "2", "pose": {"x": "18", "y": "10", "rotation": 0}, "locked": true}
+  ],
+  "nets": [
+    {"name": "N1", "components": ["U1", "R1"]},
+    {"name": "N2", "components": ["U1", "C1"]}
+  ],
+  "functional_groups": [
+    {"name": "control", "components": ["U1", "R1", "C1"]}
+  ],
+  "improvement_passes": 12
+}
