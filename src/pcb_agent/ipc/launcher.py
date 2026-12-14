@@ -815,6 +815,7 @@ def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
             "session_count": None,
             "inspected_sessions": None,
             "complete": None,
+            "dashboard_callback_registered": None,
         },
         "project_observation": {"status": "unknown", "design_writes": 0},
         "errors": [],
@@ -877,6 +878,9 @@ def read_only_cli_diagnostics(executable: str | Path | None = None) -> dict:
                 and not isinstance(extension_status["inspected_sessions"], bool)
                 and extension_status["inspected_sessions"] >= 0 else None,
                 "complete": complete if type(complete) is bool or complete is None else None,
+                "dashboard_callback_registered": extension_status.get("dashboard_callback_registered")
+                if type(extension_status.get("dashboard_callback_registered")) is bool
+                or extension_status.get("dashboard_callback_registered") is None else None,
             }
         elif isinstance(extension_status, dict):
             report["errors"].append("invalid_extension_status")
@@ -995,6 +999,9 @@ def sanitized_cli_diagnostics_report(report: dict) -> dict:
             "session_count": extension_status.get("session_count"),
             "inspected_sessions": extension_status.get("inspected_sessions"),
             "complete": extension_status.get("complete"),
+            "dashboard_callback_registered": extension_status.get("dashboard_callback_registered")
+            if type(extension_status.get("dashboard_callback_registered")) is bool
+            or extension_status.get("dashboard_callback_registered") is None else None,
         } if isinstance(extension_status, dict) else None,
         "project_observation": _safe_project_observation(project_observation),
         "plugin_host_transport": {

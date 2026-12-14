@@ -9,11 +9,50 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pcb_agent.ipc.launcher import _host_diagnostics_next_step, _kernel_start_error_message, main
+from pcb_agent.ipc.launcher import (
+    _host_diagnostics_next_step,
+    _kernel_start_error_message,
+    main,
+    read_only_cli_diagnostics,
+    sanitized_cli_diagnostics_report,
+)
 from pcb_agent.__main__ import main as cli_main
 
 
 class PortableLauncherCliTests(unittest.TestCase):
+    def test_cli_diagnostics_preserve_dashboard_callback_registration_boolean(self):
+        for callback_registered in (True, False, None, "yes"):
+            with self.subTest(callback_registered=callback_registered):
+                with patch("pcb_agent.ipc.launcher.OfficialCli") as cli, \
+                        patch("pcb_agent.ipc.launcher.observe_unique_user_project", return_value={
+                            "status": "unavailable", "read_only": True, "design_writes": 0,
+                        }):
+                    cli.return_value.read_only_status.return_value = {"connected": True}
+                    cli.return_value.read_only_capability_summary.return_value = {
+                        "schema_version": "jlc-eda-cli-capabilities/1",
+                        "capabilities": {},
+                    }
+                    cli.return_value.read_only_extension_status.return_value = {
+                        "recognized": False,
+                        "session_count": 0,
+                        "inspected_sessions": 0,
+                        "complete": True,
+                        "dashboard_callback_registered": callback_registered,
+                    }
+
+                    report = read_only_cli_diagnostics("lceda-pro")
+
+                expected = callback_registered if type(callback_registered) is bool else None
+                self.assertIs(report["extension_status"]["dashboard_callback_registered"], expected)
+                exported = sanitized_cli_diagnostics_report(report)
+                self.assertIs(exported["extension_status"]["dashboard_callback_registered"], expected)
+
+    def test_cli_diagnostics_default_callback_registration_is_unknown(self):
+        with patch("pcb_agent.ipc.launcher.shutil.which", return_value=None):
+            report = read_only_cli_diagnostics()
+
+        self.assertIsNone(report["extension_status"]["dashboard_callback_registered"])
+
     def test_kernel_port_unavailable_explains_safe_recovery(self):
         message = _kernel_start_error_message("service_port_unavailable")
 
