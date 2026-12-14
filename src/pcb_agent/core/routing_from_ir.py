@@ -1,0 +1,427 @@
+"""Build deterministic routing candidates from sufficiently observed PCB-IR.
+
+The bridge is deliberately fail-closed: it only routes a rectangular, empty
+copper board whose frames, pads, layers, two-terminal nets and global routing
+rules are explicitly evidenced. It never derives manufacturing rules from
+defaults. Existing copper/keepouts and multi-terminal nets are currently
+reported as unsupported instead of being silently omitted.
+"""
+from __future__ import annotations
+
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
+from typing import Mapping
+
+from pcb_agent.core.geometry import Frame, FrameGraph, GeometryError, Point, Transform, convert, number
+from pcb_agent.core.design_constraints import extract_design_constraints
+from pcb_agent.core.model import EvidenceStatus
+from pcb_agent.core.pcb_ir_v1 import (
+    Board, CoordinateFrame, Fact, FrameKind, Geometry, Net, NetMemberKind,
+    PhysicalPad, PrimitiveKind, Quantity, ShapeKind,
+)
+from pcb_agent.core.routing import ALGORITHM, route_board
+from pcb_agent.core.route_verifier import verify_route_candidate
+
+
+_VALUE_STATUSES = (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED)
+_ROUTE_RULES = ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm")
+
+
+class RoutingIrError(ValueError):
+    """Stable bridge error code without source PCB data in its text."""
+
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__(code)
+
+
+def _known(fact: Fact, code: str):
+    if fact.status not in _VALUE_STATUSES or fact.value is None:
+        raise RoutingIrError(code)
+    if not fact.evidence_refs:
+        raise RoutingIrError("routing_ir_evidence_missing")
+    return fact.value
+
+
+def _frame_chain(frame_id: str, frames: Mapping[str, CoordinateFrame], board_frame_id: str):
+    chain = []
+    current_id = frame_id
+    visited = set()
+    while current_id != board_frame_id:
+        if current_id in visited:
+            raise RoutingIrError("routing_ir_frame_cycle")
+        visited.add(current_id)
+        frame = frames.get(current_id)
+        if frame is None or frame.parent_id is None or frame.parent_id not in frames:
+            raise RoutingIrError("routing_ir_frame_path_missing")
+        _known(frame.handedness, "routing_ir_frame_handedness_unknown")
+        if frame.to_parent is None:
+            raise RoutingIrError("routing_ir_frame_transform_unknown")
+        transform = _known(frame.to_parent, "routing_ir_frame_transform_unknown")
+        if transform.offset_x.unit != frames[frame.parent_id].unit or \
+                transform.offset_y.unit != frames[frame.parent_id].unit:
+            raise RoutingIrError("routing_ir_frame_transform_unit_mismatch")
+        chain.append(frame)
+        current_id = frame.parent_id
+    return chain
+
+
+def _graph_for_pad_frames(board: Board, pad_rows: tuple[tuple[str, PhysicalPad], ...], board_frame: CoordinateFrame):
+    frames = {frame.frame_id: frame for frame in board.frames}
+    if len(frames) != len(board.frames):
+        raise RoutingIrError("routing_ir_duplicate_frame")
+    required = {board_frame.frame_id: board_frame}
+    _known(board_frame.handedness, "routing_ir_board_handedness_unknown")
+    for _, pad in pad_rows:
+        position = _known(pad.local_position, "routing_ir_pad_position_unknown")
+        chain = _frame_chain(position.frame_id, frames, board_frame.frame_id)
+        for frame in chain:
+            required[frame.frame_id] = frame
+
+    converted = []
+    for frame in required.values():
+        parent_id = frame.parent_id if frame.frame_id != board_frame.frame_id else None
+        transform = None
+        if parent_id is not None:
+            raw = _known(frame.to_parent, "routing_ir_frame_transform_unknown")
+            a, b, c, d = raw.matrix
+            transform = Transform(a, b, c, d, raw.offset_x.value, raw.offset_y.value)
+        converted.append(Frame(frame.frame_id, board.board_id, frame.unit.value, parent_id, transform))
+    try:
+        return FrameGraph(tuple(converted)), frames
+    except (GeometryError, KeyError):
+        raise RoutingIrError("routing_ir_frame_graph_invalid") from None
+
+
+def _point_to_board(point, framegraph: FrameGraph, board: Board, board_frame: CoordinateFrame) -> tuple[Decimal, Decimal]:
+    try:
+        transformed = framegraph.transform_point(
+            Point(point.x.value, point.y.value, point.frame_id, board.board_id, point.x.unit.value),
+            board_frame.frame_id,
+        )
+    except GeometryError:
+        raise RoutingIrError("routing_ir_pad_frame_transform_failed") from None
+    return transformed.x, transformed.y
+
+
+def _board_outline(board: Board, framegraph: FrameGraph, board_frame: CoordinateFrame):
+    outlines = [row for row in board.primitives if row.kind == PrimitiveKind.BOARD_OUTLINE]
+    if len(outlines) != 1:
+        raise RoutingIrError("routing_ir_rectangular_outline_required")
+    outline = outlines[0]
+    if outline.geometry.status not in _VALUE_STATUSES or outline.geometry.value is None:
+        raise RoutingIrError("routing_ir_outline_geometry_unknown")
+    geometry = outline.geometry.value
+    if geometry.kind != ShapeKind.POLYGON or geometry.frame_id != board_frame.frame_id or len(geometry.points) not in (4, 5):
+        raise RoutingIrError("routing_ir_rectangular_outline_required")
+    if geometry.holes is None or _known(geometry.holes, "routing_ir_outline_holes_unknown_or_present") != ():
+        raise RoutingIrError("routing_ir_outline_holes_unknown_or_present")
+    points = []
+    for point in geometry.points:
+        x, y = _point_to_board(point, framegraph, board, board_frame)
+        points.append((x, y))
+    # A repeated closing vertex is accepted; the polygon otherwise closes implicitly.
+    if len(points) == 5 and points[-1] == points[0]:
+        points.pop()
+    if len(set(points)) != 4:
+        raise RoutingIrError("routing_ir_rectangular_outline_required")
+    min_x, max_x = min(x for x, _ in points), max(x for x, _ in points)
+    min_y, max_y = min(y for _, y in points), max(y for _, y in points)
+    if min_x >= max_x or min_y >= max_y or set(points) != {
+            (min_x, min_y), (min_x, max_y), (max_x, min_y), (max_x, max_y)}:
+        raise RoutingIrError("routing_ir_rectangular_outline_required")
+    return min_x, min_y, max_x, max_y
+
+
+def _rule_values(rules: Mapping[str, Fact], board: Board) -> tuple[dict, dict]:
+    if not isinstance(rules, Mapping) or any(key not in rules for key in _ROUTE_RULES):
+        raise RoutingIrError("routing_ir_global_rules_incomplete")
+    values, evidence = {}, {}
+    board_sources = {(ref.artifact_sha256, ref.capture_id) for ref in board.evidence_refs}
+    if not board_sources:
+        raise RoutingIrError("routing_ir_board_evidence_missing")
+    for name in _ROUTE_RULES:
+        fact = rules[name]
+        if not isinstance(fact, Fact):
+            raise RoutingIrError("routing_ir_global_rules_incomplete")
+        value = _known(fact, "routing_ir_global_rule_unknown")
+        if not any((ref.artifact_sha256, ref.capture_id) in board_sources for ref in fact.evidence_refs):
+            raise RoutingIrError("routing_ir_global_rule_evidence_target_mismatch")
+        if not isinstance(value, Quantity):
+            raise RoutingIrError("routing_ir_global_rule_unit_required")
+        try:
+            millimeters = convert(value.value, value.unit.value, "mm")
+        except GeometryError:
+            raise RoutingIrError("routing_ir_global_rule_unit_unsupported") from None
+        if name in ("trace_width_mm", "via_diameter_mm") and millimeters <= 0:
+            raise RoutingIrError("routing_ir_global_rule_value_invalid")
+        if name in ("clearance_mm", "via_clearance_mm") and millimeters < 0:
+            raise RoutingIrError("routing_ir_global_rule_value_invalid")
+        values[name] = str(millimeters)
+        evidence[name] = [ref.field_path for ref in fact.evidence_refs]
+    edge_fact = rules.get("edge_clearance_mm")
+    if edge_fact is not None:
+        edge_value = _known(edge_fact, "routing_ir_edge_clearance_unknown")
+        if not any((ref.artifact_sha256, ref.capture_id) in board_sources for ref in edge_fact.evidence_refs):
+            raise RoutingIrError("routing_ir_edge_clearance_evidence_target_mismatch")
+        if not isinstance(edge_value, Quantity):
+            raise RoutingIrError("routing_ir_edge_clearance_unit_required")
+        try:
+            edge_clearance = convert(edge_value.value, edge_value.unit.value, "mm")
+        except GeometryError:
+            raise RoutingIrError("routing_ir_edge_clearance_unit_unsupported") from None
+        if edge_clearance < 0:
+            raise RoutingIrError("routing_ir_edge_clearance_invalid")
+        # The current grid router uses one clearance radius for obstacles and
+        # board edges. Applying the larger edge rule globally is conservative.
+        values["clearance_mm"] = str(max(Decimal(values["clearance_mm"]), edge_clearance))
+        evidence["edge_clearance_mm"] = [ref.field_path for ref in edge_fact.evidence_refs]
+    return values, evidence
+
+
+def _grid_index(position: Decimal, origin: Decimal, pitch: Decimal, *, exact: bool = False) -> int:
+    cells = (position - origin) / pitch
+    integral = cells.to_integral_value()
+    if exact and cells != integral:
+        raise RoutingIrError("routing_ir_endpoint_off_grid")
+    return int(integral if exact else cells.to_integral_value(rounding=ROUND_FLOOR))
+
+
+def _cell_bounds(minimum: Decimal, maximum: Decimal, origin: Decimal, pitch: Decimal) -> tuple[int, int]:
+    low = int(((minimum - origin) / pitch).to_integral_value(rounding=ROUND_FLOOR))
+    high = int(((maximum - origin) / pitch).to_integral_value(rounding=ROUND_CEILING))
+    return low, high
+
+
+def _quantity_mm(fact: Fact, code: str) -> Decimal:
+    value = _known(fact, code)
+    if not isinstance(value, Quantity):
+        raise RoutingIrError(code)
+    try:
+        return convert(value.value, value.unit.value, "mm")
+    except GeometryError:
+        raise RoutingIrError("routing_ir_pad_dimension_unit_unsupported") from None
+
+
+def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
+                          rules: Mapping[str, Fact] | None) -> tuple[dict, dict]:
+    """Return `(problem, provenance)` for the strict, supported PCB-IR subset.
+
+    `rules` may provide observed/derived Quantity facts for trace width,
+    copper clearance, via diameter and via clearance. When PCB-IR includes
+    native constraints, all four values are extracted from that exact board
+    and caller overrides are rejected. The grid pitch is an explicit
+    solver-resolution choice, not an EDA manufacturing rule.
+    """
+    if not isinstance(board, Board):
+        raise RoutingIrError("routing_ir_board_required")
+    for key in ("primitives", "layers", "components", "nets", "pads", "constraints"):
+        coverage = board.coverage.get(key)
+        if coverage is None or coverage.status.value != "complete":
+            raise RoutingIrError(f"routing_ir_{key}_coverage_incomplete")
+    constraint_report = extract_design_constraints(board)
+    if board.constraints:
+        if not constraint_report.routing_ready:
+            raise RoutingIrError("routing_ir_global_rules_incomplete")
+        if constraint_report.unresolved_constraints:
+            raise RoutingIrError("routing_ir_design_constraints_unresolved")
+        extracted_rules = constraint_report.routing_input_facts()
+        if rules is None:
+            rules = extracted_rules
+        else:
+            for name in (*_ROUTE_RULES, *(('edge_clearance_mm',) if "edge_clearance_mm" in extracted_rules else ())):
+                supplied, extracted = rules.get(name), extracted_rules.get(name)
+                if (not isinstance(supplied, Fact) or extracted is None or
+                        supplied.value != extracted.value or
+                        not set(extracted.evidence_refs).issubset(set(supplied.evidence_refs))):
+                    raise RoutingIrError("routing_ir_captured_rules_override_rejected")
+    if rules is None:
+        raise RoutingIrError("routing_ir_global_rules_incomplete")
+    board_frames = [frame for frame in board.frames if frame.kind == FrameKind.BOARD]
+    if len(board_frames) != 1:
+        raise RoutingIrError("routing_ir_board_frame_ambiguous")
+    board_frame = board_frames[0]
+
+    layer_name_by_id = {}
+    active_layers = []
+    for layer in board.layers:
+        name = _known(layer.name, "routing_ir_layer_name_unknown")
+        copper = _known(layer.copper, "routing_ir_layer_copper_state_unknown")
+        enabled = _known(layer.enabled, "routing_ir_layer_enabled_state_unknown")
+        if not isinstance(name, str) or not name:
+            raise RoutingIrError("routing_ir_layer_name_invalid")
+        if layer.layer_id in layer_name_by_id or name in active_layers:
+            raise RoutingIrError("routing_ir_layer_identity_ambiguous")
+        if copper is True and enabled is True:
+            layer_name_by_id[layer.layer_id] = name
+            active_layers.append(name)
+    if not active_layers:
+        raise RoutingIrError("routing_ir_active_copper_layers_missing")
+
+    pad_rows = tuple((component.component_id, pad) for component in board.components for pad in component.pads)
+    if board.unassigned_pads:
+        pad_rows += tuple((f"unassigned:{row.pad.pad_id}", row.pad) for row in board.unassigned_pads)
+    pad_coverage = board.coverage["pads"]
+    if pad_coverage.expected != len(pad_rows) or pad_coverage.observed != len(pad_rows):
+        raise RoutingIrError("routing_ir_pad_inventory_incomplete")
+    if any(component.coverage.get("pads") is None or
+           component.coverage["pads"].status.value != "complete" for component in board.components):
+        raise RoutingIrError("routing_ir_component_pad_coverage_incomplete")
+    graph, _ = _graph_for_pad_frames(board, pad_rows, board_frame)
+    min_x, min_y, max_x, max_y = _board_outline(board, graph, board_frame)
+    try:
+        pitch = number(grid_pitch_mm)
+    except GeometryError:
+        raise RoutingIrError("routing_ir_grid_pitch_invalid") from None
+    if pitch <= 0:
+        raise RoutingIrError("routing_ir_grid_pitch_invalid")
+    rule_values, rule_evidence = _rule_values(rules, board)
+    width_cells = int(((max_x-min_x) / pitch).to_integral_value(rounding=ROUND_FLOOR)) + 1
+    height_cells = int(((max_y-min_y) / pitch).to_integral_value(rounding=ROUND_FLOOR)) + 1
+    if width_cells < 3 or height_cells < 3:
+        raise RoutingIrError("routing_ir_board_grid_too_small")
+    layers = list(active_layers)
+
+    # This first IR adapter intentionally refuses partially routed boards until
+    # primitive geometry can be converted to conservative typed obstacles.
+    if any(row.kind != PrimitiveKind.BOARD_OUTLINE for row in board.primitives):
+        raise RoutingIrError("routing_ir_existing_copper_or_keepout_unsupported")
+
+    pad_by_key = {}
+    pad_obstacles = {}
+    for component_id, pad in pad_rows:
+        if pad.pad_id in pad_by_key:
+            raise RoutingIrError("routing_ir_pad_identity_ambiguous")
+        position = _known(pad.local_position, "routing_ir_pad_position_unknown")
+        x, y = _point_to_board(position, graph, board, board_frame)
+        cell_x = _grid_index(x, min_x, pitch, exact=True)
+        cell_y = _grid_index(y, min_y, pitch, exact=True)
+        pad_layers_raw = _known(pad.layer_ids, "routing_ir_pad_layers_unknown")
+        pad_layers = [layer_name_by_id[layer_id] for layer_id in pad_layers_raw if layer_id in layer_name_by_id]
+        if not pad_layers:
+            raise RoutingIrError("routing_ir_pad_active_copper_layer_missing")
+        kind = _known(pad.shape.kind, "routing_ir_pad_shape_unknown")
+        if kind not in (ShapeKind.RECTANGLE, ShapeKind.CIRCLE, ShapeKind.OVAL, ShapeKind.ELLIPSE):
+            raise RoutingIrError("routing_ir_pad_shape_unsupported")
+        pad_width = _quantity_mm(pad.shape.width, "routing_ir_pad_dimensions_unknown")
+        pad_height = _quantity_mm(pad.shape.height, "routing_ir_pad_dimensions_unknown")
+        if pad_width <= 0 or pad_height <= 0:
+            raise RoutingIrError("routing_ir_pad_dimensions_invalid")
+        # A circumscribed square blocks every orientation of these pad shapes.
+        radius = ((pad_width/2)**2 + (pad_height/2)**2).sqrt()
+        low_x, high_x = _cell_bounds(x-radius, x+radius, min_x, pitch)
+        low_y, high_y = _cell_bounds(y-radius, y+radius, min_y, pitch)
+        if low_x < 0 or low_y < 0 or high_x >= width_cells or high_y >= height_cells:
+            raise RoutingIrError("routing_ir_pad_outside_grid")
+        net_fact = pad.net_id
+        pad_net_id = None
+        if net_fact.status in _VALUE_STATUSES and net_fact.value is not None:
+            pad_net_id = net_fact.value.net_id
+        pad_by_key[pad.pad_id] = {
+            "component_id": component_id, "pad_id": pad.pad_id,
+            "x": cell_x, "y": cell_y, "layers": pad_layers,
+            "net_id": pad_net_id,
+        }
+        pad_obstacles[pad.pad_id] = {
+            "id": f"pad:{pad.pad_id}", "min_x": low_x, "min_y": low_y,
+            "max_x": high_x, "max_y": high_y, "layers": pad_layers,
+        }
+
+    supported_nets = []
+    omitted_nets = []
+    for net in board.nets:
+        if net.member_coverage.status.value != "complete":
+            raise RoutingIrError("routing_ir_net_membership_incomplete")
+        members = [row for row in net.members if row.kind == NetMemberKind.PHYSICAL_PAD]
+        if len(members) < 2:
+            omitted_nets.append({"net_id": net.net_id, "reason": "fewer_than_two_physical_pads"})
+            continue
+        if len(members) != 2:
+            omitted_nets.append({"net_id": net.net_id, "reason": "multi_terminal_net_unsupported"})
+            continue
+        try:
+            endpoints = [pad_by_key[row.terminal_id] for row in members]
+        except KeyError:
+            raise RoutingIrError("routing_ir_net_pad_binding_missing") from None
+        for member, endpoint in zip(members, endpoints):
+            if endpoint["component_id"] != member.component_id:
+                raise RoutingIrError("routing_ir_net_pad_owner_mismatch")
+            if endpoint["net_id"] != net.net_id:
+                raise RoutingIrError("routing_ir_net_pad_membership_conflict")
+        supported_nets.append({
+            "id": net.net_id,
+            "start": {"x": endpoints[0]["x"], "y": endpoints[0]["y"], "layers": endpoints[0]["layers"]},
+            "end": {"x": endpoints[1]["x"], "y": endpoints[1]["y"], "layers": endpoints[1]["layers"]},
+            "allowed_layers": layers,
+            "terminal_pad_ids": [endpoints[0]["pad_id"], endpoints[1]["pad_id"]],
+        })
+    if not supported_nets:
+        raise RoutingIrError("routing_ir_no_supported_two_terminal_nets")
+
+    obstacles = [
+        {"id": "board-edge-left", "min_x": 0, "min_y": 0, "max_x": 0, "max_y": height_cells-1, "layers": layers},
+        {"id": "board-edge-right", "min_x": width_cells-1, "min_y": 0, "max_x": width_cells-1, "max_y": height_cells-1, "layers": layers},
+        {"id": "board-edge-top", "min_x": 0, "min_y": 0, "max_x": width_cells-1, "max_y": 0, "layers": layers},
+        {"id": "board-edge-bottom", "min_x": 0, "min_y": height_cells-1, "max_x": width_cells-1, "max_y": height_cells-1, "layers": layers},
+    ]
+    return {
+        "board": {"width_cells": width_cells, "height_cells": height_cells,
+                  "grid_pitch_mm": str(pitch), "layers": layers},
+        "rules": {**rule_values, "via_cost": 40, "bend_cost": 2, "congestion_cost": 500,
+                  "negotiation_iterations": 4},
+        "obstacles": obstacles,
+        "nets": supported_nets,
+    }, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
+        "rule_evidence": rule_evidence, "grid_pitch_is_solver_resolution": True,
+        "pad_obstacles": pad_obstacles,
+        "omitted_nets": omitted_nets,
+        "known_limitations": (["multi_terminal_nets_omitted"] if omitted_nets else [])}
+
+
+def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
+                   rules: Mapping[str, Fact] | None = None) -> dict:
+    """Route the supported PCB-IR subset; report partial/unsupported nets."""
+    problem, provenance = build_routing_problem(board, grid_pitch_mm=grid_pitch_mm, rules=rules)
+    rows = []
+    grid_checks = []
+    route_nets = problem.pop("nets")
+    pad_obstacles = provenance.pop("pad_obstacles")
+    routed_obstacles = []
+    for row in sorted(route_nets, key=lambda item: item["id"]):
+        terminal_ids = set(row.pop("terminal_pad_ids"))
+        net_obstacles = [*problem["obstacles"], *routed_obstacles]
+        for pad_id, obstacle in pad_obstacles.items():
+            if pad_id in terminal_ids:
+                continue
+            net_obstacles.append(obstacle)
+        payload = {**problem, "obstacles": net_obstacles, "nets": [row]}
+        result = route_board(payload)
+        grid_check = verify_route_candidate(payload, result)
+        grid_checks.append(grid_check)
+        route = result["routes"][0]
+        rows.append({**route, "independent_grid_verification": grid_check["status"]})
+        if route["status"] == "routed":
+            # Keep prior route centers blocked for later nets; router clearance
+            # dilation expands these cells according to the hard route rules.
+            path = route["path"]
+            for index, point in enumerate(path):
+                routed_obstacles.append({
+                    "id": f"routed:{row['id']}:{index}", "min_x": point["x"], "min_y": point["y"],
+                    "max_x": point["x"], "max_y": point["y"], "layers": [point["layer"]],
+                })
+    verification_status = ("fail" if any(item["status"] == "fail" for item in grid_checks) else
+                           "partial" if any(item["status"] != "pass" for item in grid_checks) else "pass")
+    complete = (not provenance["omitted_nets"] and all(row["status"] == "routed" for row in rows)
+                and verification_status == "pass")
+    return {
+        "status": "candidate" if complete else "partial_candidate",
+        "candidate_only": True, "drc_verified": False, "eda_written": False,
+        "board": {"board_id": board.board_id, **problem["board"]},
+        "routes": rows, "omitted_nets": provenance["omitted_nets"],
+        "independent_grid_verification": verification_status,
+        "rule_evidence": provenance["rule_evidence"],
+        "routing_algorithm": ALGORITHM,
+        "limitations": provenance["known_limitations"] + [
+            "Candidate generation requires a complete empty-copper board and explicitly observed global rules.",
+            "Native DRC, electrical connectivity, and manufacturing checks are required before any use.",
+        ],
+    }

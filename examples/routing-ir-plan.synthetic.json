@@ -1,0 +1,3015 @@
+{
+  "pcb_ir": {
+    "schema_id": "pcb-agent-project-ir/1",
+    "schema_version": "1",
+    "adapter": {
+      "adapter_id": "lceda",
+      "editor_version": "4.1.126",
+      "api_version": "4.1.126",
+      "sdk_version": "1.6.31"
+    },
+    "payload_sha256": "bf3332627718690fc6f7717a1f93efd577bc55f6167a8fe9aec96f69f08a316d",
+    "project": {
+      "project_id": "PROJECT-1",
+      "identity": {
+        "adapter_id": "lceda",
+        "document_type": "PROJECT",
+        "native_id": "PROJECT-NATIVE-1"
+      },
+      "title": {
+        "status": "observed",
+        "value": "Evidence board",
+        "evidence_refs": [
+          {
+            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "adapter_id": "lceda",
+            "editor_version": "4.1.126",
+            "capture_id": "capture-1",
+            "native_document": {
+              "adapter_id": "lceda",
+              "document_type": "SCH",
+              "native_id": "SCH-NATIVE-1"
+            },
+            "field_path": "/project",
+            "native_object_id": null
+          }
+        ],
+        "limitation_codes": []
+      },
+      "boards": [
+        {
+          "board_id": "board-1",
+          "identity": {
+            "adapter_id": "lceda",
+            "document_type": "board",
+            "native_id": "board-1"
+          },
+          "pcb_document": {
+            "status": "unknown",
+            "evidence_refs": [],
+            "limitation_codes": [
+              "synthetic_board"
+            ]
+          },
+          "schematic_document_ids": [],
+          "frames": [
+            {
+              "frame_id": "board-frame",
+              "kind": "board",
+              "unit": "mm",
+              "handedness": {
+                "status": "observed",
+                "value": "right",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "parent_id": null,
+              "to_parent": null,
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/frames/board",
+                  "native_object_id": null
+                }
+              ]
+            },
+            {
+              "frame_id": "footprint-1",
+              "kind": "footprint_local",
+              "unit": "mm",
+              "handedness": {
+                "status": "observed",
+                "value": "right",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "parent_id": "board-frame",
+              "to_parent": {
+                "status": "observed",
+                "value": {
+                  "matrix": [
+                    "1",
+                    "0",
+                    "0",
+                    "1"
+                  ],
+                  "offset_x": {
+                    "value": "2",
+                    "unit": "mm"
+                  },
+                  "offset_y": {
+                    "value": "3",
+                    "unit": "mm"
+                  }
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/frames/footprint-1/transform",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/frames/footprint-1",
+                  "native_object_id": null
+                }
+              ]
+            },
+            {
+              "frame_id": "footprint-2",
+              "kind": "footprint_local",
+              "unit": "mm",
+              "handedness": {
+                "status": "observed",
+                "value": "right",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "parent_id": "board-frame",
+              "to_parent": {
+                "status": "observed",
+                "value": {
+                  "matrix": [
+                    "1",
+                    "0",
+                    "0",
+                    "1"
+                  ],
+                  "offset_x": {
+                    "value": "8",
+                    "unit": "mm"
+                  },
+                  "offset_y": {
+                    "value": "3",
+                    "unit": "mm"
+                  }
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/frames/footprint-2/transform",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/frames/footprint-2",
+                  "native_object_id": null
+                }
+              ]
+            }
+          ],
+          "components": [
+            {
+              "component_id": "component-1",
+              "identity": {
+                "adapter_id": "lceda",
+                "document_type": "component",
+                "native_id": "component-1"
+              },
+              "reference": {
+                "status": "observed",
+                "value": "U1",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "schematic_component_id": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "no_schematic"
+                ]
+              },
+              "symbol_identity": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "no_symbol"
+                ]
+              },
+              "device_identity": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "no_device"
+                ]
+              },
+              "footprint_identity": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "no_footprint_definition"
+                ]
+              },
+              "pose": {
+                "status": "observed",
+                "value": {
+                  "position": {
+                    "x": {
+                      "value": "2",
+                      "unit": "mm"
+                    },
+                    "y": {
+                      "value": "3",
+                      "unit": "mm"
+                    },
+                    "frame_id": "board-frame"
+                  },
+                  "angle_degrees": "0",
+                  "angle_convention": "counterclockwise_from_x",
+                  "side": {
+                    "status": "observed",
+                    "value": "top",
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "mirrored_x": {
+                    "status": "observed",
+                    "value": false,
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  }
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "locked": {
+                "status": "observed",
+                "value": false,
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "fixed": {
+                "status": "observed",
+                "value": false,
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "pins": [],
+              "pads": [
+                {
+                  "pad_id": "pad-1",
+                  "pad_number": {
+                    "status": "observed",
+                    "value": "1",
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "local_position": {
+                    "status": "observed",
+                    "value": {
+                      "x": {
+                        "value": "0",
+                        "unit": "mm"
+                      },
+                      "y": {
+                        "value": "0",
+                        "unit": "mm"
+                      },
+                      "frame_id": "footprint-1"
+                    },
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "local_angle_degrees": {
+                    "status": "observed",
+                    "value": "0",
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "mirrored_x": {
+                    "status": "observed",
+                    "value": false,
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "shape": {
+                    "kind": {
+                      "status": "observed",
+                      "value": "rectangle",
+                      "evidence_refs": [
+                        {
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "adapter_id": "lceda",
+                          "editor_version": "4.1.126",
+                          "capture_id": "capture-1",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "pcb",
+                            "native_id": "board-1"
+                          },
+                          "field_path": "/synthetic",
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": []
+                    },
+                    "width": {
+                      "status": "observed",
+                      "value": {
+                        "value": "0.8",
+                        "unit": "mm"
+                      },
+                      "evidence_refs": [
+                        {
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "adapter_id": "lceda",
+                          "editor_version": "4.1.126",
+                          "capture_id": "capture-1",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "pcb",
+                            "native_id": "board-1"
+                          },
+                          "field_path": "/synthetic",
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": []
+                    },
+                    "height": {
+                      "status": "observed",
+                      "value": {
+                        "value": "0.8",
+                        "unit": "mm"
+                      },
+                      "evidence_refs": [
+                        {
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "adapter_id": "lceda",
+                          "editor_version": "4.1.126",
+                          "capture_id": "capture-1",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "pcb",
+                            "native_id": "board-1"
+                          },
+                          "field_path": "/synthetic",
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": []
+                    },
+                    "corner_radius": {
+                      "status": "unknown",
+                      "evidence_refs": [],
+                      "limitation_codes": [
+                        "corner_radius_not_needed_for_conservative_bound"
+                      ]
+                    },
+                    "hole_diameter": {
+                      "status": "unknown",
+                      "evidence_refs": [],
+                      "limitation_codes": [
+                        "no_hole"
+                      ]
+                    },
+                    "opaque_payload": {
+                      "status": "unknown",
+                      "evidence_refs": [],
+                      "limitation_codes": [
+                        "no_opaque_shape"
+                      ]
+                    }
+                  },
+                  "net_id": {
+                    "status": "observed",
+                    "value": {
+                      "net_id": "net-1"
+                    },
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "layer_ids": {
+                    "status": "observed",
+                    "value": [
+                      "layer-fcu"
+                    ],
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "plated": {
+                    "status": "observed",
+                    "value": false,
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "adapter_id": "lceda",
+                      "editor_version": "4.1.126",
+                      "capture_id": "capture-1",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "pcb",
+                        "native_id": "board-1"
+                      },
+                      "field_path": "/pads/pad-1",
+                      "native_object_id": null
+                    }
+                  ]
+                }
+              ],
+              "coverage": {
+                "pins": {
+                  "status": "complete",
+                  "expected": 0,
+                  "observed": 0,
+                  "omitted_reason": null
+                },
+                "pads": {
+                  "status": "complete",
+                  "expected": 1,
+                  "observed": 1,
+                  "omitted_reason": null
+                }
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/components/component-1",
+                  "native_object_id": null
+                }
+              ]
+            },
+            {
+              "component_id": "component-2",
+              "identity": {
+                "adapter_id": "lceda",
+                "document_type": "component",
+                "native_id": "component-2"
+              },
+              "reference": {
+                "status": "observed",
+                "value": "U2",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "schematic_component_id": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "no_schematic"
+                ]
+              },
+              "symbol_identity": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "no_symbol"
+                ]
+              },
+              "device_identity": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "no_device"
+                ]
+              },
+              "footprint_identity": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "no_footprint_definition"
+                ]
+              },
+              "pose": {
+                "status": "observed",
+                "value": {
+                  "position": {
+                    "x": {
+                      "value": "8",
+                      "unit": "mm"
+                    },
+                    "y": {
+                      "value": "3",
+                      "unit": "mm"
+                    },
+                    "frame_id": "board-frame"
+                  },
+                  "angle_degrees": "0",
+                  "angle_convention": "counterclockwise_from_x",
+                  "side": {
+                    "status": "observed",
+                    "value": "top",
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "mirrored_x": {
+                    "status": "observed",
+                    "value": false,
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  }
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "locked": {
+                "status": "observed",
+                "value": false,
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "fixed": {
+                "status": "observed",
+                "value": false,
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "pins": [],
+              "pads": [
+                {
+                  "pad_id": "pad-2",
+                  "pad_number": {
+                    "status": "observed",
+                    "value": "1",
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "local_position": {
+                    "status": "observed",
+                    "value": {
+                      "x": {
+                        "value": "0",
+                        "unit": "mm"
+                      },
+                      "y": {
+                        "value": "0",
+                        "unit": "mm"
+                      },
+                      "frame_id": "footprint-2"
+                    },
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "local_angle_degrees": {
+                    "status": "observed",
+                    "value": "0",
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "mirrored_x": {
+                    "status": "observed",
+                    "value": false,
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "shape": {
+                    "kind": {
+                      "status": "observed",
+                      "value": "rectangle",
+                      "evidence_refs": [
+                        {
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "adapter_id": "lceda",
+                          "editor_version": "4.1.126",
+                          "capture_id": "capture-1",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "pcb",
+                            "native_id": "board-1"
+                          },
+                          "field_path": "/synthetic",
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": []
+                    },
+                    "width": {
+                      "status": "observed",
+                      "value": {
+                        "value": "0.8",
+                        "unit": "mm"
+                      },
+                      "evidence_refs": [
+                        {
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "adapter_id": "lceda",
+                          "editor_version": "4.1.126",
+                          "capture_id": "capture-1",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "pcb",
+                            "native_id": "board-1"
+                          },
+                          "field_path": "/synthetic",
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": []
+                    },
+                    "height": {
+                      "status": "observed",
+                      "value": {
+                        "value": "0.8",
+                        "unit": "mm"
+                      },
+                      "evidence_refs": [
+                        {
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "adapter_id": "lceda",
+                          "editor_version": "4.1.126",
+                          "capture_id": "capture-1",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "pcb",
+                            "native_id": "board-1"
+                          },
+                          "field_path": "/synthetic",
+                          "native_object_id": null
+                        }
+                      ],
+                      "limitation_codes": []
+                    },
+                    "corner_radius": {
+                      "status": "unknown",
+                      "evidence_refs": [],
+                      "limitation_codes": [
+                        "corner_radius_not_needed_for_conservative_bound"
+                      ]
+                    },
+                    "hole_diameter": {
+                      "status": "unknown",
+                      "evidence_refs": [],
+                      "limitation_codes": [
+                        "no_hole"
+                      ]
+                    },
+                    "opaque_payload": {
+                      "status": "unknown",
+                      "evidence_refs": [],
+                      "limitation_codes": [
+                        "no_opaque_shape"
+                      ]
+                    }
+                  },
+                  "net_id": {
+                    "status": "observed",
+                    "value": {
+                      "net_id": "net-1"
+                    },
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "layer_ids": {
+                    "status": "observed",
+                    "value": [
+                      "layer-fcu"
+                    ],
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "plated": {
+                    "status": "observed",
+                    "value": false,
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/synthetic",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "adapter_id": "lceda",
+                      "editor_version": "4.1.126",
+                      "capture_id": "capture-1",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "pcb",
+                        "native_id": "board-1"
+                      },
+                      "field_path": "/pads/pad-2",
+                      "native_object_id": null
+                    }
+                  ]
+                }
+              ],
+              "coverage": {
+                "pins": {
+                  "status": "complete",
+                  "expected": 0,
+                  "observed": 0,
+                  "omitted_reason": null
+                },
+                "pads": {
+                  "status": "complete",
+                  "expected": 1,
+                  "observed": 1,
+                  "omitted_reason": null
+                }
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/components/component-2",
+                  "native_object_id": null
+                }
+              ]
+            }
+          ],
+          "nets": [
+            {
+              "net_id": "net-1",
+              "identity": {
+                "adapter_id": "synthetic",
+                "document_type": "net",
+                "native_id": "net-1"
+              },
+              "name": {
+                "status": "observed",
+                "value": "N1",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "members": [
+                {
+                  "kind": "physical_pad",
+                  "component_id": "component-1",
+                  "terminal_id": "pad-1",
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "adapter_id": "lceda",
+                      "editor_version": "4.1.126",
+                      "capture_id": "capture-1",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "pcb",
+                        "native_id": "board-1"
+                      },
+                      "field_path": "/nets/net-1/pad-1",
+                      "native_object_id": null
+                    }
+                  ]
+                },
+                {
+                  "kind": "physical_pad",
+                  "component_id": "component-2",
+                  "terminal_id": "pad-2",
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "adapter_id": "lceda",
+                      "editor_version": "4.1.126",
+                      "capture_id": "capture-1",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "pcb",
+                        "native_id": "board-1"
+                      },
+                      "field_path": "/nets/net-1/pad-2",
+                      "native_object_id": null
+                    }
+                  ]
+                }
+              ],
+              "member_coverage": {
+                "status": "complete",
+                "expected": 2,
+                "observed": 2,
+                "omitted_reason": null
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/nets/net-1",
+                  "native_object_id": null
+                }
+              ]
+            }
+          ],
+          "layers": [
+            {
+              "layer_id": "layer-fcu",
+              "name": {
+                "status": "observed",
+                "value": "F.Cu",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "kind": {
+                "status": "observed",
+                "value": "copper",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "copper": {
+                "status": "observed",
+                "value": true,
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "enabled": {
+                "status": "observed",
+                "value": true,
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "frame_id": {
+                "status": "observed",
+                "value": "board-frame",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/layers/fcu",
+                  "native_object_id": null
+                }
+              ]
+            }
+          ],
+          "stackup": [],
+          "primitives": [
+            {
+              "primitive_id": "outline-1",
+              "kind": "board_outline",
+              "geometry": {
+                "status": "observed",
+                "value": {
+                  "kind": "polygon",
+                  "frame_id": "board-frame",
+                  "points": [
+                    {
+                      "x": {
+                        "value": "0",
+                        "unit": "mm"
+                      },
+                      "y": {
+                        "value": "0",
+                        "unit": "mm"
+                      },
+                      "frame_id": "board-frame"
+                    },
+                    {
+                      "x": {
+                        "value": "10",
+                        "unit": "mm"
+                      },
+                      "y": {
+                        "value": "0",
+                        "unit": "mm"
+                      },
+                      "frame_id": "board-frame"
+                    },
+                    {
+                      "x": {
+                        "value": "10",
+                        "unit": "mm"
+                      },
+                      "y": {
+                        "value": "6",
+                        "unit": "mm"
+                      },
+                      "frame_id": "board-frame"
+                    },
+                    {
+                      "x": {
+                        "value": "0",
+                        "unit": "mm"
+                      },
+                      "y": {
+                        "value": "6",
+                        "unit": "mm"
+                      },
+                      "frame_id": "board-frame"
+                    }
+                  ],
+                  "center": null,
+                  "width": null,
+                  "height": null,
+                  "radius": null,
+                  "opaque_payload": null,
+                  "holes": {
+                    "status": "observed",
+                    "value": [],
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "pcb",
+                          "native_id": "board-1"
+                        },
+                        "field_path": "/outline/holes",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  }
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/synthetic",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "layer_ids": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "outline_layer_not_needed_for_routing_bounds"
+                ]
+              },
+              "net_id": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "outline_has_no_net"
+                ]
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/outline",
+                  "native_object_id": null
+                }
+              ]
+            }
+          ],
+          "bindings": [],
+          "no_connects": [],
+          "constraints": [
+            {
+              "constraint_id": "clearance",
+              "kind": {
+                "status": "observed",
+                "value": "clearance",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/clearance/kind",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "value": {
+                "status": "observed",
+                "value": {
+                  "parameter": "clearance_mm",
+                  "value": "0.10",
+                  "unit": "mm"
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/clearance/value",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "applicability": {
+                "status": "observed",
+                "value": "board",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/clearance/applicability",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/constraints/clearance",
+                  "native_object_id": null
+                }
+              ]
+            },
+            {
+              "constraint_id": "trace-width",
+              "kind": {
+                "status": "observed",
+                "value": "width",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/trace-width/kind",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "value": {
+                "status": "observed",
+                "value": {
+                  "parameter": "trace_width_mm",
+                  "value": "0.10",
+                  "unit": "mm"
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/trace-width/value",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "applicability": {
+                "status": "observed",
+                "value": "board",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/trace-width/applicability",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/constraints/trace-width",
+                  "native_object_id": null
+                }
+              ]
+            },
+            {
+              "constraint_id": "via-diameter",
+              "kind": {
+                "status": "observed",
+                "value": "via",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/via-diameter/kind",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "value": {
+                "status": "observed",
+                "value": {
+                  "parameter": "via_diameter_mm",
+                  "value": "0.20",
+                  "unit": "mm"
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/via-diameter/value",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "applicability": {
+                "status": "observed",
+                "value": "board",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/via-diameter/applicability",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/constraints/via-diameter",
+                  "native_object_id": null
+                }
+              ]
+            },
+            {
+              "constraint_id": "via-clearance",
+              "kind": {
+                "status": "observed",
+                "value": "via",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/via-clearance/kind",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "value": {
+                "status": "observed",
+                "value": {
+                  "parameter": "via_clearance_mm",
+                  "value": "0.10",
+                  "unit": "mm"
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/via-clearance/value",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "applicability": {
+                "status": "observed",
+                "value": "board",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/via-clearance/applicability",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/constraints/via-clearance",
+                  "native_object_id": null
+                }
+              ]
+            },
+            {
+              "constraint_id": "edge-clearance",
+              "kind": {
+                "status": "observed",
+                "value": "mechanical",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/edge-clearance/kind",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "value": {
+                "status": "observed",
+                "value": {
+                  "parameter": "edge_clearance_mm",
+                  "value": "0.30",
+                  "unit": "mm"
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/edge-clearance/value",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "applicability": {
+                "status": "observed",
+                "value": "board",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "pcb",
+                      "native_id": "board-1"
+                    },
+                    "field_path": "/constraints/edge-clearance/applicability",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "pcb",
+                    "native_id": "board-1"
+                  },
+                  "field_path": "/constraints/edge-clearance",
+                  "native_object_id": null
+                }
+              ]
+            }
+          ],
+          "coverage": {
+            "frames": {
+              "status": "complete",
+              "expected": 3,
+              "observed": 3,
+              "omitted_reason": null
+            },
+            "stackup": {
+              "status": "complete",
+              "expected": 0,
+              "observed": 0,
+              "omitted_reason": null
+            },
+            "primitives": {
+              "status": "complete",
+              "expected": 1,
+              "observed": 1,
+              "omitted_reason": null
+            },
+            "layers": {
+              "status": "complete",
+              "expected": 1,
+              "observed": 1,
+              "omitted_reason": null
+            },
+            "components": {
+              "status": "complete",
+              "expected": 2,
+              "observed": 2,
+              "omitted_reason": null
+            },
+            "nets": {
+              "status": "complete",
+              "expected": 1,
+              "observed": 1,
+              "omitted_reason": null
+            },
+            "pads": {
+              "status": "complete",
+              "expected": 2,
+              "observed": 2,
+              "omitted_reason": null
+            },
+            "bindings": {
+              "status": "complete",
+              "expected": 0,
+              "observed": 0,
+              "omitted_reason": null
+            },
+            "no_connects": {
+              "status": "complete",
+              "expected": 0,
+              "observed": 0,
+              "omitted_reason": null
+            },
+            "constraints": {
+              "status": "complete",
+              "expected": 5,
+              "observed": 5,
+              "omitted_reason": null
+            }
+          },
+          "evidence_refs": [
+            {
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "adapter_id": "lceda",
+              "editor_version": "4.1.126",
+              "capture_id": "capture-1",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "pcb",
+                "native_id": "board-1"
+              },
+              "field_path": "/board",
+              "native_object_id": null
+            }
+          ]
+        }
+      ],
+      "schematics": [
+        {
+          "document_id": "SCH-DOC-1",
+          "identity": {
+            "adapter_id": "lceda",
+            "document_type": "SCH",
+            "native_id": "SCH-NATIVE-1"
+          },
+          "pages": [
+            {
+              "page_id": "PAGE-1",
+              "identity": {
+                "adapter_id": "lceda",
+                "document_type": "SCH_PAGE",
+                "native_id": "PAGE-NATIVE-1"
+              },
+              "frame_id": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "api_field_unavailable"
+                ]
+              },
+              "components": [
+                {
+                  "component_id": "SC-1",
+                  "identity": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH_COMPONENT",
+                    "native_id": "SC-NATIVE-1"
+                  },
+                  "reference": {
+                    "status": "observed",
+                    "value": "U1",
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "field_path": "/project",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "symbol_identity": {
+                    "status": "observed",
+                    "value": {
+                      "adapter_id": "lceda",
+                      "document_type": "SYMBOL",
+                      "native_id": "SYMBOL-NATIVE-1"
+                    },
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "field_path": "/project",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "device_identity": {
+                    "status": "observed",
+                    "value": {
+                      "adapter_id": "lceda",
+                      "document_type": "DEVICE",
+                      "native_id": "DEVICE-NATIVE-1"
+                    },
+                    "evidence_refs": [
+                      {
+                        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "adapter_id": "lceda",
+                        "editor_version": "4.1.126",
+                        "capture_id": "capture-1",
+                        "native_document": {
+                          "adapter_id": "lceda",
+                          "document_type": "SCH",
+                          "native_id": "SCH-NATIVE-1"
+                        },
+                        "field_path": "/project",
+                        "native_object_id": null
+                      }
+                    ],
+                    "limitation_codes": []
+                  },
+                  "pose": {
+                    "status": "unknown",
+                    "evidence_refs": [],
+                    "limitation_codes": [
+                      "api_field_unavailable"
+                    ]
+                  },
+                  "pins": [
+                    {
+                      "pin_id": "SPIN-1",
+                      "logical_number": {
+                        "status": "observed",
+                        "value": "1",
+                        "evidence_refs": [
+                          {
+                            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                            "adapter_id": "lceda",
+                            "editor_version": "4.1.126",
+                            "capture_id": "capture-1",
+                            "native_document": {
+                              "adapter_id": "lceda",
+                              "document_type": "SCH",
+                              "native_id": "SCH-NATIVE-1"
+                            },
+                            "field_path": "/project",
+                            "native_object_id": null
+                          }
+                        ],
+                        "limitation_codes": []
+                      },
+                      "name": {
+                        "status": "observed",
+                        "value": "DATA",
+                        "evidence_refs": [
+                          {
+                            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                            "adapter_id": "lceda",
+                            "editor_version": "4.1.126",
+                            "capture_id": "capture-1",
+                            "native_document": {
+                              "adapter_id": "lceda",
+                              "document_type": "SCH",
+                              "native_id": "SCH-NATIVE-1"
+                            },
+                            "field_path": "/project",
+                            "native_object_id": null
+                          }
+                        ],
+                        "limitation_codes": []
+                      },
+                      "net_id": {
+                        "status": "observed",
+                        "value": {
+                          "net_id": "NET-1"
+                        },
+                        "evidence_refs": [
+                          {
+                            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                            "adapter_id": "lceda",
+                            "editor_version": "4.1.126",
+                            "capture_id": "capture-1",
+                            "native_document": {
+                              "adapter_id": "lceda",
+                              "document_type": "SCH",
+                              "native_id": "SCH-NATIVE-1"
+                            },
+                            "field_path": "/project",
+                            "native_object_id": null
+                          }
+                        ],
+                        "limitation_codes": []
+                      },
+                      "explicit_no_connect": {
+                        "status": "observed",
+                        "value": false,
+                        "evidence_refs": [
+                          {
+                            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                            "adapter_id": "lceda",
+                            "editor_version": "4.1.126",
+                            "capture_id": "capture-1",
+                            "native_document": {
+                              "adapter_id": "lceda",
+                              "document_type": "SCH",
+                              "native_id": "SCH-NATIVE-1"
+                            },
+                            "field_path": "/project",
+                            "native_object_id": null
+                          }
+                        ],
+                        "limitation_codes": []
+                      },
+                      "evidence_refs": [
+                        {
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "adapter_id": "lceda",
+                          "editor_version": "4.1.126",
+                          "capture_id": "capture-1",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "SCH",
+                            "native_id": "SCH-NATIVE-1"
+                          },
+                          "field_path": "/project",
+                          "native_object_id": null
+                        }
+                      ]
+                    },
+                    {
+                      "pin_id": "SPIN-2",
+                      "logical_number": {
+                        "status": "observed",
+                        "value": "2",
+                        "evidence_refs": [
+                          {
+                            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                            "adapter_id": "lceda",
+                            "editor_version": "4.1.126",
+                            "capture_id": "capture-1",
+                            "native_document": {
+                              "adapter_id": "lceda",
+                              "document_type": "SCH",
+                              "native_id": "SCH-NATIVE-1"
+                            },
+                            "field_path": "/project",
+                            "native_object_id": null
+                          }
+                        ],
+                        "limitation_codes": []
+                      },
+                      "name": {
+                        "status": "unknown",
+                        "evidence_refs": [],
+                        "limitation_codes": [
+                          "api_field_unavailable"
+                        ]
+                      },
+                      "net_id": {
+                        "status": "unknown",
+                        "evidence_refs": [],
+                        "limitation_codes": [
+                          "api_field_unavailable"
+                        ]
+                      },
+                      "explicit_no_connect": {
+                        "status": "observed",
+                        "value": true,
+                        "evidence_refs": [
+                          {
+                            "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                            "adapter_id": "lceda",
+                            "editor_version": "4.1.126",
+                            "capture_id": "capture-1",
+                            "native_document": {
+                              "adapter_id": "lceda",
+                              "document_type": "SCH",
+                              "native_id": "SCH-NATIVE-1"
+                            },
+                            "field_path": "/project",
+                            "native_object_id": null
+                          }
+                        ],
+                        "limitation_codes": []
+                      },
+                      "evidence_refs": [
+                        {
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "adapter_id": "lceda",
+                          "editor_version": "4.1.126",
+                          "capture_id": "capture-1",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "SCH",
+                            "native_id": "SCH-NATIVE-1"
+                          },
+                          "field_path": "/project",
+                          "native_object_id": null
+                        }
+                      ]
+                    }
+                  ],
+                  "coverage": {
+                    "pins": {
+                      "status": "complete",
+                      "expected": 2,
+                      "observed": 2,
+                      "omitted_reason": null
+                    }
+                  },
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "adapter_id": "lceda",
+                      "editor_version": "4.1.126",
+                      "capture_id": "capture-1",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "field_path": "/project",
+                      "native_object_id": null
+                    }
+                  ]
+                }
+              ],
+              "coverage": {
+                "components": {
+                  "status": "complete",
+                  "expected": 1,
+                  "observed": 1,
+                  "omitted_reason": null
+                }
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "field_path": "/project",
+                  "native_object_id": null
+                }
+              ]
+            }
+          ],
+          "coverage": {
+            "pages": {
+              "status": "complete",
+              "expected": 1,
+              "observed": 1,
+              "omitted_reason": null
+            }
+          },
+          "evidence_refs": [
+            {
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "adapter_id": "lceda",
+              "editor_version": "4.1.126",
+              "capture_id": "capture-1",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "field_path": "/project",
+              "native_object_id": null
+            }
+          ]
+        }
+      ],
+      "symbols": [
+        {
+          "symbol_id": "SYMBOL-1",
+          "identity": {
+            "adapter_id": "lceda",
+            "document_type": "SYMBOL",
+            "native_id": "SYMBOL-NATIVE-1"
+          },
+          "pins": [
+            {
+              "pin_id": "SYMBOL-PIN-1",
+              "logical_number": {
+                "status": "observed",
+                "value": "1",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "field_path": "/project",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "name": {
+                "status": "observed",
+                "value": "DATA",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "field_path": "/project",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "net_id": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "library_pin_has_no_instance_net"
+                ]
+              },
+              "explicit_no_connect": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "library_pin_has_no_instance_nc"
+                ]
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "field_path": "/project",
+                  "native_object_id": null
+                }
+              ]
+            }
+          ],
+          "attributes": {
+            "status": "observed",
+            "value": {
+              "unit": "1"
+            },
+            "evidence_refs": [
+              {
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "adapter_id": "lceda",
+                "editor_version": "4.1.126",
+                "capture_id": "capture-1",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "field_path": "/project",
+                "native_object_id": null
+              }
+            ],
+            "limitation_codes": []
+          },
+          "coverage": {
+            "pins": {
+              "status": "complete",
+              "expected": 1,
+              "observed": 1,
+              "omitted_reason": null
+            }
+          },
+          "evidence_refs": [
+            {
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "adapter_id": "lceda",
+              "editor_version": "4.1.126",
+              "capture_id": "capture-1",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "field_path": "/project",
+              "native_object_id": null
+            }
+          ]
+        }
+      ],
+      "devices": [
+        {
+          "device_id": "DEVICE-1",
+          "identity": {
+            "adapter_id": "lceda",
+            "document_type": "DEVICE",
+            "native_id": "DEVICE-NATIVE-1"
+          },
+          "symbol": {
+            "status": "observed",
+            "value": {
+              "adapter_id": "lceda",
+              "document_type": "SYMBOL",
+              "native_id": "SYMBOL-NATIVE-1"
+            },
+            "evidence_refs": [
+              {
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "adapter_id": "lceda",
+                "editor_version": "4.1.126",
+                "capture_id": "capture-1",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "field_path": "/project",
+                "native_object_id": null
+              }
+            ],
+            "limitation_codes": []
+          },
+          "footprints": {
+            "status": "observed",
+            "value": [
+              {
+                "adapter_id": "lceda",
+                "document_type": "FOOTPRINT",
+                "native_id": "FOOTPRINT-NATIVE-1"
+              }
+            ],
+            "evidence_refs": [
+              {
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "adapter_id": "lceda",
+                "editor_version": "4.1.126",
+                "capture_id": "capture-1",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "field_path": "/project",
+                "native_object_id": null
+              }
+            ],
+            "limitation_codes": []
+          },
+          "attributes": {
+            "status": "observed",
+            "value": {},
+            "evidence_refs": [
+              {
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "adapter_id": "lceda",
+                "editor_version": "4.1.126",
+                "capture_id": "capture-1",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "field_path": "/project",
+                "native_object_id": null
+              }
+            ],
+            "limitation_codes": []
+          },
+          "coverage": {
+            "footprints": {
+              "status": "complete",
+              "expected": 1,
+              "observed": 1,
+              "omitted_reason": null
+            }
+          },
+          "evidence_refs": [
+            {
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "adapter_id": "lceda",
+              "editor_version": "4.1.126",
+              "capture_id": "capture-1",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "field_path": "/project",
+              "native_object_id": null
+            }
+          ]
+        }
+      ],
+      "footprints": [
+        {
+          "footprint_id": "FOOTPRINT-1",
+          "identity": {
+            "adapter_id": "lceda",
+            "document_type": "FOOTPRINT",
+            "native_id": "FOOTPRINT-NATIVE-1"
+          },
+          "local_frame_id": {
+            "status": "observed",
+            "value": "FP-LOCAL",
+            "evidence_refs": [
+              {
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "adapter_id": "lceda",
+                "editor_version": "4.1.126",
+                "capture_id": "capture-1",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "field_path": "/project",
+                "native_object_id": null
+              }
+            ],
+            "limitation_codes": []
+          },
+          "pads": [
+            {
+              "pad_id": "FP-PAD-1",
+              "pad_number": {
+                "status": "observed",
+                "value": "1",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "field_path": "/project",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "local_position": {
+                "status": "observed",
+                "value": {
+                  "x": {
+                    "value": "0",
+                    "unit": "mm"
+                  },
+                  "y": {
+                    "value": "0",
+                    "unit": "mm"
+                  },
+                  "frame_id": "FP-LOCAL"
+                },
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "field_path": "/project",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "local_angle_degrees": {
+                "status": "observed",
+                "value": "0",
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "field_path": "/project",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "mirrored_x": {
+                "status": "observed",
+                "value": false,
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "field_path": "/project",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "shape": {
+                "kind": {
+                  "status": "observed",
+                  "value": "rectangle",
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "adapter_id": "lceda",
+                      "editor_version": "4.1.126",
+                      "capture_id": "capture-1",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "field_path": "/project",
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": []
+                },
+                "width": {
+                  "status": "observed",
+                  "value": {
+                    "value": "1",
+                    "unit": "mm"
+                  },
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "adapter_id": "lceda",
+                      "editor_version": "4.1.126",
+                      "capture_id": "capture-1",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "field_path": "/project",
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": []
+                },
+                "height": {
+                  "status": "observed",
+                  "value": {
+                    "value": "1",
+                    "unit": "mm"
+                  },
+                  "evidence_refs": [
+                    {
+                      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "adapter_id": "lceda",
+                      "editor_version": "4.1.126",
+                      "capture_id": "capture-1",
+                      "native_document": {
+                        "adapter_id": "lceda",
+                        "document_type": "SCH",
+                        "native_id": "SCH-NATIVE-1"
+                      },
+                      "field_path": "/project",
+                      "native_object_id": null
+                    }
+                  ],
+                  "limitation_codes": []
+                },
+                "corner_radius": {
+                  "status": "unknown",
+                  "evidence_refs": [],
+                  "limitation_codes": [
+                    "api_field_unavailable"
+                  ]
+                },
+                "hole_diameter": {
+                  "status": "unknown",
+                  "evidence_refs": [],
+                  "limitation_codes": [
+                    "api_field_unavailable"
+                  ]
+                },
+                "opaque_payload": {
+                  "status": "unknown",
+                  "evidence_refs": [],
+                  "limitation_codes": [
+                    "api_field_unavailable"
+                  ]
+                }
+              },
+              "net_id": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "library_pad_has_no_instance_net"
+                ]
+              },
+              "layer_ids": {
+                "status": "observed",
+                "value": [
+                  "TOP-CU"
+                ],
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "field_path": "/project",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "plated": {
+                "status": "observed",
+                "value": true,
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "field_path": "/project",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "evidence_refs": [
+                {
+                  "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "adapter_id": "lceda",
+                  "editor_version": "4.1.126",
+                  "capture_id": "capture-1",
+                  "native_document": {
+                    "adapter_id": "lceda",
+                    "document_type": "SCH",
+                    "native_id": "SCH-NATIVE-1"
+                  },
+                  "field_path": "/project",
+                  "native_object_id": null
+                }
+              ],
+              "native_pad_type": {
+                "status": "observed",
+                "value": 0,
+                "evidence_refs": [
+                  {
+                    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "adapter_id": "lceda",
+                    "editor_version": "4.1.126",
+                    "capture_id": "capture-1",
+                    "native_document": {
+                      "adapter_id": "lceda",
+                      "document_type": "SCH",
+                      "native_id": "SCH-NATIVE-1"
+                    },
+                    "field_path": "/project",
+                    "native_object_id": null
+                  }
+                ],
+                "limitation_codes": []
+              },
+              "raw_hole_offset_x": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "hole_offset_unit_unverified"
+                ]
+              },
+              "raw_hole_offset_y": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "hole_offset_unit_unverified"
+                ]
+              },
+              "raw_hole_rotation": {
+                "status": "unknown",
+                "evidence_refs": [],
+                "limitation_codes": [
+                  "hole_rotation_not_observed"
+                ]
+              }
+            }
+          ],
+          "attributes": {
+            "status": "observed",
+            "value": {},
+            "evidence_refs": [
+              {
+                "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "adapter_id": "lceda",
+                "editor_version": "4.1.126",
+                "capture_id": "capture-1",
+                "native_document": {
+                  "adapter_id": "lceda",
+                  "document_type": "SCH",
+                  "native_id": "SCH-NATIVE-1"
+                },
+                "field_path": "/project",
+                "native_object_id": null
+              }
+            ],
+            "limitation_codes": []
+          },
+          "coverage": {
+            "pads": {
+              "status": "complete",
+              "expected": 1,
+              "observed": 1,
+              "omitted_reason": null
+            }
+          },
+          "evidence_refs": [
+            {
+              "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "adapter_id": "lceda",
+              "editor_version": "4.1.126",
+              "capture_id": "capture-1",
+              "native_document": {
+                "adapter_id": "lceda",
+                "document_type": "SCH",
+                "native_id": "SCH-NATIVE-1"
+              },
+              "field_path": "/project",
+              "native_object_id": null
+            }
+          ]
+        }
+      ],
+      "coverage": {
+        "boards": {
+          "status": "complete",
+          "expected": 1,
+          "observed": 1,
+          "omitted_reason": null
+        },
+        "schematics": {
+          "status": "complete",
+          "expected": 1,
+          "observed": 1,
+          "omitted_reason": null
+        },
+        "symbols": {
+          "status": "complete",
+          "expected": 1,
+          "observed": 1,
+          "omitted_reason": null
+        },
+        "devices": {
+          "status": "complete",
+          "expected": 1,
+          "observed": 1,
+          "omitted_reason": null
+        },
+        "footprints": {
+          "status": "complete",
+          "expected": 1,
+          "observed": 1,
+          "omitted_reason": null
+        }
+      },
+      "evidence_refs": [
+        {
+          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "adapter_id": "lceda",
+          "editor_version": "4.1.126",
+          "capture_id": "capture-1",
+          "native_document": {
+            "adapter_id": "lceda",
+            "document_type": "SCH",
+            "native_id": "SCH-NATIVE-1"
+          },
+          "field_path": "/project",
+          "native_object_id": null
+        }
+      ]
+    }
+  },
+  "board_id": "board-1",
+  "grid_pitch_mm": "1"
+}

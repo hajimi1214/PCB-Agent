@@ -1,0 +1,207 @@
+from dataclasses import replace
+from decimal import Decimal
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from pcb_agent.__main__ import main
+from pcb_agent.core.model import EvidenceStatus
+from pcb_agent.core.pcb_ir_v1 import (
+    AdapterVersion, AffineTransform2D, Board, BoardPrimitive, Component, Constraint, ConstraintKind, CoordinateFrame, Coverage,
+    CoverageStatus, EvidenceRef, Fact, FrameKind, Geometry, Handedness, Layer,
+    LengthUnit, Net, NetMember, NetMemberKind, NativeIdentity, NetReference,
+    PadShape, PhysicalPad, Point2D, Pose2D, PrimitiveKind, Quantity, ShapeKind, Side, build_ir, to_dict,
+)
+from pcb_agent.core.routing_from_ir import RoutingIrError, route_board_ir
+from tests.test_pcb_ir_v1 import project_fixture
+
+
+def evidence(path="/synthetic"):
+    return EvidenceRef("a" * 64, "lceda", "4.1.126", "capture-1",
+                       NativeIdentity("lceda", "pcb", "board-1"), path)
+
+
+def observed(value, path="/synthetic"):
+    return Fact(EvidenceStatus.OBSERVED, value, (evidence(path),), ())
+
+
+def unknown(reason):
+    return Fact(EvidenceStatus.UNKNOWN, None, (), (reason,))
+
+
+def q(value):
+    return Quantity(Decimal(value), LengthUnit.MM)
+
+
+def board_fixture():
+    board_identity = NativeIdentity("lceda", "board", "board-1")
+    root = CoordinateFrame("board-frame", FrameKind.BOARD, LengthUnit.MM,
+                           observed(Handedness.RIGHT), None, None, (evidence("/frames/board"),))
+    components = []
+    frames = [root]
+    pads = []
+    members = []
+    for index, x in enumerate(("2", "8"), start=1):
+        component_id, frame_id, pad_id = f"component-{index}", f"footprint-{index}", f"pad-{index}"
+        frames.append(CoordinateFrame(
+            frame_id, FrameKind.FOOTPRINT_LOCAL, LengthUnit.MM, observed(Handedness.RIGHT),
+            root.frame_id,
+            observed(AffineTransform2D((Decimal(1), Decimal(0), Decimal(0), Decimal(1)), q(x), q("3")),
+                     f"/frames/{frame_id}/transform"),
+            (evidence(f"/frames/{frame_id}"),),
+        ))
+        pose = Pose2D(Point2D(q(x), q("3"), root.frame_id), Decimal(0), "counterclockwise_from_x",
+                      observed(Side.TOP), observed(False))
+        pad = PhysicalPad(
+            pad_id=pad_id, pad_number=observed("1"),
+            local_position=observed(Point2D(q("0"), q("0"), frame_id)),
+            local_angle_degrees=observed(Decimal(0)), mirrored_x=observed(False),
+            shape=PadShape(observed(ShapeKind.RECTANGLE), observed(q("0.8")), observed(q("0.8")),
+                           unknown("corner_radius_not_needed_for_conservative_bound"),
+                           unknown("no_hole"), unknown("no_opaque_shape")),
+            net_id=observed(NetReference("net-1")), layer_ids=observed(("layer-fcu",)),
+            plated=observed(False), evidence_refs=(evidence(f"/pads/{pad_id}"),),
+        )
+        pads.append(pad)
+        components.append(Component(
+            component_id=component_id, identity=NativeIdentity("lceda", "component", component_id),
+            reference=observed(f"U{index}"), schematic_component_id=unknown("no_schematic"),
+            symbol_identity=unknown("no_symbol"), device_identity=unknown("no_device"),
+            footprint_identity=unknown("no_footprint_definition"), pose=observed(pose),
+            locked=observed(False), fixed=observed(False), pins=(), pads=(pad,),
+            coverage={"pins": Coverage(CoverageStatus.COMPLETE, 0, 0),
+                      "pads": Coverage(CoverageStatus.COMPLETE, 1, 1)},
+            evidence_refs=(evidence(f"/components/{component_id}"),),
+        ))
+        members.append(NetMember(NetMemberKind.PHYSICAL_PAD, component_id, pad_id,
+                                 (evidence(f"/nets/net-1/{pad_id}"),)))
+
+    layer = Layer("layer-fcu", observed("F.Cu"), observed("copper"), observed(True), observed(True),
+                  observed(root.frame_id), (evidence("/layers/fcu"),))
+    outline_geometry = Geometry(
+        ShapeKind.POLYGON, root.frame_id,
+        (Point2D(q("0"), q("0"), root.frame_id), Point2D(q("10"), q("0"), root.frame_id),
+         Point2D(q("10"), q("6"), root.frame_id), Point2D(q("0"), q("6"), root.frame_id)),
+        holes=observed((), "/outline/holes"),
+    )
+    outline = BoardPrimitive("outline-1", PrimitiveKind.BOARD_OUTLINE, observed(outline_geometry),
+                             unknown("outline_layer_not_needed_for_routing_bounds"),
+                             unknown("outline_has_no_net"), (evidence("/outline"),))
+    net = Net("net-1", NativeIdentity("synthetic", "net", "net-1"), observed("N1"),
+              tuple(members), Coverage(CoverageStatus.COMPLETE, 2, 2), (evidence("/nets/net-1"),))
+    return Board(
+        board_id="board-1", identity=board_identity, pcb_document=unknown("synthetic_board"),
+        schematic_document_ids=(), frames=tuple(frames), components=tuple(components), nets=(net,),
+        layers=(layer,), stackup=(), primitives=(outline,), bindings=(), no_connects=(), constraints=(),
+        coverage={
+            "frames": Coverage(CoverageStatus.COMPLETE, len(frames), len(frames)),
+            "stackup": Coverage(CoverageStatus.COMPLETE, 0, 0),
+            "primitives": Coverage(CoverageStatus.COMPLETE, 1, 1),
+            "layers": Coverage(CoverageStatus.COMPLETE, 1, 1),
+            "components": Coverage(CoverageStatus.COMPLETE, 2, 2),
+            "nets": Coverage(CoverageStatus.COMPLETE, 1, 1),
+            "pads": Coverage(CoverageStatus.COMPLETE, 2, 2),
+            "bindings": Coverage(CoverageStatus.COMPLETE, 0, 0),
+            "no_connects": Coverage(CoverageStatus.COMPLETE, 0, 0),
+            "constraints": Coverage(CoverageStatus.COMPLETE, 0, 0),
+        }, evidence_refs=(evidence("/board"),),
+    )
+
+
+def global_rules():
+    return {
+        "trace_width_mm": observed(q("0.10"), "/rules/trace_width"),
+        "clearance_mm": observed(q("0.10"), "/rules/clearance"),
+        "via_diameter_mm": observed(q("0.20"), "/rules/via_diameter"),
+        "via_clearance_mm": observed(q("0.10"), "/rules/via_clearance"),
+    }
+
+
+def constrained_board():
+    board = board_fixture()
+    definitions = (
+        ("clearance", ConstraintKind.CLEARANCE, "clearance_mm", "0.10"),
+        ("trace-width", ConstraintKind.WIDTH, "trace_width_mm", "0.10"),
+        ("via-diameter", ConstraintKind.VIA, "via_diameter_mm", "0.20"),
+        ("via-clearance", ConstraintKind.VIA, "via_clearance_mm", "0.10"),
+        ("edge-clearance", ConstraintKind.MECHANICAL, "edge_clearance_mm", "0.30"),
+    )
+    constraints = tuple(Constraint(
+        constraint_id,
+        observed(kind, f"/constraints/{constraint_id}/kind"),
+        observed({"parameter": parameter, "value": value, "unit": "mm"},
+                 f"/constraints/{constraint_id}/value"),
+        observed("board", f"/constraints/{constraint_id}/applicability"),
+        (evidence(f"/constraints/{constraint_id}"),),
+    ) for constraint_id, kind, parameter, value in definitions)
+    coverage = dict(board.coverage)
+    coverage["constraints"] = Coverage(CoverageStatus.COMPLETE, len(constraints), len(constraints))
+    return replace(board, constraints=constraints, coverage=coverage)
+
+
+class RoutingFromIrTests(unittest.TestCase):
+    def test_observed_ir_builds_and_routes_a_two_pad_net_candidate(self):
+        result = route_board_ir(board_fixture(), grid_pitch_mm="1", rules=global_rules())
+
+        self.assertEqual(result["status"], "candidate")
+        self.assertTrue(result["candidate_only"])
+        self.assertFalse(result["eda_written"])
+        self.assertFalse(result["drc_verified"])
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertEqual(result["routes"][0]["net_id"], "net-1")
+        self.assertEqual(result["routes"][0]["status"], "routed")
+        self.assertTrue(result["rule_evidence"]["trace_width_mm"])
+
+    def test_observed_board_rules_feed_router_without_manual_rule_overrides(self):
+        result = route_board_ir(constrained_board(), grid_pitch_mm="1")
+
+        self.assertEqual(result["status"], "candidate")
+        self.assertEqual(result["rule_evidence"]["edge_clearance_mm"],
+                         ["/constraints/edge-clearance/kind", "/constraints/edge-clearance/value",
+                          "/constraints/edge-clearance/applicability", "/constraints/edge-clearance"])
+        self.assertEqual(result["routes"][0]["status"], "routed")
+
+    def test_captured_constraints_cannot_be_overridden_by_external_rule_values(self):
+        with self.assertRaises(RoutingIrError) as error:
+            route_board_ir(constrained_board(), grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(error.exception.code, "routing_ir_captured_rules_override_rejected")
+
+    def test_routing_ir_plan_cli_runs_from_pcb_ir_to_receipt(self):
+        project = replace(project_fixture(), boards=(constrained_board(),))
+        ir = build_ir(project, AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
+        request = {"pcb_ir": to_dict(ir), "board_id": "board-1", "grid_pitch_mm": "1"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            input_path = root / "request.json"
+            input_path.write_text(json.dumps(request), encoding="utf-8")
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["routing-ir-plan", "--input", str(input_path),
+                               "--receipt", "local/routing-ir.json"])
+            summary = json.loads(output.getvalue())
+            receipt = json.loads((root / "local/routing-ir.json").read_bytes())
+
+        self.assertEqual(status, 0)
+        self.assertEqual(summary["plan_kind"], "routing_from_pcb_ir")
+        self.assertEqual(summary["independent_grid_verification"], "pass")
+        self.assertEqual(receipt["result"]["routes"][0]["status"], "routed")
+        self.assertEqual(receipt["result"]["status"], "candidate")
+        self.assertFalse(receipt["eda_access"])
+        self.assertEqual(receipt["design_writes"], 0)
+
+    def test_unknown_frame_transform_blocks_candidate_generation(self):
+        board = board_fixture()
+        local = replace(board.frames[1], to_parent=unknown("transform_not_captured"))
+        board = replace(board, frames=(board.frames[0], local, board.frames[2]))
+
+        with self.assertRaises(RoutingIrError) as error:
+            route_board_ir(board, grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(error.exception.code, "routing_ir_frame_transform_unknown")
+
+
+if __name__ == "__main__":
+    unittest.main()

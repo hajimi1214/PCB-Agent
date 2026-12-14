@@ -29,6 +29,7 @@ from pcb_agent.core.placement import PlacementError, optimize_placement
 from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, validate_ir
 from pcb_agent.core.routing import RoutingError, route_board
 from pcb_agent.core.route_verifier import verify_route_candidate
+from pcb_agent.core.routing_from_ir import RoutingIrError, route_board_ir
 from pcb_agent.ipc.launcher import (
     analyze_offline_file, kicad_geometry_csv, kicad_inventory_csv, kicad_pad_details_csv,
     pcb_ir_inventory_csv, pcb_ir_measurement_points, read_only_cli_diagnostics,
@@ -625,6 +626,12 @@ def main(argv=None) -> int:
     )
     routing_plan.add_argument("--input", type=Path, required=True, help="Explicit board/layer/net/rule facts JSON")
     routing_plan.add_argument("--receipt", type=Path, required=True, help="New candidate receipt under local/")
+    routing_ir_plan = sub.add_parser(
+        "routing-ir-plan", help="Generate and independently check routes from typed PCB-IR"
+    )
+    routing_ir_plan.add_argument("--input", type=Path, required=True,
+                                 help="JSON object with pcb_ir, board_id, and explicit grid_pitch_mm")
+    routing_ir_plan.add_argument("--receipt", type=Path, required=True, help="New candidate receipt under local/")
     host_check = sub.add_parser("host-check", help="Check installed EDA CLI and extension registration without project writes")
     host_check.add_argument("--executable", type=Path, help="Optional lceda-pro executable")
     host_check.add_argument("--receipt", type=Path, required=True, help="New sanitized report under local/")
@@ -916,6 +923,53 @@ def main(argv=None) -> int:
                 summary["independent_grid_verification"] = independent_verification.get("status")
             print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
             return 0
+        if args.command == "routing-ir-plan":
+            input_artifact = read_json_artifact(args.input)
+            request = input_artifact.value
+            if (not isinstance(request, dict) or not isinstance(request.get("pcb_ir"), dict) or
+                    not isinstance(request.get("board_id"), str) or
+                    not isinstance(request.get("grid_pitch_mm"), str)):
+                raise CaptureError("routing_ir_request_invalid")
+            try:
+                ir = decode_ir(json.dumps(request["pcb_ir"], ensure_ascii=False,
+                                          separators=(",", ":"), allow_nan=False))
+            except (TypeError, ValueError, RecursionError):
+                raise CaptureError("routing_ir_document_invalid") from None
+            boards = [board for board in ir.project.boards if board.board_id == request["board_id"]]
+            if len(boards) != 1:
+                raise CaptureError("routing_ir_board_identity_ambiguous")
+            try:
+                result = route_board_ir(boards[0], grid_pitch_mm=request["grid_pitch_mm"])
+            except RoutingIrError as exc:
+                code = exc.code if re.fullmatch(r"[a-z][a-z0-9_]{0,63}", exc.code) else "routing_ir_candidate_invalid"
+                raise CaptureError(code) from None
+            status = result["status"]
+            receipt = {
+                "schema_version": "pcb-agent-design-plan-receipt/1",
+                "status": status,
+                "plan_kind": "routing_from_pcb_ir",
+                "recorded_at": started_at,
+                "input_sha256": input_artifact.sha256,
+                "input_size": input_artifact.size,
+                "pcb_ir_payload_sha256": ir.payload_sha256,
+                "board_id": request["board_id"],
+                "grid_pitch_mm": request["grid_pitch_mm"],
+                "input_facts_provenance": "provided_pcb_ir_not_live_eda_authenticated",
+                "result": result,
+                "eda_access": False,
+                "design_writes": 0,
+                "verification_scope": "PCB-IR-derived grid-routing candidate plus independent grid check; native DRC, copper connectivity, manufacturing and EDA write-back not performed",
+            }
+            digest = _write_new_local(args.receipt, receipt)
+            print(json.dumps({
+                "status": status, "plan_kind": receipt["plan_kind"],
+                "route_count": len(result["routes"]),
+                "independent_grid_verification": result["independent_grid_verification"],
+                "omitted_net_count": len(result["omitted_nets"]),
+                "input_sha256": input_artifact.sha256, "receipt_sha256": digest,
+                "eda_access": False, "design_writes": 0,
+            }, ensure_ascii=False, sort_keys=True))
+            return 0 if result["independent_grid_verification"] == "pass" else 1
         if args.command == "compare":
             input_artifact = read_json_artifact(args.input)
             if args.input_sha256 is not None and args.input_sha256 != input_artifact.sha256:
@@ -1505,11 +1559,13 @@ def main(argv=None) -> int:
             summary["eda_access"] = False
             print(json.dumps(summary, sort_keys=True))
             return 1
-        elif isinstance(exc, CaptureError) and args.command in {"placement-plan", "routing-plan"}:
+        elif isinstance(exc, CaptureError) and args.command in {"placement-plan", "routing-plan", "routing-ir-plan"}:
+            plan_kind = ("placement" if args.command == "placement-plan" else
+                         "routing_from_pcb_ir" if args.command == "routing-ir-plan" else "routing")
             failure = {
                 "schema_version": "pcb-agent-design-plan-receipt/1",
                 "status": "unknown",
-                "plan_kind": "placement" if args.command == "placement-plan" else "routing",
+                "plan_kind": plan_kind,
                 "recorded_at": started_at,
                 "input_sha256": input_artifact.sha256 if input_artifact else None,
                 "input_size": input_artifact.size if input_artifact else None,
