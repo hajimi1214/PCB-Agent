@@ -9,11 +9,19 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pcb_agent.ipc.launcher import _host_diagnostics_next_step, main
+from pcb_agent.ipc.launcher import _host_diagnostics_next_step, _kernel_start_error_message, main
 from pcb_agent.__main__ import main as cli_main
 
 
 class PortableLauncherCliTests(unittest.TestCase):
+    def test_kernel_port_unavailable_explains_safe_recovery(self):
+        message = _kernel_start_error_message("service_port_unavailable")
+
+        self.assertIn("切回该窗口并使用它当前显示的配对码", message)
+        self.assertIn("不要终止该进程", message)
+        self.assertIn("不要复用该配对码", message)
+        self.assertIn("确认自己启动的旧内核已停止后，再重试", message)
+
     def test_host_check_reopen_guidance_accounts_for_missing_project_or_document(self):
         details = {
             "next_step": "open_panel_diagnostics",

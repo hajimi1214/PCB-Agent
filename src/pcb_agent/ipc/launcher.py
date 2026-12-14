@@ -1064,6 +1064,18 @@ class KernelRunner:
             await server.close()
 
 
+def _kernel_start_error_message(error_code: str) -> str:
+    if error_code == "service_port_unavailable":
+        return (
+            "本地内核无法启动：127.0.0.1:49621 已被占用。先检查是否已有 PCB-Agent 启动器在运行；"
+            "若有，请切回该窗口并使用它当前显示的配对码。若无法确认占用者或配对码来源，"
+            "不要终止该进程，也不要复用该配对码。确认自己启动的旧内核已停止后，再重试。"
+        )
+    if error_code == "invalid_origin":
+        return "Origin 无效。请输入完整来源地址，不带路径、尾部斜杠或通配符。"
+    return f"本地内核启动失败（{error_code}）。"
+
+
 class KernelLauncher:
     def __init__(self, root):
         import tkinter as tk
@@ -2555,10 +2567,7 @@ class KernelLauncher:
                         self.stop_button.configure(state="normal")
                         self.status.set(f"本地内核已启动：127.0.0.1:{port}；开放 PCB-IR 校验、几何试算与 BOM 成本优化。")
                     elif event == "error":
-                        self.status.set({
-                            "service_port_unavailable": "端口 49621 已被占用。",
-                            "invalid_origin": "Origin 无效。请输入完整来源地址，不带路径、尾部斜杠或通配符。",
-                        }.get(value, f"本地内核启动失败（{value}）。"))
+                        self.status.set(_kernel_start_error_message(value))
                     elif event == "stopped":
                         self.runner = None
                         self.token = None
