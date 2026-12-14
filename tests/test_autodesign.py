@@ -59,6 +59,53 @@ class AutodesignTests(unittest.TestCase):
                     run_autodesign(source)
                 self.assertEqual(str(error.exception), code)
 
+    def test_three_terminal_net_routes_and_verifies_a_connected_candidate_tree(self):
+        source = problem()
+        source["pads"][2]["net_id"] = None
+        source["pads"][3]["net_id"] = "signal"
+        source["nets"] = [{"id": "signal", "pad_ids": ["R1.1", "J1.1", "U1.1"],
+                           "allowed_layers": ["F.Cu", "B.Cu"], "max_vias": 2}]
+
+        result = run_autodesign(source)
+
+        selected = result["selected"]
+        routing = selected["routing"]
+        self.assertTrue(result["eligible_candidate_count"] > 0)
+        self.assertEqual(routing["independent_verification"]["status"], "pass")
+        self.assertEqual(routing["independent_verification"]["logical_terminal_tree"], "pass")
+        self.assertEqual(routing["summary"]["total_nets"], 1)
+        self.assertEqual(routing["summary"]["routed_nets"], 1)
+        self.assertEqual(routing["summary"]["total_branches"], 2)
+        self.assertEqual(routing["summary"]["routed_branches"], 2)
+        self.assertEqual(routing["terminal_tree_verification"], [{
+            "net_id": "signal", "status": "pass", "terminal_count": 3,
+            "routed_branch_count": 2, "required_branch_count": 2,
+        }])
+
+        graph = {pad_id: set() for pad_id in ("J1.1", "U1.1", "R1.1")}
+        pad_grid = {row["id"]: (row["x"], row["y"]) for row in selected["pads"]}
+        for route in routing["routes"]:
+            self.assertEqual(route["net_id"], "signal")
+            first, second = route["branch_pad_ids"]
+            self.assertEqual((route["path"][0]["x"], route["path"][0]["y"]), pad_grid[first])
+            self.assertEqual((route["path"][-1]["x"], route["path"][-1]["y"]), pad_grid[second])
+            graph[first].add(second)
+            graph[second].add(first)
+        reached = {"J1.1"}
+        frontier = ["J1.1"]
+        while frontier:
+            for neighbor in graph[frontier.pop()]:
+                if neighbor not in reached:
+                    reached.add(neighbor)
+                    frontier.append(neighbor)
+        self.assertEqual(reached, set(graph))
+        self.assertTrue(all(operation.get("net_id") == "signal"
+                            for operation in selected["operations"]
+                            if operation["type"] in {"track.create", "via.candidate"}))
+        self.assertLessEqual(routing["summary"]["via_count"], 2)
+        self.assertFalse(result["eda_access"])
+        self.assertEqual(result["design_writes"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

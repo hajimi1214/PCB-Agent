@@ -2,10 +2,10 @@
 
 ``run_autodesign(problem)`` accepts ``placement`` (the placement engine input),
 ``routing`` (``grid_pitch_mm``, ``layers``, ``rules``, and physical rectangular
-``obstacles``), ``pads`` and two-terminal ``nets``. Pads declare ``id``,
+``obstacles``), ``pads`` and two-or-more-terminal ``nets``. Pads declare ``id``,
 ``reference``, local ``x``/``y`` offsets from the unrotated component center,
 ``diameter_mm``, one copper ``layer`` and ``net_id`` (null means explicit NC).
-Nets declare ``id``, two ``pad_ids``, ``allowed_layers`` and ``max_vias``.
+Nets declare ``id``, two or more ``pad_ids``, ``allowed_layers`` and ``max_vias``.
 Coordinates are millimeters, rotations are counterclockwise quarter turns.
 
 Only circular SMD copper pads and an empty board are supported. Every candidate
@@ -145,10 +145,10 @@ def _prepare(problem: dict):
         if identity in net_ids:
             raise AutodesignError("autodesign_net_duplicate")
         net_ids.add(identity)
-        if (not isinstance(endpoints, list) or len(endpoints) != 2 or
-                any(not isinstance(item, str) or item not in pads for item in endpoints) or
-                endpoints[0] == endpoints[1]):
-            raise AutodesignError("autodesign_two_terminal_net_required")
+        if (not isinstance(endpoints, list) or len(endpoints) < 2 or
+                any(not isinstance(item, str) for item in endpoints) or
+                len(set(endpoints)) != len(endpoints) or any(item not in pads for item in endpoints)):
+            raise AutodesignError("autodesign_net_terminal_inventory_invalid")
         if any(item in used_pads or pads[item]["net_id"] != identity for item in endpoints):
             raise AutodesignError("autodesign_pad_net_conflict")
         used_pads.update(endpoints)
@@ -213,7 +213,82 @@ def _transformed_pads(pads, placement, origin, pitch, request):
     return transformed, obstacles
 
 
+def _minimum_spanning_branches(pad_ids, pads):
+    """Build a stable pad-to-pad tree using Manhattan distance on the solver grid."""
+    identifiers = sorted(pad_ids)
+    connected = {identifiers[0]}
+    remaining = set(identifiers[1:])
+    branches = []
+    while remaining:
+        _, first, second = min(
+            (abs(pads[left]["x"] - pads[right]["x"]) + abs(pads[left]["y"] - pads[right]["y"]),
+             left, right)
+            for left in connected for right in remaining
+        )
+        branches.append((first, second))
+        connected.add(second)
+        remaining.remove(second)
+    return branches
+
+
+def _branch_obstacles(route, logical_net_id):
+    """Return conservative grid-cell obstacles for a routed branch."""
+    points = route["path"]
+    obstacles = []
+    for index, point in enumerate(points):
+        obstacles.append((logical_net_id, {
+            "id": f"route:{logical_net_id}:{route['branch_index']}:point:{index}",
+            "min_x": point["x"], "max_x": point["x"],
+            "min_y": point["y"], "max_y": point["y"], "layers": [point["layer"]],
+        }))
+    for index, (first, second) in enumerate(zip(points, points[1:])):
+        if first["layer"] != second["layer"]:
+            continue
+        obstacles.append((logical_net_id, {
+            "id": f"route:{logical_net_id}:{route['branch_index']}:segment:{index}",
+            "min_x": min(first["x"], second["x"]),
+            "max_x": max(first["x"], second["x"]),
+            "min_y": min(first["y"], second["y"]),
+            "max_y": max(first["y"], second["y"]),
+            "layers": [first["layer"]],
+        }))
+    return obstacles
+
+
+def _verify_terminal_trees(nets, routes):
+    checks = []
+    for net in nets:
+        pad_ids = sorted(net["pad_ids"])
+        adjacency = {pad_id: set() for pad_id in pad_ids}
+        branch_count = 0
+        for route in routes:
+            if route["net_id"] != net["id"] or route["status"] != "routed":
+                continue
+            first, second = route["branch_pad_ids"]
+            adjacency[first].add(second)
+            adjacency[second].add(first)
+            branch_count += 1
+        reached = {pad_ids[0]}
+        frontier = [pad_ids[0]]
+        while frontier:
+            for neighbor in adjacency[frontier.pop()]:
+                if neighbor not in reached:
+                    reached.add(neighbor)
+                    frontier.append(neighbor)
+        connected = branch_count == len(pad_ids) - 1 and reached == set(pad_ids)
+        checks.append({"net_id": net["id"], "status": "pass" if connected else "partial",
+                       "terminal_count": len(pad_ids), "routed_branch_count": branch_count,
+                       "required_branch_count": len(pad_ids) - 1})
+    return checks
+
+
 def _route_layout(pads, nets, request, pad_obstacles):
+    if all(len(row["pad_ids"]) == 2 for row in nets):
+        return _route_layout_two_terminal(pads, nets, request, pad_obstacles)
+    return _route_layout_terminal_trees(pads, nets, request, pad_obstacles)
+
+
+def _route_layout_two_terminal(pads, nets, request, pad_obstacles):
     source_nets = []
     for row in sorted(nets, key=lambda item: item["id"]):
         endpoints = [pads[identity] for identity in row["pad_ids"]]
@@ -248,6 +323,104 @@ def _route_layout(pads, nets, request, pad_obstacles):
                         "via_count": sum(len(row["vias"]) for row in routes),
                         "length_mm_estimate": str(sum((Decimal(row["cost"]["length_mm_estimate"])
                                                        for row in routes if row["cost"]), Decimal(0)))}}
+
+
+def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
+    branch_specs = []
+    internal_index = 0
+    for logical_net in sorted(nets, key=lambda item: item["id"]):
+        for branch_index, (first_id, second_id) in enumerate(
+                _minimum_spanning_branches(logical_net["pad_ids"], pads)):
+            first, second = pads[first_id], pads[second_id]
+            branch_specs.append({
+                "id": f"autodesign-branch-{internal_index}",
+                "logical_net_id": logical_net["id"],
+                "branch_index": branch_index,
+                "branch_pad_ids": [first_id, second_id],
+                "start": {"x": first["x"], "y": first["y"], "layers": [first["layer"]]},
+                "end": {"x": second["x"], "y": second["y"], "layers": [second["layer"]]},
+                "allowed_layers": list(logical_net["allowed_layers"]),
+                "max_vias": logical_net["max_vias"],
+            })
+            internal_index += 1
+
+    nets_by_id = {row["id"]: row for row in nets}
+    routes, checks, routed_obstacles = [], [], []
+    via_count_by_net = {row["id"]: 0 for row in nets}
+    for branch in branch_specs:
+        logical_id = branch["logical_net_id"]
+        logical_net = nets_by_id[logical_id]
+        remaining_vias = logical_net["max_vias"] - via_count_by_net[logical_id]
+        branch_net = {key: value for key, value in branch.items()
+                      if key not in {"logical_net_id", "branch_index", "branch_pad_ids"}}
+        branch_net["max_vias"] = remaining_vias
+        obstacles = [
+            *request["obstacles"],
+            *(obstacle for owner, obstacle in routed_obstacles if owner != logical_id),
+            *(obstacle for identity, obstacle in pad_obstacles.items()
+              if pads[identity]["net_id"] != logical_id),
+        ]
+        payload = {**request, "obstacles": obstacles, "nets": [branch_net]}
+        result = route_board(payload)
+        check = verify_route_candidate(payload, result)
+        route = dict(result["routes"][0])
+        route["net_id"] = logical_id
+        route["branch_index"] = branch["branch_index"]
+        route["branch_pad_ids"] = list(branch["branch_pad_ids"])
+        routes.append(route)
+        branch_diagnostics = [{**diagnostic, "net_id": logical_id}
+                              for diagnostic in check.get("diagnostics", [])]
+        checks.append({"net_id": logical_id, "branch_index": branch["branch_index"],
+                       "status": check["status"], "diagnostics": branch_diagnostics})
+        if check["status"] == "pass" and route["status"] == "routed":
+            via_count_by_net[logical_id] += len(route.get("vias", []))
+            routed_obstacles.extend(_branch_obstacles(route, logical_id))
+
+    terminal_trees = _verify_terminal_trees(nets, routes)
+    branch_statuses = [row["status"] for row in routes]
+    verification_statuses = [item["status"] for item in checks]
+    diagnostics = [diagnostic for item in checks for diagnostic in item["diagnostics"]]
+    diagnostics.extend({"code": "logical_net_terminal_tree_incomplete", "net_id": row["net_id"]}
+                       for row in terminal_trees if row["status"] != "pass")
+    if "fail" in verification_statuses:
+        verification_status = "fail"
+    elif "unknown" in verification_statuses:
+        verification_status = "unknown"
+    elif all(item == "routed" for item in branch_statuses) and all(
+            row["status"] == "pass" for row in terminal_trees) and not diagnostics:
+        verification_status = "pass"
+    else:
+        verification_status = "partial"
+
+    routed_branches = sum(row["status"] == "routed" for row in routes)
+    verification = {
+        "status": verification_status,
+        "diagnostics": diagnostics,
+        "checked_route_count": len(routes),
+        "routed_count": routed_branches,
+        "unrouted_count": sum(row["status"] == "unrouted" for row in routes),
+        "congested_count": sum(row["status"] == "congested" for row in routes),
+        "logical_terminal_tree": "pass" if all(row["status"] == "pass" for row in terminal_trees) else "partial",
+        "native_drc": "not_performed",
+        "electrical_connectivity": "not_performed",
+        "manufacturing_validation": "not_performed",
+    }
+    return {
+        "routes": routes,
+        "independent_verification": verification,
+        "pad_obstacle_verification": checks,
+        "terminal_tree_verification": terminal_trees,
+        "eligible": verification_status == "pass",
+        "summary": {
+            "total_nets": len(nets),
+            "routed_nets": sum(row["status"] == "pass" for row in terminal_trees),
+            "total_branches": len(branch_specs),
+            "routed_branches": routed_branches,
+            "via_count": sum(len(row.get("vias", [])) for row in routes),
+            "length_mm_estimate": str(sum((Decimal(row["cost"]["length_mm_estimate"])
+                                             for row in routes if row.get("cost")), Decimal(0))),
+        },
+    }
 
 
 def _operations(placement, routing, origin, pitch, rules):
@@ -349,7 +522,8 @@ def run_autodesign(problem: dict) -> dict:
                                      if row["placement_candidate_id"] in pareto_ids],
             "eda_access": False, "design_writes": 0,
             "eda_written": False, "drc_verified": False, "manufacturing_verified": False,
-            "limitations": ["Explicit empty rectangular mm board, circular single-layer SMD pads and two-terminal nets only.",
+            "limitations": ["Explicit empty rectangular mm board and circular single-layer SMD pads only.",
+                            "Multi-terminal nets use deterministic Manhattan spanning-tree branches; this is a grid candidate, not a native connection proof.",
                             "Quarter-turns are counterclockwise around component centers; mirrored components are unsupported.",
                             "Routing uses conservative pad rectangles and fixed net order; it may reject routable boards.",
                             "Grid checks do not prove native DRC, connected copper, stackup, via drilling or manufacturing.",
