@@ -1,4 +1,4 @@
-"""Independent structural and conservative grid-clearance checks for routes.
+"""Independent structural and continuous grid-clearance checks for routes.
 
 This verifier does not reuse the router's A* state or occupancy calculation.
 It checks a returned candidate against the same explicit grid request and
@@ -7,7 +7,9 @@ outside its scope.
 """
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_CEILING
+from decimal import Decimal
+from fractions import Fraction
+from math import ceil
 from typing import Any
 
 
@@ -21,15 +23,47 @@ def _decimal(value: Any) -> Decimal | None:
     return result if result.is_finite() else None
 
 
-def _radius_cells(distance: Decimal, pitch: Decimal) -> int:
+def _radius_cells(distance: Decimal | Fraction, pitch: Decimal) -> int:
     if distance <= 0:
         return 0
-    return int((distance / pitch).to_integral_value(rounding=ROUND_CEILING))
+    return ceil(Fraction(distance) / Fraction(pitch))
 
 
-def verify_route_candidate(request: dict, candidate: dict) -> dict:
+def _point_segment_distance_squared(point: tuple[int, int], start: tuple[int, int],
+                                    end: tuple[int, int]) -> Fraction:
+    delta_x, delta_y = end[0] - start[0], end[1] - start[1]
+    offset_x, offset_y = point[0] - start[0], point[1] - start[1]
+    length_squared = delta_x * delta_x + delta_y * delta_y
+    projection = offset_x * delta_x + offset_y * delta_y
+    if length_squared == 0 or projection <= 0:
+        return Fraction(offset_x * offset_x + offset_y * offset_y)
+    if projection >= length_squared:
+        return Fraction((point[0] - end[0]) ** 2 + (point[1] - end[1]) ** 2)
+    return Fraction((offset_x * delta_y - offset_y * delta_x) ** 2, length_squared)
+
+
+def _segment_distance_squared(start: tuple[int, int], end: tuple[int, int],
+                              other_start: tuple[int, int], other_end: tuple[int, int]) -> Fraction:
+    delta_x, delta_y = end[0] - start[0], end[1] - start[1]
+    other_delta_x, other_delta_y = other_end[0] - other_start[0], other_end[1] - other_start[1]
+    offset_x, offset_y = other_start[0] - start[0], other_start[1] - start[1]
+    denominator = delta_x * other_delta_y - delta_y * other_delta_x
+    if denominator:
+        projection = Fraction(offset_x * other_delta_y - offset_y * other_delta_x, denominator)
+        other_projection = Fraction(offset_x * delta_y - offset_y * delta_x, denominator)
+        if 0 <= projection <= 1 and 0 <= other_projection <= 1:
+            return Fraction(0)
+    return min(_point_segment_distance_squared(start, other_start, other_end),
+               _point_segment_distance_squared(end, other_start, other_end),
+               _point_segment_distance_squared(other_start, start, end),
+               _point_segment_distance_squared(other_end, start, end))
+
+
+def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dict[str, str] | None = None) -> dict:
     """Check route path integrity, layer/via use and conservative grid clearance.
 
+    Only the planner supplies branch owners, from the original tree specs.
+    Each branch still requires an independent route identity and endpoints.
     A ``pass`` means only that this independent verifier found no violation in
     the explicit grid model. It never means EDA DRC, electrical continuity, or
     manufacturing validation passed.
@@ -62,6 +96,11 @@ def verify_route_candidate(request: dict, candidate: dict) -> dict:
     if not isinstance(result_rows, list) or len(source_nets) != len(raw_nets):
         return {"status": "unknown", "diagnostics": [{"code": "route_or_net_inventory_invalid"}],
                 "native_drc": "not_performed", "electrical_connectivity": "not_performed"}
+    if branch_owners is not None and (
+            not isinstance(branch_owners, dict) or branch_owners.keys() != source_nets.keys() or
+            any(not isinstance(owner, str) or not owner for owner in branch_owners.values())):
+        return {"status": "unknown", "diagnostics": [{"code": "route_branch_owners_invalid"}],
+                "native_drc": "not_performed", "electrical_connectivity": "not_performed"}
 
     obstacles: list[tuple[int, int, int, int, set[str]]] = []
     for row in raw_obstacles:
@@ -80,6 +119,7 @@ def verify_route_candidate(request: dict, candidate: dict) -> dict:
         obstacles.append((x0, y0, x1, y1, occupied))
 
     route_by_net: dict[str, dict] = {}
+    features: list[tuple[str, str, str, tuple[int, int], tuple[int, int], Fraction]] = []
     unrouted = congested = 0
     for row in result_rows:
         if not isinstance(row, dict) or row.get("net_id") not in source_nets or row["net_id"] in route_by_net:
@@ -96,6 +136,7 @@ def verify_route_candidate(request: dict, candidate: dict) -> dict:
             diagnostics.append({"code": "route_status_invalid"})
             continue
         source = source_nets[row["net_id"]]
+        logical_id = row["net_id"] if branch_owners is None else branch_owners[row["net_id"]]
         path = row.get("path")
         allowed = source.get("allowed_layers")
         start, end = source.get("start"), source.get("end")
@@ -119,14 +160,17 @@ def verify_route_candidate(request: dict, candidate: dict) -> dict:
                 points[0][2] not in start.get("layers", []) or points[-1][2] not in end.get("layers", []):
             diagnostics.append({"code": "route_endpoint_mismatch", "net_id": row["net_id"]})
         actual_vias = []
+        valid_steps = True
         for previous, current in zip(points, points[1:]):
             dx, dy = current[0] - previous[0], current[1] - previous[1]
             if previous[2] == current[2]:
                 if (dx == 0 and dy == 0) or abs(dx) > 1 or abs(dy) > 1:
                     diagnostics.append({"code": "route_step_invalid", "net_id": row["net_id"]})
+                    valid_steps = False
                     break
             elif dx != 0 or dy != 0 or previous[2] not in allowed or current[2] not in allowed:
                 diagnostics.append({"code": "route_layer_transition_invalid", "net_id": row["net_id"]})
+                valid_steps = False
                 break
             else:
                 actual_vias.append({"x": current[0], "y": current[1],
@@ -136,20 +180,28 @@ def verify_route_candidate(request: dict, candidate: dict) -> dict:
         if (type(via_limit) is not int or len(actual_vias) > via_limit or
                 reported_vias != actual_vias):
             diagnostics.append({"code": "route_via_budget_or_inventory_invalid", "net_id": row["net_id"]})
+        if not valid_steps:
+            continue
 
         trace_width = _decimal(source.get("trace_width_mm", default_width))
         clearance = _decimal(source.get("clearance_mm", default_clearance))
         if trace_width is None or clearance is None or trace_width <= 0 or clearance < 0:
             diagnostics.append({"code": "route_rule_value_invalid", "net_id": row["net_id"]})
             continue
-        radius = _radius_cells(trace_width / 2 + clearance, pitch)
+        trace_radius_mm = Fraction(trace_width) / 2 + Fraction(clearance)
+        radius = _radius_cells(trace_radius_mm, pitch)
         for x, y, layer in points:
             if any(layer in obstacle_layers and
                    min_x - radius <= x <= max_x + radius and min_y - radius <= y <= max_y + radius
                    for min_x, min_y, max_x, max_y, obstacle_layers in obstacles):
                 diagnostics.append({"code": "route_obstacle_clearance_violation", "net_id": row["net_id"]})
                 break
+        covered_points = set()
         for previous, current in zip(points, points[1:]):
+            if previous[2] == current[2]:
+                features.append((row["net_id"], logical_id, previous[2], previous[:2], current[:2],
+                                 trace_radius_mm))
+                covered_points.update((previous, current))
             if previous[2] == current[2] and previous[0] != current[0] and previous[1] != current[1]:
                 for cx, cy in ((previous[0], current[1]), (current[0], previous[1])):
                     if any(previous[2] in obstacle_layers and
@@ -157,53 +209,51 @@ def verify_route_candidate(request: dict, candidate: dict) -> dict:
                            for min_x, min_y, max_x, max_y, obstacle_layers in obstacles):
                         diagnostics.append({"code": "route_diagonal_corner_cut", "net_id": row["net_id"]})
                         break
+        for point in points:
+            if point not in covered_points:
+                features.append((row["net_id"], logical_id, point[2], point[:2], point[:2], trace_radius_mm))
+                covered_points.add(point)
+        via_radius_mm = Fraction(via_diameter) / 2 + Fraction(via_clearance)
+        via_radius_cells = _radius_cells(via_radius_mm, pitch)
+        for via in actual_vias:
+            center = (via["x"], via["y"])
+            for layer in (via["from_layer"], via["to_layer"]):
+                features.append((row["net_id"], logical_id, layer, center, center, via_radius_mm))
+                if any(layer in obstacle_layers and
+                       min_x - via_radius_cells <= center[0] <= max_x + via_radius_cells and
+                       min_y - via_radius_cells <= center[1] <= max_y + via_radius_cells
+                       for min_x, min_y, max_x, max_y, obstacle_layers in obstacles):
+                    diagnostics.append({"code": "route_obstacle_clearance_violation", "net_id": row["net_id"]})
 
     if set(route_by_net) != set(source_nets):
         diagnostics.append({"code": "route_coverage_incomplete"})
-    # Verify obstacle and inter-net spacing using a local grid neighborhood.
-    occupied: dict[tuple[int, int, str], list[tuple[str, Decimal]]] = {}
-    for net_id, row in route_by_net.items():
-        if row.get("status") not in {"routed", "congested"} or not isinstance(row.get("path"), list):
-            continue
-        source = source_nets[net_id]
-        trace_width = _decimal(source.get("trace_width_mm", default_width))
-        clearance = _decimal(source.get("clearance_mm", default_clearance))
-        if trace_width is None or clearance is None:
-            continue
-        trace_radius_mm = trace_width / 2 + clearance
-        via_radius_mm = via_diameter / 2 + via_clearance
-        via_rows = row.get("vias") if isinstance(row.get("vias"), list) else []
-        occupied_points = [(point, trace_radius_mm) for point in row["path"] if isinstance(point, dict)]
-        for via in via_rows:
-            if not isinstance(via, dict):
+    occupied: dict[tuple[int, int, str], list[int]] = {}
+    max_radius_by_layer: dict[str, Fraction] = {}
+    for feature_index, (net_id, logical_id, layer, start, end, radius_mm) in enumerate(features):
+        min_x, max_x = min(start[0], end[0]), max(start[0], end[0])
+        min_y, max_y = min(start[1], end[1]), max(start[1], end[1])
+        previous_radius = max_radius_by_layer.get(layer, Fraction(0))
+        probe = _radius_cells(radius_mm + previous_radius, pitch)
+        neighbors = set()
+        for cy in range(min_y - probe, max_y + probe + 1):
+            for cx in range(min_x - probe, max_x + probe + 1):
+                neighbors.update(occupied.get((cx, cy, layer), ()))
+        for other_index in sorted(neighbors):
+            _, owner, _, other_start, other_end, other_radius = features[other_index]
+            if owner == logical_id:
                 continue
-            for via_layer in (via.get("from_layer"), via.get("to_layer")):
-                occupied_points.append(({"x": via.get("x"), "y": via.get("y"), "layer": via_layer},
-                                        via_radius_mm))
-        for point, radius_mm in occupied_points:
-            if not isinstance(point, dict) or type(point.get("x")) is not int or type(point.get("y")) is not int:
-                continue
-            x, y, layer = point["x"], point["y"], point.get("layer")
-            radius = _radius_cells(radius_mm, pitch)
-            if any(layer in obstacle_layers and
-                   min_x - radius <= x <= max_x + radius and min_y - radius <= y <= max_y + radius
-                   for min_x, min_y, max_x, max_y, obstacle_layers in obstacles):
-                diagnostics.append({"code": "route_obstacle_clearance_violation", "net_id": net_id})
-            probe = _radius_cells(radius_mm * 2, pitch)
-            violation = False
-            for cy in range(y - probe, y + probe + 1):
-                for cx in range(x - probe, x + probe + 1):
-                    for owner, other_radius in occupied.get((cx, cy, layer), ()):
-                        dx, dy = Decimal(cx - x) * pitch, Decimal(cy - y) * pitch
-                        if owner != net_id and dx * dx + dy * dy < (radius_mm + other_radius) ** 2:
-                            diagnostics.append({"code": "route_net_clearance_violation", "net_id": net_id})
-                            violation = True
-                            break
-                    if violation:
-                        break
-                if violation:
-                    break
-            occupied.setdefault((x, y, layer), []).append((net_id, radius_mm))
+            distance_squared = _segment_distance_squared(start, end, other_start, other_end)
+            required_distance = (radius_mm + other_radius) / Fraction(pitch)
+            if distance_squared < required_distance ** 2:
+                diagonal_crossing = (distance_squared == 0 and start[0] != end[0] and start[1] != end[1] and
+                                     other_start[0] != other_end[0] and other_start[1] != other_end[1])
+                code = "route_diagonal_crossing" if diagonal_crossing else "route_net_clearance_violation"
+                diagnostics.append({"code": code, "net_id": net_id})
+                break
+        for cy in range(min_y, max_y + 1):
+            for cx in range(min_x, max_x + 1):
+                occupied.setdefault((cx, cy, layer), []).append(feature_index)
+        max_radius_by_layer[layer] = max(previous_radius, radius_mm)
 
     if diagnostics:
         status = "fail"

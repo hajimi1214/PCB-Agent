@@ -425,30 +425,44 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
                                                        for row in routes if row["cost"]), Decimal(0)))}}
 
 
-def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
-    branch_specs = []
-    internal_index = 0
-    for logical_net in sorted(nets, key=lambda item: item["id"]):
-        for branch_index, (first_id, second_id) in enumerate(
-                _minimum_spanning_branches(logical_net["pad_ids"], pads)):
-            first, second = pads[first_id], pads[second_id]
-            branch_specs.append({
-                "id": f"autodesign-branch-{internal_index}",
-                "internal_index": internal_index,
-                "logical_net_id": logical_net["id"],
-                "branch_index": branch_index,
-                "branch_pad_ids": [first_id, second_id],
-                "start": {"x": first["x"], "y": first["y"], "layers": [first["layer"]]},
-                "end": {"x": second["x"], "y": second["y"], "layers": [second["layer"]]},
-                "allowed_layers": list(logical_net["allowed_layers"]),
-                "max_vias": logical_net["max_vias"],
-            })
-            internal_index += 1
+def _terminal_tree_route_orders(branch_specs, nets_by_id):
+    stable = sorted(branch_specs, key=lambda item: item["internal_index"])
 
-    nets_by_id = {row["id"]: row for row in nets}
+    def distance(branch):
+        start, end = branch["start"], branch["end"]
+        return abs(start["x"] - end["x"]) + abs(start["y"] - end["y"])
+
+    def layer_change(branch):
+        return int(branch["start"]["layers"] != branch["end"]["layers"])
+
+    constraint_first = sorted(stable, key=lambda item: (
+        -layer_change(item), len(item["allowed_layers"]),
+        nets_by_id[item["logical_net_id"]]["max_vias"], -distance(item), item["internal_index"]))
+    orders = [("stable_internal_index", stable), ("constraint_first", constraint_first)]
+    if len(branch_specs) <= 8:
+        orders.append(("longest_first", sorted(
+            stable, key=lambda item: (-distance(item), item["internal_index"]))))
+
+    result = []
+    seen = set()
+    for name, order in orders:
+        indices = tuple(item["internal_index"] for item in order)
+        if indices not in seen:
+            result.append((name, indices))
+            seen.add(indices)
+    return result
+
+
+def _route_terminal_tree_attempt(pads, nets_by_id, branch_specs, order_indices, request, pad_obstacles):
     routes, checks, routed_obstacles = [], [], []
-    via_count_by_net = {row["id"]: 0 for row in nets}
-    for branch in branch_specs:
+    via_count_by_net = {net_id: 0 for net_id in nets_by_id}
+    branches_by_index = {row["internal_index"]: row for row in branch_specs}
+    if (len(order_indices) != len(branch_specs) or len(branches_by_index) != len(branch_specs)
+            or set(order_indices) != branches_by_index.keys()):
+        raise AutodesignError("autodesign_branch_order_invalid")
+    grid_routes = []
+    for execution_index, branch_index in enumerate(order_indices):
+        branch = branches_by_index[branch_index]
         logical_id = branch["logical_net_id"]
         logical_net = nets_by_id[logical_id]
         remaining_vias = max(0, logical_net["max_vias"] - via_count_by_net[logical_id])
@@ -472,9 +486,9 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
             result = route_board(payload)
             check = verify_route_candidate(payload, result)
             route = dict(result["routes"][0])
-        route["net_id"] = logical_id
-        route["branch_index"] = branch["branch_index"]
-        route["branch_pad_ids"] = list(branch["branch_pad_ids"])
+        grid_routes.append(route)
+        route = {**route, "net_id": logical_id, "branch_index": branch["branch_index"],
+                 "branch_pad_ids": list(branch["branch_pad_ids"])}
         routes.append(route)
         generated_vias = len(route.get("vias", []))
         via_count_by_net[logical_id] += generated_vias
@@ -487,22 +501,32 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
                                        "limit": logical_net["max_vias"]})
             check["status"] = "fail"
         checks.append({"net_id": logical_id, "branch_index": branch["branch_index"],
-                       "status": check["status"], "diagnostics": branch_diagnostics})
+                       "status": check["status"], "diagnostics": branch_diagnostics,
+                       "execution_index": execution_index})
         if check["status"] == "pass" and route["status"] == "routed":
             routed_obstacles.extend(
                 _branch_obstacles(route, logical_id, branch["id"]))
 
+    owners = {branch["id"]: branch["logical_net_id"] for branch in branch_specs}
+    combined = verify_route_candidate({**request, "nets": branch_specs}, {"routes": grid_routes},
+                                      branch_owners=owners)
+    nets = list(nets_by_id.values())
     terminal_trees = _verify_terminal_trees(nets, routes)
     branch_statuses = [row["status"] for row in routes]
-    verification_statuses = [item["status"] for item in checks]
+    verification_statuses = [combined["status"], *(item["status"] for item in checks)]
     diagnostics = [diagnostic for item in checks for diagnostic in item["diagnostics"]]
+    for diagnostic in combined["diagnostics"]:
+        if diagnostic.get("net_id") in owners:
+            diagnostic = {**diagnostic, "net_id": owners[diagnostic["net_id"]]}
+        diagnostics.append(diagnostic)
     diagnostics.extend({"code": "logical_net_terminal_tree_incomplete", "net_id": row["net_id"]}
                        for row in terminal_trees if row["status"] != "pass")
     if "fail" in verification_statuses:
         verification_status = "fail"
     elif "unknown" in verification_statuses:
         verification_status = "unknown"
-    elif all(item == "routed" for item in branch_statuses) and all(
+    elif all(status == "pass" for status in verification_statuses) and all(
+            item == "routed" for item in branch_statuses) and all(
             row["status"] == "pass" for row in terminal_trees) and not diagnostics:
         verification_status = "pass"
     else:
@@ -511,6 +535,7 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
     routed_branches = sum(row["status"] == "routed" for row in routes)
     verification = {
         "status": verification_status,
+        "combined_grid_status": combined["status"],
         "diagnostics": diagnostics,
         "checked_route_count": len(routes),
         "routed_count": routed_branches,
@@ -527,6 +552,7 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
         "pad_obstacle_verification": checks,
         "terminal_tree_verification": terminal_trees,
         "eligible": verification_status == "pass",
+        "branch_indices": list(order_indices),
         "summary": {
             "total_nets": len(nets),
             "routed_nets": sum(row["status"] == "pass" for row in terminal_trees),
@@ -537,6 +563,71 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
                                              for row in routes if row.get("cost")), Decimal(0))),
         },
     }
+
+
+def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
+    branch_specs = []
+    internal_index = 0
+    for logical_net in sorted(nets, key=lambda item: item["id"]):
+        for branch_index, (first_id, second_id) in enumerate(
+                _minimum_spanning_branches(logical_net["pad_ids"], pads)):
+            first, second = pads[first_id], pads[second_id]
+            branch_specs.append({
+                "id": f"autodesign-branch-{internal_index}",
+                "internal_index": internal_index,
+                "logical_net_id": logical_net["id"],
+                "branch_index": branch_index,
+                "branch_pad_ids": [first_id, second_id],
+                "start": {"x": first["x"], "y": first["y"], "layers": [first["layer"]]},
+                "end": {"x": second["x"], "y": second["y"], "layers": [second["layer"]]},
+                "allowed_layers": list(logical_net["allowed_layers"]),
+                "max_vias": logical_net["max_vias"],
+            })
+            internal_index += 1
+
+    nets_by_id = {row["id"]: row for row in nets}
+    attempts = []
+    candidates = []
+    cache = {}
+    for order_name, order_indices in _terminal_tree_route_orders(branch_specs, nets_by_id):
+        if order_indices not in cache:
+            cache[order_indices] = _route_terminal_tree_attempt(
+                pads, nets_by_id, branch_specs, order_indices, request, pad_obstacles)
+        result = deepcopy(cache[order_indices])
+        result["routing_order"] = order_name
+        candidates.append(result)
+        verification = result["independent_verification"]
+        summary = result["summary"]
+        attempts.append({
+            "order": order_name,
+            "branch_indices": list(order_indices),
+            "status": verification["status"],
+            "eligible": result["eligible"],
+            "independent_verification": deepcopy(verification),
+            "pad_obstacle_verification": deepcopy(result["pad_obstacle_verification"]),
+            "terminal_tree_verification": deepcopy(result["terminal_tree_verification"]),
+            "routed_branches": summary["routed_branches"],
+            "via_count": summary["via_count"],
+            "length_mm_estimate": summary["length_mm_estimate"],
+        })
+
+    passing_index = min(
+        (index for index, result in enumerate(attempts)
+         if result["eligible"] and result["status"] == "pass"),
+        key=lambda index: (attempts[index]["via_count"],
+                           Decimal(attempts[index]["length_mm_estimate"]), index),
+        default=None,
+    )
+    for index, attempt in enumerate(attempts):
+        attempt["selected"] = index == passing_index
+    chosen_index = 0 if passing_index is None else passing_index
+    chosen = candidates[chosen_index]
+    chosen["routing_order_trials"] = attempts
+    chosen["selected_routing_order"] = (
+        None if passing_index is None else attempts[passing_index]["order"])
+    chosen["routing_selection_status"] = (
+        "no_independently_verified_candidate" if passing_index is None else "verified_candidate_selected")
+    return chosen
 
 
 def _track_vector(start: dict, end: dict) -> tuple[Decimal, Decimal] | None:
@@ -695,6 +786,6 @@ def run_autodesign(problem: dict) -> dict:
             "limitations": ["Explicit empty rectangular mm board and circular single-layer SMD pads only.",
                             "Multi-terminal nets use deterministic Manhattan spanning-tree branches; this is a grid candidate, not a native connection proof.",
                             "Quarter-turns are counterclockwise around component centers; mirrored components are unsupported.",
-                            "Routing uses conservative pad rectangles and fixed net order; it may reject routable boards.",
+                            "Routing uses conservative pad rectangles and bounded order trials; it may reject routable boards.",
                             "Grid checks do not prove native DRC, connected copper, stackup, via drilling or manufacturing.",
                             "Typed operations are candidates without host identity binding or native object mapping; they are not executable."]}

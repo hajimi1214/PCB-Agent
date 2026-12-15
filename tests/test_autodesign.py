@@ -7,9 +7,12 @@ from pathlib import Path
 import unittest
 
 from pcb_agent.core.autodesign import (
-    AutodesignError, _branch_obstacles, _compress_track_operations, _route_layout, run_autodesign,
+    AutodesignError, _branch_obstacles, _compress_track_operations, _minimum_spanning_branches,
+    _route_layout, _route_layout_terminal_trees, _route_terminal_tree_attempt,
+    _terminal_tree_route_orders, run_autodesign,
 )
 from unittest.mock import patch
+from pcb_agent.core.routing import route_board
 
 
 def problem():
@@ -28,6 +31,30 @@ def routing_order_problem():
         {"id": "c", "pad_ids": ["C1", "C2"], "allowed_layers": ["F.Cu", "B.Cu"], "max_vias": 1},
     ]
     return pads, nets, {"obstacles": []}
+
+
+def multiterminal_route_inputs():
+    layers = ["F.Cu", "B.Cu"]
+    pads = {identifier: dict(x=coord, y=7, layer=layer, net_id="T")
+            for identifier, coord, layer in (
+                ("A", 3, "F.Cu"), ("B", 9, "F.Cu"), ("C", 19, "B.Cu"))}
+    nets = [dict(id="T", pad_ids=["A", "B", "C"], allowed_layers=layers, max_vias=2)]
+    request = dict(
+        board=dict(width_cells=24, height_cells=16, layers=layers, grid_pitch_mm="1"),
+        rules=dict(trace_width_mm="0.2", clearance_mm="0.1", via_diameter_mm="0.6",
+                   via_clearance_mm="0.1", via_cost=10, bend_cost=1),
+        obstacles=[dict(id="wall", min_x=6, max_x=6, min_y=2, max_y=12, layers=["F.Cu"])],
+    )
+    return pads, nets, request, {}
+
+
+def tree_candidate(eligible, status, via_count, length, diagnostics=None):
+    return {"eligible": eligible,
+            "independent_verification": {"status": status,
+                                         "diagnostics": copy.deepcopy(diagnostics or [])},
+            "pad_obstacle_verification": [], "terminal_tree_verification": [],
+            "summary": {"routed_branches": 2 if status == "pass" else 1,
+                        "via_count": via_count, "length_mm_estimate": length}}
 
 
 class AutodesignTests(unittest.TestCase):
@@ -167,6 +194,187 @@ class AutodesignTests(unittest.TestCase):
         self.assertEqual(result["independent_verification"]["diagnostics"],
                          [{"code": "stable_net_id_failure"}])
 
+    def test_terminal_tree_orders_are_deterministic_bounded_and_unique(self):
+        branches = [
+            {"internal_index": index, "logical_net_id": "T", "allowed_layers": layers,
+             "start": {"x": 0, "y": 0, "layers": ["F.Cu"]},
+             "end": {"x": length, "y": 0, "layers": [end_layer]}}
+            for index, length, end_layer, layers in (
+                (0, 5, "F.Cu", ["F.Cu", "B.Cu"]),
+                (1, 2, "B.Cu", ["F.Cu", "B.Cu"]),
+                (2, 10, "F.Cu", ["F.Cu"]))
+        ]
+        nets = {"T": {"max_vias": 2}}
+        expected = [("stable_internal_index", (0, 1, 2)),
+                    ("constraint_first", (1, 2, 0)), ("longest_first", (2, 0, 1))]
+        self.assertEqual(_terminal_tree_route_orders(branches, nets), expected)
+        self.assertEqual(_terminal_tree_route_orders(list(reversed(branches)), nets), expected)
+        self.assertEqual(_terminal_tree_route_orders(branches[:1], nets),
+                         [("stable_internal_index", (0,))])
+        large = [{**branches[index % 3], "internal_index": index} for index in range(9)]
+        orders = _terminal_tree_route_orders(large, nets)
+        self.assertLessEqual(len(orders), 2)
+        self.assertNotIn("longest_first", [name for name, _ in orders])
+        self.assertTrue(all(set(indices) == set(range(9)) for _, indices in orders))
+
+    def test_terminal_tree_attempt_rejects_missing_or_duplicate_branches(self):
+        branches = [{"internal_index": 0}, {"internal_index": 1}]
+        for indices in ((0,), (0, 0), (0, 2)):
+            with self.subTest(indices=indices), self.assertRaisesRegex(
+                    AutodesignError, "autodesign_branch_order_invalid"):
+                _route_terminal_tree_attempt({}, {}, branches, indices, {}, {})
+
+    def test_real_multiterminal_attempts_reset_budget_obstacles_and_cache_orders(self):
+        pads, nets, request, pad_obstacles = multiterminal_route_inputs()
+        original_orders = _terminal_tree_route_orders
+        emitted_orders = []
+
+        def with_duplicate_order(branch_specs, nets_by_id):
+            orders = original_orders(branch_specs, nets_by_id)
+            emitted_orders.extend(orders)
+            return [*orders, ("duplicate_stable", orders[0][1])]
+
+        with patch("pcb_agent.core.autodesign._terminal_tree_route_orders",
+                   side_effect=with_duplicate_order), \
+                patch("pcb_agent.core.autodesign._route_terminal_tree_attempt",
+                      wraps=_route_terminal_tree_attempt) as attempt_router, \
+                patch("pcb_agent.core.autodesign.route_board", wraps=route_board) as board_router:
+            result = _route_layout_terminal_trees(pads, nets, request, pad_obstacles)
+
+        expected_orders = [tuple(indices) for _, indices in emitted_orders]
+        observed_orders = [tuple(call.args[3]) for call in attempt_router.call_args_list]
+        self.assertEqual(observed_orders, expected_orders)
+        self.assertEqual(attempt_router.call_count, len(set(expected_orders)))
+        self.assertEqual(len(result["routing_order_trials"]), len(emitted_orders) + 1)
+        self.assertEqual(result["routing_order_trials"][-1]["branch_indices"],
+                         result["routing_order_trials"][0]["branch_indices"])
+        self.assertEqual(expected_orders, [(0, 1), (1, 0)])
+        self.assertEqual(result["selected_routing_order"], "constraint_first")
+        self.assertEqual(result["routing_selection_status"], "verified_candidate_selected")
+        self.assertEqual(result["branch_indices"], [1, 0])
+        self.assertEqual(result["routing_order_trials"][0]["status"], "partial")
+        self.assertEqual(result["routing_order_trials"][0]["routed_branches"], 1)
+        self.assertEqual(result["routing_order_trials"][0]["via_count"], 2)
+        self.assertFalse(result["routing_order_trials"][0]["eligible"])
+        self.assertEqual(result["routing_order_trials"][1]["status"], "pass")
+        self.assertEqual(result["routing_order_trials"][1]["routed_branches"], 2)
+        self.assertEqual(result["routing_order_trials"][1]["via_count"], 1)
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["independent_verification"]["status"], "pass")
+        self.assertEqual(result["terminal_tree_verification"][0]["status"], "pass")
+
+        branch_specs = attempt_router.call_args_list[0].args[2]
+        branches_per_attempt = len(branch_specs)
+        self.assertEqual(board_router.call_count, branches_per_attempt * len(expected_orders))
+        for attempt_index, attempt_call in enumerate(attempt_router.call_args_list):
+            nets_by_id = attempt_call.args[1]
+            order_indices = attempt_call.args[3]
+            first_route_call = board_router.call_args_list[
+                attempt_index * branches_per_attempt]
+            first_payload = first_route_call.args[0]
+            first_branch = next(row for row in branch_specs
+                                if row["internal_index"] == order_indices[0])
+            logical_id = first_branch["logical_net_id"]
+            self.assertEqual(first_branch["max_vias"], nets_by_id[logical_id]["max_vias"])
+            self.assertEqual(first_payload["nets"][0]["max_vias"],
+                             nets_by_id[logical_id]["max_vias"])
+            self.assertEqual(first_payload["obstacles"], request["obstacles"])
+
+    def test_terminal_tree_selection_ranks_only_eligible_verified_candidates(self):
+        pads, nets, request, pad_obstacles = multiterminal_route_inputs()
+        scenarios = (
+            ({(0, 1): tree_candidate(True, "pass", 2, "0.0001"),
+              (1, 0): tree_candidate(True, "pass", 1, "100")}, "constraint_first"),
+            ({(0, 1): tree_candidate(True, "pass", 1, "10.0000000000000000001"),
+              (1, 0): tree_candidate(True, "pass", 1, "10.0000000000000000000")},
+             "constraint_first"),
+            ({(0, 1): tree_candidate(True, "pass", 1, "5"),
+              (1, 0): tree_candidate(True, "pass", 1, "5")}, "stable_internal_index"),
+            ({(0, 1): tree_candidate(False, "partial", 0, "0"),
+              (1, 0): tree_candidate(True, "pass", 2, "3")}, "constraint_first"),
+            ({(0, 1): tree_candidate(False, "pass", 0, "0"),
+              (1, 0): tree_candidate(True, "pass", 2, "3")}, "constraint_first"),
+            ({(0, 1): tree_candidate(True, "partial", 0, "0"),
+              (1, 0): tree_candidate(True, "pass", 2, "3")}, "constraint_first"),
+        )
+
+        for outcomes, expected_order in scenarios:
+            with self.subTest(outcomes=outcomes):
+                def fake_attempt(_pads, nets_by_id, branch_specs, order_indices,
+                                 _request, _pad_obstacles):
+                    self.assertTrue(all(
+                        branch["max_vias"] == nets_by_id[branch["logical_net_id"]]["max_vias"]
+                        for branch in branch_specs))
+                    result = copy.deepcopy(outcomes[tuple(order_indices)])
+                    result["branch_indices"] = list(order_indices)
+                    return result
+
+                with patch("pcb_agent.core.autodesign._route_terminal_tree_attempt",
+                           side_effect=fake_attempt):
+                    result = _route_layout_terminal_trees(
+                        pads, nets, request, pad_obstacles)
+
+                self.assertEqual(result["selected_routing_order"], expected_order)
+                selected_trials = [trial for trial in result["routing_order_trials"]
+                                   if trial["selected"]]
+                self.assertEqual([trial["order"] for trial in selected_trials],
+                                 [expected_order])
+                self.assertTrue(result["eligible"])
+                self.assertEqual(result["independent_verification"]["status"], "pass")
+
+    def test_complete_tree_verifier_rejects_conflict_missed_by_branch_obstacles(self):
+        pads, nets, request, pad_obstacles = multiterminal_route_inputs()
+        request["board"]["layers"] = ["F.Cu"]
+        request["obstacles"] = []
+        pads["C"]["layer"] = "F.Cu"
+        pads.update({"D": {"x": 6, "y": 3, "layer": "F.Cu", "net_id": "U"},
+                     "E": {"x": 6, "y": 11, "layer": "F.Cu", "net_id": "U"}})
+        nets[0].update(allowed_layers=["F.Cu"], max_vias=0)
+        nets.append({"id": "U", "pad_ids": ["D", "E"], "allowed_layers": ["F.Cu"], "max_vias": 0})
+
+        with patch("pcb_agent.core.autodesign._branch_obstacles", return_value=[]):
+            result = _route_layout_terminal_trees(pads, nets, request, pad_obstacles)
+
+        self.assertTrue(all(check["status"] == "pass" for check in result["pad_obstacle_verification"]))
+        self.assertTrue(all(check["status"] == "pass" for check in result["terminal_tree_verification"]))
+        self.assertEqual(result["independent_verification"]["combined_grid_status"], "fail")
+        self.assertFalse(result["eligible"])
+        self.assertIsNone(result["selected_routing_order"])
+        self.assertTrue(all(not trial["selected"] for trial in result["routing_order_trials"]))
+
+    def test_terminal_tree_selection_failure_preserves_stable_baseline(self):
+        pads, nets, request, pad_obstacles = multiterminal_route_inputs()
+        baseline_diagnostics = [{"code": "stable_tree_failure"}]
+        outcomes = {
+            (0, 1): tree_candidate(False, "fail", 2, "30", baseline_diagnostics),
+            (1, 0): tree_candidate(False, "partial", 0, "0",
+                                   [{"code": "constraint_tree_failure"}]),
+        }
+
+        def fake_attempt(_pads, nets_by_id, branch_specs, order_indices,
+                         _request, _pad_obstacles):
+            self.assertTrue(all(
+                branch["max_vias"] == nets_by_id[branch["logical_net_id"]]["max_vias"]
+                for branch in branch_specs))
+            result = copy.deepcopy(outcomes[tuple(order_indices)])
+            result["branch_indices"] = list(order_indices)
+            return result
+
+        with patch("pcb_agent.core.autodesign._route_terminal_tree_attempt",
+                   side_effect=fake_attempt):
+            result = _route_layout_terminal_trees(pads, nets, request, pad_obstacles)
+
+        self.assertIsNone(result["selected_routing_order"])
+        self.assertEqual(result["routing_selection_status"],
+                         "no_independently_verified_candidate")
+        self.assertEqual(result["routing_order"], "stable_internal_index")
+        self.assertEqual(result["branch_indices"], [0, 1])
+        self.assertFalse(any(trial["selected"] for trial in result["routing_order_trials"]))
+        self.assertEqual(result["independent_verification"]["diagnostics"],
+                         baseline_diagnostics)
+        self.assertEqual(result["routing_order_trials"][1]["independent_verification"]["diagnostics"],
+                         [{"code": "constraint_tree_failure"}])
+
     def test_track_operations_compress_only_contiguous_forward_collinear_segments(self):
         first = {"type": "track.create", "net_id": "N1", "layer": "F.Cu",
                  "width_mm": "0.2", "start_mm": {"x": "0", "y": "0"},
@@ -256,6 +464,9 @@ class AutodesignTests(unittest.TestCase):
         selected = result["selected"]
         routing = selected["routing"]
         self.assertTrue(result["eligible_candidate_count"] > 0)
+        self.assertEqual(routing["routing_order_trials"][0]["order"],
+                         "stable_internal_index")
+        self.assertEqual(routing["routing_order_trials"][0]["branch_indices"], [0, 1])
         self.assertEqual(routing["independent_verification"]["status"], "pass")
         self.assertEqual(routing["independent_verification"]["logical_terminal_tree"], "pass")
         self.assertEqual(routing["summary"]["total_nets"], 1)
@@ -269,6 +480,13 @@ class AutodesignTests(unittest.TestCase):
 
         graph = {pad_id: set() for pad_id in ("J1.1", "U1.1", "R1.1")}
         pad_grid = {row["id"]: (row["x"], row["y"]) for row in selected["pads"]}
+        expected_branches = {
+            index: list(pair) for index, pair in enumerate(
+                _minimum_spanning_branches(graph, {pad_id: {"x": point[0], "y": point[1]}
+                                                   for pad_id, point in pad_grid.items()}))
+        }
+        self.assertEqual({route["branch_index"]: route["branch_pad_ids"]
+                          for route in routing["routes"]}, expected_branches)
         for route in routing["routes"]:
             self.assertEqual(route["net_id"], "signal")
             first, second = route["branch_pad_ids"]
@@ -344,6 +562,10 @@ class AutodesignTests(unittest.TestCase):
             self.assertFalse(candidate["eligible"])
             self.assertLessEqual(routing["summary"]["via_count"], 1)
             self.assertNotEqual(routing["independent_verification"]["status"], "pass")
+            self.assertEqual(routing["routing_selection_status"],
+                             "no_independently_verified_candidate")
+            self.assertEqual(routing["routing_order"], "stable_internal_index")
+            self.assertIsNone(routing["selected_routing_order"])
 
 
 if __name__ == "__main__":

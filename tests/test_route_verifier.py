@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
+from pcb_agent.core import route_verifier
 from pcb_agent.core.routing import route_board
 from pcb_agent.core.route_verifier import verify_route_candidate
 
@@ -12,6 +14,149 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples/routing-plan.synthetic
 
 
 class RouteVerifierTests(unittest.TestCase):
+    @staticmethod
+    def _clearance_case(paths, *, grid_pitch="1", trace_width="0.8", clearance="0.05",
+                        via_diameter="1", via_clearance="0.1"):
+        layers = ["F.Cu", "B.Cu"]
+        request = {
+            "board": {"width_cells": 12, "height_cells": 12, "grid_pitch_mm": grid_pitch, "layers": layers},
+            "rules": {"trace_width_mm": trace_width, "clearance_mm": clearance,
+                      "via_diameter_mm": via_diameter, "via_clearance_mm": via_clearance},
+            "obstacles": [], "nets": [],
+        }
+        candidate = {"routes": []}
+        for identity, path in zip(("one", "two"), paths):
+            start, end = path[0], path[-1]
+            vias = [{"x": current[0], "y": current[1], "from_layer": previous[2], "to_layer": current[2]}
+                    for previous, current in zip(path, path[1:]) if previous[2] != current[2]]
+            request["nets"].append({
+                "id": identity, "allowed_layers": layers, "max_vias": len(vias),
+                "start": {"x": start[0], "y": start[1], "layers": [start[2]]},
+                "end": {"x": end[0], "y": end[1], "layers": [end[2]]},
+            })
+            candidate["routes"].append({
+                "net_id": identity, "status": "routed", "vias": vias,
+                "path": [dict(zip(("x", "y", "layer"), point)) for point in path],
+            })
+        return request, candidate
+
+    def test_continuous_parallel_segments_reject_clearance_missed_by_grid_points(self):
+        request, candidate = self._clearance_case([
+            [(3, 3, "F.Cu"), (4, 4, "F.Cu")],
+            [(3, 4, "F.Cu"), (4, 5, "F.Cu")],
+        ])
+        candidate["branch_owners"] = {"one": "A", "two": "A"}
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                if reverse:
+                    candidate["routes"].reverse()
+                    request["nets"].reverse()
+                result = verify_route_candidate(request, candidate, branch_owners={"one": "A", "two": "B"})
+                self.assertEqual(result["status"], "fail")
+                self.assertIn("route_net_clearance_violation", {row["code"] for row in result["diagnostics"]})
+                self.assertEqual(result["native_drc"], "not_performed")
+                self.assertEqual(verify_route_candidate(request, candidate)["status"], "fail")
+                self.assertEqual(verify_route_candidate(
+                    request, candidate, branch_owners={"one": "A", "two": "A"})["status"], "pass")
+
+    def test_continuous_segment_via_clearance_checks_both_layers_and_input_orders(self):
+        for layer in ("F.Cu", "B.Cu"):
+            for reverse in (False, True):
+                with self.subTest(layer=layer, reverse=reverse):
+                    request, candidate = self._clearance_case([
+                        [(3, 3, layer), (4, 4, layer)],
+                        [(4, 3, "F.Cu"), (4, 3, "B.Cu")],
+                    ], trace_width="0.2", clearance="0", via_diameter="1.6", via_clearance="0")
+                    if reverse:
+                        candidate["routes"].reverse()
+                    result = verify_route_candidate(request, candidate)
+                    self.assertEqual(result["status"], "fail")
+                    self.assertIn("route_net_clearance_violation", {row["code"] for row in result["diagnostics"]})
+                    self.assertEqual(verify_route_candidate(
+                        request, candidate, branch_owners={"one": "A", "two": "A"})["status"], "pass")
+
+    def test_continuous_single_point_segment_clearance_is_layer_specific(self):
+        for layer, expected in (("F.Cu", "fail"), ("B.Cu", "pass")):
+            with self.subTest(layer=layer):
+                request, candidate = self._clearance_case([
+                    [(3, 3, "F.Cu"), (4, 4, "F.Cu")], [(4, 3, layer)],
+                ], trace_width="0.9", clearance="0")
+                self.assertEqual(verify_route_candidate(request, candidate)["status"], expected)
+
+    def test_continuous_exact_clearance_boundary_passes(self):
+        for second_path, via_diameter in (
+            ([(3, 5, "F.Cu"), (4, 5, "F.Cu")], "0.1"),
+            ([(3, 4, "F.Cu"), (3, 4, "B.Cu")], "0.18"),
+        ):
+            with self.subTest(second_path=second_path):
+                request, candidate = self._clearance_case([
+                    [(3, 3, "F.Cu"), (4, 3, "F.Cu")], second_path,
+                ], grid_pitch="0.1", trace_width="0.02" if len(second_path) == 2 and
+                   second_path[0][2] != second_path[1][2] else "0.2", clearance="0",
+                   via_diameter=via_diameter, via_clearance="0")
+                for reverse in (False, True):
+                    if reverse:
+                        candidate["routes"].reverse()
+                    self.assertEqual(verify_route_candidate(request, candidate)["status"], "pass")
+
+    def test_continuous_broadphase_deduplicates_bbox_cells_and_prunes_distant_segments(self):
+        for second_path, comparisons in (
+            ([(3, 4, "F.Cu"), (4, 3, "F.Cu")], 1),
+            ([(9, 9, "F.Cu"), (10, 10, "F.Cu")], 0),
+        ):
+            with self.subTest(second_path=second_path):
+                request, candidate = self._clearance_case([
+                    [(3, 3, "F.Cu"), (4, 4, "F.Cu")], second_path,
+                ], trace_width="0.2", clearance="0")
+                with patch.object(route_verifier, "_segment_distance_squared",
+                                  wraps=route_verifier._segment_distance_squared) as distance_check:
+                    verify_route_candidate(request, candidate)
+                self.assertEqual(distance_check.call_count, comparisons)
+
+    def test_tree_branches_share_clearance_only_by_planner_assignment(self):
+        layers = ["F.Cu", "B.Cu"]
+        request = {
+            "board": {"width_cells": 10, "height_cells": 10, "grid_pitch_mm": "0.5", "layers": layers},
+            "rules": {"trace_width_mm": "0.1", "clearance_mm": "0.05", "via_diameter_mm": "2",
+                      "via_clearance_mm": "0.1"},
+            "obstacles": [],
+        }
+
+        def branch(identity, start, end):
+            first = dict(zip(("x", "y", "layer"), start))
+            last = dict(zip(("x", "y", "layer"), end))
+            source = {"id": identity, "allowed_layers": layers,
+                      "start": {"x": start[0], "y": start[1], "layers": [start[2]]},
+                      "end": {"x": end[0], "y": end[1], "layers": [end[2]]}}
+            vias = [] if start[2] == end[2] else [{"x": start[0], "y": start[1],
+                                                   "from_layer": start[2], "to_layer": end[2]}]
+            return source, {"net_id": identity, "status": "routed", "path": [first, last], "vias": vias}
+
+        for first, second, code in (
+            (branch("one", (3, 3, "F.Cu"), (3, 3, "B.Cu")),
+             branch("two", (5, 3, "F.Cu"), (6, 3, "F.Cu")), "route_net_clearance_violation"),
+            (branch("one", (3, 3, "F.Cu"), (4, 4, "F.Cu")),
+             branch("two", (3, 4, "F.Cu"), (4, 3, "F.Cu")), "route_diagonal_crossing"),
+        ):
+            request["nets"] = [first[0], second[0]]
+            for routes in ([first[1], second[1]], [second[1], first[1]]):
+                candidate = {"routes": routes}
+                verification = verify_route_candidate(request, candidate, branch_owners={"one": "A", "two": "B"})
+                self.assertIn(code, {row["code"] for row in verification["diagnostics"]})
+                self.assertEqual(verify_route_candidate(request, candidate, branch_owners={"one": "A", "two": "A"})
+                                 ["status"], "pass")
+                self.assertEqual(verify_route_candidate(request, candidate, branch_owners={"one": "A"})
+                                 ["status"], "unknown")
+
+        segments = [branch(identity, (3, 3, "F.Cu"), (4, 4, "F.Cu")) for identity in ("one", "two", "three")]
+        request["nets"] = [source for source, _route in segments]
+        candidate = {"routes": [route for _source, route in segments]}
+        owners = {identity: identity.upper() for identity in ("one", "two", "three")}
+        verification = verify_route_candidate(request, candidate, branch_owners=owners)
+        self.assertIn("route_diagonal_crossing", {row["code"] for row in verification["diagnostics"]})
+        self.assertEqual(verify_route_candidate(
+            request, candidate, branch_owners={identity: "A" for identity in owners})["status"], "pass")
+
     def test_independent_grid_check_accepts_sample_and_keeps_native_checks_unknown(self):
         request = json.loads(EXAMPLE.read_bytes())
         result = route_board(request)
