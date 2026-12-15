@@ -1,20 +1,172 @@
 """One integrated design flow and hard input boundary checks."""
 import copy
 from decimal import Decimal
+from itertools import permutations
 import json
 from pathlib import Path
 import unittest
 
 from pcb_agent.core.autodesign import (
-    AutodesignError, _branch_obstacles, _compress_track_operations, run_autodesign,
+    AutodesignError, _branch_obstacles, _compress_track_operations, _route_layout, run_autodesign,
 )
+from unittest.mock import patch
 
 
 def problem():
     return json.loads((Path(__file__).resolve().parents[1] / "examples" / "autodesign.synthetic.json").read_text())
 
 
+def routing_order_problem():
+    pads = {
+        "A1": {"x": 0, "y": 0}, "A2": {"x": 2, "y": 0},
+        "B1": {"x": 0, "y": 0}, "B2": {"x": 1, "y": 0},
+        "C1": {"x": 0, "y": 0}, "C2": {"x": 3, "y": 0},
+    }
+    nets = [
+        {"id": "a", "pad_ids": ["A1", "A2"], "allowed_layers": ["F.Cu", "B.Cu"], "max_vias": 0},
+        {"id": "b", "pad_ids": ["B1", "B2"], "allowed_layers": ["F.Cu"], "max_vias": 1},
+        {"id": "c", "pad_ids": ["C1", "C2"], "allowed_layers": ["F.Cu", "B.Cu"], "max_vias": 1},
+    ]
+    return pads, nets, {"obstacles": []}
+
+
 class AutodesignTests(unittest.TestCase):
+    def test_routing_order_selection_ranks_only_verified_candidates(self):
+        pads, nets, request = routing_order_problem()
+
+        scenarios = (
+            # Vias are the first objective, even when a candidate with more
+            # vias has a much shorter estimated route.
+            ({"stable_net_id": (1, "10"), "constraint_first": (1, "5"),
+              "longest_first": (0, "20")}, "longest_first"),
+            # For equal via counts, choose the shortest estimate.
+            ({"stable_net_id": (1, "10"), "constraint_first": (1, "5"),
+              "longest_first": (2, "1")}, "constraint_first"),
+            ({"stable_net_id": (1, "5.0000000000000000001"),
+              "constraint_first": (1, "5.0000000000000000000"),
+              "longest_first": (2, "1")}, "constraint_first"),
+            # Equal quality keeps the deterministic original attempt order.
+            ({"stable_net_id": (1, "5"), "constraint_first": (1, "5"),
+              "longest_first": (2, "1")}, "stable_net_id"),
+        )
+
+        for scores, expected_order in scenarios:
+            with self.subTest(scores=scores):
+                def fake_route(_pads, _nets, _request, _pad_obstacles, routing_order):
+                    vias, length = scores[routing_order]
+                    return {
+                        "eligible": True,
+                        "independent_verification": {"status": "pass"},
+                        "summary": {"routed_nets": 3, "via_count": vias,
+                                    "length_mm_estimate": length},
+                    }
+
+                with patch("pcb_agent.core.autodesign._route_layout_two_terminal",
+                           side_effect=fake_route):
+                    result = _route_layout(pads, nets, request, {})
+
+                self.assertEqual(result["selected_routing_order"], expected_order)
+                selected_trials = [trial for trial in result["routing_order_trials"]
+                                   if trial["selected"]]
+                self.assertEqual([trial["order"] for trial in selected_trials], [expected_order])
+                self.assertTrue(all(trial["status"] == "pass" and trial["eligible"]
+                                    for trial in selected_trials))
+
+    def test_routing_order_selection_rejects_better_unverified_candidates(self):
+        pads, nets, request = routing_order_problem()
+        candidates = {
+            "stable_net_id": (False, "pass", 0, "0"),
+            "constraint_first": (True, "partial", 0, "1"),
+            "longest_first": (True, "pass", 1, "20"),
+        }
+
+        def fake_route(_pads, _nets, _request, _pad_obstacles, routing_order):
+            eligible, status, vias, length = candidates[routing_order]
+            return {
+                "eligible": eligible,
+                "independent_verification": {"status": status},
+                "summary": {"routed_nets": 3, "via_count": vias,
+                            "length_mm_estimate": length},
+            }
+
+        with patch("pcb_agent.core.autodesign._route_layout_two_terminal",
+                   side_effect=fake_route):
+            result = _route_layout(pads, nets, request, {})
+
+        self.assertEqual(result["selected_routing_order"], "longest_first")
+
+    def test_routing_strategies_pass_deterministic_net_orders_to_helper(self):
+        pads, nets, request = routing_order_problem()
+        expected = [
+            ("stable_net_id", ["a", "b", "c"]),
+            ("constraint_first", ["b", "a", "c"]),
+            ("longest_first", ["c", "a", "b"]),
+        ]
+
+        for input_nets in permutations(nets):
+            with self.subTest(net_ids=[net["id"] for net in input_nets]):
+                observed = []
+
+                def fake_route(_pads, ordered_nets, _request, _pad_obstacles, routing_order):
+                    observed.append((routing_order, [net["id"] for net in ordered_nets]))
+                    return {
+                        "eligible": True,
+                        "independent_verification": {"status": "pass"},
+                        "summary": {"routed_nets": 3, "via_count": 0,
+                                    "length_mm_estimate": "1"},
+                    }
+
+                with patch("pcb_agent.core.autodesign._route_layout_two_terminal",
+                           side_effect=fake_route):
+                    _route_layout(pads, list(input_nets), request, {})
+
+                self.assertEqual(observed, expected)
+
+    def test_duplicate_routing_orders_call_helper_once(self):
+        pads, nets, request = routing_order_problem()
+        candidate = {
+            "eligible": True,
+            "independent_verification": {"status": "pass"},
+            "summary": {"routed_nets": 1, "via_count": 0,
+                        "length_mm_estimate": "2"},
+        }
+
+        with patch("pcb_agent.core.autodesign._route_layout_two_terminal",
+                   return_value=candidate) as route_helper:
+            _route_layout(pads, nets[:1], request, {})
+
+        route_helper.assert_called_once()
+
+    def test_routing_order_failure_keeps_stable_baseline_unselected(self):
+        pads, nets, request = routing_order_problem()
+        scores = {"stable_net_id": (2, "30"), "constraint_first": (1, "10"),
+                  "longest_first": (0, "0")}
+
+        def failed_route(_pads, _nets, _request, _pad_obstacles, routing_order):
+            vias, length = scores[routing_order]
+            return {
+                "eligible": False,
+                "independent_verification": {
+                    "status": "partial",
+                    "diagnostics": [{"code": f"{routing_order}_failure"}],
+                },
+                "summary": {"routed_nets": 1, "via_count": vias,
+                            "length_mm_estimate": length},
+            }
+
+        with patch("pcb_agent.core.autodesign._route_layout_two_terminal",
+                   side_effect=failed_route):
+            result = _route_layout(pads, list(reversed(nets)), request, {})
+
+        self.assertIsNone(result["selected_routing_order"])
+        self.assertEqual(result["routing_selection_status"],
+                         "no_independently_verified_candidate")
+        self.assertFalse(any(trial["selected"] for trial in result["routing_order_trials"]))
+        self.assertEqual(result["routing_order"], "stable_net_id")
+        self.assertEqual(result["net_ids"], ["a", "b", "c"])
+        self.assertEqual(result["independent_verification"]["diagnostics"],
+                         [{"code": "stable_net_id_failure"}])
+
     def test_track_operations_compress_only_contiguous_forward_collinear_segments(self):
         first = {"type": "track.create", "net_id": "N1", "layer": "F.Cu",
                  "width_mm": "0.2", "start_mm": {"x": "0", "y": "0"},

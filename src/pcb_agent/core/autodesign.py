@@ -310,13 +310,65 @@ def _verify_terminal_trees(nets, routes):
 
 def _route_layout(pads, nets, request, pad_obstacles):
     if all(len(row["pad_ids"]) == 2 for row in nets):
-        return _route_layout_two_terminal(pads, nets, request, pad_obstacles)
+        stable_nets = sorted(nets, key=lambda item: item["id"])
+        constrained_nets = sorted(nets, key=lambda item: (
+            len(item["allowed_layers"]), item["max_vias"],
+            -sum(abs(pads[item["pad_ids"][0]][axis] - pads[item["pad_ids"][1]][axis])
+                 for axis in ("x", "y")), item["id"]))
+        order_specs = [("stable_net_id", stable_nets), ("constraint_first", constrained_nets)]
+        if len(nets) <= 12:
+            longest_nets = sorted(nets, key=lambda item: (
+                -sum(abs(pads[item["pad_ids"][0]][axis] - pads[item["pad_ids"][1]][axis])
+                     for axis in ("x", "y")), item["id"]))
+            order_specs.append(("longest_first", longest_nets))
+
+        attempts = []
+        candidates = []
+        route_cache = {}
+        for order_name, ordered_nets in order_specs:
+            net_ids = tuple(row["id"] for row in ordered_nets)
+            if net_ids not in route_cache:
+                route_cache[net_ids] = _route_layout_two_terminal(
+                    pads, ordered_nets, request, pad_obstacles, routing_order=order_name)
+            result = deepcopy(route_cache[net_ids])
+            result["routing_order"] = order_name
+            result["net_ids"] = list(net_ids)
+            candidates.append(result)
+            verification = result["independent_verification"]
+            summary = result["summary"]
+            attempts.append({
+                "order": order_name,
+                "net_ids": list(result["net_ids"]),
+                "status": verification["status"],
+                "eligible": result["eligible"],
+                "routed_nets": summary["routed_nets"],
+                "via_count": summary["via_count"],
+                "length_mm_estimate": summary["length_mm_estimate"],
+            })
+
+        passing_index = min(
+            (index for index, result in enumerate(attempts)
+             if result["eligible"] and result["status"] == "pass"),
+            key=lambda index: (attempts[index]["via_count"],
+                               Decimal(attempts[index]["length_mm_estimate"]), index),
+            default=None,
+        )
+        for index, attempt in enumerate(attempts):
+            attempt["selected"] = index == passing_index
+        chosen_index = 0 if passing_index is None else passing_index
+        chosen = candidates[chosen_index]
+        chosen["routing_order_trials"] = attempts
+        chosen["selected_routing_order"] = (
+            None if passing_index is None else attempts[passing_index]["order"])
+        chosen["routing_selection_status"] = (
+            "no_independently_verified_candidate" if passing_index is None else "verified_candidate_selected")
+        return chosen
     return _route_layout_terminal_trees(pads, nets, request, pad_obstacles)
 
 
-def _route_layout_two_terminal(pads, nets, request, pad_obstacles):
+def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order="stable_net_id"):
     source_nets = []
-    for row in sorted(nets, key=lambda item: item["id"]):
+    for row in nets:
         endpoints = [pads[identity] for identity in row["pad_ids"]]
         source_nets.append({"id": row["id"], "start": {"x": endpoints[0]["x"], "y": endpoints[0]["y"],
                                                    "layers": [endpoints[0]["layer"]]},
