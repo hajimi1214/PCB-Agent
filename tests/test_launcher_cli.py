@@ -106,7 +106,7 @@ class PortableLauncherCliTests(unittest.TestCase):
             self.assertFalse(summary["eda_access"])
             self.assertEqual(summary["design_writes"], 0)
             bundle = Path(summary["bundle_path"])
-            self.assertEqual(bundle.parent, output_dir)
+            self.assertTrue(bundle.parent.samefile(output_dir))
             self.assertEqual({path.name for path in bundle.iterdir()}, {
                 "analysis.json", "inventory.csv", "geometry.csv", "pad-details.csv",
                 "net-inventory.csv", "pcb-ir-v1.json", "manifest.json",
