@@ -5,7 +5,9 @@ import json
 from pathlib import Path
 import unittest
 
-from pcb_agent.core.autodesign import AutodesignError, _branch_obstacles, run_autodesign
+from pcb_agent.core.autodesign import (
+    AutodesignError, _branch_obstacles, _compress_track_operations, run_autodesign,
+)
 
 
 def problem():
@@ -13,6 +15,32 @@ def problem():
 
 
 class AutodesignTests(unittest.TestCase):
+    def test_track_operations_compress_only_contiguous_forward_collinear_segments(self):
+        first = {"type": "track.create", "net_id": "N1", "layer": "F.Cu",
+                 "width_mm": "0.2", "start_mm": {"x": "0", "y": "0"},
+                 "end_mm": {"x": "1", "y": "1"}}
+        second = {**first, "start_mm": {"x": "1", "y": "1"},
+                  "end_mm": {"x": "2", "y": "2"}}
+
+        self.assertEqual(_compress_track_operations([first, second]), [
+            {**first, "end_mm": {"x": "2", "y": "2"}},
+        ])
+
+        cannot_merge = [
+            {**second, "start_mm": {"x": "1", "y": "0"}},  # gap
+            {**second, "end_mm": {"x": "2", "y": "3"}},  # bend
+            {**second, "end_mm": {"x": "0", "y": "0"}},  # reversal
+            {**second, "net_id": "N2"},
+            {**second, "layer": "B.Cu"},
+            {**second, "width_mm": "0.3"},
+        ]
+        for next_segment in cannot_merge:
+            with self.subTest(next_segment=next_segment):
+                self.assertEqual(_compress_track_operations([first, next_segment]), [first, next_segment])
+
+        via = {"type": "via.candidate", "net_id": "N1", "center_mm": {"x": "1", "y": "1"}}
+        self.assertEqual(_compress_track_operations([first, via, second]), [first, via, second])
+
     def test_layout_pad_transform_routing_and_independent_verification(self):
         source = problem()
         original = copy.deepcopy(source)
@@ -41,6 +69,11 @@ class AutodesignTests(unittest.TestCase):
         self.assertEqual((Decimal(pad["x_mm"]), Decimal(pad["y_mm"])), (Decimal(4), Decimal(13)))
         self.assertTrue(any(row["type"] == "component.pose" for row in selected["operations"]))
         self.assertTrue(any(row["type"] == "track.create" for row in selected["operations"]))
+        path_step_count = sum(len(route["path"]) - 1 for route in selected["routing"]["routes"])
+        track_operations = [row for row in selected["operations"] if row["type"] == "track.create"]
+        self.assertLess(len(track_operations), path_step_count)
+        routed_net_ids = {route["net_id"] for route in selected["routing"]["routes"]}
+        self.assertTrue(all(row["net_id"] in routed_net_ids for row in track_operations))
         self.assertFalse(any(row.get("reference") == "J1" for row in selected["operations"]))
         self.assertFalse(result["eda_access"])
         self.assertEqual(result["design_writes"], 0)

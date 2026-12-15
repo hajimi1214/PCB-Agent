@@ -221,6 +221,7 @@ let currentRatlineSnapshot = null;
 let currentTaskReceipt = null;
 let currentTaskInventory = null;
 let currentGeometryRun = null;
+let currentAutodesignResult = null;
 let currentBomCostResult = null;
 let selectedRatlineNet = null;
 let drcRunning = false;
@@ -6654,6 +6655,11 @@ export function renderTaskState(state) {
   if (autodesignTask) {
     renderAutodesignPreview(byId('autodesign-preview'), result);
     byId('autodesign-preview-source').textContent = '来源：本次内核任务返回的候选；未写入 EDA。';
+    currentAutodesignResult = result?.schema === 'pcb-agent-autodesign/1' ? result : null;
+    byId('export-autodesign-result').disabled = !currentAutodesignResult;
+    byId('autodesign-result-export-status').textContent = currentAutodesignResult
+      ? '当前有内核自动设计结果，可保存原结果 JSON；不含任务回执或工程身份。'
+      : '尚无可保存的自动设计结果。';
   }
   if (geometryTask && currentGeometryRun?.task_id === active.taskId) {
     currentGeometryRun.status = active.status;
@@ -7137,6 +7143,9 @@ async function importAutodesignResult() {
   const file = autodesignResultFile.files?.[0];
   if (!file || typeof file.text !== 'function') return;
   const source = byId('autodesign-preview-source');
+  currentAutodesignResult = null;
+  byId('export-autodesign-result').disabled = true;
+  byId('autodesign-result-export-status').textContent = '正在读取自动设计结果…';
   renderAutodesignPreview(byId('autodesign-preview'), null);
   try {
     if (file.size > 8 * 1024 * 1024) throw new Error('候选文件超过 8 MB，请选择单次自动设计回执。');
@@ -7146,14 +7155,40 @@ async function importAutodesignResult() {
       ? value.result : value;
     if (result?.schema !== 'pcb-agent-autodesign/1') throw new Error('请选择自动设计结果或 autodesign/autodesign-ir 生成的 JSON 回执。');
     const preview = renderAutodesignPreview(byId('autodesign-preview'), result);
+    currentAutodesignResult = result;
+    byId('export-autodesign-result').disabled = false;
+    byId('autodesign-result-export-status').textContent =
+      '已载入自动设计结果原文；可保存为本页可重新打开的 JSON，不含外层任务回执或工程身份。';
     source.textContent = preview.status === 'rendered'
       ? `来源：本地导入文件（未经认证），${preview.componentCount} 个器件包络、${preview.branchCount} 条已布分支。未提交任务、未读取或修改当前工程。`
       : '来源：本地导入文件（未经认证），当前结果没有可显示的毫米坐标候选。';
   } catch (error) {
+    currentAutodesignResult = null;
+    byId('export-autodesign-result').disabled = true;
+    byId('autodesign-result-export-status').textContent = '文件无法作为自动设计结果使用；当前没有可保存结果。';
     source.textContent = error instanceof SyntaxError ? 'JSON 格式错误，旧预览已清除。'
       : error instanceof Error ? error.message : '候选文件读取失败，旧预览已清除。';
   } finally {
     autodesignResultFile.value = '';
+  }
+}
+
+function exportAutodesignResult() {
+  if (!currentAutodesignResult) return;
+  try {
+    const blob = new Blob([JSON.stringify(currentAutodesignResult, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-autodesign-result.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    byId('autodesign-result-export-status').textContent =
+      '已保存当前自动设计结果原 JSON，可通过“打开已有自动设计结果 JSON”重新预览；未附加工程身份或伪造评分。';
+  } catch {
+    byId('autodesign-result-export-status').textContent = '自动设计结果 JSON 保存失败；当前预览仍保留。';
   }
 }
 
@@ -8413,6 +8448,7 @@ byId('copy-kernel-origin').addEventListener('click', copyKernelOrigin);
 byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
 byId('export-task-inventory-csv').addEventListener('click', exportCurrentTaskInventory);
 byId('export-geometry-result').addEventListener('click', exportGeometryResult);
+byId('export-autodesign-result').addEventListener('click', exportAutodesignResult);
 exportBomCostCsvButton.addEventListener('click', exportBomCostScenarios);
 byId('disconnect-kernel').addEventListener('click', () => {
   kernel?.disconnect();

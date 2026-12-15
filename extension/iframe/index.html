@@ -537,6 +537,8 @@
           <p id="autodesign-result" class="message" role="status">连接本地内核并读取 PCB 后可运行；当前还没有自动设计输入。</p>
           <label for="autodesign-result-file">打开已有自动设计结果 JSON（只预览，无需连接内核）</label>
           <input id="autodesign-result-file" type="file" accept=".json,application/json">
+          <button id="export-autodesign-result" type="button" class="secondary" disabled>保存当前结果 JSON</button>
+          <p id="autodesign-result-export-status" class="message" role="status" aria-live="polite">显示自动设计结果后，可保存与本页导入格式兼容的原结果 JSON；不包含任务回执或工程身份。</p>
           <p id="autodesign-preview-source" class="message" role="status">内核返回候选后自动显示；也可导入 CLI 生成的自动设计回执，不会执行其中的操作。</p>
           <div id="autodesign-preview" class="preview-canvas"></div>
           <pre id="autodesign-result-json" class="task-result" aria-live="polite">尚无自动设计结果。</pre>

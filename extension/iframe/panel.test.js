@@ -4743,6 +4743,11 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
+  const previousCreateObjectURL = URL.createObjectURL;
+  const previousRevokeObjectURL = URL.revokeObjectURL;
+  let exportedAutodesignJson;
+  URL.createObjectURL = blob => { exportedAutodesignJson = blob.text(); return 'blob:autodesign-result'; };
+  URL.revokeObjectURL = () => {};
   globalThis.document = panelDocument(nodes);
   globalThis.eda = undefined;
   try {
@@ -4759,18 +4764,34 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
         routing: { routes: [{ status: 'routed' }], independent_verification: { status: 'pass' } },
       },
     };
+    const exportButton = nodes.get('export-autodesign-result');
+    assert.equal(exportButton.disabled, true);
     const file = nodes.get('autodesign-result-file');
     file.files = [{ size: 1024, text: async () => JSON.stringify({
-      schema_version: 'pcb-agent-autodesign-receipt/1', result,
+      schema_version: 'pcb-agent-autodesign-receipt/1', task_id: 'private-task',
+      target_sha256: 'private-engineering-target', result,
     }) }];
     await file.listeners.get('change')();
+    assert.equal(exportButton.disabled, false);
     assert.match(nodes.get('autodesign-preview-source').textContent, /本地导入文件（未经认证）.*1 个器件包络、1 条已布分支/);
     assert.match(nodes.get('autodesign-preview-source').textContent, /未提交任务、未读取或修改当前工程/);
     assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
     assert.equal(nodes.get('submit-autodesign').disabled, true);
+    await exportButton.click();
+    const exportedText = await exportedAutodesignJson;
+    const downloadedResult = JSON.parse(exportedText);
+    assert.deepEqual(downloadedResult, result, 'Save exports the original result body in the same shape this importer accepts.');
+    assert.doesNotMatch(JSON.stringify(downloadedResult), /private-task|private-engineering-target/);
+    assert.equal(globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-autodesign-result.json').clickCount, 1);
+    file.files = [{ size: exportedText.length, text: async () => exportedText }];
+    await file.listeners.get('change')();
+    assert.equal(exportButton.disabled, false);
+    assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
 
     file.files = [{ size: 8, text: async () => '{invalid' }];
     await file.listeners.get('change')();
+    assert.equal(exportButton.disabled, true);
     assert.match(nodes.get('autodesign-preview-source').textContent, /JSON 格式错误，旧预览已清除/);
     assert.doesNotMatch(deepText(nodes.get('autodesign-preview')), /U1/);
 
@@ -4778,14 +4799,18 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
       taskId: 'preview-task', taskType: 'design.autoplan', status: 'succeeded', result,
       events: [], lastSequence: 1,
     } });
+    assert.equal(exportButton.disabled, false);
     assert.match(nodes.get('autodesign-preview-source').textContent, /本次内核任务/);
     assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
     renderTaskState({ ready: true, storageAvailable: true, busy: true, error: null, active: {
       taskId: 'preview-task-next', taskType: 'design.autoplan', status: 'running',
       events: [], lastSequence: 1,
     } });
+    assert.equal(exportButton.disabled, true);
     assert.doesNotMatch(deepText(nodes.get('autodesign-preview')), /U1/);
   } finally {
+    URL.createObjectURL = previousCreateObjectURL;
+    URL.revokeObjectURL = previousRevokeObjectURL;
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
   }

@@ -487,21 +487,75 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
     }
 
 
+def _track_vector(start: dict, end: dict) -> tuple[Decimal, Decimal] | None:
+    """Return a finite track vector, or None when endpoint geometry is unknown."""
+    if not isinstance(start, dict) or not isinstance(end, dict):
+        return None
+    try:
+        x1, y1 = Decimal(str(start["x"])), Decimal(str(start["y"]))
+        x2, y2 = Decimal(str(end["x"])), Decimal(str(end["y"]))
+    except (KeyError, InvalidOperation, TypeError, ValueError):
+        return None
+    if not all(value.is_finite() for value in (x1, y1, x2, y2)):
+        return None
+    return x2 - x1, y2 - y1
+
+
+def _can_merge_track_segments(first: dict, second: dict) -> bool:
+    """Prove exact continuity and a shared forward line before compression."""
+    if first.get("type") != "track.create" or second.get("type") != "track.create":
+        return False
+    if first.get("end_mm") != second.get("start_mm"):
+        return False
+    if {key: value for key, value in first.items() if key not in {"start_mm", "end_mm"}} != \
+            {key: value for key, value in second.items() if key not in {"start_mm", "end_mm"}}:
+        return False
+    first_vector = _track_vector(first.get("start_mm"), first.get("end_mm"))
+    second_vector = _track_vector(second.get("start_mm"), second.get("end_mm"))
+    if first_vector is None or second_vector is None:
+        return False
+    dx1, dy1 = first_vector
+    dx2, dy2 = second_vector
+    # A zero-length or reversing segment is not safe to absorb into its neighbor.
+    return dx1 * dy2 - dy1 * dx2 == 0 and dx1 * dx2 + dy1 * dy2 > 0
+
+
+def _compress_track_operations(operations: list[dict]) -> list[dict]:
+    """Merge adjacent, forward-collinear tracks without changing copper geometry.
+
+    Non-track operations (including vias), bends, gaps, and metadata differences
+    remain untouched. Callers scope each list to one route branch.
+    """
+    compressed: list[dict] = []
+    for operation in operations:
+        if compressed and _can_merge_track_segments(compressed[-1], operation):
+            merged = dict(compressed[-1])
+            merged["end_mm"] = operation["end_mm"]
+            compressed[-1] = merged
+        else:
+            compressed.append(dict(operation))
+    return compressed
+
+
 def _operations(placement, routing, origin, pitch, rules):
     operations = [{"type": "component.pose", "reference": row["reference"], "center": row["center"],
                    "rotation_degrees": row["rotation_degrees"]}
                   for row in placement["placements"] if not row["locked"]]
     for route in routing["routes"]:
+        route_operations = []
         for first, second in zip(route["path"], route["path"][1:]):
             start = {"x": str(origin[0] + first["x"] * pitch), "y": str(origin[1] + first["y"] * pitch)}
             end = {"x": str(origin[0] + second["x"] * pitch), "y": str(origin[1] + second["y"] * pitch)}
             if first["layer"] == second["layer"]:
-                operations.append({"type": "track.create", "net_id": route["net_id"], "layer": first["layer"],
-                                   "start_mm": start, "end_mm": end, "width_mm": rules["trace_width_mm"]})
+                route_operations.append({"type": "track.create", "net_id": route["net_id"],
+                                         "layer": first["layer"], "start_mm": start, "end_mm": end,
+                                         "width_mm": rules["trace_width_mm"]})
             else:
-                operations.append({"type": "via.candidate", "net_id": route["net_id"], "center_mm": start,
-                                   "from_layer": first["layer"], "to_layer": second["layer"],
-                                   "diameter_mm": rules["via_diameter_mm"], "drill_mm": None})
+                route_operations.append({"type": "via.candidate", "net_id": route["net_id"],
+                                         "center_mm": start, "from_layer": first["layer"],
+                                         "to_layer": second["layer"],
+                                         "diameter_mm": rules["via_diameter_mm"], "drill_mm": None})
+        operations.extend(_compress_track_operations(route_operations))
     return operations
 
 
