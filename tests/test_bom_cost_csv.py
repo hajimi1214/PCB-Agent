@@ -30,6 +30,7 @@ def native_csv(draft: dict) -> str:
         cwd=ROOT,
         input=json.dumps(draft, ensure_ascii=False),
         text=True,
+        encoding="utf-8",
         capture_output=True,
         check=True,
     )

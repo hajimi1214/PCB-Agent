@@ -7,8 +7,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from pcb_agent.adapters.lceda.cli import OfficialCli
 from pcb_agent.core.pcb_ir_v1 import CoverageStatus, build_ir, decode_ir, to_dict
 from pcb_agent.ipc.launcher import (analyze_offline_file, main, pcb_ir_inventory,
                                     pcb_ir_inventory_csv, read_only_cli_diagnostics, save_offline_report)
@@ -18,6 +19,19 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
 class LauncherAnalysisTests(unittest.TestCase):
+    def make_cli_client(self, extension_status):
+        client = Mock(spec_set=OfficialCli)
+        client.read_only_status.return_value = {
+            "connected": True, "version_match": True,
+            "client_version": "4.1.126", "bridge_version": "4.1.126", "mode": "online",
+        }
+        client.read_only_capability_summary.return_value = {
+            "schema_version": "jlc-eda-cli-capabilities/1", "capabilities": {},
+        }
+        client.read_only_extension_status.return_value = extension_status
+        client.read_only_sessions_value.return_value = []
+        return client
+
     def test_inventory_csv_preserves_unknown_coverage(self):
         csv_text = pcb_ir_inventory_csv({
             "boards": {"observed": 1, "expected": None, "status": "unknown"},
@@ -28,49 +42,46 @@ class LauncherAnalysisTests(unittest.TestCase):
         self.assertEqual(csv_text.count("pcb-agent-inventory/1"), 6)
 
     def test_cli_diagnostics_keeps_extension_recognition_path_free(self):
-        client = type("Client", (), {
-            "read_only_status": lambda self: {
-                "connected": True, "version_match": True,
-                "client_version": "4.1.126", "bridge_version": "4.1.126", "mode": "online",
-            },
-            "read_only_capability_summary": lambda self: {
-                "schema_version": "jlc-eda-cli-capabilities/1", "capabilities": {},
-            },
-            "read_only_extension_status": lambda self: {
-                "recognized": True, "session_count": 2,
-                "inspected_sessions": 2, "complete": True,
-                "session_ids": ["private"], "paths": ["private"],
-            },
-        })()
+        client = self.make_cli_client({
+            "recognized": True, "session_count": 2,
+            "inspected_sessions": 2, "complete": True,
+            "session_ids": ["private"], "paths": ["private"],
+        })
         with patch("pcb_agent.ipc.launcher.shutil.which", return_value="lceda-pro.exe"), \
-                patch("pcb_agent.ipc.launcher.OfficialCli", return_value=client):
+                patch("pcb_agent.ipc.launcher.OfficialCli", return_value=client), \
+                patch("pcb_agent.ipc.launcher.FixedRuntime") as runtime:
             report = read_only_cli_diagnostics()
         self.assertEqual(report["extension_status"], {
             "recognized": True, "session_count": 2,
             "inspected_sessions": 2, "complete": True,
+            "dashboard_callback_registered": None,
         })
         self.assertNotIn("private", json.dumps(report))
         self.assertEqual(report["errors"], [])
+        self.assertEqual(report["project_observation"], {
+            "status": "unavailable", "read_only": True, "design_writes": 0,
+            "reason": "no_active_user_session",
+        })
+        self.assertEqual(report["design_writes"], 0)
+        client.read_only_sessions_value.assert_called_once_with()
+        runtime.assert_not_called()
 
     def test_incomplete_cli_extension_scan_stays_unknown(self):
-        client = type("Client", (), {
-            "read_only_status": lambda self: {
-                "connected": True, "version_match": True,
-                "client_version": "4.1.126", "bridge_version": "4.1.126", "mode": "online",
-            },
-            "read_only_capability_summary": lambda self: {
-                "schema_version": "jlc-eda-cli-capabilities/1", "capabilities": {},
-            },
-            "read_only_extension_status": lambda self: {
-                "recognized": False, "session_count": 9,
-                "inspected_sessions": 8, "complete": False,
-            },
-        })()
+        client = self.make_cli_client({
+            "recognized": False, "session_count": 9,
+            "inspected_sessions": 8, "complete": False,
+        })
         with patch("pcb_agent.ipc.launcher.shutil.which", return_value="lceda-pro.exe"), \
-                patch("pcb_agent.ipc.launcher.OfficialCli", return_value=client):
+                patch("pcb_agent.ipc.launcher.OfficialCli", return_value=client), \
+                patch("pcb_agent.ipc.launcher.FixedRuntime") as runtime:
             report = read_only_cli_diagnostics()
         self.assertIsNone(report["extension_status"]["recognized"])
         self.assertFalse(report["extension_status"]["complete"])
+        self.assertIsNone(report["extension_status"]["dashboard_callback_registered"])
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["design_writes"], 0)
+        client.read_only_sessions_value.assert_called_once_with()
+        runtime.assert_not_called()
 
     def test_valid_pcb_ir_shows_inventory_and_keeps_unknown_coverage(self):
         path = EXAMPLES / "pcb-ir-valid.json"

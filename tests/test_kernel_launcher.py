@@ -34,8 +34,9 @@ class FakeValue:
         self.value = value
 
 
-class FakeControl:
-    def __init__(self):
+class FakeControl(FakeValue):
+    def __init__(self, value=""):
+        super().__init__(value)
         self.configurations = []
 
     def configure(self, **values):
@@ -116,6 +117,12 @@ class KernelLauncherTests(unittest.TestCase):
         instance._display_geometry_preview = Mock()
         instance._display_ir_board_choices = Mock()
         instance._display_ir_pose_preview = Mock()
+        instance.ir_distance_source_report = {"status": "valid", "pcb_ir": {}}
+        instance.ir_distance_board_select = FakeControl("previous-board")
+        instance.ir_distance_point_a_select = FakeControl("previous-point-a")
+        instance.ir_distance_point_b_select = FakeControl("previous-point-b")
+        instance.ir_distance_button = FakeControl()
+        instance.ir_distance_status = FakeValue()
         report = {
             "analysis": "pcb_offline_analysis_report", "status": "valid",
             "error_count": 0, "warning_count": 1,
@@ -128,6 +135,14 @@ class KernelLauncherTests(unittest.TestCase):
         self.assertIn("本次模型校验通过", instance.analysis_status.get())
         self.assertIn("保存时 CLI 声明比较 fail（未重新采集）", instance.analysis_status.get())
         self.assertEqual(instance.analysis_report["capture_summary"]["comparison_status"], "fail")
+        self.assertIsNone(instance.ir_distance_source_report)
+        self.assertEqual(instance.ir_distance_points, {})
+        for control in (instance.ir_distance_board_select, instance.ir_distance_point_a_select,
+                        instance.ir_distance_point_b_select):
+            self.assertEqual(control.get(), "")
+            self.assertEqual(control.configurations, [{"values": (), "state": "disabled"}])
+        self.assertEqual(instance.ir_distance_button.configurations, [{"state": "disabled"}])
+        instance.analysis_results.select.assert_called_once_with(instance.analysis_json_tab)
 
     def test_unique_user_session_project_observation_is_read_only_and_sanitized(self):
         client = Mock()

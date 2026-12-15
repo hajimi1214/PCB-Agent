@@ -36,6 +36,9 @@ class LauncherExampleTests(unittest.TestCase):
                 analysis_run_button=Button(),
                 analysis_export_button=Button(),
                 analysis_status=Value(),
+                ir_distance_source_report={"old": True},
+                _display_kicad_pad_list=Mock(spec=launcher.KernelLauncher._display_kicad_pad_list),
+                _display_kicad_net_list=Mock(spec=launcher.KernelLauncher._display_kicad_net_list),
                 run_analysis=Mock(),
             )
 
@@ -45,6 +48,9 @@ class LauncherExampleTests(unittest.TestCase):
                 self.assertTrue(Path(instance.analysis_file.value).samefile(example))
 
         self.assertIsNone(instance.analysis_report)
+        self.assertIsNone(instance.ir_distance_source_report)
+        instance._display_kicad_pad_list.assert_called_once_with(None, reset_search=True)
+        instance._display_kicad_net_list.assert_called_once_with(None)
         self.assertEqual(instance.analysis_run_button.states, [{"state": "normal"}])
         self.assertEqual(instance.analysis_export_button.states, [{"state": "disabled"}])
         instance.run_analysis.assert_called_once_with()
