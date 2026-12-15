@@ -76,6 +76,51 @@ test('renders selected millimeter envelopes, pads, layer-specific tracks and via
   }
 });
 
+test('compares only candidate metrics present in the result and marks missing values unknown', () => {
+  const priorDocument = globalThis.document;
+  globalThis.document = documentRef;
+  try {
+    const container = new Element('container');
+    const current = result();
+    current.candidates = [
+      {
+        placement_candidate_id: 'a'.repeat(64),
+        routing: { summary: { length_mm_estimate: '12.50', via_count: 0 } },
+        placement_objectives: { hpwl: '8.25', functional_group_spread: '2' },
+      },
+      {
+        placement_candidate_id: 'b'.repeat(64),
+        routing: { summary: { via_count: 3 } },
+        placement_objectives: { movement_from_current: '1.5' },
+      },
+    ];
+
+    renderAutodesignPreview(container, current);
+
+    const section = container.children.find(child => child.name === 'section');
+    assert.ok(section);
+    assert.match(section.textContent, /候选顺序不代表排名或推荐/);
+    const table = section.children.find(child => child.name === 'table');
+    assert.equal(table.getAttribute('aria-label'), '自动设计候选指标并排比较');
+    const headerCells = table.children[0].children[0].children;
+    assert.equal(headerCells[1].textContent, '候选 aaaaaaaaaaaa');
+    assert.equal(headerCells[2].textContent, '候选 bbbbbbbbbbbb');
+    const rows = table.children.find(child => child.name === 'tbody').children;
+    assert.deepEqual(rows.map(row => row.children.slice(1).map(cell => cell.textContent)), [
+      ['12.50', '未知'],
+      ['0', '3'],
+      ['8.25', '未知'],
+      ['2', '未知'],
+      ['未知', '1.5'],
+      ['未知', '未知'],
+    ]);
+    assert.match(section.textContent, /未知不表示 0/);
+  } finally {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  }
+});
+
 test('clears previous render for missing mm operations and empty or incompatible results', () => {
   const priorDocument = globalThis.document;
   globalThis.document = documentRef;

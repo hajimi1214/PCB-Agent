@@ -97,6 +97,73 @@ function routedBranchCount(routing) {
     : 0;
 }
 
+function metricText(value, integer = false) {
+  if ((typeof value !== 'number' && typeof value !== 'string') ||
+    (typeof value === 'string' && value.trim() === '')) return '未知';
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || (integer && !Number.isInteger(numeric))) return '未知';
+  return String(value).trim();
+}
+
+function candidateComparison(documentRef, candidates) {
+  if (candidates.length < 2) return null;
+  const table = documentRef.createElement('table');
+  table.setAttribute('class', 'autodesign-candidate-comparison');
+  table.setAttribute('aria-label', '自动设计候选指标并排比较');
+  const head = documentRef.createElement('thead');
+  const headerRow = documentRef.createElement('tr');
+  const metricHeader = documentRef.createElement('th');
+  metricHeader.setAttribute('scope', 'col');
+  metricHeader.textContent = '指标';
+  headerRow.append(metricHeader);
+  candidates.forEach(candidate => {
+    const header = documentRef.createElement('th');
+    const id = typeof candidate?.placement_candidate_id === 'string'
+      ? candidate.placement_candidate_id
+      : '';
+    header.setAttribute('scope', 'col');
+    if (id) {
+      header.setAttribute('title', id);
+      header.setAttribute('aria-label', `候选 ${id}`);
+    }
+    header.textContent = id ? `候选 ${id.slice(0, 12)}` : '候选 ID 未知';
+    headerRow.append(header);
+  });
+  head.append(headerRow);
+  table.append(head);
+
+  const metrics = [
+    ['估算走线长度（mm）', candidate => metricText(candidate?.routing?.summary?.length_mm_estimate)],
+    ['过孔数', candidate => metricText(candidate?.routing?.summary?.via_count, true)],
+    ['HPWL 布局目标（mm）', candidate => metricText(candidate?.placement_objectives?.hpwl)],
+    ['功能组跨度目标（mm）', candidate => metricText(candidate?.placement_objectives?.functional_group_spread)],
+    ['位姿移动目标（mm）', candidate => metricText(candidate?.placement_objectives?.movement_from_current)],
+    ['布局分散目标（mm）', candidate => metricText(candidate?.placement_objectives?.placement_spread)],
+  ];
+  const body = documentRef.createElement('tbody');
+  for (const [label, readValue] of metrics) {
+    const row = documentRef.createElement('tr');
+    const heading = documentRef.createElement('th');
+    heading.setAttribute('scope', 'row');
+    heading.textContent = label;
+    row.append(heading);
+    for (const candidate of candidates) {
+      const cell = documentRef.createElement('td');
+      cell.textContent = readValue(candidate);
+      row.append(cell);
+    }
+    body.append(row);
+  }
+  table.append(body);
+
+  const note = documentRef.createElement('p');
+  note.textContent = '仅显示结果实际提供的估算指标；未知不表示 0，候选顺序不代表排名或推荐。';
+  const section = documentRef.createElement('section');
+  section.setAttribute('aria-label', '自动设计候选比较');
+  section.append(table, note);
+  return section;
+}
+
 function layerColors(layers) {
   const colors = new Map(COMMON_LAYER_COLORS);
   let fallbackIndex = 0;
@@ -238,6 +305,7 @@ export function renderAutodesignPreview(container, result) {
   note.textContent = `已选候选：${components.length} 个器件包络、${pads.length} 个 Pad、${branchCount} 条已布分支。` +
     (missingTracks ? '结果未提供可用的毫米走线操作，路径未绘制。' : '') +
     (vias.length ? ` ${vias.length} 个过孔为候选位置。` : '') + ` ${NOTE}`;
-  container.replaceChildren(svg, note);
+  const comparison = candidateComparison(documentRef, Array.isArray(result.candidates) ? result.candidates : []);
+  container.replaceChildren(...(comparison ? [svg, comparison, note] : [svg, note]));
   return { status: 'rendered', componentCount: components.length, branchCount };
 }
