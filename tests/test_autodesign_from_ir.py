@@ -80,8 +80,17 @@ class AutodesignFromIrTests(unittest.TestCase):
             unknown("cutout_layers_not_used_for_conservative_all_layer_block"),
             unknown("cutout_has_no_net"), (evidence("/cutouts/cutout-1"),),
         )
-        board = replace(board, frames=(*board.frames, board_frame),
-                        primitives=(*board.primitives, cutout))
+        board = replace(
+            board, frames=(*board.frames, board_frame), primitives=(*board.primitives, cutout),
+            coverage={
+                **board.coverage,
+                "frames": replace(board.coverage["frames"],
+                                  expected=len(board.frames) + 1, observed=len(board.frames) + 1),
+                "primitives": replace(board.coverage["primitives"],
+                                      expected=len(board.primitives) + 1,
+                                      observed=len(board.primitives) + 1),
+            },
+        )
 
         problem = build_autodesign_problem(board, rules, "0.5")
         result = run_autodesign(problem)
@@ -112,6 +121,34 @@ class AutodesignFromIrTests(unittest.TestCase):
         ))
         self.assertEqual(result["eda_written"], False)
         self.assertEqual(result["design_writes"], 0)
+
+        from pcb_agent.ipc.service import default_task_registry
+        pcb_document = NativeIdentity("lceda", "pcb", "pcb-document-1")
+        board = replace(board, pcb_document=observed(pcb_document, "/board/pcb_document"))
+        ir = build_ir(replace(project_fixture(), boards=(board,)),
+                      AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
+        raw_rules = {key: _canonical(value) for key, value in rules.items()
+                     if key in {"trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
+                                "edge_clearance_mm"}}
+        raw_rules.update({
+            "footprint_envelopes": {identity: {
+                "width": _canonical(envelope.width), "height": _canonical(envelope.height),
+            } for identity, envelope in rules["footprint_envelopes"].items()},
+            "allowed_rotations": rules["allowed_rotations"],
+            "pad_kinds_by_id": {key: _canonical(value) for key, value in rules["pad_kinds_by_id"].items()},
+            "allowed_layers_by_net": rules["allowed_layers_by_net"],
+            "max_vias_by_net": rules["max_vias_by_net"],
+        })
+        request = {"pcb_ir": to_dict(ir), "board_id": "board-1",
+                   "grid_pitch_mm": "0.5", "rules": raw_rules}
+        decoded_board, decoded_rules, decoded_pitch = decode_autodesign_ir_request(request)
+        decoded_problem = build_autodesign_problem(decoded_board, decoded_rules, decoded_pitch)
+        self.assertEqual(len(decoded_problem["placement"]["keepouts"]), 1)
+        target = {"board": {"native_id": "board-1"},
+                  "documents": [{"kind": "pcb", "native_id": pcb_document.native_id}]}
+        ipc_result = asyncio.run(default_task_registry().run("design.autoplan", request, target))
+        self.assertEqual(ipc_result["chosen"]["independent_verification_status"], "pass")
+        self.assertEqual(ipc_result["design_writes"], 0)
 
     def test_observed_ir_and_explicit_envelopes_build_supported_problem(self):
         board, rules = ir_board_and_rules()
