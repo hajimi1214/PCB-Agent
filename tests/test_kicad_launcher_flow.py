@@ -4,7 +4,9 @@ import csv
 import contextlib
 import io
 import json
+import sys
 import tempfile
+from types import ModuleType
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -435,7 +437,14 @@ class KicadLauncherFlowTests(unittest.TestCase):
             instance.analysis_report = {**report, "analysis": "kicad_pcb_import", "status": "partial"}
             instance.analysis_status = Mock()
 
-            with patch("tkinter.filedialog.asksaveasfilename", return_value=str(output)):
+            tkinter_module = ModuleType("tkinter")
+            filedialog_module = ModuleType("tkinter.filedialog")
+            filedialog_module.asksaveasfilename = Mock(return_value=str(output))
+            tkinter_module.filedialog = filedialog_module
+            with patch.dict(sys.modules, {
+                "tkinter": tkinter_module,
+                "tkinter.filedialog": filedialog_module,
+            }):
                 instance.export_kicad_pcb_ir_v1()
 
             exported = json.loads(output.read_text(encoding="utf-8"))

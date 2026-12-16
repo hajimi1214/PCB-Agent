@@ -100,9 +100,9 @@ class RouteVerifierTests(unittest.TestCase):
                     self.assertEqual(verify_route_candidate(request, candidate)["status"], "pass")
 
     def test_continuous_broadphase_deduplicates_bbox_cells_and_prunes_distant_segments(self):
-        for second_path, comparisons in (
-            ([(3, 4, "F.Cu"), (4, 3, "F.Cu")], 1),
-            ([(9, 9, "F.Cu"), (10, 10, "F.Cu")], 0),
+        for second_path, comparisons, expected_status in (
+            ([(3, 4, "F.Cu"), (4, 3, "F.Cu")], 1, "fail"),
+            ([(9, 9, "F.Cu"), (10, 10, "F.Cu")], 0, "pass"),
         ):
             with self.subTest(second_path=second_path):
                 request, candidate = self._clearance_case([
@@ -110,8 +110,29 @@ class RouteVerifierTests(unittest.TestCase):
                 ], trace_width="0.2", clearance="0")
                 with patch.object(route_verifier, "_segment_distance_squared",
                                   wraps=route_verifier._segment_distance_squared) as distance_check:
-                    verify_route_candidate(request, candidate)
+                    verification = verify_route_candidate(request, candidate)
                 self.assertEqual(distance_check.call_count, comparisons)
+                self.assertEqual(verification["status"], expected_status)
+
+    def test_continuous_broadphase_handles_huge_radius_without_grid_expansion(self):
+        request, candidate = self._clearance_case([
+            [(3, 3, "F.Cu"), (4, 4, "F.Cu")],
+            [(3, 4, "F.Cu"), (4, 3, "F.Cu")],
+        ], grid_pitch="0.000001", trace_width="0.2", clearance="0")
+        request["board"]["width_cells"] = 1000
+        request["board"]["height_cells"] = 1000
+        original_range = range
+
+        def bounded_range(*args):
+            cells = original_range(*args)
+            self.assertLessEqual(len(cells), 2)
+            return cells
+
+        with patch.object(route_verifier, "range", side_effect=bounded_range, create=True):
+            verification = verify_route_candidate(request, candidate)
+
+        self.assertEqual(verification["status"], "fail")
+        self.assertIn("route_diagonal_crossing", {row["code"] for row in verification["diagnostics"]})
 
     def test_tree_branches_share_clearance_only_by_planner_assignment(self):
         layers = ["F.Cu", "B.Cu"]

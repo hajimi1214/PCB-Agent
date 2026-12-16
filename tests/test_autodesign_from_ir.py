@@ -176,7 +176,9 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(unsupported_error.exception.code, "autodesign_ir_pad_shape_unsupported")
 
     def test_three_pad_ir_net_builds_and_routes_a_connected_autodesign_tree(self):
-        board, rules = ir_board_and_rules(("2", "5", "8"))
+        board, rules = ir_board_and_rules(("2", "4", "8"))
+        board = replace(board, components=tuple(replace(component, locked=observed(True))
+                                                for component in board.components))
 
         problem = build_autodesign_problem(board, rules, "0.5")
 
@@ -196,6 +198,14 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(routing["summary"]["total_branches"], 2)
         self.assertEqual(routing["summary"]["routed_branches"], 2)
         self.assertTrue(all(route["net_id"] == "net-1" for route in routing["routes"]))
+        self.assertEqual([trial["branch_indices"] for trial in routing["routing_order_trials"]],
+                         [[0, 1], [1, 0]])
+        self.assertEqual([trial["order"] for trial in routing["routing_order_trials"]],
+                         ["stable_internal_index", "constraint_first"])
+        self.assertEqual(routing["selected_routing_order"], "stable_internal_index")
+        self.assertEqual(routing["routing_selection_status"], "verified_candidate_selected")
+        self.assertTrue(all(trial["eligible"] and trial["status"] == "pass"
+                            for trial in routing["routing_order_trials"]))
 
 
 if __name__ == "__main__":

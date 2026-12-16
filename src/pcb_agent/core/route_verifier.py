@@ -228,16 +228,28 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
     if set(route_by_net) != set(source_nets):
         diagnostics.append({"code": "route_coverage_incomplete"})
     occupied: dict[tuple[int, int, str], list[int]] = {}
+    occupied_cells_by_layer: dict[str, set[tuple[int, int]]] = {}
     max_radius_by_layer: dict[str, Fraction] = {}
     for feature_index, (net_id, logical_id, layer, start, end, radius_mm) in enumerate(features):
         min_x, max_x = min(start[0], end[0]), max(start[0], end[0])
         min_y, max_y = min(start[1], end[1]), max(start[1], end[1])
         previous_radius = max_radius_by_layer.get(layer, Fraction(0))
         probe = _radius_cells(radius_mm + previous_radius, pitch)
+        query_min_x, query_max_x = max(0, min_x - probe), min(width - 1, max_x + probe)
+        query_min_y, query_max_y = max(0, min_y - probe), min(height - 1, max_y + probe)
         neighbors = set()
-        for cy in range(min_y - probe, max_y + probe + 1):
-            for cx in range(min_x - probe, max_x + probe + 1):
-                neighbors.update(occupied.get((cx, cy, layer), ()))
+        layer_cells = occupied_cells_by_layer.get(layer)
+        if layer_cells and query_min_x <= query_max_x and query_min_y <= query_max_y:
+            query_width = query_max_x - query_min_x + 1
+            query_height = query_max_y - query_min_y + 1
+            if query_width * query_height <= len(layer_cells):
+                for cell_y in range(query_min_y, query_max_y + 1):
+                    for cell_x in range(query_min_x, query_max_x + 1):
+                        neighbors.update(occupied.get((cell_x, cell_y, layer), ()))
+            else:
+                for cell_x, cell_y in layer_cells:
+                    if query_min_x <= cell_x <= query_max_x and query_min_y <= cell_y <= query_max_y:
+                        neighbors.update(occupied[(cell_x, cell_y, layer)])
         for other_index in sorted(neighbors):
             _, owner, _, other_start, other_end, other_radius = features[other_index]
             if owner == logical_id:
@@ -250,9 +262,10 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
                 code = "route_diagonal_crossing" if diagonal_crossing else "route_net_clearance_violation"
                 diagnostics.append({"code": code, "net_id": net_id})
                 break
-        for cy in range(min_y, max_y + 1):
-            for cx in range(min_x, max_x + 1):
-                occupied.setdefault((cx, cy, layer), []).append(feature_index)
+        for cell_y in range(min_y, max_y + 1):
+            for cell_x in range(min_x, max_x + 1):
+                occupied.setdefault((cell_x, cell_y, layer), []).append(feature_index)
+                occupied_cells_by_layer.setdefault(layer, set()).add((cell_x, cell_y))
         max_radius_by_layer[layer] = max(previous_radius, radius_mm)
 
     if diagnostics:
