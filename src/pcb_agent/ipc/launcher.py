@@ -39,6 +39,7 @@ OFFLINE_EXAMPLES = {
     "geometry-point-distance.json",
     "pcb-ir-valid.json",
     "pcb-ir-measurement.json",
+    "autodesign-ir.multiterminal.synthetic.json",
     "bom-cost-input.csv",
     "kicad-pad-preview.kicad_pcb",
 }
@@ -711,6 +712,16 @@ def analyze_offline_file(path: Path) -> dict:
         artifact = read_json_artifact(path)
         report.update(input_sha256=artifact.sha256, input_size=artifact.size)
         payload = artifact.value
+        if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-autodesign-preview/1":
+            request = payload.get("input")
+            return _analyze_autodesign_ir_request(
+                request, report_reopened=True, source_receipt_sha256=artifact.sha256,
+            )
+        if isinstance(payload, dict) and all(
+                key in payload for key in ("pcb_ir", "board_id", "grid_pitch_mm", "rules")):
+            return _analyze_autodesign_ir_request(
+                payload, input_sha256=artifact.sha256, input_size=artifact.size,
+            )
         source_report = None
         panel_check = _panel_check_receipt(payload)
         if panel_check is not None:
@@ -878,6 +889,70 @@ def analyze_offline_file(path: Path) -> dict:
         report["reason_code"] = error.code
     except GeometryError as error:
         report["reason_code"] = f"geometry_{error}"
+    return report
+
+
+def _analyze_autodesign_ir_request(
+    request: object, *, input_sha256: object = None, input_size: object = None,
+    report_reopened: bool = False, source_receipt_sha256: str | None = None,
+) -> dict:
+    """Generate and independently verify an offline PCB-IR design candidate."""
+    report = {
+        "schema_version": "pcb-agent-autodesign-preview/1",
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "analysis": "autodesign_from_pcb_ir",
+        "status": "invalid",
+        "input": request,
+        "report_reopened": report_reopened,
+        "eda_access": False,
+        "design_writes": 0,
+        "input_project_identity_authenticated": False,
+        "verification_scope": (
+            "PCB-IR-derived layout and route candidates with independent grid verification; "
+            "no live EDA authentication, native DRC, electrical connectivity, manufacturing validation or write-back"
+        ),
+    }
+    if isinstance(input_sha256, str):
+        report["input_sha256"] = input_sha256
+    if isinstance(input_size, int) and not isinstance(input_size, bool):
+        report["input_size"] = input_size
+    if source_receipt_sha256 is not None:
+        report["source_receipt_sha256"] = source_receipt_sha256
+    if report_reopened:
+        report["recomputed_from_saved_input"] = True
+    if isinstance(request, dict):
+        try:
+            canonical_request = json.dumps(
+                request, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+            report["request_sha256"] = hashlib.sha256(canonical_request).hexdigest()
+        except (TypeError, ValueError, RecursionError):
+            report["reason_code"] = "autodesign_ir_input_invalid"
+            return report
+    from pcb_agent.core.autodesign import AutodesignError, run_autodesign
+    from pcb_agent.core.autodesign_from_ir import (
+        AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
+    )
+    try:
+        board, rules, grid_pitch = decode_autodesign_ir_request(request)
+        result = run_autodesign(build_autodesign_problem(board, rules, grid_pitch))
+    except (AutodesignIrError, AutodesignError, TypeError, ValueError, ArithmeticError, RecursionError) as error:
+        code = getattr(error, "code", None)
+        report["reason_code"] = f"autodesign_ir_{code}" if isinstance(code, str) else "autodesign_ir_input_invalid"
+        return report
+    selected = result.get("selected")
+    chosen = result.get("chosen")
+    verified = isinstance(chosen, dict) and chosen.get("independent_verification_status") == "pass"
+    report.update(
+        status="complete" if verified else "infeasible",
+        board_id=board.board_id,
+        result=result,
+        candidate_count=len(result.get("candidates", [])),
+        eligible_candidate_count=result.get("eligible_candidate_count", 0),
+        pareto_candidate_count=len(result.get("pareto_candidate_ids", [])),
+        selected_candidate_id=(selected.get("placement_candidate_id")
+                               if isinstance(selected, dict) else None),
+    )
     return report
 
 
@@ -1342,6 +1417,10 @@ class KernelLauncher:
         ttk.Button(controls, text="运行 KiCad PCB 示例", command=lambda: self.run_builtin_example("kicad-pad-preview.kicad_pcb")).grid(
             row=2, column=3, sticky="w", padx=(8, 0), pady=(8, 0),
         )
+        ttk.Button(
+            controls, text="运行多端 PCB-IR 自动设计示例",
+            command=lambda: self.run_builtin_example("autodesign-ir.multiterminal.synthetic.json"),
+        ).grid(row=4, column=0, columnspan=3, sticky="w", pady=(8, 0))
         self.analysis_results = ttk.Notebook(frame)
         self.analysis_results.grid(sticky="nsew")
         self.inventory_tab = ttk.Frame(self.analysis_results, padding=12)
@@ -1517,6 +1596,34 @@ class KernelLauncher:
         self.ir_pose_status = tk.StringVar(value="运行有效 PCB-IR 校验后，若有同一 Board frame 的 typed pose 即显示位置示意。")
         ttk.Label(self.ir_pose_tab, textvariable=self.ir_pose_status,
                   wraplength=650).grid(sticky="w", pady=(8, 0))
+        self.autodesign_tab = ttk.Frame(self.analysis_results, padding=8)
+        self.autodesign_tab.rowconfigure(1, weight=1)
+        self.autodesign_tab.columnconfigure(0, weight=1)
+        self.analysis_results.add(self.autodesign_tab, text="自动设计候选")
+        self.autodesign_status = tk.StringVar(value="运行 PCB-IR 自动设计示例或打开已有结果 JSON 后显示候选与指标。")
+        ttk.Label(self.autodesign_tab, textvariable=self.autodesign_status, wraplength=700).grid(
+            row=0, column=0, sticky="w", pady=(0, 8),
+        )
+        candidate_columns = (
+            "candidate", "eligibility", "pareto", "verification", "vias", "route_length",
+            "hpwl", "movement", "spread",
+        )
+        self.autodesign_candidate_tree = ttk.Treeview(
+            self.autodesign_tab, columns=candidate_columns, show="headings", height=8,
+        )
+        for column, heading in zip(candidate_columns, (
+            "候选 ID", "硬约束", "Pareto", "独立网格", "过孔", "估算线长 (mm)",
+            "HPWL", "姿态移动", "布局分散",
+        )):
+            self.autodesign_candidate_tree.heading(column, text=heading)
+            self.autodesign_candidate_tree.column(column, width=110, stretch=True)
+        self.autodesign_candidate_tree.column("candidate", width=185, stretch=True)
+        self.autodesign_candidate_tree.grid(row=1, column=0, sticky="nsew")
+        ttk.Label(
+            self.autodesign_tab,
+            text="表中布局/布线指标用于比较软件候选，越低越优；网格验证不等于原生 DRC、电气连通、制造检查或 EDA 写入。",
+            wraplength=700,
+        ).grid(row=2, column=0, sticky="w", pady=(8, 0))
         self.analysis_json_tab = ttk.Frame(self.analysis_results)
         self.analysis_json_tab.rowconfigure(0, weight=1)
         self.analysis_json_tab.columnconfigure(0, weight=1)
@@ -1545,6 +1652,7 @@ class KernelLauncher:
         self.analysis_path = None
         self.analysis_report = None
         self.ir_distance_source_report = None
+        self._display_autodesign_candidates(None)
         self._display_kicad_pad_list(None, reset_search=True)
         self._display_kicad_net_list(None)
         self._update_ir_distance_controls(reset=True)
@@ -1595,6 +1703,7 @@ class KernelLauncher:
         self.analysis_path = Path(selected)
         self.analysis_report = None
         self.ir_distance_source_report = None
+        self._display_autodesign_candidates(None)
         self._display_kicad_pad_list(None, reset_search=True)
         self._display_kicad_net_list(None)
         self._update_ir_distance_controls(reset=True)
@@ -1624,6 +1733,7 @@ class KernelLauncher:
         self.analysis_path = path
         self.analysis_report = None
         self.ir_distance_source_report = None
+        self._display_autodesign_candidates(None)
         self._display_kicad_pad_list(None, reset_search=True)
         self._display_kicad_net_list(None)
         self.analysis_file.set(str(path))
@@ -2097,6 +2207,7 @@ class KernelLauncher:
         self._display_inventory(report.get("inventory"))
         self._display_kicad_pad_list(report, reset_search=report.get("analysis") != "kicad_pcb_import")
         self._display_kicad_net_list(report)
+        self._display_autodesign_candidates(report)
         self._display_geometry_preview()
         self._display_ir_board_choices()
         self._display_ir_pose_preview()
@@ -2109,6 +2220,10 @@ class KernelLauncher:
             self.analysis_results.select(self.inventory_tab)
         elif report.get("pose_preview", {}).get("status") == "preview":
             self.analysis_results.select(self.ir_pose_tab)
+        elif report.get("analysis") == "autodesign_from_pcb_ir":
+            autodesign_tab = getattr(self, "autodesign_tab", None)
+            if autodesign_tab is not None:
+                self.analysis_results.select(autodesign_tab)
         else:
             self.analysis_results.select(self.analysis_json_tab)
         self.analysis_export_button.configure(state="normal")
@@ -2188,6 +2303,8 @@ class KernelLauncher:
                 f"BOM 成本方案：原始 {total_text('original')} · 经济 {total_text('economic')} · "
                 f"稳定供应 {total_text('stable_supply')}。导入价格未经联网核实；替换仍需用户确认。"
             )
+        elif report.get("analysis") == "autodesign_from_pcb_ir":
+            self.analysis_status.set(self._autodesign_analysis_status(report))
         elif report.get("analysis") == "host_diagnostics_report" and report.get("status") in {"complete", "partial"}:
             details = report["host_diagnostics"]
             capture = details["current_project_capture"]
@@ -2234,6 +2351,82 @@ class KernelLauncher:
                 self.analysis_status.set(f"几何计算完成：关系 {result['relation']}。")
         else:
             self.analysis_status.set(f"无法判定：{report.get('reason_code', 'unknown')}。输入文件未修改。")
+
+    def _display_autodesign_candidates(self, report):
+        tree = getattr(self, "autodesign_candidate_tree", None)
+        status = getattr(self, "autodesign_status", None)
+        if tree is None:
+            return
+        for item in tree.get_children():
+            tree.delete(item)
+        if not isinstance(report, dict) or report.get("analysis") != "autodesign_from_pcb_ir":
+            if status is not None:
+                status.set("运行 PCB-IR 自动设计示例或打开已有结果 JSON 后显示候选与指标。")
+            return
+        result = report.get("result")
+        candidates = result.get("candidates") if isinstance(result, dict) else None
+        candidates = candidates if isinstance(candidates, list) else []
+        selected_id = report.get("selected_candidate_id")
+        visible_candidates = candidates[:300]
+        for candidate in visible_candidates:
+            if not isinstance(candidate, dict):
+                continue
+            objectives = candidate.get("placement_objectives")
+            objectives = objectives if isinstance(objectives, dict) else {}
+            routing = candidate.get("routing")
+            routing = routing if isinstance(routing, dict) else {}
+            summary = routing.get("summary")
+            summary = summary if isinstance(summary, dict) else {}
+            verification = routing.get("independent_verification")
+            verification = verification if isinstance(verification, dict) else {}
+            candidate_id = candidate.get("placement_candidate_id")
+            display_id = str(candidate_id or "未知")
+            if candidate_id == selected_id:
+                display_id += " · 已选"
+            tree.insert("", "end", values=(
+                display_id,
+                "可行" if candidate.get("eligible") is True else "拒绝",
+                "是" if candidate.get("pareto_optimal") is True else "否",
+                verification.get("status", "unknown"),
+                summary.get("via_count", "未知"),
+                summary.get("length_mm_estimate", "未知"),
+                objectives.get("hpwl", "未知"),
+                objectives.get("movement_from_current", "未知"),
+                objectives.get("placement_spread", "未知"),
+            ))
+        if status is None:
+            return
+        if candidates:
+            status.set(
+                f"板 {report.get('board_id', '未知')} · 显示 {len(visible_candidates)}/{len(candidates)} 个候选 · "
+                f"{report.get('eligible_candidate_count', 0)} 个满足当前软件硬约束 · "
+                f"{report.get('pareto_candidate_count', 0)} 个 Pareto 候选。"
+                "输入的 PCB-IR/规则由调用方提供，未认证为实时 EDA 工程。"
+            )
+        else:
+            status.set(f"没有可显示的候选：{report.get('reason_code', report.get('status', 'unknown'))}。")
+
+    @staticmethod
+    def _autodesign_analysis_status(report):
+        result = report.get("result") if isinstance(report.get("result"), dict) else {}
+        selected = result.get("selected") if isinstance(result.get("selected"), dict) else {}
+        routing = selected.get("routing") if isinstance(selected.get("routing"), dict) else {}
+        summary = routing.get("summary") if isinstance(routing.get("summary"), dict) else {}
+        prefix = (
+            f"PCB-IR 离线自动设计：候选 {report.get('candidate_count', 0)} · "
+            f"可行 {report.get('eligible_candidate_count', 0)} · "
+            f"Pareto {report.get('pareto_candidate_count', 0)} · "
+        )
+        if report.get("status") == "complete":
+            outcome = (
+                f"独立网格通过；选中线长 {summary.get('length_mm_estimate', '未知')} mm / "
+                f"过孔 {summary.get('via_count', '未知')}"
+            )
+        elif report.get("status") == "infeasible":
+            outcome = "没有通过独立网格复核的可行候选"
+        else:
+            outcome = f"输入无效：{report.get('reason_code', 'unknown')}"
+        return f"{prefix}{outcome}。未调用 EDA、未写入工程。"
 
     def export_analysis(self):
         from tkinter import filedialog

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import replace
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -12,13 +13,99 @@ from unittest.mock import Mock, patch
 from pcb_agent.adapters.lceda.cli import OfficialCli
 from pcb_agent.core.pcb_ir_v1 import CoverageStatus, build_ir, decode_ir, to_dict
 from pcb_agent.ipc.launcher import (analyze_offline_file, main, pcb_ir_inventory,
-                                    pcb_ir_inventory_csv, read_only_cli_diagnostics, save_offline_report)
+                                    pcb_ir_inventory_csv, read_only_cli_diagnostics, save_offline_report,
+                                    KernelLauncher,
+                                    OFFLINE_EXAMPLES)
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
 class LauncherAnalysisTests(unittest.TestCase):
+    def test_autodesign_candidate_view_clears_when_analysis_changes(self):
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.autodesign_candidate_tree = Mock()
+        instance.autodesign_candidate_tree.get_children.return_value = ("previous-candidate",)
+        instance.autodesign_status = Mock()
+
+        instance._display_autodesign_candidates(None)
+
+        instance.autodesign_candidate_tree.delete.assert_called_once_with("previous-candidate")
+        self.assertIn("打开已有结果", instance.autodesign_status.set.call_args.args[0])
+
+    def test_autodesign_analysis_status_distinguishes_invalid_and_infeasible(self):
+        invalid = KernelLauncher._autodesign_analysis_status({
+            "status": "invalid", "reason_code": "autodesign_ir_rules_unknown",
+        })
+        infeasible = KernelLauncher._autodesign_analysis_status({
+            "status": "infeasible", "candidate_count": 2, "eligible_candidate_count": 0,
+            "pareto_candidate_count": 0,
+        })
+
+        self.assertIn("输入无效：autodesign_ir_rules_unknown", invalid)
+        self.assertNotIn("独立网格未通过", invalid)
+        self.assertIn("没有通过独立网格复核的可行候选", infeasible)
+
+    def test_autodesign_candidate_view_shows_feasibility_frontier_and_quality_metrics(self):
+        instance = KernelLauncher.__new__(KernelLauncher)
+        instance.autodesign_candidate_tree = Mock()
+        instance.autodesign_candidate_tree.get_children.return_value = ()
+        instance.autodesign_status = Mock()
+        instance._display_autodesign_candidates({
+            "analysis": "autodesign_from_pcb_ir", "board_id": "synthetic-board",
+            "status": "complete", "candidate_count": 1, "eligible_candidate_count": 1,
+            "pareto_candidate_count": 1, "selected_candidate_id": "candidate-1",
+            "result": {"candidates": [{
+                "placement_candidate_id": "candidate-1", "eligible": True, "pareto_optimal": True,
+                "placement_objectives": {"hpwl": "2.5", "movement_from_current": "3",
+                                          "placement_spread": "1"},
+                "routing": {"summary": {"via_count": 0, "length_mm_estimate": "4.5"},
+                            "independent_verification": {"status": "pass"}},
+            }]},
+        })
+
+        values = instance.autodesign_candidate_tree.insert.call_args.kwargs["values"]
+        self.assertEqual(values, (
+            "candidate-1 · 已选", "可行", "是", "pass", 0, "4.5", "2.5", "3", "1",
+        ))
+        self.assertIn("输入的 PCB-IR/规则由调用方提供", instance.autodesign_status.set.call_args.args[0])
+
+    def test_multiterminal_pcb_ir_autodesign_preview_saves_and_recomputes_on_reopen(self):
+        source = EXAMPLES / "autodesign-ir.multiterminal.synthetic.json"
+        self.assertIn(source.name, OFFLINE_EXAMPLES)
+        original_bytes = source.read_bytes()
+        first = analyze_offline_file(source)
+
+        self.assertEqual(first["analysis"], "autodesign_from_pcb_ir")
+        self.assertEqual(first["status"], "complete")
+        self.assertEqual(first["candidate_count"], len(first["result"]["candidates"]))
+        self.assertGreater(first["eligible_candidate_count"], 0)
+        self.assertGreater(first["pareto_candidate_count"], 0)
+        self.assertEqual(first["result"]["chosen"]["independent_verification_status"], "pass")
+        self.assertFalse(first["eda_access"])
+        self.assertEqual(first["design_writes"], 0)
+        self.assertFalse(first["input_project_identity_authenticated"])
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            saved_path = root / "autodesign-preview.json"
+            save_offline_report(saved_path, first, input_path=source)
+            saved = json.loads(saved_path.read_text(encoding="utf-8"))
+            saved["result"] = {"tampered": True}
+            saved_path.write_text(json.dumps(saved), encoding="utf-8")
+            saved_sha256 = hashlib.sha256(saved_path.read_bytes()).hexdigest()
+            reopened = analyze_offline_file(saved_path)
+
+        self.assertEqual(reopened["analysis"], "autodesign_from_pcb_ir")
+        self.assertEqual(reopened["status"], "complete")
+        self.assertTrue(reopened["report_reopened"])
+        self.assertTrue(reopened["recomputed_from_saved_input"])
+        self.assertEqual(reopened["source_receipt_sha256"], saved_sha256)
+        self.assertEqual(reopened["result"], first["result"])
+        self.assertEqual(source.read_bytes(), original_bytes)
+        self.assertEqual(reopened["design_writes"], 0)
+        self.assertIn("独立网格通过", KernelLauncher._autodesign_analysis_status(reopened))
+
     def make_cli_client(self, extension_status):
         client = Mock(spec_set=OfficialCli)
         client.read_only_status.return_value = {
