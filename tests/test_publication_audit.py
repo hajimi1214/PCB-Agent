@@ -23,8 +23,17 @@ class PublicationAuditTests(unittest.TestCase):
         self.assertIn("private_file_policy", [item["rule"] for item in audit.scan_bytes("local/design.epro2", b"{}")])
         self.assertIn("private_file_policy", [item["rule"] for item in audit.scan_bytes("deliverables/reference.kicad_pcb", b"synthetic")])
         self.assertIn("private_file_policy", [item["rule"] for item in audit.scan_bytes("research/topic/snapshots/page.html", b"synthetic")])
+        public_fixture = ROOT / "examples/kicad-pad-preview.kicad_pcb"
+        self.assertEqual(audit.scan_bytes("examples/kicad-pad-preview.kicad_pcb", public_fixture.read_bytes()), [])
+        self.assertIn("private_file_policy", [item["rule"] for item in audit.scan_bytes(
+            "examples/kicad-pad-preview.kicad_pcb", public_fixture.read_bytes() + b"\n",
+        )])
         path = "C:" + "\\" + "Users" + "\\" + "synthetic-user" + "\\" + "project"
         self.assertIn("personal_windows_path", [item["rule"] for item in audit.scan_bytes("config.txt", path.encode())])
+        placeholder = "C:" + "\\" + "Users" + "\\" + "<name>" + "\\" + "project"
+        self.assertNotIn("personal_windows_path", [item["rule"] for item in audit.scan_bytes(
+            "tests/test_cli_error_code_normalization.py", placeholder.encode(),
+        )])
 
     def test_email_review_excludes_github_noreply_and_reserved_examples(self):
         addresses = "audit@example.invalid user@users.noreply.github.com"

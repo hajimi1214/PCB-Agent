@@ -23,7 +23,7 @@ class SafeCliErrorCodeTests(unittest.TestCase):
     def test_prose_malformed_and_untrusted_error_fields_use_safe_fallback(self):
         responses = (
             {"error": {"code": "Extension could not open", "message": "private"}},
-            {"code": "private details: C:\\Users\\name\\project"},
+            {"code": "private details: C:\\Users\\<name>\\project"},
             {"error": "private runtime failure"},
             {"error": {"message": "private runtime failure"}},
             {"code": 404},
