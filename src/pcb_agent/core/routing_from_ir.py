@@ -1,12 +1,13 @@
 """Build deterministic routing candidates from sufficiently observed PCB-IR.
 
 The bridge is deliberately fail-closed: tracks, copper and keepouts remain
-unsupported; typed polygon cutouts become conservative bounding-box obstacles.
-It never derives manufacturing rules from defaults.
+unsupported; typed physical cutouts/holes become conservative bounding-box
+obstacles. It never derives manufacturing rules from defaults.
 """
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, localcontext
+from fractions import Fraction
 from typing import Mapping
 
 from pcb_agent.core.geometry import Frame, FrameGraph, GeometryError, Point, Transform, convert, number
@@ -95,7 +96,8 @@ def _graph_for_pad_frames(board: Board, pad_rows: tuple[tuple[str, PhysicalPad],
         raise RoutingIrError("routing_ir_frame_graph_invalid") from None
 
 
-def _point_to_board(point, framegraph: FrameGraph, board: Board, board_frame: CoordinateFrame) -> tuple[Decimal, Decimal]:
+def _point_to_board(point, framegraph: FrameGraph, board: Board, board_frame: CoordinateFrame,
+                    *, include_error: bool = False):
     try:
         transformed = framegraph.transform_point(
             Point(point.x.value, point.y.value, point.frame_id, board.board_id, point.x.unit.value),
@@ -103,6 +105,8 @@ def _point_to_board(point, framegraph: FrameGraph, board: Board, board_frame: Co
         )
     except GeometryError:
         raise RoutingIrError("routing_ir_pad_frame_transform_failed") from None
+    if include_error:
+        return transformed.x, transformed.y, transformed.error
     return transformed.x, transformed.y
 
 
@@ -189,10 +193,21 @@ def _grid_index(position: Decimal, origin: Decimal, pitch: Decimal, *, exact: bo
     return int(integral if exact else cells.to_integral_value(rounding=ROUND_FLOOR))
 
 
-def _cell_bounds(minimum: Decimal, maximum: Decimal, origin: Decimal, pitch: Decimal) -> tuple[int, int]:
-    low = int(((minimum - origin) / pitch).to_integral_value(rounding=ROUND_FLOOR))
-    high = int(((maximum - origin) / pitch).to_integral_value(rounding=ROUND_CEILING))
+def _cell_bounds(minimum: Decimal | Fraction, maximum: Decimal | Fraction,
+                 origin: Decimal, pitch: Decimal) -> tuple[int, int]:
+    low_cells = (Fraction(minimum) - Fraction(origin)) / Fraction(pitch)
+    high_cells = (Fraction(maximum) - Fraction(origin)) / Fraction(pitch)
+    low = low_cells.numerator // low_cells.denominator
+    high = -((-high_cells.numerator) // high_cells.denominator)
     return low, high
+
+
+def _outward_decimal(value: Fraction, *, lower: bool) -> Decimal:
+    rounding = ROUND_FLOOR if lower else ROUND_CEILING
+    with localcontext() as context:
+        context.prec = 60
+        context.rounding = rounding
+        return (Decimal(value.numerator) / Decimal(value.denominator)).quantize(Decimal("1e-30"))
 
 
 def _quantity_mm(fact: Fact, code: str) -> Decimal:
@@ -274,23 +289,33 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if any(component.coverage.get("pads") is None or
            component.coverage["pads"].status.value != "complete" for component in board.components):
         raise RoutingIrError("routing_ir_component_pad_coverage_incomplete")
-    cutout_geometries = {}
+    supported_region_kinds = {PrimitiveKind.BOARD_OUTLINE, PrimitiveKind.CUTOUT, PrimitiveKind.HOLE}
+    region_geometries = {}
     unsupported_primitives = [row for row in board.primitives
-                              if row.kind not in {PrimitiveKind.BOARD_OUTLINE, PrimitiveKind.CUTOUT}]
+                              if row.kind not in supported_region_kinds]
     if unsupported_primitives:
         raise RoutingIrError("routing_ir_existing_copper_or_keepout_unsupported")
     extra_points = []
     for primitive in board.primitives:
-        if primitive.kind != PrimitiveKind.CUTOUT:
+        if primitive.kind not in {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE}:
             continue
-        geometry = _known(primitive.geometry, "routing_ir_cutout_geometry_unknown")
-        if geometry.kind != ShapeKind.POLYGON or len(geometry.points) < 3:
-            raise RoutingIrError("routing_ir_cutout_geometry_unsupported")
-        if geometry.holes is None:
-            raise RoutingIrError("routing_ir_cutout_holes_unknown")
-        _known(geometry.holes, "routing_ir_cutout_holes_unknown")
-        cutout_geometries[primitive.primitive_id] = geometry
-        extra_points.extend(geometry.points)
+        is_hole = primitive.kind == PrimitiveKind.HOLE
+        geometry = _known(primitive.geometry,
+                          "routing_ir_hole_geometry_unknown" if is_hole else "routing_ir_cutout_geometry_unknown")
+        if geometry.kind == ShapeKind.POLYGON and len(geometry.points) >= 3:
+            if geometry.holes is None:
+                raise RoutingIrError("routing_ir_cutout_holes_unknown")
+            _known(geometry.holes, "routing_ir_cutout_holes_unknown")
+            extra_points.extend(geometry.points)
+        elif geometry.kind == ShapeKind.CIRCLE:
+            center = _known(geometry.center, "routing_ir_physical_region_center_unknown")
+            if center.frame_id != geometry.frame_id:
+                raise RoutingIrError("routing_ir_physical_region_frame_mismatch")
+            _quantity_mm(geometry.radius, "routing_ir_physical_region_radius_unknown")
+            extra_points.append(center)
+        else:
+            raise RoutingIrError("routing_ir_physical_region_geometry_unsupported")
+        region_geometries[primitive.primitive_id] = geometry
     graph, _ = _graph_for_pad_frames(board, pad_rows, board_frame, extra_points)
     min_x, min_y, max_x, max_y = _board_outline(board, graph, board_frame)
     try:
@@ -306,40 +331,58 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         raise RoutingIrError("routing_ir_board_grid_too_small")
     layers = list(active_layers)
 
-    cutout_obstacles = []
-    physical_cutouts = []
+    region_obstacles = []
+    physical_obstacles = []
     for primitive in board.primitives:
-        geometry = cutout_geometries.get(primitive.primitive_id)
+        geometry = region_geometries.get(primitive.primitive_id)
         if geometry is None:
             continue
-        board_points = []
-        for point in geometry.points:
-            if point.frame_id != geometry.frame_id:
-                raise RoutingIrError("routing_ir_cutout_frame_mismatch")
-            board_points.append(_point_to_board(point, graph, board, board_frame))
-        cutout_min_x = min(point[0] for point in board_points)
-        cutout_min_y = min(point[1] for point in board_points)
-        cutout_max_x = max(point[0] for point in board_points)
-        cutout_max_y = max(point[1] for point in board_points)
-        if (cutout_min_x < min_x or cutout_min_y < min_y or
-                cutout_max_x > max_x or cutout_max_y > max_y or
-                cutout_min_x == cutout_max_x or cutout_min_y == cutout_max_y):
-            raise RoutingIrError("routing_ir_cutout_bounds_invalid")
-        low_x, high_x = _cell_bounds(cutout_min_x, cutout_max_x, min_x, pitch)
-        low_y, high_y = _cell_bounds(cutout_min_y, cutout_max_y, min_y, pitch)
+        is_hole = primitive.kind == PrimitiveKind.HOLE
+        if geometry.kind == ShapeKind.CIRCLE:
+            center = _known(geometry.center, "routing_ir_physical_region_center_unknown")
+            center_x, center_y, center_error = _point_to_board(
+                center, graph, board, board_frame, include_error=True,
+            )
+            radius = _quantity_mm(geometry.radius, "routing_ir_physical_region_radius_unknown")
+            if radius <= 0:
+                raise RoutingIrError("routing_ir_physical_region_radius_invalid")
+            conservative_radius = Fraction(radius) + Fraction(center_error)
+            region_min_x = Fraction(center_x) - conservative_radius
+            region_min_y = Fraction(center_y) - conservative_radius
+            region_max_x = Fraction(center_x) + conservative_radius
+            region_max_y = Fraction(center_y) + conservative_radius
+            source_geometry = "circle_aabb"
+        else:
+            board_points = []
+            for point in geometry.points:
+                if point.frame_id != geometry.frame_id:
+                    raise RoutingIrError("routing_ir_cutout_frame_mismatch")
+                board_points.append(_point_to_board(point, graph, board, board_frame, include_error=True))
+            region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_points)
+            region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_points)
+            region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_points)
+            region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_points)
+            source_geometry = "polygon_aabb"
+        if (region_min_x < Fraction(min_x) or region_min_y < Fraction(min_y) or
+                region_max_x > Fraction(max_x) or region_max_y > Fraction(max_y) or
+                region_min_x == region_max_x or region_min_y == region_max_y):
+            raise RoutingIrError("routing_ir_physical_region_bounds_invalid")
+        low_x, high_x = _cell_bounds(region_min_x, region_max_x, min_x, pitch)
+        low_y, high_y = _cell_bounds(region_min_y, region_max_y, min_y, pitch)
         if low_x < 0 or low_y < 0 or high_x >= width_cells or high_y >= height_cells:
-            raise RoutingIrError("routing_ir_cutout_grid_bounds_invalid")
-        cutout_obstacles.append({
-            "id": f"cutout:{primitive.primitive_id}",
+            raise RoutingIrError("routing_ir_physical_region_grid_bounds_invalid")
+        region_obstacles.append({
+            "id": f"physical-region:{primitive.primitive_id}",
             "min_x": low_x, "min_y": low_y, "max_x": high_x, "max_y": high_y,
             "layers": layers,
         })
-        physical_cutouts.append({
-            "id": primitive.primitive_id,
-            "x": str(cutout_min_x), "y": str(cutout_min_y),
-            "width": str(cutout_max_x - cutout_min_x),
-            "height": str(cutout_max_y - cutout_min_y),
-            "source_geometry": "polygon_aabb",
+        physical_obstacles.append({
+            "id": primitive.primitive_id, "kind": primitive.kind.value,
+            "x": str(_outward_decimal(region_min_x, lower=True)),
+            "y": str(_outward_decimal(region_min_y, lower=True)),
+            "width": str(_outward_decimal(region_max_x - region_min_x, lower=False)),
+            "height": str(_outward_decimal(region_max_y - region_min_y, lower=False)),
+            "source_geometry": source_geometry,
         })
 
     pad_by_key = {}
@@ -441,7 +484,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         {"id": "board-edge-right", "min_x": width_cells-1, "min_y": 0, "max_x": width_cells-1, "max_y": height_cells-1, "layers": layers},
         {"id": "board-edge-top", "min_x": 0, "min_y": 0, "max_x": width_cells-1, "max_y": 0, "layers": layers},
         {"id": "board-edge-bottom", "min_x": 0, "min_y": height_cells-1, "max_x": width_cells-1, "max_y": height_cells-1, "layers": layers},
-        *cutout_obstacles,
+        *region_obstacles,
     ]
     problem = {
         "board": {"width_cells": width_cells, "height_cells": height_cells,
@@ -456,12 +499,12 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     limitations = []
     if omitted_nets:
         limitations.append("multi_terminal_nets_omitted")
-    if physical_cutouts:
-        limitations.append("cutouts_blocked_by_conservative_aabb")
+    if physical_obstacles:
+        limitations.append("physical_regions_blocked_by_conservative_aabb")
     return problem, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
         "rule_evidence": rule_evidence, "grid_pitch_is_solver_resolution": True,
         "pad_obstacles": pad_obstacles,
-        "physical_cutouts": physical_cutouts,
+        "physical_obstacles": physical_obstacles,
         "omitted_nets": omitted_nets,
         "known_limitations": limitations}
 

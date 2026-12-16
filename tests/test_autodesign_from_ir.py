@@ -80,21 +80,33 @@ class AutodesignFromIrTests(unittest.TestCase):
             unknown("cutout_layers_not_used_for_conservative_all_layer_block"),
             unknown("cutout_has_no_net"), (evidence("/cutouts/cutout-1"),),
         )
+        hole = BoardPrimitive(
+            "mount-hole-1", PrimitiveKind.HOLE,
+            observed(Geometry(
+                ShapeKind.CIRCLE, "board-frame",
+                center=observed(Point2D(q("6.5"), q("3"), "board-frame")),
+                radius=observed(q("0.3")),
+            )),
+            unknown("physical_hole_all_layers_blocked_conservatively"),
+            unknown("hole_has_no_net"), (evidence("/holes/mount-hole-1"),),
+        )
         board = replace(
-            board, frames=(*board.frames, board_frame), primitives=(*board.primitives, cutout),
+            board, frames=(*board.frames, board_frame),
+            primitives=(*board.primitives, cutout, hole),
             coverage={
                 **board.coverage,
                 "frames": replace(board.coverage["frames"],
                                   expected=len(board.frames) + 1, observed=len(board.frames) + 1),
                 "primitives": replace(board.coverage["primitives"],
-                                      expected=len(board.primitives) + 1,
-                                      observed=len(board.primitives) + 1),
+                                      expected=len(board.primitives) + 2,
+                                      observed=len(board.primitives) + 2),
             },
         )
 
         problem = build_autodesign_problem(board, rules, "0.5")
         result = run_autodesign(problem)
 
+        self.assertEqual(len(problem["placement"]["keepouts"]), 2)
         keepout = problem["placement"]["keepouts"][0]
         self.assertEqual(tuple(Decimal(keepout[key]) for key in ("x", "y", "width", "height")),
                          (Decimal("3"), Decimal("2"), Decimal("1"), Decimal("2")))
@@ -113,10 +125,17 @@ class AutodesignFromIrTests(unittest.TestCase):
                     Decimal(center["y"]) + height / 2 <= 2 or
                     Decimal(center["y"]) - height / 2 >= 4,
                 )
+                self.assertTrue(
+                    Decimal(center["x"]) + width / 2 <= Decimal("6.2") or
+                    Decimal(center["x"]) - width / 2 >= Decimal("6.8") or
+                    Decimal(center["y"]) + height / 2 <= Decimal("2.7") or
+                    Decimal(center["y"]) - height / 2 >= Decimal("3.3"),
+                )
         routing = result["selected"]["routing"]
         self.assertEqual(routing["independent_verification"]["status"], "pass")
         self.assertTrue(all(
-            not (6 <= point["x"] <= 8 and 4 <= point["y"] <= 8)
+            not (6 <= point["x"] <= 8 and 4 <= point["y"] <= 8) and
+            not (12 <= point["x"] <= 14 and 5 <= point["y"] <= 7)
             for route in routing["routes"] for point in route["path"]
         ))
         self.assertEqual(result["eda_written"], False)
@@ -143,7 +162,7 @@ class AutodesignFromIrTests(unittest.TestCase):
                    "grid_pitch_mm": "0.5", "rules": raw_rules}
         decoded_board, decoded_rules, decoded_pitch = decode_autodesign_ir_request(request)
         decoded_problem = build_autodesign_problem(decoded_board, decoded_rules, decoded_pitch)
-        self.assertEqual(len(decoded_problem["placement"]["keepouts"]), 1)
+        self.assertEqual(len(decoded_problem["placement"]["keepouts"]), 2)
         target = {"board": {"native_id": "board-1"},
                   "documents": [{"kind": "pcb", "native_id": pcb_document.native_id}]}
         ipc_result = asyncio.run(default_task_registry().run("design.autoplan", request, target))

@@ -171,19 +171,21 @@ class RoutingFromIrTests(unittest.TestCase):
                         primitives=(*board.primitives, cutout))
 
         problem, provenance = build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules())
-        cutout_obstacle = next(item for item in problem["obstacles"] if item["id"] == "cutout:cutout-1")
+        cutout_obstacle = next(item for item in problem["obstacles"]
+                               if item["id"] == "physical-region:cutout-1")
         result = route_board_ir(board, grid_pitch_mm="0.5", rules=global_rules())
 
         self.assertEqual(cutout_obstacle, {
-            "id": "cutout:cutout-1", "min_x": 10, "min_y": 4,
+            "id": "physical-region:cutout-1", "min_x": 10, "min_y": 4,
             "max_x": 12, "max_y": 8, "layers": ["F.Cu"],
         })
-        physical_cutout = provenance["physical_cutouts"][0]
+        physical_cutout = provenance["physical_obstacles"][0]
         self.assertEqual(physical_cutout["id"], "cutout-1")
+        self.assertEqual(physical_cutout["kind"], PrimitiveKind.CUTOUT.value)
         self.assertEqual(tuple(Decimal(physical_cutout[key]) for key in ("x", "y", "width", "height")),
                          (Decimal("5"), Decimal("2"), Decimal("1"), Decimal("2")))
         self.assertEqual(physical_cutout["source_geometry"], "polygon_aabb")
-        self.assertIn("cutouts_blocked_by_conservative_aabb", provenance["known_limitations"])
+        self.assertIn("physical_regions_blocked_by_conservative_aabb", provenance["known_limitations"])
         self.assertEqual(result["independent_grid_verification"], "pass")
         self.assertTrue(all(not (10 <= point["x"] <= 12 and 4 <= point["y"] <= 8)
                             for point in result["routes"][0]["path"]))
@@ -210,7 +212,7 @@ class RoutingFromIrTests(unittest.TestCase):
         with self.assertRaises(RoutingIrError) as unsupported_error:
             build_routing_problem(replace(board, primitives=(*board.primitives, unsupported)),
                                   grid_pitch_mm="1", rules=global_rules())
-        self.assertEqual(unsupported_error.exception.code, "routing_ir_cutout_geometry_unsupported")
+        self.assertEqual(unsupported_error.exception.code, "routing_ir_physical_region_geometry_unsupported")
 
         outside_geometry = Geometry(
             ShapeKind.POLYGON, "board-frame",
@@ -223,7 +225,7 @@ class RoutingFromIrTests(unittest.TestCase):
         with self.assertRaises(RoutingIrError) as outside_error:
             build_routing_problem(replace(board, primitives=(*board.primitives, outside)),
                                   grid_pitch_mm="1", rules=global_rules())
-        self.assertEqual(outside_error.exception.code, "routing_ir_cutout_bounds_invalid")
+        self.assertEqual(outside_error.exception.code, "routing_ir_physical_region_bounds_invalid")
 
         unknown_holes = replace(
             unsupported, primitive_id="cutout-unknown-holes",
@@ -238,6 +240,82 @@ class RoutingFromIrTests(unittest.TestCase):
             build_routing_problem(replace(board, primitives=(*board.primitives, unknown_holes)),
                                   grid_pitch_mm="1", rules=global_rules())
         self.assertEqual(holes_error.exception.code, "routing_ir_cutout_holes_unknown")
+
+        unknown_circle = replace(
+            unknown_cutout, primitive_id="hole-unknown-center", kind=PrimitiveKind.HOLE,
+            geometry=observed(Geometry(
+                ShapeKind.CIRCLE, "board-frame", center=unknown("center_not_captured"),
+                radius=observed(q("0.5")),
+            )),
+        )
+        with self.assertRaises(RoutingIrError) as center_error:
+            build_routing_problem(replace(board, primitives=(*board.primitives, unknown_circle)),
+                                  grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(center_error.exception.code, "routing_ir_physical_region_center_unknown")
+
+    def test_circle_hole_uses_transformed_center_and_conservative_all_layer_aabb(self):
+        board = board_fixture()
+        back_layer = Layer("layer-bcu", observed("B.Cu"), observed("copper"), observed(True),
+                           observed(True), observed("board-frame"), (evidence("/layers/bcu"),))
+        board = replace(board, layers=(*board.layers, back_layer), coverage={
+            **board.coverage,
+            "layers": replace(board.coverage["layers"], expected=2, observed=2),
+        })
+        hole = BoardPrimitive(
+            "mount-hole-1", PrimitiveKind.HOLE,
+            observed(Geometry(
+                ShapeKind.CIRCLE, "board-frame",
+                center=observed(Point2D(q("6"), q("3"), "board-frame")),
+                radius=observed(q("0.3")),
+            )),
+            unknown("physical_hole_all_layers_blocked_conservatively"),
+            unknown("hole_has_no_net"), (evidence("/holes/mount-hole-1"),),
+        )
+
+        problem, provenance = build_routing_problem(
+            replace(board, primitives=(*board.primitives, hole)),
+            grid_pitch_mm="0.5", rules=global_rules(),
+        )
+        obstacle = next(row for row in problem["obstacles"]
+                        if row["id"] == "physical-region:mount-hole-1")
+
+        self.assertEqual(obstacle, {
+            "id": "physical-region:mount-hole-1", "min_x": 11, "min_y": 5,
+            "max_x": 13, "max_y": 7, "layers": ["F.Cu", "B.Cu"],
+        })
+        physical_hole = provenance["physical_obstacles"][0]
+        self.assertEqual(physical_hole["kind"], PrimitiveKind.HOLE.value)
+        self.assertEqual(physical_hole["source_geometry"], "circle_aabb")
+        self.assertEqual(tuple(Decimal(physical_hole[key]) for key in ("x", "y", "width", "height")),
+                         (Decimal("5.7"), Decimal("2.7"), Decimal("0.6"), Decimal("0.6")))
+
+        result = route_board_ir(replace(board, primitives=(*board.primitives, hole)),
+                                grid_pitch_mm="0.5", rules=global_rules())
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertFalse(any(11 <= point["x"] <= 13 and 5 <= point["y"] <= 7
+                             for point in result["routes"][0]["path"]))
+
+        circular_cutout = replace(hole, primitive_id="circular-cutout-1", kind=PrimitiveKind.CUTOUT)
+        cutout_problem, cutout_provenance = build_routing_problem(
+            replace(board, primitives=(*board.primitives, circular_cutout)),
+            grid_pitch_mm="0.5", rules=global_rules(),
+        )
+        self.assertIn("physical-region:circular-cutout-1",
+                      {row["id"] for row in cutout_problem["obstacles"]})
+        self.assertEqual(cutout_provenance["physical_obstacles"][0]["source_geometry"], "circle_aabb")
+
+        bad_radius = replace(
+            hole, primitive_id="hole-unknown-radius",
+            geometry=observed(Geometry(
+                ShapeKind.CIRCLE, "board-frame",
+                center=observed(Point2D(q("6"), q("3"), "board-frame")),
+                radius=unknown("radius_not_captured"),
+            )),
+        )
+        with self.assertRaises(RoutingIrError) as radius_error:
+            build_routing_problem(replace(board, primitives=(*board.primitives, bad_radius)),
+                                  grid_pitch_mm="0.5", rules=global_rules())
+        self.assertEqual(radius_error.exception.code, "routing_ir_physical_region_radius_unknown")
 
     def test_observed_ir_builds_and_routes_a_two_pad_net_candidate(self):
         result = route_board_ir(board_fixture(), grid_pitch_mm="1", rules=global_rules())
