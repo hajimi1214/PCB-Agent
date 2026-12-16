@@ -1652,7 +1652,8 @@ class KernelLauncher:
         self.analysis_path = None
         self.analysis_report = None
         self.ir_distance_source_report = None
-        self._display_autodesign_candidates(None)
+        if hasattr(self, "_display_autodesign_candidates"):
+            self._display_autodesign_candidates(None)
         self._display_kicad_pad_list(None, reset_search=True)
         self._display_kicad_net_list(None)
         self._update_ir_distance_controls(reset=True)
@@ -1703,7 +1704,8 @@ class KernelLauncher:
         self.analysis_path = Path(selected)
         self.analysis_report = None
         self.ir_distance_source_report = None
-        self._display_autodesign_candidates(None)
+        if hasattr(self, "_display_autodesign_candidates"):
+            self._display_autodesign_candidates(None)
         self._display_kicad_pad_list(None, reset_search=True)
         self._display_kicad_net_list(None)
         self._update_ir_distance_controls(reset=True)
@@ -1733,7 +1735,8 @@ class KernelLauncher:
         self.analysis_path = path
         self.analysis_report = None
         self.ir_distance_source_report = None
-        self._display_autodesign_candidates(None)
+        if hasattr(self, "_display_autodesign_candidates"):
+            self._display_autodesign_candidates(None)
         self._display_kicad_pad_list(None, reset_search=True)
         self._display_kicad_net_list(None)
         self.analysis_file.set(str(path))

@@ -9,9 +9,11 @@ from pcb_agent.core.autodesign_from_ir import (
 )
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
-    AdapterVersion, NativeIdentity, PadShape, ShapeKind, _canonical, build_ir, to_dict,
+    AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, Geometry,
+    FrameKind, Handedness, LengthUnit, NativeIdentity, PadShape, Point2D,
+    PrimitiveKind, ShapeKind, _canonical, build_ir, to_dict,
 )
-from tests.test_routing_from_ir import board_fixture, global_rules, observed, q, unknown
+from tests.test_routing_from_ir import board_fixture, evidence, global_rules, observed, q, unknown
 from tests.test_pcb_ir_v1 import project_fixture
 
 
@@ -56,6 +58,61 @@ def ir_board_and_rules(pad_positions=("2", "8")):
 
 
 class AutodesignFromIrTests(unittest.TestCase):
+    def test_polygon_cutout_bbox_blocks_layout_and_autodesign_routes(self):
+        board, rules = ir_board_and_rules()
+        board_frame = CoordinateFrame(
+            "cutout-frame", FrameKind.FOOTPRINT_LOCAL, LengthUnit.MM,
+            observed(Handedness.RIGHT), "board-frame",
+            observed(AffineTransform2D((Decimal(0), Decimal(1), Decimal(-1), Decimal(0)),
+                                       q("4"), q("2")), "/frames/cutout/transform"),
+            (evidence("/frames/cutout"),),
+        )
+        geometry = Geometry(
+            ShapeKind.POLYGON, board_frame.frame_id,
+            (Point2D(q("0"), q("0"), board_frame.frame_id),
+             Point2D(q("2"), q("0"), board_frame.frame_id),
+             Point2D(q("2"), q("1"), board_frame.frame_id),
+             Point2D(q("0"), q("1"), board_frame.frame_id)),
+            holes=observed((), "/cutouts/cutout-1/holes"),
+        )
+        cutout = BoardPrimitive(
+            "cutout-1", PrimitiveKind.CUTOUT, observed(geometry),
+            unknown("cutout_layers_not_used_for_conservative_all_layer_block"),
+            unknown("cutout_has_no_net"), (evidence("/cutouts/cutout-1"),),
+        )
+        board = replace(board, frames=(*board.frames, board_frame),
+                        primitives=(*board.primitives, cutout))
+
+        problem = build_autodesign_problem(board, rules, "0.5")
+        result = run_autodesign(problem)
+
+        keepout = problem["placement"]["keepouts"][0]
+        self.assertEqual(tuple(Decimal(keepout[key]) for key in ("x", "y", "width", "height")),
+                         (Decimal("3"), Decimal("2"), Decimal("1"), Decimal("2")))
+        self.assertEqual(keepout["layers"], ["F.Cu"])
+        self.assertIsNotNone(result["selected"])
+        for candidate in result["candidates"]:
+            if not candidate.get("eligible"):
+                continue
+            for placement in candidate["placement"]["placements"]:
+                center = placement["center"]
+                width = Decimal(placement["envelope"]["width"])
+                height = Decimal(placement["envelope"]["height"])
+                self.assertTrue(
+                    Decimal(center["x"]) + width / 2 <= 3 or
+                    Decimal(center["x"]) - width / 2 >= 4 or
+                    Decimal(center["y"]) + height / 2 <= 2 or
+                    Decimal(center["y"]) - height / 2 >= 4,
+                )
+        routing = result["selected"]["routing"]
+        self.assertEqual(routing["independent_verification"]["status"], "pass")
+        self.assertTrue(all(
+            not (6 <= point["x"] <= 8 and 4 <= point["y"] <= 8)
+            for route in routing["routes"] for point in route["path"]
+        ))
+        self.assertEqual(result["eda_written"], False)
+        self.assertEqual(result["design_writes"], 0)
+
     def test_observed_ir_and_explicit_envelopes_build_supported_problem(self):
         board, rules = ir_board_and_rules()
 

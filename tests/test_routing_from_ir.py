@@ -145,6 +145,100 @@ def constrained_board():
 
 
 class RoutingFromIrTests(unittest.TestCase):
+    def test_observed_polygon_cutout_is_transformed_and_blocked_by_conservative_bbox(self):
+        board = board_fixture()
+        local_frame = CoordinateFrame(
+            "cutout-frame", FrameKind.FOOTPRINT_LOCAL, LengthUnit.MM,
+            observed(Handedness.RIGHT), "board-frame",
+            observed(AffineTransform2D((Decimal(0), Decimal(1), Decimal(-1), Decimal(0)),
+                                       q("6"), q("2")), "/frames/cutout/transform"),
+            (evidence("/frames/cutout"),),
+        )
+        cutout_geometry = Geometry(
+            ShapeKind.POLYGON, local_frame.frame_id,
+            (Point2D(q("0"), q("0"), local_frame.frame_id),
+             Point2D(q("2"), q("0"), local_frame.frame_id),
+             Point2D(q("2"), q("1"), local_frame.frame_id),
+             Point2D(q("0"), q("1"), local_frame.frame_id)),
+            holes=observed((), "/cutouts/cutout-1/holes"),
+        )
+        cutout = BoardPrimitive(
+            "cutout-1", PrimitiveKind.CUTOUT, observed(cutout_geometry),
+            observed(("layer-fcu",), "/cutouts/cutout-1/layers"),
+            unknown("cutout_has_no_net"), (evidence("/cutouts/cutout-1"),),
+        )
+        board = replace(board, frames=(*board.frames, local_frame),
+                        primitives=(*board.primitives, cutout))
+
+        problem, provenance = build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules())
+        cutout_obstacle = next(item for item in problem["obstacles"] if item["id"] == "cutout:cutout-1")
+        result = route_board_ir(board, grid_pitch_mm="0.5", rules=global_rules())
+
+        self.assertEqual(cutout_obstacle, {
+            "id": "cutout:cutout-1", "min_x": 10, "min_y": 4,
+            "max_x": 12, "max_y": 8, "layers": ["F.Cu"],
+        })
+        physical_cutout = provenance["physical_cutouts"][0]
+        self.assertEqual(physical_cutout["id"], "cutout-1")
+        self.assertEqual(tuple(Decimal(physical_cutout[key]) for key in ("x", "y", "width", "height")),
+                         (Decimal("5"), Decimal("2"), Decimal("1"), Decimal("2")))
+        self.assertEqual(physical_cutout["source_geometry"], "polygon_aabb")
+        self.assertIn("cutouts_blocked_by_conservative_aabb", provenance["known_limitations"])
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertTrue(all(not (10 <= point["x"] <= 12 and 4 <= point["y"] <= 8)
+                            for point in result["routes"][0]["path"]))
+        self.assertFalse(result["eda_written"])
+
+    def test_cutout_unknown_or_unsupported_geometry_fails_closed(self):
+        board = board_fixture()
+        unknown_cutout = BoardPrimitive(
+            "cutout-unknown", PrimitiveKind.CUTOUT, unknown("geometry_not_captured"),
+            unknown("cutout_layer_unknown"), unknown("cutout_net_unknown"),
+            (evidence("/cutouts/unknown"),),
+        )
+        with self.assertRaises(RoutingIrError) as unknown_error:
+            build_routing_problem(replace(board, primitives=(*board.primitives, unknown_cutout)),
+                                  grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(unknown_error.exception.code, "routing_ir_cutout_geometry_unknown")
+
+        unsupported = replace(
+            unknown_cutout, primitive_id="cutout-track",
+            geometry=observed(Geometry(ShapeKind.SEGMENT, "board-frame",
+                                       (Point2D(q("4"), q("2"), "board-frame"),
+                                        Point2D(q("6"), q("2"), "board-frame")))),
+        )
+        with self.assertRaises(RoutingIrError) as unsupported_error:
+            build_routing_problem(replace(board, primitives=(*board.primitives, unsupported)),
+                                  grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(unsupported_error.exception.code, "routing_ir_cutout_geometry_unsupported")
+
+        outside_geometry = Geometry(
+            ShapeKind.POLYGON, "board-frame",
+            (Point2D(q("9"), q("2"), "board-frame"), Point2D(q("11"), q("2"), "board-frame"),
+             Point2D(q("11"), q("4"), "board-frame"), Point2D(q("9"), q("4"), "board-frame")),
+            holes=observed((), "/cutouts/outside/holes"),
+        )
+        outside = replace(unsupported, primitive_id="cutout-outside",
+                           geometry=observed(outside_geometry))
+        with self.assertRaises(RoutingIrError) as outside_error:
+            build_routing_problem(replace(board, primitives=(*board.primitives, outside)),
+                                  grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(outside_error.exception.code, "routing_ir_cutout_bounds_invalid")
+
+        unknown_holes = replace(
+            unsupported, primitive_id="cutout-unknown-holes",
+            geometry=observed(Geometry(
+                ShapeKind.POLYGON, "board-frame",
+                (Point2D(q("4"), q("2"), "board-frame"), Point2D(q("6"), q("2"), "board-frame"),
+                 Point2D(q("6"), q("4"), "board-frame")),
+                holes=unknown("cutout_holes_not_captured"),
+            )),
+        )
+        with self.assertRaises(RoutingIrError) as holes_error:
+            build_routing_problem(replace(board, primitives=(*board.primitives, unknown_holes)),
+                                  grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(holes_error.exception.code, "routing_ir_cutout_holes_unknown")
+
     def test_observed_ir_builds_and_routes_a_two_pad_net_candidate(self):
         result = route_board_ir(board_fixture(), grid_pitch_mm="1", rules=global_rules())
 

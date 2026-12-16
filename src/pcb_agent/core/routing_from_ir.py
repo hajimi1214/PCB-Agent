@@ -1,10 +1,8 @@
 """Build deterministic routing candidates from sufficiently observed PCB-IR.
 
-The bridge is deliberately fail-closed: it only routes a rectangular, empty
-copper board whose frames, pads, layers, two-terminal nets and global routing
-rules are explicitly evidenced. It never derives manufacturing rules from
-defaults. Existing copper/keepouts and multi-terminal nets are currently
-reported as unsupported instead of being silently omitted.
+The bridge is deliberately fail-closed: tracks, copper and keepouts remain
+unsupported; typed polygon cutouts become conservative bounding-box obstacles.
+It never derives manufacturing rules from defaults.
 """
 from __future__ import annotations
 
@@ -65,7 +63,8 @@ def _frame_chain(frame_id: str, frames: Mapping[str, CoordinateFrame], board_fra
     return chain
 
 
-def _graph_for_pad_frames(board: Board, pad_rows: tuple[tuple[str, PhysicalPad], ...], board_frame: CoordinateFrame):
+def _graph_for_pad_frames(board: Board, pad_rows: tuple[tuple[str, PhysicalPad], ...],
+                          board_frame: CoordinateFrame, extra_points=()):
     frames = {frame.frame_id: frame for frame in board.frames}
     if len(frames) != len(board.frames):
         raise RoutingIrError("routing_ir_duplicate_frame")
@@ -74,6 +73,10 @@ def _graph_for_pad_frames(board: Board, pad_rows: tuple[tuple[str, PhysicalPad],
     for _, pad in pad_rows:
         position = _known(pad.local_position, "routing_ir_pad_position_unknown")
         chain = _frame_chain(position.frame_id, frames, board_frame.frame_id)
+        for frame in chain:
+            required[frame.frame_id] = frame
+    for point in extra_points:
+        chain = _frame_chain(point.frame_id, frames, board_frame.frame_id)
         for frame in chain:
             required[frame.frame_id] = frame
 
@@ -271,7 +274,24 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if any(component.coverage.get("pads") is None or
            component.coverage["pads"].status.value != "complete" for component in board.components):
         raise RoutingIrError("routing_ir_component_pad_coverage_incomplete")
-    graph, _ = _graph_for_pad_frames(board, pad_rows, board_frame)
+    cutout_geometries = {}
+    unsupported_primitives = [row for row in board.primitives
+                              if row.kind not in {PrimitiveKind.BOARD_OUTLINE, PrimitiveKind.CUTOUT}]
+    if unsupported_primitives:
+        raise RoutingIrError("routing_ir_existing_copper_or_keepout_unsupported")
+    extra_points = []
+    for primitive in board.primitives:
+        if primitive.kind != PrimitiveKind.CUTOUT:
+            continue
+        geometry = _known(primitive.geometry, "routing_ir_cutout_geometry_unknown")
+        if geometry.kind != ShapeKind.POLYGON or len(geometry.points) < 3:
+            raise RoutingIrError("routing_ir_cutout_geometry_unsupported")
+        if geometry.holes is None:
+            raise RoutingIrError("routing_ir_cutout_holes_unknown")
+        _known(geometry.holes, "routing_ir_cutout_holes_unknown")
+        cutout_geometries[primitive.primitive_id] = geometry
+        extra_points.extend(geometry.points)
+    graph, _ = _graph_for_pad_frames(board, pad_rows, board_frame, extra_points)
     min_x, min_y, max_x, max_y = _board_outline(board, graph, board_frame)
     try:
         pitch = number(grid_pitch_mm)
@@ -286,10 +306,41 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         raise RoutingIrError("routing_ir_board_grid_too_small")
     layers = list(active_layers)
 
-    # This first IR adapter intentionally refuses partially routed boards until
-    # primitive geometry can be converted to conservative typed obstacles.
-    if any(row.kind != PrimitiveKind.BOARD_OUTLINE for row in board.primitives):
-        raise RoutingIrError("routing_ir_existing_copper_or_keepout_unsupported")
+    cutout_obstacles = []
+    physical_cutouts = []
+    for primitive in board.primitives:
+        geometry = cutout_geometries.get(primitive.primitive_id)
+        if geometry is None:
+            continue
+        board_points = []
+        for point in geometry.points:
+            if point.frame_id != geometry.frame_id:
+                raise RoutingIrError("routing_ir_cutout_frame_mismatch")
+            board_points.append(_point_to_board(point, graph, board, board_frame))
+        cutout_min_x = min(point[0] for point in board_points)
+        cutout_min_y = min(point[1] for point in board_points)
+        cutout_max_x = max(point[0] for point in board_points)
+        cutout_max_y = max(point[1] for point in board_points)
+        if (cutout_min_x < min_x or cutout_min_y < min_y or
+                cutout_max_x > max_x or cutout_max_y > max_y or
+                cutout_min_x == cutout_max_x or cutout_min_y == cutout_max_y):
+            raise RoutingIrError("routing_ir_cutout_bounds_invalid")
+        low_x, high_x = _cell_bounds(cutout_min_x, cutout_max_x, min_x, pitch)
+        low_y, high_y = _cell_bounds(cutout_min_y, cutout_max_y, min_y, pitch)
+        if low_x < 0 or low_y < 0 or high_x >= width_cells or high_y >= height_cells:
+            raise RoutingIrError("routing_ir_cutout_grid_bounds_invalid")
+        cutout_obstacles.append({
+            "id": f"cutout:{primitive.primitive_id}",
+            "min_x": low_x, "min_y": low_y, "max_x": high_x, "max_y": high_y,
+            "layers": layers,
+        })
+        physical_cutouts.append({
+            "id": primitive.primitive_id,
+            "x": str(cutout_min_x), "y": str(cutout_min_y),
+            "width": str(cutout_max_x - cutout_min_x),
+            "height": str(cutout_max_y - cutout_min_y),
+            "source_geometry": "polygon_aabb",
+        })
 
     pad_by_key = {}
     pad_obstacles = {}
@@ -390,6 +441,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         {"id": "board-edge-right", "min_x": width_cells-1, "min_y": 0, "max_x": width_cells-1, "max_y": height_cells-1, "layers": layers},
         {"id": "board-edge-top", "min_x": 0, "min_y": 0, "max_x": width_cells-1, "max_y": 0, "layers": layers},
         {"id": "board-edge-bottom", "min_x": 0, "min_y": height_cells-1, "max_x": width_cells-1, "max_y": height_cells-1, "layers": layers},
+        *cutout_obstacles,
     ]
     problem = {
         "board": {"width_cells": width_cells, "height_cells": height_cells,
@@ -401,11 +453,17 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     }
     if include_multi_terminal_nets:
         problem["multi_terminal_nets"] = multi_terminal_nets
+    limitations = []
+    if omitted_nets:
+        limitations.append("multi_terminal_nets_omitted")
+    if physical_cutouts:
+        limitations.append("cutouts_blocked_by_conservative_aabb")
     return problem, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
         "rule_evidence": rule_evidence, "grid_pitch_is_solver_resolution": True,
         "pad_obstacles": pad_obstacles,
+        "physical_cutouts": physical_cutouts,
         "omitted_nets": omitted_nets,
-        "known_limitations": (["multi_terminal_nets_omitted"] if omitted_nets else [])}
+        "known_limitations": limitations}
 
 
 def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,

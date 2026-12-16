@@ -304,6 +304,10 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         raise AutodesignIrError("autodesign_ir_net_inventory_incomplete")
 
     board_width, board_height = x1 - x0, y1 - y0
+    keepouts = [{
+        "x": row["x"], "y": row["y"], "width": row["width"], "height": row["height"],
+        "layers": active_layers,
+    } for row in provenance["physical_cutouts"]]
     placement_clearance = _mm(_known(supplied_rules["clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
                               "autodesign_ir_placement_rules_invalid")
     edge_clearance = _mm(_known(supplied_rules["edge_clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
@@ -313,7 +317,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                                   "unit": "mm", "x": str(x0), "y": str(y0),
                                   "width": str(board_width), "height": str(board_height)},
                       "grid_pitch": str(pitch), "clearance": str(placement_clearance),
-                      "edge_clearance": str(edge_clearance), "components": placements, "nets": []},
+                      "edge_clearance": str(edge_clearance), "components": placements,
+                      "nets": [], "keepouts": keepouts},
         "routing": {"grid_pitch_mm": str(pitch), "layers": active_layers, "existing_copper": "empty",
                     "rules": {**route_problem["rules"], "edge_clearance_mm": str(edge_clearance)},
                     "obstacles": []},
