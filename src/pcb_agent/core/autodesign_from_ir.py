@@ -19,6 +19,7 @@ from pcb_agent.core.design_constraints import extract_design_constraints
 
 _USABLE = {EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED}
 _ROUTE_RULES = ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm")
+_OPTIONAL_ROUTE_RULES = ("via_drill_mm",)
 
 
 class AutodesignIrError(ValueError):
@@ -46,14 +47,17 @@ def decode_autodesign_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
     if len(matches) != 1:
         raise AutodesignIrError("autodesign_ir_board_identity_ambiguous")
     raw_rules = value["rules"]
-    allowed_keys = {"trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
-                    "edge_clearance_mm", "footprint_envelopes", "allowed_rotations", "pad_kinds_by_id",
-                    "allowed_layers_by_net", "max_vias_by_net"}
-    if set(raw_rules) != allowed_keys:
+    required_keys = {"trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
+                     "edge_clearance_mm", "footprint_envelopes", "allowed_rotations", "pad_kinds_by_id",
+                     "allowed_layers_by_net", "max_vias_by_net"}
+    allowed_keys = required_keys | set(_OPTIONAL_ROUTE_RULES)
+    if not required_keys <= set(raw_rules) or not set(raw_rules) <= allowed_keys:
         raise AutodesignIrError("autodesign_ir_rules_invalid")
     try:
         rules = {key: _decode(Fact[Quantity], raw_rules[key]) for key in (
             "trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm", "edge_clearance_mm")}
+        rules.update({key: _decode(Fact[Quantity], raw_rules[key])
+                      for key in _OPTIONAL_ROUTE_RULES if key in raw_rules})
         if not isinstance(raw_rules["footprint_envelopes"], dict):
             raise ValueError("footprint_envelopes_invalid")
         envelopes = {}
@@ -104,7 +108,7 @@ def _rules_for_board(board: Board, rules: Mapping) -> dict:
     if not isinstance(rules, Mapping):
         raise AutodesignIrError("autodesign_ir_rules_required")
     route_rules = {key: value for key, value in rules.items()
-                   if key in {*_ROUTE_RULES, "edge_clearance_mm"}}
+                   if key in {*_ROUTE_RULES, "edge_clearance_mm", *_OPTIONAL_ROUTE_RULES}}
     for key in (*_ROUTE_RULES, "edge_clearance_mm"):
         if key not in route_rules:
             raise AutodesignIrError("autodesign_ir_global_rules_incomplete")
@@ -126,6 +130,19 @@ def _rules_for_board(board: Board, rules: Mapping) -> dict:
     if values["trace_width_mm"] <= 0 or values["via_diameter_mm"] <= 0 or any(
             values[key] < 0 for key in ("clearance_mm", "via_clearance_mm", "edge_clearance_mm")):
         raise AutodesignIrError("autodesign_ir_global_rule_invalid")
+    if "via_drill_mm" in route_rules:
+        drill = route_rules["via_drill_mm"]
+        if not isinstance(drill, Fact):
+            raise AutodesignIrError("autodesign_ir_via_drill_invalid")
+        if drill.status in _USABLE and drill.value is not None:
+            board_sources = {(ref.artifact_sha256, ref.capture_id) for ref in board.evidence_refs}
+            if not board_sources or not any(
+                    (ref.artifact_sha256, ref.capture_id) in board_sources for ref in drill.evidence_refs):
+                raise AutodesignIrError("autodesign_ir_via_drill_evidence_target_mismatch")
+            drill_mm = _mm(_known(drill, "autodesign_ir_via_drill_unknown"),
+                           "autodesign_ir_via_drill_invalid")
+            if drill_mm <= 0 or drill_mm >= values["via_diameter_mm"]:
+                raise AutodesignIrError("autodesign_ir_via_drill_invalid")
     return route_rules
 
 
@@ -220,6 +237,12 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         )
     except RoutingIrError as error:
         raise AutodesignIrError("autodesign_ir_" + error.code.removeprefix("routing_ir_")) from None
+    via_drill = supplied_rules.get("via_drill_mm")
+    if via_drill is not None and via_drill.status in _USABLE and via_drill.value is not None:
+        route_problem["rules"]["via_drill_mm"] = str(_mm(
+            _known(via_drill, "autodesign_ir_via_drill_unknown"), "autodesign_ir_via_drill_invalid"))
+    else:
+        route_problem["rules"]["via_drill_mm"] = None
     active_layers = route_problem["board"]["layers"]
     layer_name = {}
     for layer in board.layers:

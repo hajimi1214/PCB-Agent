@@ -35,6 +35,7 @@ import { buildBomCostCsv } from './bom-cost-csv.js';
 import { buildBomCostInputCsv, parseBomCostInputCsv } from './bom-cost-input-csv.js';
 import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
+import { buildDesignApplyPlan, createDesignApplyController } from './design-apply.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -172,6 +173,9 @@ const submitGeometryButton = byId('submit-geometry');
 const submitAutodesignButton = byId('submit-autodesign');
 const autodesignInput = byId('autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
+const buildDesignApplyPlanButton = byId('build-design-apply-plan');
+const applyDesignCandidateButton = byId('apply-design-candidate');
+const retryDesignRepairButton = byId('retry-design-repair');
 const geometryModeSelect = byId('geometry-mode');
 const geometryTrackASelect = byId('geometry-track-a');
 const geometryTrackBSelect = byId('geometry-track-b');
@@ -222,6 +226,10 @@ let currentTaskReceipt = null;
 let currentTaskInventory = null;
 let currentGeometryRun = null;
 let currentAutodesignResult = null;
+let currentDesignApplyPlan = null;
+let currentAutodesignResultTaskId = null;
+let currentDesignRepairResult = null;
+let trustedAutodesignTaskId = null;
 let currentBomCostResult = null;
 let selectedRatlineNet = null;
 let drcRunning = false;
@@ -4416,6 +4424,12 @@ function renderSnapshot(snapshot) {
     snapshot.currentDocument.value?.documentType === 1 && candidateSchematicSnapshot !== null;
   if (invalidatedSchematic) clearStagedSchematicCandidates();
   lastSnapshot = snapshot;
+  currentDesignApplyPlan = null;
+  currentAutodesignResultTaskId = null;
+  currentDesignRepairResult = null;
+  trustedAutodesignTaskId = null;
+  retryDesignRepairButton.disabled = true;
+  byId('design-apply-plan-json').textContent = '当前没有可审查的写回计划。';
   lastSnapshotCapturedAt = capturedAt;
   clearBomCandidateSearch();
   renderBomCaptureCoverage(snapshot);
@@ -6656,6 +6670,20 @@ export function renderTaskState(state) {
     renderAutodesignPreview(byId('autodesign-preview'), result);
     byId('autodesign-preview-source').textContent = '来源：本次内核任务返回的候选；未写入 EDA。';
     currentAutodesignResult = result?.schema === 'pcb-agent-autodesign/1' ? result : null;
+    currentAutodesignResultTaskId = currentAutodesignResult && active.taskId === trustedAutodesignTaskId ? active.taskId : null;
+    currentDesignRepairResult = currentAutodesignResult?.repair_feedback || null;
+    const repairRows = currentDesignRepairResult?.repairs;
+    const repairFeasible = Array.isArray(repairRows)
+      ? repairRows.filter(row => row.result?.selected?.eligible === true &&
+        row.result.selected.routing?.independent_verification?.status === 'pass').length : 0;
+    const repairTargetCurrent = lastSnapshotTarget && active.target?.target_sha256 === lastSnapshotTarget.target_sha256;
+    retryDesignRepairButton.disabled = !repairTargetCurrent || !Array.isArray(repairRows) || repairRows.length === 0;
+    byId('design-repair-status').textContent = currentDesignRepairResult
+      ? '问题分类：' + (currentDesignRepairResult.problem_classification?.primary || '未知') +
+        '；修复输入 ' + repairRows.length + ' 个，重新计算可行且独立复核通过 ' + repairFeasible + ' 个。'
+      : '修复反馈不可用；结果不会被标记为已修复。';
+    if (!currentAutodesignResult) currentDesignApplyPlan = null;
+    updateDesignApplyControls();
     byId('export-autodesign-result').disabled = !currentAutodesignResult;
     byId('autodesign-result-export-status').textContent = currentAutodesignResult
       ? '当前有内核自动设计结果，可保存原结果 JSON；不含任务回执或工程身份。'
@@ -7115,15 +7143,21 @@ async function submitAutodesignTask() {
     byId('autodesign-result').textContent = '自动设计输入必须是 JSON 对象。';
     return;
   }
+  const usesFreshCapturedPcbIr = Object.hasOwn(input, 'pcb_ir');
   byId('autodesign-result').textContent = '正在重新捕获当前 PCB 身份并提交布局/布线任务…';
+  currentDesignApplyPlan = null;
+  currentAutodesignResultTaskId = null;
+  byId('design-apply-plan-json').textContent = '正在生成新候选，旧写回计划已作废。';
+  currentDesignRepairResult = null;
+  retryDesignRepairButton.disabled = true;
+  byId('design-repair-status').textContent = '正在运行自主布局与布线；完成后内核会根据失败网络生成并评估修复候选。';
+  updateDesignApplyControls();
   try {
-    const task = await modelTasks.submitInput(lastSnapshot, 'design.autoplan', async (_fresh, target) => {
+    const task = await modelTasks.submitInput(lastSnapshot, 'design.autoplan', async (fresh, target) => {
       const submitted = JSON.parse(JSON.stringify(input));
-      if (submitted.pcb_ir && typeof submitted.pcb_ir === 'object' && !Array.isArray(submitted.pcb_ir)) {
-        if (typeof submitted.board_id !== 'string') {
-          throw new Error('自动设计 PCB-IR 输入缺少 board_id，未提交任务。');
-        }
+      if (Object.hasOwn(submitted, 'pcb_ir')) {
         submitted.board_id = target.board.native_id;
+        submitted.pcb_ir = await buildCapturePcbIrV1(fresh, target);
         return submitted;
       }
       if (!submitted.placement || typeof submitted.placement !== 'object' || Array.isArray(submitted.placement) ||
@@ -7133,10 +7167,118 @@ async function submitAutodesignTask() {
       submitted.placement.board.board_id = target.board.native_id;
       return submitted;
     });
+    trustedAutodesignTaskId = usesFreshCapturedPcbIr ? task.taskId : null;
     byId('autodesign-result').textContent = `自动设计任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；正在自动读取结果。`;
   } catch (error) {
     byId('autodesign-result').textContent = error instanceof Error ? error.message : '自动设计任务提交失败。';
   }
+}
+
+function capturedNativeNetNames(snapshot) {
+  const counts = new Map();
+  for (const row of Array.isArray(snapshot?.details?.nets) ? snapshot.details.nets : []) {
+    const name = row?.name;
+    if (name?.status === 'observed' && typeof name.value === 'string' && name.value.length > 0) {
+      counts.set(name.value, (counts.get(name.value) || 0) + 1);
+    }
+  }
+  const names = new Map();
+  for (const [name, count] of counts) if (count === 1) names.set('net:' + name, name);
+  return names;
+}
+
+function capturedNativeCopperLayerIds(snapshot) {
+  const counts = new Map();
+  for (const layer of Array.isArray(snapshot?.details?.layers) ? snapshot.details.layers : []) {
+    if (layer?.name?.status !== 'observed' || typeof layer.name.value !== 'string' ||
+      layer.id?.status !== 'observed' || !Number.isSafeInteger(layer.id.value) ||
+      layer.type?.status !== 'observed' || !['SIGNAL', 'PLANE'].includes(layer.type.value) ||
+      layer.layerStatus?.status !== 'observed' || layer.layerStatus.value === 0) continue;
+    const ids = counts.get(layer.name.value) || [];
+    ids.push(layer.id.value);
+    counts.set(layer.name.value, ids);
+  }
+  return new Map(Array.from(counts).filter(([, ids]) => ids.length === 1).map(([name, ids]) => [name, ids[0]]));
+}
+
+function updateDesignApplyControls() {
+  const active = modelTasks?.active;
+  const currentTaskResult = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
+    currentAutodesignResult?.schema === 'pcb-agent-autodesign/1' && lastSnapshotTarget &&
+    active.taskId === currentAutodesignResultTaskId &&
+    active.target?.target_sha256 === lastSnapshotTarget.target_sha256;
+  retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
+    currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
+  buildDesignApplyPlanButton.disabled = !currentTaskResult || Boolean(modelTasks?.busy);
+  applyDesignCandidateButton.disabled = true;
+  if (!currentTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
+  else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选已通过软件复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。';
+  else byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线，计划摘要 ${currentDesignApplyPlan.plan_sha256.slice(0, 16)}…；宿主绑定能力未提供，执行按钮保持关闭。`;
+}
+
+async function buildCurrentDesignApplyPlan() {
+  const active = modelTasks?.active;
+  if (!active || active.taskType !== 'design.autoplan' || active.status !== 'succeeded' ||
+    active.taskId !== trustedAutodesignTaskId || active.taskId !== currentAutodesignResultTaskId ||
+    !currentAutodesignResult) {
+    byId('design-apply-status').textContent = '当前没有可审查的本次自动设计任务结果。';
+    return;
+  }
+  buildDesignApplyPlanButton.disabled = true;
+  byId('design-apply-status').textContent = '正在重新核对当前目标、Net 身份和候选操作…';
+  try {
+    currentDesignApplyPlan = await buildDesignApplyPlan({ result: currentAutodesignResult, target: active.target, snapshot: lastSnapshot, netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) });
+    byId('design-apply-plan-json').textContent = JSON.stringify(currentDesignApplyPlan, null, 2);
+    byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线；执行仍需可信隔离工程绑定和用户授权。`;
+  } catch (error) {
+    currentDesignApplyPlan = null;
+    byId('design-apply-plan-json').textContent = '没有生成计划。';
+    byId('design-apply-status').textContent = `写回计划未生成（${error?.code || error?.message || 'unknown_error'}）；候选未写入 EDA。`;
+  } finally {
+    updateDesignApplyControls();
+  }
+}
+
+function selectBestDesignRepairCandidate() {
+  const active = modelTasks?.active;
+  const feedback = currentDesignRepairResult;
+  if (!active || active.taskType !== 'design.autoplan' || active.status !== 'succeeded' ||
+    active.taskId !== currentAutodesignResultTaskId ||
+    active.target?.target_sha256 !== lastSnapshotTarget?.target_sha256 || !feedback || !Array.isArray(feedback.repairs)) {
+    byId('design-repair-status').textContent = '当前没有与 PCB 捕获目标一致的修复方案。';
+    return;
+  }
+  const alternatives = feedback.repairs.map(row => row.result?.selected).filter(candidate =>
+    candidate?.eligible === true && candidate.routing?.independent_verification?.status === 'pass');
+  const original = active.result?.selected;
+  if (original?.eligible === true && original.routing?.independent_verification?.status === 'pass') alternatives.push(original);
+  if (!alternatives.length) {
+    byId('design-repair-status').textContent = '原候选和修复重跑均无通过独立网格复核的方案。';
+    return;
+  }
+  const metric = (candidate, key) => {
+    const value = Number(candidate.routing?.summary?.[key]);
+    return Number.isFinite(value) && value >= 0 ? value : Number.MAX_SAFE_INTEGER;
+  };
+  alternatives.sort((left, right) => metric(left, 'via_count') - metric(right, 'via_count') ||
+    metric(left, 'length_mm_estimate') - metric(right, 'length_mm_estimate') ||
+    Number(left.placement_objectives?.hpwl || 0) - Number(right.placement_objectives?.hpwl || 0) ||
+    String(left.placement_candidate_id).localeCompare(String(right.placement_candidate_id)));
+  const selected = alternatives[0];
+  currentAutodesignResult = { ...active.result, selected, chosen: {
+    layout_candidate_id: selected.placement_candidate_id, routing_status: selected.routing.status || 'routed',
+    independent_verification_status: selected.routing.independent_verification.status,
+  } };
+  currentDesignApplyPlan = null;
+  byId('design-apply-plan-json').textContent = '已选择重算方案；请重新生成写回计划。';
+  renderAutodesignPreview(byId('autodesign-preview'), currentAutodesignResult);
+  byId('autodesign-result-json').textContent = JSON.stringify(currentAutodesignResult, null, 2);
+  byId('autodesign-result').textContent = '原方案与 ' + feedback.repairs.length +
+    ' 个修复重跑方案完成比较；已选择 ' + selected.placement_candidate_id +
+    '，估算长度 ' + selected.routing.summary.length_mm_estimate + ' mm，过孔 ' +
+    selected.routing.summary.via_count + '。未证明 EDA DRC、保存或制造通过。';
+  byId('design-repair-status').textContent = '已切换到重新计算且独立网格复核通过的候选；原始验证回执未更改。';
+  updateDesignApplyControls();
 }
 
 async function importAutodesignResult() {
@@ -7144,6 +7286,12 @@ async function importAutodesignResult() {
   if (!file || typeof file.text !== 'function') return;
   const source = byId('autodesign-preview-source');
   currentAutodesignResult = null;
+  currentDesignApplyPlan = null;
+  currentAutodesignResultTaskId = null;
+  trustedAutodesignTaskId = null;
+  currentDesignRepairResult = null;
+  retryDesignRepairButton.disabled = true;
+  byId('design-apply-plan-json').textContent = '导入文件仅供预览，不能生成写回计划。';
   byId('export-autodesign-result').disabled = true;
   byId('autodesign-result-export-status').textContent = '正在读取自动设计结果…';
   renderAutodesignPreview(byId('autodesign-preview'), null);
@@ -7170,6 +7318,7 @@ async function importAutodesignResult() {
       : error instanceof Error ? error.message : '候选文件读取失败，旧预览已清除。';
   } finally {
     autodesignResultFile.value = '';
+    updateDesignApplyControls();
   }
 }
 
@@ -8449,6 +8598,10 @@ byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
 byId('export-task-inventory-csv').addEventListener('click', exportCurrentTaskInventory);
 byId('export-geometry-result').addEventListener('click', exportGeometryResult);
 byId('export-autodesign-result').addEventListener('click', exportAutodesignResult);
+buildDesignApplyPlanButton.addEventListener('click', buildCurrentDesignApplyPlan);
+applyDesignCandidateButton.addEventListener('click', () => {
+  byId('design-apply-status').textContent = '当前宿主未提供可信隔离工程写入 capability；执行已拒绝。';
+});
 exportBomCostCsvButton.addEventListener('click', exportBomCostScenarios);
 byId('disconnect-kernel').addEventListener('click', () => {
   kernel?.disconnect();
@@ -8464,6 +8617,7 @@ byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTa
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
 submitGeometryButton.addEventListener('click', submitGeometryTask);
 submitAutodesignButton.addEventListener('click', () => runTaskAction(submitAutodesignTask));
+retryDesignRepairButton.addEventListener('click', selectBestDesignRepairCandidate);
 autodesignInput.addEventListener('input', () => renderTaskState({
   busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
 }));

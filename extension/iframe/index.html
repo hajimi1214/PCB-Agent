@@ -533,8 +533,12 @@
           <p class="message">将有证据支持的 Board、封装外形/器件位姿、网络端点及制造规则作为显式 JSON 输入本地确定性算法。不会猜坐标或放宽规则；输出为布局/布线候选与独立网格复核，不写入 EDA，也不代替原生 DRC、电气连通或制造验证。</p>
           <label for="autodesign-input">PCB 自动设计输入 JSON</label>
           <textarea id="autodesign-input" class="task-result" spellcheck="false" placeholder="粘贴符合 pcb-agent-autodesign/1 输入结构的 PCB、布局与网络事实。未知或缺失的硬约束会阻止候选生成。"></textarea>
-          <div class="task-controls"><button id="submit-autodesign" type="button" disabled>生成并复核设计候选</button></div>
+          <div class="task-controls"><button id="submit-autodesign" type="button" disabled>生成并复核设计候选</button><button id="build-design-apply-plan" type="button" class="secondary" disabled>生成写回计划</button><button id="apply-design-candidate" type="button" disabled>授权并写回隔离工程</button></div>
           <p id="autodesign-result" class="message" role="status">连接本地内核并读取 PCB 后可运行；当前还没有自动设计输入。</p>
+          <div class="task-controls"><button id="retry-design-repair" type="button" class="secondary" disabled>比较并选用修复方案</button></div>
+          <p id="design-repair-status" class="message" role="status" aria-live="polite">首次自动设计结果会检查未布网络和拥塞；修复候选重跑后可比较原方案与修复方案。</p>
+          <p id="design-apply-status" class="message" role="status" aria-live="polite">只有本次任务候选通过独立复核、Net 身份可映射且宿主提供可信隔离工程绑定后，才可生成或执行写回计划。</p>
+          <details class="task-details"><summary>审查原生写回计划</summary><pre id="design-apply-plan-json" class="task-result" aria-live="polite">当前没有可审查的写回计划。</pre></details>
           <label for="autodesign-result-file">打开已有自动设计结果 JSON（只预览，无需连接内核）</label>
           <input id="autodesign-result-file" type="file" accept=".json,application/json">
           <button id="export-autodesign-result" type="button" class="secondary" disabled>保存当前结果 JSON</button>

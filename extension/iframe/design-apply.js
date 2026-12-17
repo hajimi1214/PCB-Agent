@@ -1,0 +1,356 @@
+import { canonicalJson, createTaskId, sha256Hex, targetForSnapshot } from './ipc.js';
+
+const RESULT_SCHEMA = 'pcb-agent-autodesign/1';
+const PLAN_SCHEMA = 'pcb-agent-design-apply-plan/1';
+const MAX_OPERATIONS = 10000;
+const MM_TO_MIL = 39.37007874015748;
+const MAX_COORDINATE_MIL = 1e9;
+const MAX_WIDTH_MIL = 10000;
+const OFFICIAL_HOSTS = new WeakSet();
+const ACTIVE_APPLY_HOSTS = new WeakSet();
+
+function fail(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+function record(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function text(value, code, maximum = 128) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > maximum || /[\u0000-\u001f]/.test(value)) throw fail(code);
+  return value;
+}
+
+function millimetersToMil(value, code, maximum = MAX_COORDINATE_MIL) {
+  const number = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(number) || Math.abs(number) > maximum / MM_TO_MIL) throw fail(code);
+  const mil = number * MM_TO_MIL;
+  if (!Number.isFinite(mil) || Math.abs(mil) > maximum) throw fail(code);
+  return mil;
+}
+
+function sameTarget(left, right) {
+  return typeof left?.target_sha256 === 'string' && left.target_sha256 === right?.target_sha256;
+}
+
+function digestValue(value) {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw fail('design_apply_digest_value_invalid');
+    return String(value);
+  }
+  if (Array.isArray(value)) return value.map(digestValue);
+  if (record(value)) return Object.fromEntries(Object.keys(value).sort().map(key => [key, digestValue(value[key])]));
+  return value;
+}
+
+function verifiedCandidate(result) {
+  if (!record(result) || result.schema !== RESULT_SCHEMA || result.candidate_only !== true || result.eda_written === true || result.drc_verified === true) throw fail('design_apply_result_invalid');
+  const selected = result.selected;
+  if (!record(selected) || selected.eligible !== true || selected.routing?.independent_verification?.status !== 'pass' ||
+    (Array.isArray(selected.routing?.terminal_tree_verification) && selected.routing.terminal_tree_verification.some(item => item.status !== 'pass'))) {
+    throw fail('design_apply_candidate_not_verified');
+  }
+  if (!Array.isArray(selected.operations) || selected.operations.length === 0 || selected.operations.length > MAX_OPERATIONS) throw fail('design_apply_operations_invalid');
+  return selected;
+}
+
+function nativeNetName(netId, netNames) {
+  const name = netNames instanceof Map ? netNames.get(netId) : undefined;
+  if (typeof name !== 'string' || name.length === 0 || name.length > 256) throw fail('design_apply_net_mapping_unknown');
+  return text(name, 'design_apply_net_invalid', 256);
+}
+
+function nativeMil(value, code, maximum = MAX_COORDINATE_MIL) {
+  const number = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(number) || Math.abs(number) > maximum) throw fail(code);
+  return number;
+}
+
+function operationPlan(operation, index, netNames, layerIds, componentRows) {
+  if (!record(operation) || typeof operation.type !== 'string') throw fail('design_apply_operation_unsupported');
+  if (operation.type === 'track.create') {
+    const net = nativeNetName(operation.net_id, netNames);
+    const layer = layerIds instanceof Map ? layerIds.get(operation.layer) : undefined;
+    if (!Number.isSafeInteger(layer)) throw fail('design_apply_layer_crosswalk_unverified');
+    const start = { x: millimetersToMil(operation.start_mm?.x, 'design_apply_coordinate_invalid'), y: millimetersToMil(operation.start_mm?.y, 'design_apply_coordinate_invalid') };
+    const end = { x: millimetersToMil(operation.end_mm?.x, 'design_apply_coordinate_invalid'), y: millimetersToMil(operation.end_mm?.y, 'design_apply_coordinate_invalid') };
+    const width = millimetersToMil(operation.width_mm, 'design_apply_width_invalid', MAX_WIDTH_MIL);
+    if (width <= 0 || (start.x === end.x && start.y === end.y)) throw fail('design_apply_track_degenerate');
+    return { index, type: operation.type, net, layer, start, end, width };
+  }
+  if (operation.type === 'via.candidate') {
+    const net = nativeNetName(operation.net_id, netNames);
+    const fromLayer = layerIds instanceof Map ? layerIds.get(operation.from_layer) : undefined;
+    const toLayer = layerIds instanceof Map ? layerIds.get(operation.to_layer) : undefined;
+    if (!Number.isSafeInteger(fromLayer) || !Number.isSafeInteger(toLayer) || fromLayer === toLayer) {
+      throw fail('design_apply_via_layer_crosswalk_unverified');
+    }
+    if (operation.via_type !== 'through') throw fail('design_apply_via_type_unsupported');
+    const center = { x: millimetersToMil(operation.center_mm?.x, 'design_apply_coordinate_invalid'),
+      y: millimetersToMil(operation.center_mm?.y, 'design_apply_coordinate_invalid') };
+    const diameter = millimetersToMil(operation.diameter_mm, 'design_apply_via_diameter_invalid', MAX_WIDTH_MIL);
+    if (operation.drill_mm === null || operation.drill_mm === undefined) throw fail('design_apply_via_drill_unknown');
+    const drill = millimetersToMil(operation.drill_mm, 'design_apply_via_drill_invalid', MAX_WIDTH_MIL);
+    if (diameter <= 0 || drill <= 0 || drill >= diameter) throw fail('design_apply_via_geometry_invalid');
+    return { index, type: 'via.create', net, center, from_layer: operation.from_layer,
+      to_layer: operation.to_layer, via_type: 0, diameter, drill };
+  }
+  if (operation.type === 'component.pose') {
+    const reference = text(operation.reference, 'design_apply_component_reference_invalid');
+    const rows = Array.isArray(componentRows) ? componentRows.filter(row =>
+      row?.designator?.status === 'observed' && row.designator.value === reference) : [];
+    if (rows.length !== 1 || rows[0].primitiveId?.status !== 'observed' ||
+      typeof rows[0].primitiveId.value !== 'string' || !rows[0].primitiveId.value) {
+      throw fail('design_apply_component_identity_unknown');
+    }
+    const component = rows[0];
+    if (component.primitiveLock?.status !== 'observed' || component.primitiveLock.value !== false) {
+      throw fail('design_apply_component_locked_or_unknown');
+    }
+    const before = { x: nativeMil(component.x?.value, 'design_apply_component_pose_unknown'),
+      y: nativeMil(component.y?.value, 'design_apply_component_pose_unknown'),
+      rotation: nativeMil(component.rotation?.value, 'design_apply_component_pose_unknown', 360) };
+    const after = { x: millimetersToMil(operation.center?.x, 'design_apply_coordinate_invalid'),
+      y: millimetersToMil(operation.center?.y, 'design_apply_coordinate_invalid'),
+      rotation: Number(operation.rotation_degrees) };
+    if (!Number.isFinite(after.rotation) || ![0, 90, 180, 270].includes(after.rotation)) throw fail('design_apply_rotation_unsupported');
+    return { index, type: operation.type, reference, primitive_id: component.primitiveId.value, before, after };
+  }
+  throw fail('design_apply_operation_unsupported');
+}
+
+export async function buildDesignApplyPlan({ result, target, snapshot, netNames, layerIds }) {
+  if (snapshot?.currentDocument?.status !== 'observed' || snapshot.currentDocument.value?.documentType !== 3 ||
+    !Array.isArray(target?.documents) || target.documents.length !== 1 || target.documents[0]?.kind !== 'pcb') {
+    throw fail('design_apply_pcb_target_required');
+  }
+  const currentTarget = await targetForSnapshot(snapshot);
+  if (!sameTarget(target, currentTarget)) throw fail('design_apply_target_changed');
+  if (!snapshot.statistics?.physicalPads || snapshot.statistics.physicalPads.status !== 'observed' ||
+    !snapshot.statistics.nets || snapshot.statistics.nets.status !== 'observed') throw fail('design_apply_capture_incomplete');
+  const observedLayerNames = new Map();
+  for (const layer of Array.isArray(snapshot.details?.layers) ? snapshot.details.layers : []) {
+    if (layer?.name?.status !== 'observed' || typeof layer.name.value !== 'string' ||
+      layer.id?.status !== 'observed' || !Number.isSafeInteger(layer.id.value) ||
+      layer.type?.status !== 'observed' || !['SIGNAL', 'PLANE'].includes(layer.type.value) ||
+      layer.layerStatus?.status !== 'observed' || layer.layerStatus.value === 0) continue;
+    const rows = observedLayerNames.get(layer.name.value) || [];
+    rows.push(layer.id.value);
+    observedLayerNames.set(layer.name.value, rows);
+  }
+  if (!(layerIds instanceof Map) || Array.from(layerIds.entries()).some(([name, id]) =>
+    !Array.isArray(observedLayerNames.get(name)) || observedLayerNames.get(name).length !== 1 || observedLayerNames.get(name)[0] !== id)) {
+    throw fail('design_apply_layer_crosswalk_unverified');
+  }
+  const selected = verifiedCandidate(result);
+  const componentRows = snapshot?.details?.components;
+  const operations = selected.operations.map((operation, index) => operationPlan(operation, index, netNames, layerIds, componentRows));
+  const digestInput = { target, candidate_id: selected.placement_candidate_id, operations };
+  return { schema: PLAN_SCHEMA, target: JSON.parse(JSON.stringify(target)), candidate_id: text(selected.placement_candidate_id, 'design_apply_candidate_id_invalid'), operations, operation_count: operations.length, plan_sha256: await sha256Hex(canonicalJson(digestValue(digestInput))) };
+}
+
+function abortIfRequested(signal) {
+  if (signal?.aborted) throw fail('design_apply_cancelled');
+}
+
+function requireHost(host) {
+  const required = ['getBinding', 'assertTarget', 'beginCommandGroup', 'commitCommandGroup', 'rollbackCommandGroup', 'undoLastCommandGroup', 'createTrack', 'createVia', 'modifyComponent', 'save', 'readback'];
+  if (!record(host) || host.capability !== 'pcb-agent.native-design-write.v1' || required.some(method => typeof host[method] !== 'function')) throw fail('design_apply_host_unavailable');
+  if (!OFFICIAL_HOSTS.has(host)) throw fail('design_apply_host_untrusted');
+  return host;
+}
+
+function numberMatches(actual, expected) {
+  return Number.isFinite(actual) && Math.abs(actual - expected) <= Math.max(1e-7, Math.abs(expected) * 1e-10);
+}
+
+export function createOfficialEdaWriteHost(api, resolveRegisteredBinding) {
+  if (!record(api) || typeof resolveRegisteredBinding !== 'function' ||
+    typeof api.pcb_Document?.beginCommandGroup !== 'function' ||
+    typeof api.pcb_Document?.commitCommandGroup !== 'function' ||
+    typeof api.pcb_Document?.rollbackCommandGroup !== 'function' ||
+    typeof api.pcb_Document?.undoLastCommandGroup !== 'function' ||
+    typeof api.pcb_Document?.save !== 'function' ||
+    typeof api.dmt_SelectControl?.getCurrentDocumentInfo !== 'function' ||
+    typeof api.pcb_PrimitiveLine?.create !== 'function' || typeof api.pcb_PrimitiveLine?.get !== 'function' ||
+    typeof api.pcb_PrimitiveVia?.create !== 'function' || typeof api.pcb_PrimitiveVia?.get !== 'function' ||
+    typeof api.pcb_PrimitiveComponent?.modify !== 'function' || typeof api.pcb_PrimitiveComponent?.get !== 'function') {
+    throw fail('design_apply_official_api_unavailable');
+  }
+  const expected = new Map();
+  const host = {
+    capability: 'pcb-agent.native-design-write.v1',
+    getBinding: () => resolveRegisteredBinding(),
+    async assertTarget(target) {
+      const binding = await resolveRegisteredBinding();
+      const document = await api.dmt_SelectControl.getCurrentDocumentInfo();
+      const expectedDocument = target?.documents?.find(item => item?.kind === 'pcb');
+      return Boolean(binding?.status === 'bound' && binding.isolated === true &&
+        binding.original_read_only === true && sameTarget(target, binding.target) &&
+        expectedDocument?.native_id && document?.documentType === 3 &&
+        document.uuid === expectedDocument.native_id &&
+        document.parentProjectUuid === target?.project?.native_id);
+    },
+    async beginCommandGroup(name) {
+      return api.pcb_Document.beginCommandGroup(name);
+    },
+    async commitCommandGroup(groupId) {
+      return api.pcb_Document.commitCommandGroup(groupId);
+    },
+    async rollbackCommandGroup(groupId) {
+      return api.pcb_Document.rollbackCommandGroup(groupId);
+    },
+    async undoLastCommandGroup() {
+      return api.pcb_Document.undoLastCommandGroup();
+    },
+    async createTrack(operation) {
+      const line = await api.pcb_PrimitiveLine.create(operation.net, operation.layer,
+        operation.start.x, operation.start.y, operation.end.x, operation.end.y, operation.width, false);
+      const id = line?.getState_PrimitiveId?.();
+      if (typeof id === 'string' && id) expected.set(id, { ...operation });
+      return typeof id === 'string' && id ? { id } : undefined;
+    },
+    async createVia(operation) {
+      const via = await api.pcb_PrimitiveVia.create(operation.net, operation.center.x, operation.center.y,
+        operation.drill, operation.diameter, operation.via_type);
+      const id = via?.getState_PrimitiveId?.();
+      if (typeof id === 'string' && id) expected.set(id, { ...operation });
+      return typeof id === 'string' && id ? { id } : undefined;
+    },
+    async modifyComponent(operation) {
+      const modified = await api.pcb_PrimitiveComponent.modify(operation.primitive_id, {
+        x: operation.after.x, y: operation.after.y, rotation: operation.after.rotation,
+      });
+      if (modified?.getState_PrimitiveId?.() !== operation.primitive_id) return undefined;
+      expected.set(operation.primitive_id, { ...operation });
+      return { id: operation.primitive_id };
+    },
+    async save() {
+      return api.pcb_Document.save();
+    },
+    async readback(created, { mode = 'present' } = {}) {
+      if (!['present', 'restored'].includes(mode)) return { status: 'fail', reason: 'readback_mode_invalid' };
+      for (const item of created) {
+        const operation = expected.get(item.id);
+        if (!operation) return { status: 'fail', reason: 'readback_expectation_missing' };
+        if (mode === 'restored' && (item.type === 'track.create' || item.type === 'via.create')) {
+          const primitive = item.type === 'track.create'
+            ? await Promise.resolve().then(() => api.pcb_PrimitiveLine.get(item.id)).catch(() => undefined)
+            : await Promise.resolve().then(() => api.pcb_PrimitiveVia.get(item.id)).catch(() => undefined);
+          if (primitive !== undefined) return { status: 'fail', reason: 'rollback_primitive_still_present' };
+          continue;
+        }
+        if (item.type === 'track.create') {
+          const line = await api.pcb_PrimitiveLine.get(item.id);
+          if (!line || line.getState_PrimitiveId() !== item.id || line.getState_Net() !== operation.net ||
+            line.getState_Layer() !== operation.layer || !numberMatches(line.getState_StartX(), operation.start.x) ||
+            !numberMatches(line.getState_StartY(), operation.start.y) || !numberMatches(line.getState_EndX(), operation.end.x) ||
+            !numberMatches(line.getState_EndY(), operation.end.y) || !numberMatches(line.getState_LineWidth(), operation.width)) {
+            return { status: 'fail', reason: 'track_readback_mismatch' };
+          }
+        } else if (item.type === 'via.create') {
+          const via = await api.pcb_PrimitiveVia.get(item.id);
+          if (!via || via.getState_PrimitiveId() !== item.id || via.getState_Net() !== operation.net ||
+            !numberMatches(via.getState_X(), operation.center.x) || !numberMatches(via.getState_Y(), operation.center.y) ||
+            !numberMatches(via.getState_HoleDiameter(), operation.drill) ||
+            !numberMatches(via.getState_Diameter(), operation.diameter) ||
+            via.getState_ViaType() !== operation.via_type) {
+            return { status: 'fail', reason: 'via_readback_mismatch' };
+          }
+        } else {
+          const component = await api.pcb_PrimitiveComponent.get(item.id);
+          const expectedPose = mode === 'restored' ? operation.before : operation.after;
+          if (!component || component.getState_PrimitiveId() !== item.id ||
+            !numberMatches(component.getState_X(), expectedPose.x) ||
+            !numberMatches(component.getState_Y(), expectedPose.y) ||
+            !numberMatches(component.getState_Rotation(), expectedPose.rotation)) {
+            return { status: 'fail', reason: mode === 'restored' ? 'component_restore_mismatch' : 'component_readback_mismatch' };
+          }
+        }
+      }
+      return { status: 'pass', verified_count: created.length, persistence: 'not_independently_verified' };
+    },
+  };
+  OFFICIAL_HOSTS.add(host);
+  return host;
+}
+
+export function createDesignApplyController({ host, authorize = async () => false, getSnapshot }) {
+  return {
+    async apply(plan, { signal } = {}) {
+      const nativeHost = requireHost(host);
+      if (!record(plan) || plan.schema !== PLAN_SCHEMA || !Array.isArray(plan.operations)) throw fail('design_apply_plan_invalid');
+      abortIfRequested(signal);
+      const currentTarget = await targetForSnapshot(await getSnapshot());
+      if (!sameTarget(plan.target, currentTarget)) throw fail('design_apply_target_changed');
+      const digest = await sha256Hex(canonicalJson(digestValue({ target: plan.target, candidate_id: plan.candidate_id, operations: plan.operations })));
+      if (digest !== plan.plan_sha256) throw fail('design_apply_plan_digest_invalid');
+      const binding = await nativeHost.getBinding();
+      if (!record(binding) || binding.status !== 'bound' || binding.isolated !== true || binding.original_read_only !== true || !sameTarget(plan.target, binding.target)) throw fail('design_apply_binding_untrusted');
+      if (await authorize(plan) !== true) throw fail('design_apply_user_authorization_required');
+      abortIfRequested(signal);
+      if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_before_write');
+      if (ACTIVE_APPLY_HOSTS.has(nativeHost)) throw fail('design_apply_busy');
+      ACTIVE_APPLY_HOSTS.add(nativeHost);
+      const attemptId = createTaskId();
+      let groupId = null;
+      const created = [];
+      let committed = false;
+      try {
+        const opened = await nativeHost.beginCommandGroup(`PCB-Agent ${plan.candidate_id}`);
+        groupId = typeof opened === 'string' ? opened : opened?.groupId;
+        if (typeof groupId !== 'string' || groupId.length === 0) throw fail('design_apply_command_group_failed');
+        for (const operation of plan.operations) {
+          abortIfRequested(signal);
+          if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_during_write');
+          const primitive = operation.type === 'track.create'
+            ? await nativeHost.createTrack(operation)
+            : operation.type === 'via.create'
+              ? await nativeHost.createVia(operation)
+              : await nativeHost.modifyComponent(operation);
+          if (!record(primitive) || typeof primitive.id !== 'string' || primitive.id.length === 0) throw fail('design_apply_create_unknown');
+          created.push({ operation_index: operation.index, type: operation.type, id: primitive.id });
+          if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_after_write');
+        }
+        abortIfRequested(signal);
+        if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_before_commit');
+        if (await nativeHost.commitCommandGroup(groupId) !== true) throw fail('design_apply_commit_failed');
+        committed = true;
+        if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_after_commit');
+        abortIfRequested(signal);
+        if (await nativeHost.save() !== true) throw fail('design_apply_save_failed');
+        if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_after_save');
+        abortIfRequested(signal);
+        const readback = await nativeHost.readback(created);
+        if (!record(readback) || readback.status !== 'pass') throw fail('design_apply_readback_failed');
+        if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_after_readback');
+        const afterTarget = await targetForSnapshot(await getSnapshot());
+        if (!sameTarget(plan.target, afterTarget)) throw fail('design_apply_target_changed_after_write');
+        return { status: 'save_requested', persistence: 'not_independently_verified', plan_sha256: plan.plan_sha256, attempt_id: attemptId, created, readback };
+      } catch (error) {
+        let rollback = 'unknown';
+        try {
+          const targetStable = await nativeHost.assertTarget(plan.target);
+          const reverted = targetStable === true && (committed
+            ? await nativeHost.undoLastCommandGroup()
+            : typeof groupId === 'string' ? await nativeHost.rollbackCommandGroup(groupId) : false);
+          if (reverted === true && await nativeHost.assertTarget(plan.target) === true &&
+              await nativeHost.save() === true && await nativeHost.assertTarget(plan.target) === true &&
+              (await nativeHost.readback(created, { mode: 'restored' }))?.status === 'pass') rollback = 'pass';
+          else if (reverted === false) rollback = 'failed';
+        } catch { }
+        const failure = fail(error?.code || 'design_apply_failed');
+        failure.attempt_id = attemptId;
+        failure.status = rollback === 'pass' ? 'rolled_back' : 'outcome_unknown';
+        failure.rollback = rollback;
+        failure.created = created;
+        throw failure;
+      } finally {
+        ACTIVE_APPLY_HOSTS.delete(nativeHost);
+      }
+    },
+  };
+}

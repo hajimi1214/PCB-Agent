@@ -1,0 +1,91 @@
+"""Focused contracts for routing-feedback placement repair inputs."""
+import copy
+import json
+from pathlib import Path
+import unittest
+
+from pcb_agent.core.design_repair import generate_design_repair_candidates
+
+
+def problem() -> dict:
+    return json.loads((Path(__file__).resolve().parents[1] /
+                       "examples" / "autodesign.synthetic.json").read_text())
+
+
+def failed_result(route_status: str, *, candidate_id: str = "candidate-a",
+                  net_ids: tuple[str, ...] = ("signal",)) -> dict:
+    source = problem()
+    return {
+        "schema": "pcb-agent-autodesign/1",
+        "status": "infeasible",
+        "selected": None,
+        "candidates": [{
+            "placement_candidate_id": candidate_id,
+            "eligible": False,
+            "pads": [
+                {"id": row["id"], "reference": row["reference"], "net_id": row["net_id"]}
+                for row in source["pads"]
+            ],
+            "routing": {
+                "eligible": False,
+                "routes": [{"net_id": net_id, "status": route_status,
+                            "path": [], "vias": [], "cost": None,
+                            "reason": "negotiation_did_not_remove_clearance_conflicts"
+                            if route_status == "congested" else "no_grid_path_within_constraints"}
+                           for net_id in net_ids],
+                "independent_verification": {
+                    "status": "partial" if route_status == "congested" else "fail",
+                    "diagnostics": [],
+                },
+                "summary": {"congestion_cells": 1 if route_status == "congested" else 0},
+            },
+        }],
+    }
+
+
+class DesignRepairTests(unittest.TestCase):
+    def test_unrouted_feedback_only_groups_unlocked_candidate_components(self):
+        source = problem()
+        result = failed_result("unrouted")
+        original_source = copy.deepcopy(source)
+        original_result = copy.deepcopy(result)
+
+        repairs = generate_design_repair_candidates(source, result)
+
+        self.assertEqual(repairs["issue_classification"], "unrouted_nets")
+        self.assertEqual(repairs["source_candidate_ids"], ["candidate-a"])
+        self.assertLessEqual(repairs["repair_count"], 2)
+        self.assertEqual(repairs["repair_count"], 1)
+        objective_repair = repairs["repairs"][0]
+        self.assertEqual(objective_repair["strategy"], "objective_weights")
+        self.assertEqual(objective_repair["movable_components"], ["U1"])
+        self.assertEqual(objective_repair["problem"]["nets"], source["nets"])
+        self.assertEqual(objective_repair["problem"]["routing"], source["routing"])
+        self.assertEqual(source, original_source)
+        self.assertEqual(result, original_result)
+
+    def test_congestion_feedback_is_deterministic_and_preserves_hard_inputs(self):
+        source = problem()
+        result = failed_result("congested", net_ids=("signal", "bias"))
+        first = generate_design_repair_candidates(source, result)
+        second = generate_design_repair_candidates(source, result)
+
+        self.assertEqual(first, second)
+        self.assertEqual(first["problem_classification"]["categories"], ["congestion"])
+        self.assertEqual(first["repair_count"], 2)
+        group_repair = next(row for row in first["repairs"]
+                            if row["strategy"] == "functional_groups")
+        self.assertEqual(group_repair["movable_components"], ["R1", "U1"])
+        objective_repair = next(row for row in first["repairs"]
+                                if row["strategy"] == "objective_weights")
+        self.assertEqual(objective_repair["problem"]["routing"], source["routing"])
+        self.assertEqual(objective_repair["problem"]["pads"], source["pads"])
+        self.assertEqual(objective_repair["problem"]["nets"], source["nets"])
+        self.assertEqual(objective_repair["problem"]["placement"]["objectives"]["net_weight"], "2")
+        self.assertTrue(first["hard_constraints_preserved"])
+        self.assertFalse(first["eda_access"])
+        self.assertEqual(first["design_writes"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

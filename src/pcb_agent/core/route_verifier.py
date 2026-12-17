@@ -217,7 +217,7 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
         via_radius_cells = _radius_cells(via_radius_mm, pitch)
         for via in actual_vias:
             center = (via["x"], via["y"])
-            for layer in (via["from_layer"], via["to_layer"]):
+            for layer in layers:
                 features.append((row["net_id"], logical_id, layer, center, center, via_radius_mm))
                 if any(layer in obstacle_layers and
                        min_x - via_radius_cells <= center[0] <= max_x + via_radius_cells and

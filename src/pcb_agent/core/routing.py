@@ -226,7 +226,7 @@ def _neighborhood_usage(usage: dict[tuple[int, int, str], list[tuple[str, Decima
     return len(conflicts)
 
 
-def _route_net(net: _Net, board: dict, obstacles: list[_Obstacle], pitch: Decimal,
+def _route_net(net: _Net, board: dict, all_layers: tuple[str, ...], obstacles: list[_Obstacle], pitch: Decimal,
                via_cost: int, bend_cost: int,
                congestion_cost: int, usage: dict[tuple[int, int, str], list[tuple[str, Decimal]]],
                history: dict[tuple[int, int, str], int], max_expansions: int) -> dict | None:
@@ -236,10 +236,10 @@ def _route_net(net: _Net, board: dict, obstacles: list[_Obstacle], pitch: Decima
     track_blocked = {layer: _obstacle_cells(obstacles, layer, track_radius, width, height)
                      for layer in net.layers}
     via_blocked = {layer: _obstacle_cells(obstacles, layer, via_radius, width, height)
-                   for layer in net.layers}
+                   for layer in all_layers}
     usage_max_radius = {layer: max((radius for (_, _, used_layer), entries in usage.items()
                                    if used_layer == layer for _, radius in entries),
-                                  default=Decimal(0)) for layer in net.layers}
+                                  default=Decimal(0)) for layer in all_layers}
     start_layers = [layer for layer in net.layers if layer in net.start_layers]
     end_layers = set(layer for layer in net.layers if layer in net.end_layers)
     if not start_layers or not end_layers:
@@ -297,7 +297,7 @@ def _route_net(net: _Net, board: dict, obstacles: list[_Obstacle], pitch: Decima
             for other_layer in net.layers:
                 if other_layer == layer:
                     continue
-                if (x, y) in via_blocked[layer] or (x, y) in via_blocked[other_layer]:
+                if any((x, y) in via_blocked[via_layer] for via_layer in all_layers):
                     continue
                 neighbors.append(((x, y, other_layer, direction, vias + 1), via_cost, True))
 
@@ -315,13 +315,14 @@ def _route_net(net: _Net, board: dict, obstacles: list[_Obstacle], pitch: Decima
                                for cy in range(ny-probe_radius, ny+probe_radius+1)
                                for cx in range(nx-probe_radius, nx+probe_radius+1))
             if is_via:
-                previous_radius = usage_max_radius[layer]
-                via_probe = _grid_radius(candidate_radius_mm + previous_radius, pitch)
-                congestion_count += _neighborhood_usage(usage, x, y, layer, via_probe,
-                                                        candidate_radius_mm, pitch, net.net_id)
-                history_cost += sum(history.get((cx, cy, layer), 0)
-                                    for cy in range(y-via_probe, y+via_probe+1)
-                                    for cx in range(x-via_probe, x+via_probe+1))
+                for via_layer in all_layers:
+                    previous_radius = usage_max_radius[via_layer]
+                    via_probe = _grid_radius(candidate_radius_mm + previous_radius, pitch)
+                    congestion_count += _neighborhood_usage(usage, x, y, via_layer, via_probe,
+                                                            candidate_radius_mm, pitch, net.net_id)
+                    history_cost += sum(history.get((cx, cy, via_layer), 0)
+                                        for cy in range(y-via_probe, y+via_probe+1)
+                                        for cx in range(x-via_probe, x+via_probe+1))
             congestion = congestion_count * congestion_cost + history_cost
             candidate = cost + step_cost + congestion
             if candidate >= best.get(next_state, 1 << 62):
@@ -361,7 +362,7 @@ def _route_net(net: _Net, board: dict, obstacles: list[_Obstacle], pitch: Decima
     for point in points:
         occupied.add((point["x"], point["y"], point["layer"], net.width/2+net.clearance))
     for via in vias:
-        for layer in (via["from_layer"], via["to_layer"]):
+        for layer in all_layers:
             occupied.add((via["x"], via["y"], layer,
                           board["via_diameter"]/2+board["via_clearance"]))
     return {"net_id": net.net_id, "status": "routed", "path": points, "vias": vias,
@@ -504,7 +505,7 @@ def route_board(payload: dict) -> dict:
         usage: dict[tuple[int, int, str], list[tuple[str, Decimal]]] = {}
         current_routes: dict[str, dict] = {}
         for net in route_order:
-            route = _route_net(net, board, obstacles, pitch, costs["via_cost"],
+            route = _route_net(net, board, _layers, obstacles, pitch, costs["via_cost"],
                                costs["bend_cost"], costs["congestion_cost"], usage, history,
                                costs["max_expansions"])
             if route is not None and route.get("_failure_reason"):

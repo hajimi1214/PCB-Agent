@@ -120,6 +120,13 @@ def _prepare(problem: dict):
     width_fraction, height_fraction = Fraction(physical_width), Fraction(physical_height)
     if edge_fraction < 0 or edge_fraction * 2 >= min(width_fraction, height_fraction):
         raise AutodesignError("autodesign_edge_clearance_invalid")
+    via_drill = routing["rules"].get("via_drill_mm")
+    if via_drill is not None:
+        via_drill = _number(via_drill, "autodesign_via_drill_invalid")
+        via_diameter = _number(routing["rules"].get("via_diameter_mm"),
+                               "autodesign_via_drill_invalid")
+        if via_drill <= 0 or via_drill >= via_diameter:
+            raise AutodesignError("autodesign_via_drill_invalid")
     raw_components = placement.get("components")
     if not isinstance(raw_components, list) or not raw_components:
         raise AutodesignError("autodesign_components_required")
@@ -724,7 +731,9 @@ def _operations(placement, routing, origin, pitch, rules):
                 route_operations.append({"type": "via.candidate", "net_id": route["net_id"],
                                          "center_mm": start, "from_layer": first["layer"],
                                          "to_layer": second["layer"],
-                                         "diameter_mm": rules["via_diameter_mm"], "drill_mm": None})
+                                         "via_type": "through",
+                                         "diameter_mm": rules["via_diameter_mm"],
+                                         "drill_mm": rules.get("via_drill_mm")})
         operations.extend(_compress_track_operations(route_operations))
     return operations
 
