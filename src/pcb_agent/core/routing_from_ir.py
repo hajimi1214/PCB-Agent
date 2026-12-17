@@ -237,6 +237,9 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         raise RoutingIrError("routing_ir_board_required")
     if type(include_multi_terminal_nets) is not bool:
         raise RoutingIrError("routing_ir_multi_terminal_option_invalid")
+    primitive_ids = [row.primitive_id for row in board.primitives]
+    if len(primitive_ids) != len(set(primitive_ids)):
+        raise RoutingIrError("routing_ir_primitive_identity_ambiguous")
     for key in ("primitives", "layers", "components", "nets", "pads", "constraints"):
         coverage = board.coverage.get(key)
         if coverage is None or coverage.status.value != "complete":

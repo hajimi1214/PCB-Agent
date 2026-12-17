@@ -145,6 +145,27 @@ def constrained_board():
 
 
 class RoutingFromIrTests(unittest.TestCase):
+    def test_duplicate_primitive_identity_fails_before_region_mapping(self):
+        board = board_fixture()
+        cutout = BoardPrimitive(
+            "outline-1", PrimitiveKind.CUTOUT,
+            observed(Geometry(
+                ShapeKind.POLYGON, "board-frame",
+                (Point2D(q("4"), q("2"), "board-frame"),
+                 Point2D(q("6"), q("2"), "board-frame"),
+                 Point2D(q("6"), q("4"), "board-frame")),
+                holes=observed((), "/cutouts/duplicate/holes"),
+            )),
+            unknown("cutout_layers_unknown"), unknown("cutout_net_unknown"),
+            (evidence("/cutouts/duplicate"),),
+        )
+        board = replace(board, primitives=(*board.primitives, cutout))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
+
+        self.assertEqual(error.exception.code, "routing_ir_primitive_identity_ambiguous")
+
     def test_observed_polygon_cutout_is_transformed_and_blocked_by_conservative_bbox(self):
         board = board_fixture()
         local_frame = CoordinateFrame(
