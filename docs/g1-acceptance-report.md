@@ -70,7 +70,7 @@
 
 2026-12-16 的确定性设计切片提交 `bc341c5` 将完整证据的 PCB-IR Polygon cutout 接入布局与路由：先按 frame graph 变换到 Board frame，再用外环 AABB 保守阻挡器件和所有可用铜层；洞区不重建，未知洞/几何、越界和不支持的 track/via/copper/keepout 图元继续拒绝。合成验证还覆盖 PCB-IR JSON 解码及 `design.autoplan` IPC 返回独立网格通过候选，`design_writes=0`。相关定向测试 35 项通过，Windows/Ubuntu/Official SDK 三项 CI 作业在 run [49776412459](https://github.com/hajimi1214/PCB-Agent/actions/runs/49776412459) 全部成功；本地完整 Python 回归为 566 项通过、1 项准确 skip。以上均为软件候选与 fail-closed 范围证据，不是实时 EDA 捕获、原生 DRC、铜连通、制造或写入证据，G1 门槛和 **IN PROGRESS** 状态不变。
 
-2026-12-17 继续扩展该离线物理区域切片：圆形 `HOLE`/`CUTOUT` 的圆心、半径经局部 frame 仿射变换和单位换算后用外接方框保守阻挡；精确有理数网格边界和 `bounds_mm` min/max 贯穿布局、路由以避免默认 Decimal 加法收缩极窄区域。重复 primitive ID 明确拒绝。几何切片前序完整 Python 套件为 571 项通过、1 项准确 skip；后续修复旧格式障碍宽高加法精度、`bounds_mm` 到非毫米 placement 单位转换（mm/mil/inch/um 均有精确断言），毫米网格路由入口拒绝非毫米 Board frame，并限制转精确有理数前的 Decimal 复杂度；当前 4 个相关模块定向回归 52/52。此兼容性增补尚未由新的全量 Python 套件或 GitHub Actions 验证；上述软件合成回归仍不代表真实 EDA 工程导入/写入、DRC、电气连通或制造验收。
+2026-12-17 继续扩展该离线物理区域切片：圆形 `HOLE`/`CUTOUT` 的圆心、半径经局部 frame 仿射变换和单位换算后用外接方框保守阻挡；精确有理数网格边界和 `bounds_mm` min/max 贯穿布局、路由以避免默认 Decimal 加法收缩极窄区域。重复 primitive ID 明确拒绝。几何切片前序完整 Python 套件为 571 项通过、1 项准确 skip；后续修复旧格式障碍宽高加法精度、`bounds_mm` 到非毫米 placement 单位转换（mm/mil/inch/um 均有精确断言），毫米网格路由入口拒绝非毫米 Board frame，并限制转精确有理数前的 Decimal 复杂度；近整数板宽/离网 Pad 不再因 Decimal 舍入误判，当前 4 个相关模块定向回归 56/56。此兼容性增补尚未由新的全量 Python 套件或 GitHub Actions 验证；上述软件合成回归仍不代表真实 EDA 工程导入/写入、DRC、电气连通或制造验收。
 
 G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unknown、`.elibu` opaque、Source/disk 不等价、DRC/铜连通/制造/功能未知等历史限制继续保留，见[G0 报告](g0-acceptance-report.md)和[G0 能力矩阵](api-capability-matrix.md)。项目许可证尚未选择；选项见[许可证方案比较](license-options.md)。
 

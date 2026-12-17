@@ -187,11 +187,10 @@ def _rule_values(rules: Mapping[str, Fact], board: Board) -> tuple[dict, dict]:
 
 
 def _grid_index(position: Decimal, origin: Decimal, pitch: Decimal, *, exact: bool = False) -> int:
-    cells = (position - origin) / pitch
-    integral = cells.to_integral_value()
-    if exact and cells != integral:
+    cells = (Fraction(position) - Fraction(origin)) / Fraction(pitch)
+    if exact and cells.denominator != 1:
         raise RoutingIrError("routing_ir_endpoint_off_grid")
-    return int(integral if exact else cells.to_integral_value(rounding=ROUND_FLOOR))
+    return cells.numerator if exact else cells.numerator // cells.denominator
 
 
 def _cell_bounds(minimum: Decimal | Fraction, maximum: Decimal | Fraction,
@@ -353,8 +352,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if pitch <= 0:
         raise RoutingIrError("routing_ir_grid_pitch_invalid")
     rule_values, rule_evidence = _rule_values(rules, board)
-    width_cells = int(((max_x-min_x) / pitch).to_integral_value(rounding=ROUND_FLOOR)) + 1
-    height_cells = int(((max_y-min_y) / pitch).to_integral_value(rounding=ROUND_FLOOR)) + 1
+    width_cells = (Fraction(max_x) - Fraction(min_x)) // Fraction(pitch) + 1
+    height_cells = (Fraction(max_y) - Fraction(min_y)) // Fraction(pitch) + 1
     if width_cells < 3 or height_cells < 3:
         raise RoutingIrError("routing_ir_board_grid_too_small")
     layers = list(active_layers)

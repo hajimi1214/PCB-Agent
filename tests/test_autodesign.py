@@ -90,6 +90,14 @@ class AutodesignTests(unittest.TestCase):
 
         self.assertEqual(str(error.exception), "autodesign_number_invalid")
 
+    def test_board_grid_extent_does_not_round_up_to_integer_cell_ratio(self):
+        source = problem()
+        source["placement"]["board"]["width"] = "10.999999999999999999999999999999"
+
+        _, _, _, _, _, request = _prepare(source)
+
+        self.assertEqual(request["board"]["width_cells"], 22)
+
     def test_routing_order_selection_ranks_only_verified_candidates(self):
         pads, nets, request = routing_order_problem()
 

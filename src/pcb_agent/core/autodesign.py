@@ -15,7 +15,7 @@ multi-net result. A grid-model pass never certifies native copper, DRC or DFM.
 from __future__ import annotations
 
 from copy import deepcopy
-from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR
+from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 
 from pcb_agent.core.placement_candidates import generate_placement_candidates
@@ -109,14 +109,16 @@ def _prepare(problem: dict):
     physical_width, physical_height = _number(board.get("width")), _number(board.get("height"))
     if physical_width <= 0 or physical_height <= 0:
         raise AutodesignError("autodesign_board_invalid")
-    width = int((physical_width / pitch).to_integral_value(rounding=ROUND_FLOOR)) + 1
-    height = int((physical_height / pitch).to_integral_value(rounding=ROUND_FLOOR)) + 1
+    width = Fraction(physical_width) // Fraction(pitch) + 1
+    height = Fraction(physical_height) // Fraction(pitch) + 1
     if width * height > 250_000:
         raise AutodesignError("autodesign_grid_too_large")
     if "clearance" not in placement or "edge_clearance" not in placement:
         raise AutodesignError("autodesign_placement_clearances_required")
     edge = _number(routing["rules"].get("edge_clearance_mm"))
-    if edge < 0 or edge * 2 >= min(physical_width, physical_height):
+    edge_fraction = Fraction(edge)
+    width_fraction, height_fraction = Fraction(physical_width), Fraction(physical_height)
+    if edge_fraction < 0 or edge_fraction * 2 >= min(width_fraction, height_fraction):
         raise AutodesignError("autodesign_edge_clearance_invalid")
     raw_components = placement.get("components")
     if not isinstance(raw_components, list) or not raw_components:
@@ -203,11 +205,13 @@ def _prepare(problem: dict):
                                     origin, pitch, width, height))
     # Boundary strips retain an explicit copper-to-edge margin. Router dilation
     # adds trace/via radii and their own clearances conservatively.
-    x, y = origin
-    for index, bounds in enumerate(((x, y, x + edge, y + physical_height),
-                                    (x + physical_width - edge, y, x + physical_width, y + physical_height),
-                                    (x, y, x + physical_width, y + edge),
-                                    (x, y + physical_height - edge, x + physical_width, y + physical_height))):
+    x, y = Fraction(origin[0]), Fraction(origin[1])
+    for index, bounds in enumerate(((x, y, x + edge_fraction, y + height_fraction),
+                                    (x + width_fraction - edge_fraction, y,
+                                     x + width_fraction, y + height_fraction),
+                                    (x, y, x + width_fraction, y + edge_fraction),
+                                    (x, y + height_fraction - edge_fraction,
+                                     x + width_fraction, y + height_fraction))):
         obstacles.append(_rectangle(f"board-edge:{index}", bounds, layers, origin, pitch, width, height))
     request = {"board": {"width_cells": width, "height_cells": height,
                          "grid_pitch_mm": str(pitch), "layers": list(layers)},

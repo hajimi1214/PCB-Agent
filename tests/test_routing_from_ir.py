@@ -146,6 +146,31 @@ def constrained_board():
 
 
 class RoutingFromIrTests(unittest.TestCase):
+    def test_board_grid_extent_uses_exact_fractional_cell_count(self):
+        board = board_fixture()
+        outline = board.primitives[0]
+        geometry = outline.geometry.value
+        upper_x = q("10.999999999999999999999999999999")
+        points = (Point2D(q("0"), q("0"), "board-frame"),
+                  Point2D(upper_x, q("0"), "board-frame"),
+                  Point2D(upper_x, q("6"), "board-frame"),
+                  Point2D(q("0"), q("6"), "board-frame"))
+        board = replace(board, primitives=(replace(
+            outline, geometry=observed(replace(geometry, points=points)),
+        ),))
+
+        problem, _ = build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules())
+
+        self.assertEqual(problem["board"]["width_cells"], 22)
+
+    def test_off_grid_pad_is_not_rounded_onto_an_integer_grid(self):
+        board = board_fixture(pad_positions=("4.000000000000000000000000000001", "8"))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
+
+        self.assertEqual(error.exception.code, "routing_ir_endpoint_off_grid")
+
     def test_non_mm_board_frame_is_rejected_for_mm_grid_pitch(self):
         board = board_fixture()
         board = replace(board, frames=tuple(

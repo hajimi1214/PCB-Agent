@@ -13,6 +13,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     FrameKind, Handedness, LengthUnit, NativeIdentity, PadShape, Point2D,
     PrimitiveKind, ShapeKind, _canonical, build_ir, to_dict,
 )
+from pcb_agent.core.routing_from_ir import build_routing_problem
 from tests.test_routing_from_ir import board_fixture, evidence, global_rules, observed, q, unknown
 from tests.test_pcb_ir_v1 import project_fixture
 
@@ -58,6 +59,30 @@ def ir_board_and_rules(pad_positions=("2", "8")):
 
 
 class AutodesignFromIrTests(unittest.TestCase):
+    def test_subprecision_board_extent_survives_ir_to_autodesign_input(self):
+        origin_x = "0.123456789012345678901234567890"
+        upper_x = "11.123456789012345678901234567889"
+        board, rules = ir_board_and_rules((
+            "2.123456789012345678901234567890",
+            "8.123456789012345678901234567890",
+        ))
+        outline = board.primitives[0]
+        geometry = outline.geometry.value
+        points = (Point2D(q(origin_x), q("0"), "board-frame"),
+                  Point2D(q(upper_x), q("0"), "board-frame"),
+                  Point2D(q(upper_x), q("6"), "board-frame"),
+                  Point2D(q(origin_x), q("6"), "board-frame"))
+        board = replace(board, primitives=(replace(
+            outline, geometry=observed(replace(geometry, points=points)),
+        ),))
+
+        problem = build_autodesign_problem(board, rules, "1")
+        route_problem, _ = build_routing_problem(board, grid_pitch_mm="1", rules=rules)
+
+        self.assertEqual(problem["placement"]["board"]["width"],
+                         "10.999999999999999999999999999999")
+        self.assertEqual(route_problem["board"]["width_cells"], 11)
+
     def test_polygon_cutout_bbox_blocks_layout_and_autodesign_routes(self):
         board, rules = ir_board_and_rules()
         board_frame = CoordinateFrame(

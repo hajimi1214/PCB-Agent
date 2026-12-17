@@ -1,7 +1,7 @@
 """Build the supported auto-design request from evidence-bearing PCB-IR."""
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import Mapping, Sequence
 
 from pcb_agent.core.model import EvidenceStatus
@@ -303,7 +303,9 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     if any(row["net_id"] is not None and row["id"] not in used_pads for row in pad_facts.values()):
         raise AutodesignIrError("autodesign_ir_net_inventory_incomplete")
 
-    board_width, board_height = x1 - x0, y1 - y0
+    with localcontext() as context:
+        context.prec = 192
+        board_width, board_height = x1 - x0, y1 - y0
     keepouts = [{
         "bounds_mm": {"min_x": row["x"], "min_y": row["y"],
                        "max_x": row["x_max"], "max_y": row["y_max"]},
