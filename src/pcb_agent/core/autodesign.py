@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR
+from fractions import Fraction
 
 from pcb_agent.core.placement_candidates import generate_placement_candidates
 from pcb_agent.core.route_verifier import verify_route_candidate
@@ -29,11 +30,15 @@ class AutodesignError(ValueError):
 def _number(value, code="autodesign_number_invalid") -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
         raise AutodesignError(code)
+    if isinstance(value, str) and len(value) > 128:
+        raise AutodesignError(code)
     try:
         result = Decimal(value)
     except (InvalidOperation, ValueError):
         raise AutodesignError(code) from None
-    if not result.is_finite() or abs(result) > Decimal("1e9"):
+    parts = result.as_tuple()
+    if (not result.is_finite() or abs(result) > Decimal("1e9") or
+            not -180 <= parts.exponent <= 12 or len(parts.digits) > 90):
         raise AutodesignError(code)
     return result
 
@@ -61,15 +66,23 @@ def _grid(value: Decimal, origin: Decimal, pitch: Decimal) -> int:
 
 def _rectangle(identity, bounds, layers, origin, pitch, width, height):
     x0, y0, x1, y1 = bounds
-    low_x = int(((x0 - origin[0]) / pitch).to_integral_value(rounding=ROUND_FLOOR))
-    low_y = int(((y0 - origin[1]) / pitch).to_integral_value(rounding=ROUND_FLOOR))
-    high_x = int(((x1 - origin[0]) / pitch).to_integral_value(rounding=ROUND_CEILING))
-    high_y = int(((y1 - origin[1]) / pitch).to_integral_value(rounding=ROUND_CEILING))
+    low_x = _fraction_floor((Fraction(x0) - Fraction(origin[0])) / Fraction(pitch))
+    low_y = _fraction_floor((Fraction(y0) - Fraction(origin[1])) / Fraction(pitch))
+    high_x = _fraction_ceil((Fraction(x1) - Fraction(origin[0])) / Fraction(pitch))
+    high_y = _fraction_ceil((Fraction(y1) - Fraction(origin[1])) / Fraction(pitch))
     if high_x < 0 or high_y < 0 or low_x >= width or low_y >= height:
         raise AutodesignError("autodesign_obstacle_outside_board")
     return {"id": identity, "min_x": max(0, low_x), "min_y": max(0, low_y),
             "max_x": min(width - 1, high_x), "max_y": min(height - 1, high_y),
             "layers": list(layers)}
+
+
+def _fraction_floor(value: Fraction) -> int:
+    return value.numerator // value.denominator
+
+
+def _fraction_ceil(value: Fraction) -> int:
+    return -((-value.numerator) // value.denominator)
 
 
 def _prepare(problem: dict):
@@ -171,12 +184,22 @@ def _prepare(problem: dict):
     for index, row in enumerate(raw_obstacles + placement.get("keepouts", [])):
         if not isinstance(row, dict):
             raise AutodesignError("autodesign_obstacle_invalid")
-        x, y = _number(row.get("x")), _number(row.get("y"))
-        w, h = _number(row.get("width")), _number(row.get("height"))
-        if w <= 0 or h <= 0:
-            raise AutodesignError("autodesign_obstacle_invalid")
+        physical_bounds = row.get("bounds_mm")
+        if physical_bounds is not None:
+            if not isinstance(physical_bounds, dict):
+                raise AutodesignError("autodesign_obstacle_invalid")
+            bounds = tuple(_number(physical_bounds.get(key))
+                           for key in ("min_x", "min_y", "max_x", "max_y"))
+            if bounds[0] >= bounds[2] or bounds[1] >= bounds[3]:
+                raise AutodesignError("autodesign_obstacle_invalid")
+        else:
+            x, y = _number(row.get("x")), _number(row.get("y"))
+            w, h = _number(row.get("width")), _number(row.get("height"))
+            if w <= 0 or h <= 0:
+                raise AutodesignError("autodesign_obstacle_invalid")
+            bounds = (x, y, Fraction(x) + Fraction(w), Fraction(y) + Fraction(h))
         occupied = _layers(row.get("layers", layers), layers)
-        obstacles.append(_rectangle(f"keepout:{index}", (x, y, x + w, y + h), occupied,
+        obstacles.append(_rectangle(f"keepout:{index}", bounds, occupied,
                                     origin, pitch, width, height))
     # Boundary strips retain an explicit copper-to-edge margin. Router dilation
     # adds trace/via radii and their own clearances conservatively.

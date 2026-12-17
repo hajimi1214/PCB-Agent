@@ -108,8 +108,9 @@ class AutodesignFromIrTests(unittest.TestCase):
 
         self.assertEqual(len(problem["placement"]["keepouts"]), 2)
         keepout = problem["placement"]["keepouts"][0]
-        self.assertEqual(tuple(Decimal(keepout[key]) for key in ("x", "y", "width", "height")),
-                         (Decimal("3"), Decimal("2"), Decimal("1"), Decimal("2")))
+        self.assertEqual(tuple(Decimal(keepout["bounds_mm"][key])
+                               for key in ("min_x", "min_y", "max_x", "max_y")),
+                         (Decimal("3"), Decimal("2"), Decimal("4"), Decimal("4")))
         self.assertEqual(keepout["layers"], ["F.Cu"])
         self.assertIsNotNone(result["selected"])
         for candidate in result["candidates"]:

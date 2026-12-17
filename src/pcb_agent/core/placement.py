@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
+from fractions import Fraction
 import hashlib
 import json
 from typing import Any, Iterable
+
+from pcb_agent.core.geometry import UNITS
 
 
 ALGORITHM = "pcb-agent-placement/1"
@@ -30,11 +33,15 @@ class PlacementError(ValueError):
 def _decimal(value: Any, code: str = "placement_number_invalid") -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
         raise PlacementError(code)
+    if isinstance(value, str) and len(value) > 128:
+        raise PlacementError(code)
     try:
         result = value if isinstance(value, Decimal) else _D(str(value))
     except (InvalidOperation, ValueError):
         raise PlacementError(code) from None
-    if not result.is_finite() or abs(result) > _D("1e9"):
+    parts = result.as_tuple()
+    if (not result.is_finite() or abs(result) > _D("1e9") or
+            not -180 <= parts.exponent <= 12 or len(parts.digits) > 90):
         raise PlacementError(code)
     return result
 
@@ -57,7 +64,7 @@ class _Board:
     pitch: Decimal
     clearance: Decimal
     edge_clearance: Decimal
-    keepouts: tuple[tuple[Decimal, Decimal, Decimal, Decimal], ...]
+    keepouts: tuple[tuple[Fraction, Fraction, Fraction, Fraction], ...]
 
 
 @dataclass(frozen=True)
@@ -123,13 +130,27 @@ def _parse_problem(problem: dict) -> tuple[_Board, list[_Component], list[tuple[
     for keepout in raw_keepouts:
         if not isinstance(keepout, dict):
             raise PlacementError("placement_keepout_invalid")
-        x = _decimal(keepout.get("x"), "placement_keepout_invalid")
-        y = _decimal(keepout.get("y"), "placement_keepout_invalid")
-        width = _decimal(keepout.get("width"), "placement_keepout_invalid")
-        height = _decimal(keepout.get("height"), "placement_keepout_invalid")
-        if width <= 0 or height <= 0:
-            raise PlacementError("placement_keepout_invalid")
-        keepouts.append((x, y, x + width, y + height))
+        bounds = keepout.get("bounds_mm")
+        if bounds is not None:
+            if not isinstance(bounds, dict):
+                raise PlacementError("placement_keepout_invalid")
+            x0 = _decimal(bounds.get("min_x"), "placement_keepout_invalid")
+            y0 = _decimal(bounds.get("min_y"), "placement_keepout_invalid")
+            x1 = _decimal(bounds.get("max_x"), "placement_keepout_invalid")
+            y1 = _decimal(bounds.get("max_y"), "placement_keepout_invalid")
+            if x1 <= x0 or y1 <= y0:
+                raise PlacementError("placement_keepout_invalid")
+            scale = Fraction(UNITS["mm"]) / Fraction(UNITS[board.unit])
+            keepouts.append(tuple(Fraction(value) * scale for value in (x0, y0, x1, y1)))
+        else:
+            x = _decimal(keepout.get("x"), "placement_keepout_invalid")
+            y = _decimal(keepout.get("y"), "placement_keepout_invalid")
+            width = _decimal(keepout.get("width"), "placement_keepout_invalid")
+            height = _decimal(keepout.get("height"), "placement_keepout_invalid")
+            if width <= 0 or height <= 0:
+                raise PlacementError("placement_keepout_invalid")
+            keepouts.append((Fraction(x), Fraction(y), Fraction(x) + Fraction(width),
+                             Fraction(y) + Fraction(height)))
     board = _Board(board.board_id, board.frame_id, board.unit, board.x, board.y,
                    board.width, board.height, board.pitch, board.clearance,
                    board.edge_clearance, tuple(keepouts))
@@ -234,7 +255,8 @@ def _inside(board: _Board, component: _Component, placed: _Placed) -> bool:
             y1 <= board.y + board.height - board.edge_clearance)
 
 
-def _overlap(a: tuple[Decimal, Decimal, Decimal, Decimal], b: tuple[Decimal, Decimal, Decimal, Decimal]) -> bool:
+def _overlap(a: tuple[Decimal | Fraction, Decimal | Fraction, Decimal | Fraction, Decimal | Fraction],
+             b: tuple[Decimal | Fraction, Decimal | Fraction, Decimal | Fraction, Decimal | Fraction]) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
@@ -429,8 +451,9 @@ def optimize_placement(problem: dict) -> dict:
     ``height``. Optional net membership and functional groups guide closeness;
     existing poses influence movement cost and locked poses remain unchanged.
     Optional ``keepouts`` are explicit board-frame axis-aligned rectangles with
-    lower-left x/y and dimensions; ``clearance`` is applied around components,
-    while ``edge_clearance`` is applied to the rectangular board boundary.
+    lower-left x/y and dimensions; ``bounds_mm`` keepouts are converted to the
+    declared board unit. ``clearance`` is applied around components, while
+    ``edge_clearance`` is applied to the rectangular board boundary.
     """
     with localcontext() as context:
         context.prec = 48

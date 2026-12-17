@@ -8,6 +8,7 @@ import unittest
 
 from pcb_agent.core.autodesign import (
     AutodesignError, _branch_obstacles, _compress_track_operations, _minimum_spanning_branches,
+    _prepare, _rectangle,
     _route_layout, _route_layout_terminal_trees, _route_terminal_tree_attempt,
     _terminal_tree_route_orders, run_autodesign,
 )
@@ -58,6 +59,37 @@ def tree_candidate(eligible, status, via_count, length, diagnostics=None):
 
 
 class AutodesignTests(unittest.TestCase):
+    def test_obstacle_bounds_round_out_exactly_above_grid_lines(self):
+        obstacle = _rectangle(
+            "narrow-physical-region",
+            (Decimal("4"), Decimal("1"), Decimal("4.000000000000000000000000000001"), Decimal("2")),
+            ["F.Cu"], (Decimal("0"), Decimal("0")), Decimal("1"), 10, 6,
+        )
+
+        self.assertEqual(obstacle["min_x"], 4)
+        self.assertEqual(obstacle["max_x"], 5)
+        self.assertEqual((obstacle["min_y"], obstacle["max_y"]), (1, 2))
+
+    def test_legacy_keepout_width_rounds_out_before_grid_indexing(self):
+        source = problem()
+        source["placement"]["keepouts"] = [{"x": "4", "y": "0",
+                                                "width": "1e-60", "height": "24"}]
+
+        _, _, _, _, _, request = _prepare(source)
+
+        obstacle = next(row for row in request["obstacles"] if row["id"] == "keepout:0")
+        self.assertEqual((obstacle["min_x"], obstacle["max_x"]), (8, 9))
+
+    def test_keepout_decimal_exponent_is_bounded_before_fraction_conversion(self):
+        source = problem()
+        source["placement"]["keepouts"] = [{"x": "4", "y": "0",
+                                                "width": "1e-1000000", "height": "24"}]
+
+        with self.assertRaises(AutodesignError) as error:
+            _prepare(source)
+
+        self.assertEqual(str(error.exception), "autodesign_number_invalid")
+
     def test_routing_order_selection_ranks_only_verified_candidates(self):
         pads, nets, request = routing_order_problem()
 

@@ -10,12 +10,12 @@ from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, localcontext
 from fractions import Fraction
 from typing import Mapping
 
-from pcb_agent.core.geometry import Frame, FrameGraph, GeometryError, Point, Transform, convert, number
+from pcb_agent.core.geometry import Frame, FrameGraph, GeometryError, Point, Transform, UNITS, convert, number
 from pcb_agent.core.design_constraints import extract_design_constraints
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
-    Board, CoordinateFrame, Fact, FrameKind, Geometry, Net, NetMemberKind,
-    PhysicalPad, PrimitiveKind, Quantity, ShapeKind,
+    Board, CoordinateFrame, Fact, FrameKind, Geometry, LengthUnit, Net, NetMemberKind,
+    PhysicalPad, Point2D, PrimitiveKind, Quantity, ShapeKind,
 )
 from pcb_agent.core.routing import ALGORITHM, route_board
 from pcb_agent.core.route_verifier import verify_route_candidate
@@ -97,10 +97,11 @@ def _graph_for_pad_frames(board: Board, pad_rows: tuple[tuple[str, PhysicalPad],
 
 
 def _point_to_board(point, framegraph: FrameGraph, board: Board, board_frame: CoordinateFrame,
-                    *, include_error: bool = False):
+                    *, include_error: bool = False, input_error: Decimal = Decimal(0)):
     try:
         transformed = framegraph.transform_point(
-            Point(point.x.value, point.y.value, point.frame_id, board.board_id, point.x.unit.value),
+            Point(point.x.value, point.y.value, point.frame_id, board.board_id,
+                  point.x.unit.value, input_error),
             board_frame.frame_id,
         )
     except GeometryError:
@@ -210,6 +211,14 @@ def _outward_decimal(value: Fraction, *, lower: bool) -> Decimal:
         return (Decimal(value.numerator) / Decimal(value.denominator)).quantize(Decimal("1e-30"))
 
 
+def _decimal_with_error(value: Fraction) -> tuple[Decimal, Decimal]:
+    with localcontext() as context:
+        context.prec = 60
+        approximation = (Decimal(value.numerator) / Decimal(value.denominator)).quantize(Decimal("1e-30"))
+    error = _outward_decimal(abs(Fraction(approximation) - value), lower=False)
+    return approximation, error
+
+
 def _quantity_mm(fact: Fact, code: str) -> Decimal:
     value = _known(fact, code)
     if not isinstance(value, Quantity):
@@ -218,6 +227,16 @@ def _quantity_mm(fact: Fact, code: str) -> Decimal:
         return convert(value.value, value.unit.value, "mm")
     except GeometryError:
         raise RoutingIrError("routing_ir_pad_dimension_unit_unsupported") from None
+
+
+def _quantity_fraction_in_unit(fact: Fact, target_unit: str, code: str) -> Fraction:
+    value = _known(fact, code)
+    if not isinstance(value, Quantity):
+        raise RoutingIrError(code)
+    try:
+        return Fraction(value.value) * Fraction(UNITS[value.unit.value]) / Fraction(UNITS[target_unit])
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        raise RoutingIrError(code) from None
 
 
 def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
@@ -266,6 +285,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if len(board_frames) != 1:
         raise RoutingIrError("routing_ir_board_frame_ambiguous")
     board_frame = board_frames[0]
+    if board_frame.unit is not LengthUnit.MM:
+        raise RoutingIrError("routing_ir_board_frame_unit_unsupported")
 
     layer_name_by_id = {}
     active_layers = []
@@ -314,7 +335,11 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             center = _known(geometry.center, "routing_ir_physical_region_center_unknown")
             if center.frame_id != geometry.frame_id:
                 raise RoutingIrError("routing_ir_physical_region_frame_mismatch")
-            _quantity_mm(geometry.radius, "routing_ir_physical_region_radius_unknown")
+            radius_local = _quantity_fraction_in_unit(
+                geometry.radius, center.x.unit.value, "routing_ir_physical_region_radius_unknown",
+            )
+            if radius_local <= 0:
+                raise RoutingIrError("routing_ir_physical_region_radius_invalid")
             extra_points.append(center)
         else:
             raise RoutingIrError("routing_ir_physical_region_geometry_unsupported")
@@ -343,17 +368,33 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         is_hole = primitive.kind == PrimitiveKind.HOLE
         if geometry.kind == ShapeKind.CIRCLE:
             center = _known(geometry.center, "routing_ir_physical_region_center_unknown")
-            center_x, center_y, center_error = _point_to_board(
-                center, graph, board, board_frame, include_error=True,
+            if center.x.unit != center.y.unit or center.frame_id != geometry.frame_id:
+                raise RoutingIrError("routing_ir_physical_region_frame_mismatch")
+            radius_local = _quantity_fraction_in_unit(
+                geometry.radius, center.x.unit.value, "routing_ir_physical_region_radius_unknown",
             )
-            radius = _quantity_mm(geometry.radius, "routing_ir_physical_region_radius_unknown")
-            if radius <= 0:
+            if radius_local <= 0:
                 raise RoutingIrError("routing_ir_physical_region_radius_invalid")
-            conservative_radius = Fraction(radius) + Fraction(center_error)
-            region_min_x = Fraction(center_x) - conservative_radius
-            region_min_y = Fraction(center_y) - conservative_radius
-            region_max_x = Fraction(center_x) + conservative_radius
-            region_max_y = Fraction(center_y) + conservative_radius
+            local_bounds = (
+                (Fraction(center.x.value) - radius_local, Fraction(center.y.value) - radius_local),
+                (Fraction(center.x.value) - radius_local, Fraction(center.y.value) + radius_local),
+                (Fraction(center.x.value) + radius_local, Fraction(center.y.value) - radius_local),
+                (Fraction(center.x.value) + radius_local, Fraction(center.y.value) + radius_local),
+            )
+            board_bounds = []
+            for x, y in local_bounds:
+                local_x, error_x = _decimal_with_error(x)
+                local_y, error_y = _decimal_with_error(y)
+                corner = Point2D(Quantity(local_x, center.x.unit), Quantity(local_y, center.y.unit),
+                                 center.frame_id)
+                board_bounds.append(_point_to_board(
+                    corner, graph, board, board_frame, include_error=True,
+                    input_error=max(error_x, error_y),
+                ))
+            region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_bounds)
+            region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_bounds)
+            region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_bounds)
+            region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_bounds)
             source_geometry = "circle_aabb"
         else:
             board_points = []
@@ -379,12 +420,16 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             "min_x": low_x, "min_y": low_y, "max_x": high_x, "max_y": high_y,
             "layers": layers,
         })
+        physical_min_x = _outward_decimal(region_min_x, lower=True)
+        physical_min_y = _outward_decimal(region_min_y, lower=True)
+        physical_max_x = _outward_decimal(region_max_x, lower=False)
+        physical_max_y = _outward_decimal(region_max_y, lower=False)
         physical_obstacles.append({
             "id": primitive.primitive_id, "kind": primitive.kind.value,
-            "x": str(_outward_decimal(region_min_x, lower=True)),
-            "y": str(_outward_decimal(region_min_y, lower=True)),
-            "width": str(_outward_decimal(region_max_x - region_min_x, lower=False)),
-            "height": str(_outward_decimal(region_max_y - region_min_y, lower=False)),
+            "x": str(physical_min_x), "y": str(physical_min_y),
+            "x_max": str(physical_max_x), "y_max": str(physical_max_y),
+            "width": str(_outward_decimal(Fraction(physical_max_x) - Fraction(physical_min_x), lower=False)),
+            "height": str(_outward_decimal(Fraction(physical_max_y) - Fraction(physical_min_y), lower=False)),
             "source_geometry": source_geometry,
         })
 

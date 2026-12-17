@@ -1,7 +1,9 @@
 import copy
+from decimal import Decimal
+from fractions import Fraction
 import unittest
 
-from pcb_agent.core.placement import PlacementError, optimize_placement
+from pcb_agent.core.placement import PlacementError, _parse_problem, optimize_placement
 
 
 def problem():
@@ -128,6 +130,87 @@ class PlacementEngineTests(unittest.TestCase):
         self.assertLessEqual(float(placement["center"]["x"]) + 1, 9)
         left, right = float(placement["center"]["x"]) - 1, float(placement["center"]["x"]) + 1
         self.assertTrue(right <= 4 or left >= 6)
+
+    def test_exact_keepout_bounds_preserve_sub_precision_width(self):
+        source = {
+            "board": {"board_id": "b", "frame_id": "f", "unit": "mm",
+                      "x": "0", "y": "0", "width": "10", "height": "6"},
+            "grid_pitch": "1",
+            "edge_clearance": "0",
+            "keepouts": [{"bounds_mm": {
+                "min_x": "4", "min_y": "0",
+                "max_x": "4.000000000000000000000000000001", "max_y": "6",
+            }}],
+            "components": [{"reference": "U1", "width": "1", "height": "1"}],
+        }
+
+        result = optimize_placement(source)
+
+        self.assertTrue(result["feasible"])
+        for placement in result["placements"]:
+            center_x = Decimal(placement["center"]["x"])
+            self.assertTrue(center_x + Decimal("0.5") <= Decimal("4") or
+                            center_x - Decimal("0.5") >=
+                            Decimal("4.000000000000000000000000000001"))
+
+    def test_legacy_keepout_width_uses_exact_decimal_sum(self):
+        source = {
+            "board": {"board_id": "b", "frame_id": "f", "unit": "mm",
+                      "x": "0", "y": "0", "width": "10", "height": "6"},
+            "grid_pitch": "1",
+            "keepouts": [{"x": "4", "y": "0",
+                            "width": "1e-60", "height": "6"}],
+            "components": [{"reference": "U1", "width": "1", "height": "1"}],
+        }
+
+        board, _, _, _ = _parse_problem(source)
+
+        self.assertEqual(board.keepouts[0][2], Fraction(Decimal("4")) + Fraction(Decimal("1e-60")))
+
+    def test_keepout_decimal_exponent_is_bounded_before_fraction_conversion(self):
+        source = {
+            "board": {"board_id": "b", "frame_id": "f", "unit": "mm",
+                      "x": "0", "y": "0", "width": "10", "height": "6"},
+            "grid_pitch": "1",
+            "keepouts": [{"x": "4", "y": "0",
+                            "width": "1e-1000000", "height": "6"}],
+            "components": [{"reference": "U1", "width": "1", "height": "1"}],
+        }
+
+        with self.assertRaises(PlacementError) as error:
+            _parse_problem(source)
+
+        self.assertEqual(error.exception.code, "placement_keepout_invalid")
+
+    def test_bounds_mm_keepout_converts_to_declared_board_unit(self):
+        source = {
+            "board": {"board_id": "b", "frame_id": "f", "unit": "mil",
+                      "x": "0", "y": "0", "width": "400", "height": "240"},
+            "grid_pitch": "40",
+            "keepouts": [{"bounds_mm": {"min_x": "2.54", "min_y": "0",
+                                               "max_x": "5.08", "max_y": "6.096"}}],
+            "components": [{"reference": "U1", "width": "40", "height": "40",
+                               "pose": {"x": "20", "y": "120", "rotation": 0},
+                               "locked": True}],
+        }
+
+        expected_bounds = {
+            "mm": (Fraction(127, 50), Fraction(0), Fraction(127, 25), Fraction(762, 125)),
+            "mil": (Fraction(100), Fraction(0), Fraction(200), Fraction(240)),
+            "inch": (Fraction(1, 10), Fraction(0), Fraction(1, 5), Fraction(6, 25)),
+            "um": (Fraction(2540), Fraction(0), Fraction(5080), Fraction(6096)),
+        }
+        for unit, expected in expected_bounds.items():
+            candidate = copy.deepcopy(source)
+            candidate["board"]["unit"] = unit
+            board, _, _, _ = _parse_problem(candidate)
+            with self.subTest(unit=unit):
+                self.assertEqual(board.keepouts[0], expected)
+
+        result = optimize_placement(source)
+
+        self.assertTrue(result["feasible"])
+        self.assertEqual(result["placements"][0]["center"]["x"], "20")
 
 
 if __name__ == "__main__":

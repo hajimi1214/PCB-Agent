@@ -1,5 +1,6 @@
 from dataclasses import replace
 from decimal import Decimal
+from fractions import Fraction
 import contextlib
 import io
 import json
@@ -145,6 +146,18 @@ def constrained_board():
 
 
 class RoutingFromIrTests(unittest.TestCase):
+    def test_non_mm_board_frame_is_rejected_for_mm_grid_pitch(self):
+        board = board_fixture()
+        board = replace(board, frames=tuple(
+            replace(frame, unit=LengthUnit.MIL) if frame.kind is FrameKind.BOARD else frame
+            for frame in board.frames
+        ))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
+
+        self.assertEqual(error.exception.code, "routing_ir_board_frame_unit_unsupported")
+
     def test_duplicate_primitive_identity_fails_before_region_mapping(self):
         board = board_fixture()
         cutout = BoardPrimitive(
@@ -276,18 +289,31 @@ class RoutingFromIrTests(unittest.TestCase):
 
     def test_circle_hole_uses_transformed_center_and_conservative_all_layer_aabb(self):
         board = board_fixture()
+        hole_frame = CoordinateFrame(
+            "hole-frame", FrameKind.FOOTPRINT_LOCAL, LengthUnit.INCH,
+            observed(Handedness.RIGHT), "board-frame",
+            observed(AffineTransform2D((Decimal("2"), Decimal("0"), Decimal("1"), Decimal("1")),
+                                       q("0"), q("2.46")), "/frames/hole/transform"),
+            (evidence("/frames/hole"),),
+        )
         back_layer = Layer("layer-bcu", observed("B.Cu"), observed("copper"), observed(True),
                            observed(True), observed("board-frame"), (evidence("/layers/bcu"),))
-        board = replace(board, layers=(*board.layers, back_layer), coverage={
+        board = replace(board, layers=(*board.layers, back_layer),
+                        frames=(*board.frames, hole_frame), coverage={
             **board.coverage,
             "layers": replace(board.coverage["layers"], expected=2, observed=2),
+            "frames": replace(board.coverage["frames"],
+                              expected=len(board.frames) + 1, observed=len(board.frames) + 1),
         })
         hole = BoardPrimitive(
             "mount-hole-1", PrimitiveKind.HOLE,
             observed(Geometry(
-                ShapeKind.CIRCLE, "board-frame",
-                center=observed(Point2D(q("6"), q("3"), "board-frame")),
-                radius=observed(q("0.3")),
+                ShapeKind.CIRCLE, "hole-frame",
+                center=observed(Point2D(
+                    Quantity(Decimal("0.1"), LengthUnit.INCH),
+                    Quantity(Decimal("0.05"), LengthUnit.INCH), "hole-frame",
+                )),
+                radius=observed(Quantity(Decimal("0.01"), LengthUnit.INCH)),
             )),
             unknown("physical_hole_all_layers_blocked_conservatively"),
             unknown("hole_has_no_net"), (evidence("/holes/mount-hole-1"),),
@@ -301,20 +327,20 @@ class RoutingFromIrTests(unittest.TestCase):
                         if row["id"] == "physical-region:mount-hole-1")
 
         self.assertEqual(obstacle, {
-            "id": "physical-region:mount-hole-1", "min_x": 11, "min_y": 5,
-            "max_x": 13, "max_y": 7, "layers": ["F.Cu", "B.Cu"],
+            "id": "physical-region:mount-hole-1", "min_x": 11, "min_y": 6,
+            "max_x": 15, "max_y": 8, "layers": ["F.Cu", "B.Cu"],
         })
         physical_hole = provenance["physical_obstacles"][0]
         self.assertEqual(physical_hole["kind"], PrimitiveKind.HOLE.value)
         self.assertEqual(physical_hole["source_geometry"], "circle_aabb")
         self.assertEqual(tuple(Decimal(physical_hole[key]) for key in ("x", "y", "width", "height")),
-                         (Decimal("5.7"), Decimal("2.7"), Decimal("0.6"), Decimal("0.6")))
+                         (Decimal("5.588"), Decimal("3.476"), Decimal("1.524"), Decimal("0.508")))
 
         result = route_board_ir(replace(board, primitives=(*board.primitives, hole)),
                                 grid_pitch_mm="0.5", rules=global_rules())
-        self.assertEqual(result["independent_grid_verification"], "pass")
-        self.assertFalse(any(11 <= point["x"] <= 13 and 5 <= point["y"] <= 7
-                             for point in result["routes"][0]["path"]))
+        self.assertEqual(result["independent_grid_verification"], "partial")
+        self.assertEqual(result["routes"][0]["status"], "unrouted")
+        self.assertEqual(result["routes"][0]["reason"], "no_grid_path_within_constraints")
 
         circular_cutout = replace(hole, primitive_id="circular-cutout-1", kind=PrimitiveKind.CUTOUT)
         cutout_problem, cutout_provenance = build_routing_problem(
@@ -337,6 +363,52 @@ class RoutingFromIrTests(unittest.TestCase):
             build_routing_problem(replace(board, primitives=(*board.primitives, bad_radius)),
                                   grid_pitch_mm="0.5", rules=global_rules())
         self.assertEqual(radius_error.exception.code, "routing_ir_physical_region_radius_unknown")
+
+    def test_circle_hole_unit_ratio_and_shear_keep_full_affine_bounds(self):
+        board = board_fixture()
+        local_frame = CoordinateFrame(
+            "mil-hole-frame", FrameKind.FOOTPRINT_LOCAL, LengthUnit.MIL,
+            observed(Handedness.RIGHT), "board-frame",
+            observed(AffineTransform2D((Decimal("2"), Decimal("0"), Decimal("1"), Decimal("1")),
+                                       q("2"), q("1")), "/frames/mil-hole/transform"),
+            (evidence("/frames/mil-hole"),),
+        )
+        hole = BoardPrimitive(
+            "mixed-unit-hole", PrimitiveKind.HOLE,
+            observed(Geometry(
+                ShapeKind.CIRCLE, local_frame.frame_id,
+                center=observed(Point2D(
+                    Quantity(Decimal("100"), LengthUnit.MIL),
+                    Quantity(Decimal("50"), LengthUnit.MIL), local_frame.frame_id,
+                )),
+                radius=observed(q("0.01")),
+            )),
+            unknown("hole_layer_map_not_used_for_all_layer_block"),
+            unknown("hole_has_no_net"), (evidence("/holes/mixed-unit-hole"),),
+        )
+        board = replace(
+            board, frames=(*board.frames, local_frame), primitives=(*board.primitives, hole),
+            coverage={
+                **board.coverage,
+                "frames": replace(board.coverage["frames"],
+                                  expected=len(board.frames) + 1, observed=len(board.frames) + 1),
+                "primitives": replace(board.coverage["primitives"],
+                                      expected=len(board.primitives) + 1,
+                                      observed=len(board.primitives) + 1),
+            },
+        )
+
+        _, provenance = build_routing_problem(board, grid_pitch_mm="0.02", rules=global_rules())
+
+        region = provenance["physical_obstacles"][0]
+        self.assertLessEqual(Decimal(region["x"]), Decimal("8.32"))
+        self.assertGreaterEqual(Decimal(region["x_max"]), Decimal("8.38"))
+        self.assertLessEqual(Decimal(region["y"]), Decimal("2.26"))
+        self.assertGreaterEqual(Decimal(region["y_max"]), Decimal("2.28"))
+        self.assertEqual(Fraction(Decimal(region["x"])) + Fraction(Decimal(region["width"])),
+                         Fraction(Decimal(region["x_max"])))
+        self.assertEqual(Fraction(Decimal(region["y"])) + Fraction(Decimal(region["height"])),
+                         Fraction(Decimal(region["y_max"])))
 
     def test_observed_ir_builds_and_routes_a_two_pad_net_candidate(self):
         result = route_board_ir(board_fixture(), grid_pitch_mm="1", rules=global_rules())
