@@ -1,7 +1,7 @@
 """Build deterministic routing candidates from sufficiently observed PCB-IR.
 
-The bridge is deliberately fail-closed: tracks, copper and keepouts remain
-unsupported; typed physical cutouts/holes become conservative bounding-box
+The bridge is deliberately fail-closed: tracks and copper remain unsupported;
+typed physical cutouts, holes and keepouts become conservative bounding-box
 obstacles. It never derives manufacturing rules from defaults.
 """
 from __future__ import annotations
@@ -312,7 +312,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if any(component.coverage.get("pads") is None or
            component.coverage["pads"].status.value != "complete" for component in board.components):
         raise RoutingIrError("routing_ir_component_pad_coverage_incomplete")
-    supported_region_kinds = {PrimitiveKind.BOARD_OUTLINE, PrimitiveKind.CUTOUT, PrimitiveKind.HOLE}
+    supported_region_kinds = {PrimitiveKind.BOARD_OUTLINE, PrimitiveKind.CUTOUT,
+                              PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT}
     region_geometries = {}
     unsupported_primitives = [row for row in board.primitives
                               if row.kind not in supported_region_kinds]
@@ -320,15 +321,20 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         raise RoutingIrError("routing_ir_existing_copper_or_keepout_unsupported")
     extra_points = []
     for primitive in board.primitives:
-        if primitive.kind not in {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE}:
+        if primitive.kind not in {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT}:
             continue
         is_hole = primitive.kind == PrimitiveKind.HOLE
+        is_keepout = primitive.kind == PrimitiveKind.KEEPOUT
         geometry = _known(primitive.geometry,
-                          "routing_ir_hole_geometry_unknown" if is_hole else "routing_ir_cutout_geometry_unknown")
+                          "routing_ir_hole_geometry_unknown" if is_hole else
+                          "routing_ir_keepout_geometry_unknown" if is_keepout else
+                          "routing_ir_cutout_geometry_unknown")
         if geometry.kind == ShapeKind.POLYGON and len(geometry.points) >= 3:
             if geometry.holes is None:
-                raise RoutingIrError("routing_ir_cutout_holes_unknown")
-            _known(geometry.holes, "routing_ir_cutout_holes_unknown")
+                raise RoutingIrError("routing_ir_keepout_holes_unknown" if is_keepout else
+                                     "routing_ir_cutout_holes_unknown")
+            _known(geometry.holes, "routing_ir_keepout_holes_unknown" if is_keepout else
+                   "routing_ir_cutout_holes_unknown")
             extra_points.extend(geometry.points)
         elif geometry.kind == ShapeKind.CIRCLE:
             center = _known(geometry.center, "routing_ir_physical_region_center_unknown")
@@ -365,6 +371,14 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         if geometry is None:
             continue
         is_hole = primitive.kind == PrimitiveKind.HOLE
+        region_layers = layers
+        if primitive.kind == PrimitiveKind.KEEPOUT:
+            raw_layers = _known(primitive.layer_ids, "routing_ir_keepout_layers_unknown")
+            if not isinstance(raw_layers, tuple) or not raw_layers:
+                raise RoutingIrError("routing_ir_keepout_layers_unknown")
+            if any(layer_id not in layer_name_by_id for layer_id in raw_layers):
+                raise RoutingIrError("routing_ir_keepout_layer_unknown")
+            region_layers = [layer_name_by_id[layer_id] for layer_id in raw_layers]
         if geometry.kind == ShapeKind.CIRCLE:
             center = _known(geometry.center, "routing_ir_physical_region_center_unknown")
             if center.x.unit != center.y.unit or center.frame_id != geometry.frame_id:
@@ -417,7 +431,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         region_obstacles.append({
             "id": f"physical-region:{primitive.primitive_id}",
             "min_x": low_x, "min_y": low_y, "max_x": high_x, "max_y": high_y,
-            "layers": layers,
+            "layers": region_layers,
         })
         physical_min_x = _outward_decimal(region_min_x, lower=True)
         physical_min_y = _outward_decimal(region_min_y, lower=True)
@@ -430,6 +444,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             "width": str(_outward_decimal(Fraction(physical_max_x) - Fraction(physical_min_x), lower=False)),
             "height": str(_outward_decimal(Fraction(physical_max_y) - Fraction(physical_min_y), lower=False)),
             "source_geometry": source_geometry,
+            "layers": list(region_layers),
         })
 
     pad_by_key = {}
@@ -548,6 +563,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         limitations.append("multi_terminal_nets_omitted")
     if physical_obstacles:
         limitations.append("physical_regions_blocked_by_conservative_aabb")
+    if any(row["kind"] == PrimitiveKind.KEEPOUT.value for row in physical_obstacles):
+        limitations.append("keepouts_blocked_by_conservative_aabb")
     return problem, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
         "rule_evidence": rule_evidence, "grid_pitch_is_solver_resolution": True,
         "pad_obstacles": pad_obstacles,

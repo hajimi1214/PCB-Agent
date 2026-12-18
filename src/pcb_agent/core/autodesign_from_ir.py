@@ -332,7 +332,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     keepouts = [{
         "bounds_mm": {"min_x": row["x"], "min_y": row["y"],
                        "max_x": row["x_max"], "max_y": row["y_max"]},
-        "layers": active_layers,
+        "layers": row.get("layers", active_layers),
     } for row in provenance["physical_obstacles"]]
     placement_clearance = _mm(_known(supplied_rules["clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
                               "autodesign_ir_placement_rules_invalid")

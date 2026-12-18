@@ -250,6 +250,37 @@ class RoutingFromIrTests(unittest.TestCase):
                             for point in result["routes"][0]["path"]))
         self.assertFalse(result["eda_written"])
 
+    def test_observed_keepout_becomes_layer_scoped_conservative_obstacle(self):
+        board = board_fixture()
+        keepout_geometry = Geometry(
+            ShapeKind.POLYGON, "board-frame",
+            (Point2D(q("4"), q("2"), "board-frame"),
+             Point2D(q("6"), q("2"), "board-frame"),
+             Point2D(q("6"), q("4"), "board-frame"),
+             Point2D(q("4"), q("4"), "board-frame")),
+            holes=observed((), "/keepouts/keepout-1/holes"),
+        )
+        keepout = BoardPrimitive(
+            "keepout-1", PrimitiveKind.KEEPOUT, observed(keepout_geometry),
+            observed(("layer-fcu",), "/keepouts/keepout-1/layers"),
+            unknown("keepout_has_no_net"), (evidence("/keepouts/keepout-1"),),
+        )
+        problem, provenance = build_routing_problem(
+            replace(board, primitives=(*board.primitives, keepout), coverage={
+                **board.coverage,
+                "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
+            }),
+            grid_pitch_mm="1", rules=global_rules(),
+        )
+        obstacle = next(row for row in problem["obstacles"]
+                        if row["id"] == "physical-region:keepout-1")
+        self.assertEqual(obstacle["layers"], ["F.Cu"])
+        physical = next(row for row in provenance["physical_obstacles"]
+                        if row["id"] == "keepout-1")
+        self.assertEqual(physical["kind"], PrimitiveKind.KEEPOUT.value)
+        self.assertIn("keepouts_blocked_by_conservative_aabb",
+                      provenance["known_limitations"])
+
     def test_cutout_unknown_or_unsupported_geometry_fails_closed(self):
         board = board_fixture()
         unknown_cutout = BoardPrimitive(
