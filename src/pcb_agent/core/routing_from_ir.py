@@ -1,8 +1,8 @@
 """Build deterministic routing candidates from sufficiently observed PCB-IR.
 
-The bridge is deliberately fail-closed: observed straight tracks, arcs and circular vias,
-typed physical cutouts, holes, keepouts and copper-region outer boundaries become
-conservative bounding-box obstacles. Arcs use a full-circle envelope
+The bridge is deliberately fail-closed: polygonal cutouts, holes and keepouts
+are conservatively rasterized on the routing grid, while tracks, arcs, vias
+and copper regions use bounding-box obstacles. Arcs use a full-circle envelope
 because sweep direction is unavailable. It never derives manufacturing rules
 from defaults.
 """
@@ -479,6 +479,176 @@ def _cell_bounds(minimum: Decimal | Fraction, maximum: Decimal | Fraction,
     return low, high
 
 
+def _point_on_segment(point, start, end) -> bool:
+    px, py = point
+    x0, y0 = start
+    x1, y1 = end
+    return ((x1 - x0) * (py - y0) == (y1 - y0) * (px - x0) and
+            min(x0, x1) <= px <= max(x0, x1) and min(y0, y1) <= py <= max(y0, y1))
+
+
+def _inside_ring(point, ring) -> bool:
+    px, py = point
+    inside = False
+    previous = ring[-1]
+    for current in ring:
+        x0, y0 = previous
+        x1, y1 = current
+        if (y0 > py) != (y1 > py):
+            crossing_x = x0 + (py - y0) * (x1 - x0) / (y1 - y0)
+            if crossing_x > px:
+                inside = not inside
+        previous = current
+    return inside
+
+
+def _inside_polygon_region(point, outer_ring, hole_rings) -> bool:
+    rings = (outer_ring, *hole_rings)
+    if any(_point_on_segment(point, start, ring[(index + 1) % len(ring)])
+           for ring in rings for index, start in enumerate(ring)):
+        return True
+    return _inside_ring(point, outer_ring) and not any(_inside_ring(point, ring) for ring in hole_rings)
+
+
+def _segment_intersects_box(start, end, box) -> bool:
+    x0, y0 = start
+    x1, y1 = end
+    min_x, min_y, max_x, max_y = box
+    lower, upper = Fraction(0), Fraction(1)
+    for origin, delta, minimum, maximum in (
+            (x0, x1 - x0, min_x, max_x), (y0, y1 - y0, min_y, max_y)):
+        if delta == 0:
+            if origin < minimum or origin > maximum:
+                return False
+            continue
+        first, second = (minimum - origin) / delta, (maximum - origin) / delta
+        if first > second:
+            first, second = second, first
+        lower = max(lower, first)
+        upper = min(upper, second)
+        if lower > upper:
+            return False
+    return True
+
+
+def _polygon_cells(outer_ring, hole_rings, *, origin_x: Decimal, origin_y: Decimal,
+                   pitch: Decimal, width_cells: int, height_cells: int,
+                   error_margin: Fraction = Fraction(0)) -> tuple[tuple[int, int], ...]:
+    rings = (outer_ring, *hole_rings)
+    if (not outer_ring or len(outer_ring) < 3 or any(len(ring) < 3 for ring in rings) or
+            any(not isinstance(value, Fraction) for ring in rings for point in ring for value in point) or
+            pitch <= 0 or error_margin < 0 or width_cells < 1 or height_cells < 1 or
+            width_cells * height_cells > 250_000):
+        raise RoutingIrError("routing_ir_polygon_grid_invalid")
+    if sum(len(ring) for ring in rings) > 8192:
+        raise RoutingIrError("routing_ir_polygon_vertex_limit_exceeded")
+    min_x = min(point[0] for point in outer_ring)
+    max_x = max(point[0] for point in outer_ring)
+    min_y = min(point[1] for point in outer_ring)
+    max_y = max(point[1] for point in outer_ring)
+    pitch_fraction = Fraction(pitch)
+    half_cell = pitch_fraction / 2 + error_margin
+    origin_x_fraction, origin_y_fraction = Fraction(origin_x), Fraction(origin_y)
+
+    def ceil_fraction(value: Fraction) -> int:
+        return -((-value.numerator) // value.denominator)
+
+    min_cell_x = max(0, ceil_fraction((min_x - half_cell - origin_x_fraction) / pitch_fraction))
+    max_x_cell = (max_x + half_cell - origin_x_fraction) / pitch_fraction
+    max_cell_x = min(width_cells - 1, max_x_cell.numerator // max_x_cell.denominator)
+    min_cell_y = max(0, ceil_fraction((min_y - half_cell - origin_y_fraction) / pitch_fraction))
+    max_y_cell = (max_y + half_cell - origin_y_fraction) / pitch_fraction
+    max_cell_y = min(height_cells - 1, max_y_cell.numerator // max_y_cell.denominator)
+    if min_cell_x > max_cell_x or min_cell_y > max_cell_y:
+        return ()
+    candidate_count = (max_cell_x - min_cell_x + 1) * (max_cell_y - min_cell_y + 1)
+    if candidate_count * sum(len(ring) for ring in rings) > 20_000_000:
+        raise RoutingIrError("routing_ir_polygon_raster_complexity_exceeded")
+
+    blocked = []
+    for cell_y in range(min_cell_y, max_cell_y + 1):
+        center_y = origin_y_fraction + cell_y * pitch_fraction
+        for cell_x in range(min_cell_x, max_cell_x + 1):
+            center_x = origin_x_fraction + cell_x * pitch_fraction
+            box = (center_x - half_cell, center_y - half_cell,
+                   center_x + half_cell, center_y + half_cell)
+            intersects = _inside_polygon_region((center_x, center_y), outer_ring, hole_rings)
+            if not intersects:
+                intersects = any(
+                    _segment_intersects_box(start, ring[(index + 1) % len(ring)], box)
+                    for ring in rings for index, start in enumerate(ring)
+                )
+            if intersects:
+                blocked.append((cell_x, cell_y))
+    return tuple(blocked)
+
+
+def _cell_rectangles(cells: tuple[tuple[int, int], ...]) -> list[tuple[int, int, int, int]]:
+    rows = {}
+    for x, y in cells:
+        rows.setdefault(y, []).append(x)
+    active = {}
+    rectangles = []
+    for y in sorted(rows):
+        xs = sorted(set(rows[y]))
+        runs = []
+        if xs:
+            start = previous = xs[0]
+            for x in xs[1:]:
+                if x != previous + 1:
+                    runs.append((start, previous))
+                    start = x
+                previous = x
+            runs.append((start, previous))
+        next_active = {}
+        for run in runs:
+            if run in active and active[run][3] + 1 == y:
+                next_active[run] = (run[0], active[run][1], run[1], y)
+            else:
+                next_active[run] = (run[0], y, run[1], y)
+        for run, rectangle in active.items():
+            if run not in next_active:
+                rectangles.append(rectangle)
+        active = next_active
+    rectangles.extend(active.values())
+    return sorted(rectangles, key=lambda item: (item[1], item[0], item[3], item[2]))
+
+
+def _transformed_polygon_cells(geometry: Geometry, *, graph: FrameGraph, board: Board,
+                               board_frame: CoordinateFrame, origin_x: Decimal, origin_y: Decimal,
+                               pitch: Decimal, width_cells: int, height_cells: int,
+                               holes_error_code: str) -> tuple[tuple[tuple[int, int], ...], tuple[Fraction, ...]]:
+    if geometry.holes is None:
+        raise RoutingIrError(holes_error_code)
+    holes = _known(geometry.holes, holes_error_code)
+    if not isinstance(holes, tuple):
+        raise RoutingIrError(holes_error_code)
+    rings = (geometry.points, *holes)
+    transformed = []
+    error_margin = Fraction(0)
+    for ring in rings:
+        mapped = []
+        for point in ring:
+            if point.frame_id != geometry.frame_id:
+                raise RoutingIrError("routing_ir_polygon_frame_mismatch")
+            x, y, error = _point_to_board(point, graph, board, board_frame, include_error=True)
+            mapped.append((Fraction(x), Fraction(y)))
+            error_margin = max(error_margin, Fraction(error))
+        transformed.append(tuple(mapped))
+    outer = transformed[0]
+    min_x = min(point[0] for point in outer)
+    min_y = min(point[1] for point in outer)
+    max_x = max(point[0] for point in outer)
+    max_y = max(point[1] for point in outer)
+    cells = _polygon_cells(
+        outer, tuple(transformed[1:]), origin_x=origin_x, origin_y=origin_y,
+        pitch=pitch, width_cells=width_cells, height_cells=height_cells,
+        error_margin=error_margin,
+    )
+    return cells, (min_x - error_margin, min_y - error_margin,
+                   max_x + error_margin, max_y + error_margin)
+
+
 def _outward_decimal(value: Fraction, *, lower: bool) -> Decimal:
     rounding = ROUND_FLOOR if lower else ROUND_CEILING
     with localcontext() as context:
@@ -768,17 +938,22 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             continue
         is_hole = primitive.kind == PrimitiveKind.HOLE
         is_keepout = primitive.kind == PrimitiveKind.KEEPOUT
+        holes_error_code = ("routing_ir_keepout_holes_unknown" if is_keepout else
+                            "routing_ir_hole_holes_unknown" if is_hole else
+                            "routing_ir_cutout_holes_unknown")
         geometry = _known(primitive.geometry,
                           "routing_ir_hole_geometry_unknown" if is_hole else
                           "routing_ir_keepout_geometry_unknown" if is_keepout else
                           "routing_ir_cutout_geometry_unknown")
         if geometry.kind == ShapeKind.POLYGON and len(geometry.points) >= 3:
             if geometry.holes is None:
-                raise RoutingIrError("routing_ir_keepout_holes_unknown" if is_keepout else
-                                     "routing_ir_cutout_holes_unknown")
-            _known(geometry.holes, "routing_ir_keepout_holes_unknown" if is_keepout else
-                   "routing_ir_cutout_holes_unknown")
-            extra_points.extend(geometry.points)
+                raise RoutingIrError(holes_error_code)
+            holes = _known(geometry.holes, holes_error_code)
+            if not isinstance(holes, tuple):
+                raise RoutingIrError(holes_error_code)
+            if any(not isinstance(ring, tuple) for ring in holes):
+                raise RoutingIrError(holes_error_code)
+            extra_points.extend((*geometry.points, *(point for ring in holes for point in ring)))
         elif geometry.kind == ShapeKind.CIRCLE:
             center = _known(geometry.center, "routing_ir_physical_region_center_unknown")
             if center.frame_id != geometry.frame_id:
@@ -813,6 +988,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         geometry = region_geometries.get(primitive.primitive_id)
         if geometry is None:
             continue
+        polygon_rectangles = None
         if primitive.kind == PrimitiveKind.TRACK:
             track = existing_tracks[primitive.primitive_id]
             geometry_points = []
@@ -943,16 +1119,19 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_bounds)
             source_geometry = "circle_aabb"
         else:
-            board_points = []
-            for point in geometry.points:
-                if point.frame_id != geometry.frame_id:
-                    raise RoutingIrError("routing_ir_cutout_frame_mismatch")
-                board_points.append(_point_to_board(point, graph, board, board_frame, include_error=True))
-            region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_points)
-            region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_points)
-            region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_points)
-            region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_points)
-            source_geometry = "polygon_aabb"
+            polygon_cells, polygon_bounds = _transformed_polygon_cells(
+                geometry, graph=graph, board=board, board_frame=board_frame,
+                origin_x=min_x, origin_y=min_y, pitch=pitch,
+                width_cells=width_cells, height_cells=height_cells,
+                holes_error_code=("routing_ir_keepout_holes_unknown"
+                                  if primitive.kind == PrimitiveKind.KEEPOUT else
+                                  "routing_ir_hole_holes_unknown"
+                                  if primitive.kind == PrimitiveKind.HOLE else
+                                  "routing_ir_cutout_holes_unknown"),
+            )
+            polygon_rectangles = _cell_rectangles(polygon_cells)
+            region_min_x, region_min_y, region_max_x, region_max_y = polygon_bounds
+            source_geometry = "polygon_supercover_grid_cells"
         if (region_min_x < Fraction(min_x) or region_min_y < Fraction(min_y) or
                 region_max_x > Fraction(max_x) or region_max_y > Fraction(max_y) or
                 region_min_x == region_max_x or region_min_y == region_max_y):
@@ -961,17 +1140,31 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         low_y, high_y = _cell_bounds(region_min_y, region_max_y, min_y, pitch)
         if low_x < 0 or low_y < 0 or high_x >= width_cells or high_y >= height_cells:
             raise RoutingIrError("routing_ir_physical_region_grid_bounds_invalid")
-        region_obstacles.append({
-            "id": (f"existing-track:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.TRACK else
-                    f"existing-via:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.VIA else
-                    f"existing-arc:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.ARC else
-                    f"existing-copper-region:{primitive.primitive_id}"
-                    if primitive.kind == PrimitiveKind.COPPER_REGION else
-                    f"physical-region:{primitive.primitive_id}"),
-            "min_x": low_x, "min_y": low_y, "max_x": high_x, "max_y": high_y,
-            "layers": region_layers,
-            **({"net_id": obstacle_net_id} if obstacle_net_id is not None else {}),
-        })
+        base_obstacle_id = (f"existing-track:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.TRACK else
+                            f"existing-via:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.VIA else
+                            f"existing-arc:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.ARC else
+                            f"existing-copper-region:{primitive.primitive_id}"
+                            if primitive.kind == PrimitiveKind.COPPER_REGION else
+                            f"physical-region:{primitive.primitive_id}")
+        if polygon_rectangles is None:
+            obstacle_rectangles = [(low_x, low_y, high_x, high_y)]
+        else:
+            if not polygon_rectangles:
+                raise RoutingIrError("routing_ir_polygon_raster_empty")
+            if len(polygon_rectangles) > 20_000:
+                raise RoutingIrError("routing_ir_polygon_obstacle_limit_exceeded")
+            obstacle_rectangles = polygon_rectangles
+        for index, (obstacle_min_x, obstacle_min_y, obstacle_max_x, obstacle_max_y) in enumerate(
+                obstacle_rectangles):
+            obstacle_id = (base_obstacle_id if len(obstacle_rectangles) == 1 else
+                           f"{base_obstacle_id}:region-{index + 1}")
+            region_obstacles.append({
+                "id": obstacle_id,
+                "min_x": obstacle_min_x, "min_y": obstacle_min_y,
+                "max_x": obstacle_max_x, "max_y": obstacle_max_y,
+                "layers": region_layers,
+                **({"net_id": obstacle_net_id} if obstacle_net_id is not None else {}),
+            })
         physical_min_x = _outward_decimal(region_min_x, lower=True)
         physical_min_y = _outward_decimal(region_min_y, lower=True)
         physical_max_x = _outward_decimal(region_max_x, lower=False)
@@ -1157,9 +1350,10 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     limitations = []
     if omitted_nets:
         limitations.append("multi_terminal_nets_omitted")
-    if physical_obstacles:
+    if any("aabb" in row.get("source_geometry", "") for row in physical_obstacles):
         limitations.append("physical_regions_blocked_by_conservative_aabb")
-    if any(row["kind"] == PrimitiveKind.KEEPOUT.value for row in physical_obstacles):
+    if any(row["kind"] == PrimitiveKind.KEEPOUT.value and
+           "aabb" in row.get("source_geometry", "") for row in physical_obstacles):
         limitations.append("keepouts_blocked_by_conservative_aabb")
     if existing_tracks:
         if any(not row.get("is_via") for row in existing_tracks.values()):

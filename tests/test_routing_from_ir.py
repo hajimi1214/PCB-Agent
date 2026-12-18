@@ -603,7 +603,7 @@ class RoutingFromIrTests(unittest.TestCase):
 
                 self.assertEqual(error.exception.code, expected_code)
 
-    def test_observed_polygon_cutout_is_transformed_and_blocked_by_conservative_bbox(self):
+    def test_observed_polygon_cutout_is_transformed_and_rasterized_on_route_grid(self):
         board = board_fixture()
         local_frame = CoordinateFrame(
             "cutout-frame", FrameKind.FOOTPRINT_LOCAL, LengthUnit.MM,
@@ -642,12 +642,51 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual(physical_cutout["kind"], PrimitiveKind.CUTOUT.value)
         self.assertEqual(tuple(Decimal(physical_cutout[key]) for key in ("x", "y", "width", "height")),
                          (Decimal("5"), Decimal("2"), Decimal("1"), Decimal("2")))
-        self.assertEqual(physical_cutout["source_geometry"], "polygon_aabb")
-        self.assertIn("physical_regions_blocked_by_conservative_aabb", provenance["known_limitations"])
+        self.assertEqual(physical_cutout["source_geometry"], "polygon_supercover_grid_cells")
+        self.assertNotIn("physical_regions_blocked_by_conservative_aabb", provenance["known_limitations"])
         self.assertEqual(result["independent_grid_verification"], "pass")
         self.assertTrue(all(not (10 <= point["x"] <= 12 and 4 <= point["y"] <= 8)
                             for point in result["routes"][0]["path"]))
         self.assertFalse(result["eda_written"])
+
+    def test_polygon_cutout_preserves_holes_and_concave_board_area(self):
+        board = board_fixture()
+        outer = (Point2D(q("4"), q("1"), "board-frame"),
+                 Point2D(q("8"), q("1"), "board-frame"),
+                 Point2D(q("8"), q("3"), "board-frame"),
+                 Point2D(q("5"), q("3"), "board-frame"),
+                 Point2D(q("5"), q("6"), "board-frame"),
+                 Point2D(q("4"), q("6"), "board-frame"))
+        hole = (Point2D(q("5.25"), q("1.25"), "board-frame"),
+                Point2D(q("6.75"), q("1.25"), "board-frame"),
+                Point2D(q("6.75"), q("2.75"), "board-frame"),
+                Point2D(q("5.25"), q("2.75"), "board-frame"))
+        cutout = BoardPrimitive(
+            "cutout-with-hole", PrimitiveKind.CUTOUT,
+            observed(Geometry(ShapeKind.POLYGON, "board-frame", outer,
+                              holes=observed((hole,), "/cutouts/cutout-with-hole/holes"))),
+            observed(("layer-fcu",), "/cutouts/cutout-with-hole/layers"),
+            unknown("cutout_has_no_net"), (evidence("/cutouts/cutout-with-hole"),),
+        )
+        problem, provenance = build_routing_problem(
+            replace(board, primitives=(*board.primitives, cutout), coverage={
+                **board.coverage,
+                "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
+            }),
+            grid_pitch_mm="1", rules=global_rules(),
+        )
+
+        obstacles = [row for row in problem["obstacles"]
+                     if row["id"].startswith("physical-region:cutout-with-hole")]
+        blocked = {(x, y) for row in obstacles
+                   for y in range(row["min_y"], row["max_y"] + 1)
+                   for x in range(row["min_x"], row["max_x"] + 1)}
+        self.assertTrue(obstacles)
+        self.assertIn((7, 2), blocked)
+        self.assertNotIn((6, 2), blocked)
+        self.assertNotIn((6, 5), blocked)
+        self.assertEqual(provenance["physical_obstacles"][0]["source_geometry"],
+                         "polygon_supercover_grid_cells")
 
     def test_observed_keepout_becomes_layer_scoped_conservative_obstacle(self):
         board = board_fixture()
@@ -677,8 +716,9 @@ class RoutingFromIrTests(unittest.TestCase):
         physical = next(row for row in provenance["physical_obstacles"]
                         if row["id"] == "keepout-1")
         self.assertEqual(physical["kind"], PrimitiveKind.KEEPOUT.value)
-        self.assertIn("keepouts_blocked_by_conservative_aabb",
-                      provenance["known_limitations"])
+        self.assertEqual(physical["source_geometry"], "polygon_supercover_grid_cells")
+        self.assertNotIn("keepouts_blocked_by_conservative_aabb",
+                         provenance["known_limitations"])
 
     def test_observed_straight_track_is_net_scoped_routing_obstacle(self):
         board = board_fixture()
