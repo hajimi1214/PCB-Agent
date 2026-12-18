@@ -19,7 +19,7 @@ copper, DRC or DFM.
 from __future__ import annotations
 
 from copy import deepcopy
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from fractions import Fraction
 
 from pcb_agent.core.placement_candidates import generate_placement_candidates
@@ -28,6 +28,12 @@ from pcb_agent.core.routing import MAX_OBSTACLES, route_board
 
 
 _MAX_PREVIEW_OBSTACLES = 1024
+
+
+def _preview_decimal(value: Fraction) -> str:
+    with localcontext() as context:
+        context.prec = 256
+        return format(Decimal(value.numerator) / Decimal(value.denominator), "f")
 
 
 class AutodesignError(ValueError):
@@ -116,10 +122,10 @@ def _preview_geometry(placement, routing_request, origin, pitch):
         obstacles.append({
             "kind": kind,
             "bounds_mm": {
-                "min_x": str(Fraction(origin[0]) + pitch_fraction * min_x),
-                "min_y": str(Fraction(origin[1]) + pitch_fraction * min_y),
-                "max_x": str(Fraction(origin[0]) + pitch_fraction * (max_x + 1)),
-                "max_y": str(Fraction(origin[1]) + pitch_fraction * (max_y + 1)),
+                "min_x": _preview_decimal(Fraction(origin[0]) + pitch_fraction * min_x),
+                "min_y": _preview_decimal(Fraction(origin[1]) + pitch_fraction * min_y),
+                "max_x": _preview_decimal(Fraction(origin[0]) + pitch_fraction * (max_x + 1)),
+                "max_y": _preview_decimal(Fraction(origin[1]) + pitch_fraction * (max_y + 1)),
             },
             "layers": list(layers),
         })

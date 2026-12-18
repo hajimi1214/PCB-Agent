@@ -76,6 +76,9 @@ class AutodesignTests(unittest.TestCase):
         self.assertEqual(len(preview["obstacles"]), 1024)
         self.assertTrue(preview["obstacles_truncated"])
         self.assertEqual(preview["obstacles"][0]["kind"], "cutout")
+        self.assertEqual(preview["obstacles"][0]["bounds_mm"], {
+            "min_x": "0.5", "min_y": "0.5", "max_x": "1.5", "max_y": "1.5",
+        })
         result = run_autodesign(problem())
         self.assertIn("preview_geometry", result["selected"])
         self.assertTrue(all("preview_geometry" not in row for row in result["candidates"]))
