@@ -373,6 +373,37 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertLessEqual(Decimal(physical["x"]), Decimal("3.9"))
         self.assertGreaterEqual(Decimal(physical["x_max"]), Decimal("6.1"))
 
+    def test_observed_copper_region_outer_boundary_blocks_other_nets_conservatively(self):
+        board = board_fixture()
+        region = BoardPrimitive(
+            "copper-region-1", PrimitiveKind.COPPER_REGION,
+            observed(Geometry(
+                ShapeKind.COPPER_REGION, "board-frame",
+                (Point2D(q("4"), q("2"), "board-frame"),
+                 Point2D(q("6"), q("2"), "board-frame"),
+                 Point2D(q("6"), q("4"), "board-frame"),
+                 Point2D(q("4"), q("4"), "board-frame")),
+                holes=unknown("copper_region_holes_not_captured"),
+            )),
+            observed(("layer-fcu",), "/copper-regions/copper-region-1/layers"),
+            unknown("copper_region_net_not_observed"),
+            (evidence("/copper-regions/copper-region-1"),),
+        )
+        board = replace(board, primitives=(*board.primitives, region), coverage={
+            **board.coverage,
+            "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
+        })
+        problem, provenance = build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
+        obstacle = next(row for row in problem["obstacles"]
+                        if row["id"] == "existing-copper-region:copper-region-1")
+        self.assertEqual(obstacle["layers"], ["F.Cu"])
+        self.assertNotIn("net_id", obstacle)
+        physical = next(row for row in provenance["physical_obstacles"]
+                        if row["id"] == "copper-region-1")
+        self.assertEqual(physical["source_geometry"], "copper_region_outer_aabb_conservative")
+        self.assertIn("existing_copper_regions_blocked_by_outer_aabb",
+                      provenance["known_limitations"])
+
     def test_cutout_unknown_or_unsupported_geometry_fails_closed(self):
         board = board_fixture()
         unknown_cutout = BoardPrimitive(

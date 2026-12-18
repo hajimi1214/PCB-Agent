@@ -316,7 +316,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         raise RoutingIrError("routing_ir_component_pad_coverage_incomplete")
     supported_region_kinds = {PrimitiveKind.BOARD_OUTLINE, PrimitiveKind.CUTOUT,
                               PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT,
-                              PrimitiveKind.TRACK, PrimitiveKind.ARC, PrimitiveKind.VIA}
+                              PrimitiveKind.TRACK, PrimitiveKind.ARC, PrimitiveKind.VIA,
+                              PrimitiveKind.COPPER_REGION}
     region_geometries = {}
     unsupported_primitives = [row for row in board.primitives
                               if row.kind not in supported_region_kinds]
@@ -420,6 +421,29 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                 "is_arc": True,
             }
             extra_points.extend((*geometry.points, center))
+            region_geometries[primitive.primitive_id] = geometry
+            continue
+        if primitive.kind == PrimitiveKind.COPPER_REGION:
+            geometry = _known(primitive.geometry, "routing_ir_copper_region_geometry_unknown")
+            if geometry.kind not in {ShapeKind.POLYGON, ShapeKind.COPPER_REGION} or len(geometry.points) < 3:
+                raise RoutingIrError("routing_ir_copper_region_outer_boundary_unsupported")
+            raw_layers = _known(primitive.layer_ids, "routing_ir_copper_region_layers_unknown")
+            if not isinstance(raw_layers, tuple) or not raw_layers or any(
+                    layer_id not in layer_name_by_id for layer_id in raw_layers):
+                raise RoutingIrError("routing_ir_copper_region_layer_unknown")
+            if any(point.frame_id != geometry.frame_id for point in geometry.points):
+                raise RoutingIrError("routing_ir_copper_region_frame_mismatch")
+            copper_net = None
+            if primitive.net_id.status in _VALUE_STATUSES and isinstance(primitive.net_id.value, NetReference):
+                copper_net = primitive.net_id.value.net_id
+            elif primitive.net_id.status in _VALUE_STATUSES and primitive.net_id.value is not None:
+                raise RoutingIrError("routing_ir_copper_region_net_invalid")
+            existing_tracks[primitive.primitive_id] = {
+                "geometry": geometry,
+                "layers": [layer_name_by_id[layer_id] for layer_id in raw_layers],
+                "net_id": copper_net, "is_copper_region": True,
+            }
+            extra_points.extend(geometry.points)
             region_geometries[primitive.primitive_id] = geometry
             continue
         if primitive.kind not in {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT}:
@@ -545,6 +569,17 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             source_geometry = "arc_full_circle_width_aabb_conservative"
             region_layers = arc["layers"]
             obstacle_net_id = arc["net_id"]
+        elif primitive.kind == PrimitiveKind.COPPER_REGION:
+            copper = existing_tracks[primitive.primitive_id]
+            board_points = [_point_to_board(point, graph, board, board_frame, include_error=True)
+                            for point in geometry.points]
+            region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_points)
+            region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_points)
+            region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_points)
+            region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_points)
+            source_geometry = "copper_region_outer_aabb_conservative"
+            region_layers = copper["layers"]
+            obstacle_net_id = copper["net_id"]
         else:
             obstacle_net_id = None
             region_layers = layers
@@ -556,7 +591,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             if any(layer_id not in layer_name_by_id for layer_id in raw_layers):
                 raise RoutingIrError("routing_ir_keepout_layer_unknown")
             region_layers = [layer_name_by_id[layer_id] for layer_id in raw_layers]
-        if primitive.kind in {PrimitiveKind.TRACK, PrimitiveKind.VIA, PrimitiveKind.ARC}:
+        if primitive.kind in {PrimitiveKind.TRACK, PrimitiveKind.VIA, PrimitiveKind.ARC,
+                              PrimitiveKind.COPPER_REGION}:
             pass
         elif geometry.kind == ShapeKind.CIRCLE:
             center = _known(geometry.center, "routing_ir_physical_region_center_unknown")
@@ -611,6 +647,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             "id": (f"existing-track:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.TRACK else
                     f"existing-via:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.VIA else
                     f"existing-arc:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.ARC else
+                    f"existing-copper-region:{primitive.primitive_id}"
+                    if primitive.kind == PrimitiveKind.COPPER_REGION else
                     f"physical-region:{primitive.primitive_id}"),
             "min_x": low_x, "min_y": low_y, "max_x": high_x, "max_y": high_y,
             "layers": region_layers,
@@ -764,6 +802,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             limitations.append("existing_vias_blocked_by_conservative_all_layer_aabb")
         if any(row.get("is_arc") for row in existing_tracks.values()):
             limitations.append("existing_arcs_blocked_by_full_circle_width_aabb")
+        if any(row.get("is_copper_region") for row in existing_tracks.values()):
+            limitations.append("existing_copper_regions_blocked_by_outer_aabb")
     if unresolved_track_nets:
         limitations.append("existing_track_net_owner_unroutable_blocks_all_nets")
     return problem, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
