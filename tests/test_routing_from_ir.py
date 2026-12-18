@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from pcb_agent.__main__ import main
+from pcb_agent.core.geometry import convert
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, Board, BoardPrimitive, Component, Constraint, ConstraintKind, CoordinateFrame, Coverage,
@@ -171,17 +172,45 @@ class RoutingFromIrTests(unittest.TestCase):
 
         self.assertEqual(error.exception.code, "routing_ir_endpoint_off_grid")
 
-    def test_non_mm_board_frame_is_rejected_for_mm_grid_pitch(self):
-        board = board_fixture()
-        board = replace(board, frames=tuple(
-            replace(frame, unit=LengthUnit.MIL) if frame.kind is FrameKind.BOARD else frame
-            for frame in board.frames
-        ))
+    def test_mil_board_frame_is_normalized_to_mm_route_grid(self):
+        board = board_fixture(pad_positions=("2.54", "5.08"))
+        def in_mil(quantity):
+            return Quantity(convert(quantity.value, quantity.unit.value, "mil").quantize(Decimal("1e-12")),
+                            LengthUnit.MIL)
 
-        with self.assertRaises(RoutingIrError) as error:
-            build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
+        frames = []
+        for frame in board.frames:
+            if frame.kind == FrameKind.BOARD:
+                frames.append(replace(frame, unit=LengthUnit.MIL))
+            elif frame.to_parent is not None and frame.to_parent.status == EvidenceStatus.OBSERVED:
+                transform = frame.to_parent.value
+                transform = replace(transform, offset_x=in_mil(transform.offset_x),
+                                    offset_y=in_mil(q("2.54")))
+                frames.append(replace(frame, to_parent=replace(frame.to_parent, value=transform)))
+            else:
+                frames.append(frame)
+        components = []
+        for component in board.components:
+            pose_fact = component.pose
+            pose = pose_fact.value
+            position = replace(pose.position, x=in_mil(pose.position.x), y=in_mil(q("2.54")))
+            components.append(replace(component, pose=replace(pose_fact, value=replace(pose, position=position))))
+        primitives = []
+        for primitive in board.primitives:
+            if primitive.kind == PrimitiveKind.BOARD_OUTLINE and primitive.geometry.status == EvidenceStatus.OBSERVED:
+                geometry_fact = primitive.geometry
+                geometry = geometry_fact.value
+                points = tuple(replace(point, x=in_mil(point.x), y=in_mil(point.y))
+                               for point in geometry.points)
+                primitive = replace(primitive, geometry=replace(geometry_fact,
+                    value=replace(geometry, points=points)))
+            primitives.append(primitive)
+        board = replace(board, frames=tuple(frames), components=tuple(components), primitives=tuple(primitives))
 
-        self.assertEqual(error.exception.code, "routing_ir_board_frame_unit_unsupported")
+        problem, _ = build_routing_problem(board, grid_pitch_mm="0.254", rules=global_rules())
+
+        self.assertEqual(problem["board"]["width_cells"], 40)
+        self.assertEqual(problem["board"]["height_cells"], 24)
 
     def test_duplicate_primitive_identity_fails_before_region_mapping(self):
         board = board_fixture()

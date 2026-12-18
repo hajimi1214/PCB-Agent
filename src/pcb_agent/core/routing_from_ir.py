@@ -1,8 +1,8 @@
 """Build deterministic routing candidates from sufficiently observed PCB-IR.
 
 The bridge is deliberately fail-closed: observed straight tracks, arcs and circular vias,
-typed physical cutouts, holes and keepouts become conservative bounding-box obstacles;
-copper regions remain unsupported. Arcs use a full-circle envelope
+typed physical cutouts, holes, keepouts and copper-region outer boundaries become
+conservative bounding-box obstacles. Arcs use a full-circle envelope
 because sweep direction is unavailable. It never derives manufacturing rules
 from defaults.
 """
@@ -108,9 +108,11 @@ def _point_to_board(point, framegraph: FrameGraph, board: Board, board_frame: Co
         )
     except GeometryError:
         raise RoutingIrError("routing_ir_pad_frame_transform_failed") from None
+    x = convert(transformed.x, transformed.unit, "mm")
+    y = convert(transformed.y, transformed.unit, "mm")
     if include_error:
-        return transformed.x, transformed.y, transformed.error
-    return transformed.x, transformed.y
+        return x, y, convert(transformed.error, transformed.unit, "mm")
+    return x, y
 
 
 def _board_outline(board: Board, framegraph: FrameGraph, board_frame: CoordinateFrame):
@@ -293,7 +295,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if len(board_frames) != 1:
         raise RoutingIrError("routing_ir_board_frame_ambiguous")
     board_frame = board_frames[0]
-    if board_frame.unit is not LengthUnit.MM:
+    if board_frame.unit not in (LengthUnit.MM, LengthUnit.MIL):
         raise RoutingIrError("routing_ir_board_frame_unit_unsupported")
 
     layer_name_by_id = {}
