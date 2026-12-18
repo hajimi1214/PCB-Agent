@@ -12,7 +12,7 @@ from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, CoverageStatus, Geometry,
     FrameKind, Handedness, LengthUnit, NativeIdentity, NetReference, PadShape, Point2D,
-    PrimitiveKind, ShapeKind, _canonical, build_ir, to_dict,
+    PrimitiveKind, ShapeKind, UnassignedPad, _canonical, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import build_routing_problem
 from tests.test_routing_from_ir import board_fixture, evidence, global_rules, observed, q, unknown
@@ -270,8 +270,9 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(ipc_result["chosen"]["independent_verification_status"], "pass")
         self.assertEqual(ipc_result["design_writes"], 0)
 
-    def test_observed_ir_and_explicit_envelopes_build_supported_problem(self):
+    def test_observed_ir_and_explicit_envelopes_derive_simple_surface_pads(self):
         board, rules = ir_board_and_rules()
+        rules["pad_kinds_by_id"].clear()
 
         problem = build_autodesign_problem(board, rules, "0.5")
 
@@ -291,6 +292,11 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(result["chosen"]["routing_status"], "routed")
         self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
         self.assertFalse(result["eda_written"])
+
+        rules["pad_kinds_by_id"]["pad-1"] = observed("tht", "/pads/pad-1/kind")
+        with self.assertRaises(AutodesignIrError) as conflict_error:
+            build_autodesign_problem(board, rules, "0.5")
+        self.assertEqual(conflict_error.exception.code, "autodesign_ir_pad_kind_hole_conflict")
 
     def test_complete_plated_tht_stack_routes_to_an_inner_layer_endpoint(self):
         board, rules = ir_board_and_rules()
@@ -424,6 +430,81 @@ class AutodesignFromIrTests(unittest.TestCase):
         with self.assertRaises(AutodesignIrError) as conflict_error:
             build_autodesign_problem(board, rules, "0.1")
         self.assertEqual(conflict_error.exception.code, "autodesign_ir_pad_kind_hole_conflict")
+
+    def test_unassigned_netless_pad_becomes_static_keepout_and_unknown_net_fails_closed(self):
+        board, rules = ir_board_and_rules()
+        pad_id = "unassigned-surface-pad"
+        pad_path = f"/pads/{pad_id}"
+        source_pad = board.components[0].pads[0]
+        unassigned_pad = replace(
+            source_pad,
+            pad_id=pad_id,
+            pad_number=observed("2", f"{pad_path}/number", pad_id),
+            local_position=observed(
+                Point2D(q("5"), q("3"), "board-frame"), f"{pad_path}/position", pad_id,
+            ),
+            shape=replace(
+                source_pad.shape,
+                kind=observed(ShapeKind.CIRCLE, f"{pad_path}/shape", pad_id),
+                width=observed(q("0.4"), f"{pad_path}/width", pad_id),
+                height=observed(q("0.4"), f"{pad_path}/height", pad_id),
+                hole_diameter=unknown("native_pad_hole_not_applicable"),
+                opaque_payload=observed({"native_hole_json": "null"}, f"{pad_path}/shape", pad_id),
+            ),
+            net_id=observed(NetReference(None), f"{pad_path}/net", pad_id),
+            layer_ids=observed(("layer-fcu",), f"{pad_path}/layers", pad_id),
+            plated=observed(False, f"{pad_path}/plated", pad_id),
+            evidence_refs=(evidence(pad_path, pad_id),),
+        )
+        unassigned = UnassignedPad(
+            unassigned_pad,
+            unknown("standalone_or_parent_unknown"),
+            unknown("pad_owner_not_observed"),
+        )
+        board = replace(
+            board,
+            unassigned_pads=(unassigned,),
+            coverage={**board.coverage,
+                      "pads": replace(board.coverage["pads"], expected=3, observed=3)},
+        )
+
+        problem = build_autodesign_problem(board, rules, "0.1")
+        result = run_autodesign(problem)
+        keepout = problem["placement"]["keepouts"][-1]
+        bounds = keepout["bounds_mm"]
+        self.assertEqual(keepout["layers"], ["F.Cu"])
+        self.assertLessEqual(Decimal(bounds["min_x"]), Decimal("5"))
+        self.assertGreaterEqual(Decimal(bounds["max_x"]), Decimal("5"))
+        self.assertLessEqual(Decimal(bounds["min_y"]), Decimal("3"))
+        self.assertGreaterEqual(Decimal(bounds["max_y"]), Decimal("3"))
+        self.assertIsNotNone(result["selected"])
+        selected = result["selected"]["routing"]
+        self.assertEqual(selected["independent_verification"]["status"], "pass")
+        for route in selected["routes"]:
+            self.assertTrue(all(
+                not (47 <= point["x"] <= 53 and 27 <= point["y"] <= 33)
+                for point in route["path"]
+            ))
+
+        unknown_board = replace(
+            board, unassigned_pads=(replace(
+                unassigned, pad=replace(unassigned_pad, net_id=unknown("pad_net_missing")),
+            ),),
+        )
+        with self.assertRaises(AutodesignIrError) as unknown_error:
+            build_autodesign_problem(unknown_board, rules, "0.1")
+        self.assertEqual(unknown_error.exception.code, "autodesign_ir_unassigned_pad_net_unknown")
+
+        connected_board = replace(
+            board, unassigned_pads=(replace(
+                unassigned,
+                pad=replace(unassigned_pad,
+                            net_id=observed(NetReference("net-1"), f"{pad_path}/net", pad_id)),
+            ),),
+        )
+        with self.assertRaises(AutodesignIrError) as connected_error:
+            build_autodesign_problem(connected_board, rules, "0.1")
+        self.assertEqual(connected_error.exception.code, "autodesign_ir_unassigned_pad_net_unsupported")
 
     def test_tht_unknown_hole_unplated_pad_and_partial_layer_span_fail_closed(self):
         mutations = (

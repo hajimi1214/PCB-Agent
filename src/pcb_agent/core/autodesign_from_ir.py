@@ -229,8 +229,6 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     """
     if not isinstance(board, Board):
         raise AutodesignIrError("autodesign_ir_board_required")
-    if board.unassigned_pads:
-        raise AutodesignIrError("autodesign_ir_unassigned_pad_unsupported")
     for key in ("frames", "components", "nets", "layers", "primitives", "pads", "constraints"):
         coverage = board.coverage.get(key)
         if coverage is None or coverage.status is not CoverageStatus.COMPLETE:
@@ -347,6 +345,16 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     plated_hole_ids = {pad.pad_id for component in board.components for pad in component.pads
                         if isinstance(pad.plated, Fact) and pad.plated.status in _USABLE and
                         pad.plated.value is True}
+    surface_pad_ids = {pad.pad_id for component in board.components for pad in component.pads
+                       if isinstance(pad.plated, Fact) and pad.plated.status in _USABLE and
+                       pad.plated.value is False and
+                       isinstance(pad.shape.hole_diameter, Fact) and
+                       "native_pad_hole_not_applicable" in pad.shape.hole_diameter.limitation_codes and
+                       isinstance(pad.net_id, Fact) and pad.net_id.status in _USABLE and
+                       isinstance(pad.net_id.value, NetReference) and pad.net_id.value.net_id is not None and
+                       isinstance(pad.layer_ids, Fact) and pad.layer_ids.status in _USABLE and
+                       isinstance(pad.layer_ids.value, tuple) and len(pad.layer_ids.value) == 1 and
+                       pad.layer_ids.value[0] in layer_name}
     pad_facts = {}
     component_by_id = {component.component_id: component for component in board.components}
     for component in board.components:
@@ -379,11 +387,13 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                                 (pad_kind_fact.status not in _USABLE or pad_kind_fact.value is None))
             derived_npth = pad.pad_id in npth_obstacle_ids and missing_pad_kind
             derived_tht = pad.pad_id in plated_hole_ids and missing_pad_kind
+            derived_smd = pad.pad_id in surface_pad_ids and missing_pad_kind
             pad_kind = ("npth" if derived_npth else "tht" if derived_tht else
+                        "smd" if derived_smd else
                         _known(pad_kind_fact, "autodesign_ir_pad_kind_unknown"))
             if not isinstance(pad_kind, str):
                 raise AutodesignIrError("autodesign_ir_pad_kind_unknown")
-            if not (derived_npth or derived_tht):
+            if not (derived_npth or derived_tht or derived_smd):
                 try:
                     _require_sources_bound_to_pad(
                         pad, (pad_kind_fact,), "autodesign_ir_pad_kind_evidence_target_mismatch")
@@ -396,7 +406,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             is_tht_pad = pad_kind in {"tht", "pth"}
             is_npth_pad = pad_kind == "npth"
             if ((pad.pad_id in npth_obstacle_ids) != is_npth_pad or
-                    (pad.pad_id in plated_hole_ids) != is_tht_pad):
+                    (pad.pad_id in plated_hole_ids) != is_tht_pad or
+                    (pad.pad_id in surface_pad_ids) != (pad_kind == "smd")):
                 raise AutodesignIrError("autodesign_ir_pad_kind_hole_conflict")
             if (kind not in {ShapeKind.CIRCLE, ShapeKind.RECTANGLE, ShapeKind.OVAL, ShapeKind.ELLIPSE} or
                     width <= 0 or height <= 0 or
@@ -550,12 +561,40 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         context.prec = 192
         board_width, board_height = x1 - x0, y1 - y0
     moving_npth_ids = {identity for identity, row in pad_facts.items() if row["kind"] == "npth"}
+    unassigned_pad_keepouts = []
+    for unassigned in board.unassigned_pads or ():
+        pad = unassigned.pad
+        net_fact = pad.net_id
+        if (net_fact.status not in _USABLE or not isinstance(net_fact.value, NetReference)):
+            raise AutodesignIrError("autodesign_ir_unassigned_pad_net_unknown")
+        if net_fact.value.net_id is not None:
+            raise AutodesignIrError("autodesign_ir_unassigned_pad_net_unsupported")
+        obstacle = provenance["pad_obstacles"].get(pad.pad_id)
+        if not isinstance(obstacle, Mapping):
+            raise AutodesignIrError("autodesign_ir_unassigned_pad_obstacle_missing")
+        cell_bounds = tuple(obstacle.get(key) for key in ("min_x", "min_y", "max_x", "max_y"))
+        obstacle_layers = obstacle.get("layers")
+        if (any(type(value) is not int for value in cell_bounds) or
+                not isinstance(obstacle_layers, list) or not obstacle_layers or
+                any(not isinstance(layer, str) for layer in obstacle_layers)):
+            raise AutodesignIrError("autodesign_ir_unassigned_pad_obstacle_invalid")
+        min_x, min_y, max_x, max_y = cell_bounds
+        unassigned_pad_keepouts.append({
+            "bounds_mm": {
+                "min_x": str(x0 + pitch * min_x),
+                "min_y": str(y0 + pitch * min_y),
+                "max_x": str(x0 + pitch * (max_x + 1)),
+                "max_y": str(y0 + pitch * (max_y + 1)),
+            },
+            "layers": obstacle_layers,
+        })
     keepouts = [{
         "bounds_mm": {"min_x": row["x"], "min_y": row["y"],
                        "max_x": row["x_max"], "max_y": row["y_max"]},
         "layers": row.get("layers", active_layers),
     } for row in provenance["physical_obstacles"]
         if not (row.get("kind") == "physical_pad_hole" and row["id"] in moving_npth_ids)]
+    keepouts.extend(unassigned_pad_keepouts)
     placement_clearance = _mm(_known(supplied_rules["clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
                               "autodesign_ir_placement_rules_invalid")
     edge_clearance = _mm(_known(supplied_rules["edge_clearance_mm"], "autodesign_ir_placement_rules_incomplete"),

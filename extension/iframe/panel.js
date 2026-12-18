@@ -5641,6 +5641,16 @@ function taskFailureSummary(active) {
       '自动设计已停止：当前路由模型不支持偏心通孔，未生成候选。',
     autodesign_ir_pad_plating_hole_conflict:
       '自动设计已停止：焊盘声明为非镀层但原生孔数据不为空。请复核 Pad 钻孔/镀层事实后重读；本次没有生成候选。',
+    autodesign_ir_pad_kind_hole_conflict:
+      '自动设计已停止：Pad-kind 标签与已观测的钻孔/镀层事实矛盾。请修正该 Pad 分类或复核原生事实；本次没有生成候选。',
+    autodesign_ir_unassigned_pad_net_unknown:
+      '自动设计已停止：有未确认器件归属的 Pad，其网络是否为空未知。请先补齐 Net 或器件归属事实；不会忽略该 Pad 继续布线。',
+    autodesign_ir_unassigned_pad_net_unsupported:
+      '自动设计已停止：未确认器件归属的 Pad 仍绑定网络。请先完成 Pin/Pad 与器件归属映射；本次没有生成候选。',
+    autodesign_ir_unassigned_pad_obstacle_missing:
+      '自动设计已停止：未分配 Pad 缺少可用于阻挡布线的几何障碍。请重新捕获位置、形状与层信息。',
+    autodesign_ir_unassigned_pad_obstacle_invalid:
+      '自动设计已停止：未分配 Pad 的障碍层或边界无效。请重读当前 PCB 并核对层映射。',
   };
   const unsupportedPrimitive = /^autodesign_ir_primitive_([a-z0-9_]+)_unsupported$/.exec(active.error.code);
   const message = messages[active.error.code] || (unsupportedPrimitive

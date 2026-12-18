@@ -4700,6 +4700,14 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     render({ ...task('task-9', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_pad_plating_hole_conflict' } });
     assert.match(nodes.get('task-message').textContent, /非镀层但原生孔数据不为空/);
+    render({ ...task('task-10', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_unassigned_pad_net_unknown' } });
+    assert.match(nodes.get('task-message').textContent, /未确认器件归属的 Pad/);
+    assert.match(nodes.get('task-message').textContent, /不会忽略该 Pad 继续布线/);
+    render({ ...task('task-11', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_unassigned_pad_net_unsupported' } });
+    assert.match(nodes.get('task-message').textContent, /仍绑定网络/);
+    assert.match(nodes.get('task-message').textContent, /没有生成候选/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
