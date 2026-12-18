@@ -319,8 +319,7 @@ class AutodesignFromIrTests(unittest.TestCase):
                 raw_hole_offset_y=observed(Decimal(0), f"/pads/{pad.pad_id}/hole_offset_y"),
             )
             components.append(replace(component, pads=(pad,)))
-            rules["pad_kinds_by_id"][pad.pad_id] = observed(
-                "tht", f"/pads/{pad.pad_id}/kind")
+            rules["pad_kinds_by_id"].pop(pad.pad_id, None)
             footprint_id = component.footprint_identity.value.native_id
             rules["footprint_envelopes"][footprint_id] = FootprintEnvelope(
                 footprint_id, observed(q("2"), f"/footprints/{footprint_id}/width"),

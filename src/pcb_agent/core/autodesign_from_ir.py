@@ -344,6 +344,9 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
 
     npth_obstacle_ids = {row["id"] for row in provenance["physical_obstacles"]
                          if row.get("kind") == "physical_pad_hole"}
+    plated_hole_ids = {pad.pad_id for component in board.components for pad in component.pads
+                        if isinstance(pad.plated, Fact) and pad.plated.status in _USABLE and
+                        pad.plated.value is True}
     pad_facts = {}
     component_by_id = {component.component_id: component for component in board.components}
     for component in board.components:
@@ -371,16 +374,16 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             height = _mm(_known(pad.shape.height, "autodesign_ir_pad_dimension_unknown"),
                          "autodesign_ir_pad_dimension_invalid")
             pad_kind_fact = pad_kinds.get(pad.pad_id)
-            derived_npth = (pad.pad_id in npth_obstacle_ids and
-                            (pad_kind_fact is None or
-                             isinstance(pad_kind_fact, Fact) and
-                             (pad_kind_fact.status not in _USABLE or pad_kind_fact.value is None)))
-            pad_kind = "npth" if derived_npth else _known(
-                pad_kind_fact, "autodesign_ir_pad_kind_unknown",
-            )
+            missing_pad_kind = (pad_kind_fact is None or
+                                isinstance(pad_kind_fact, Fact) and
+                                (pad_kind_fact.status not in _USABLE or pad_kind_fact.value is None))
+            derived_npth = pad.pad_id in npth_obstacle_ids and missing_pad_kind
+            derived_tht = pad.pad_id in plated_hole_ids and missing_pad_kind
+            pad_kind = ("npth" if derived_npth else "tht" if derived_tht else
+                        _known(pad_kind_fact, "autodesign_ir_pad_kind_unknown"))
             if not isinstance(pad_kind, str):
                 raise AutodesignIrError("autodesign_ir_pad_kind_unknown")
-            if not derived_npth:
+            if not (derived_npth or derived_tht):
                 try:
                     _require_sources_bound_to_pad(
                         pad, (pad_kind_fact,), "autodesign_ir_pad_kind_evidence_target_mismatch")
@@ -392,7 +395,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             pad_sources = _source_set(pad.evidence_refs)
             is_tht_pad = pad_kind in {"tht", "pth"}
             is_npth_pad = pad_kind == "npth"
-            if (pad.pad_id in npth_obstacle_ids) != is_npth_pad:
+            if ((pad.pad_id in npth_obstacle_ids) != is_npth_pad or
+                    (pad.pad_id in plated_hole_ids) != is_tht_pad):
                 raise AutodesignIrError("autodesign_ir_pad_kind_hole_conflict")
             if (kind not in {ShapeKind.CIRCLE, ShapeKind.RECTANGLE, ShapeKind.OVAL, ShapeKind.ELLIPSE} or
                     width <= 0 or height <= 0 or
