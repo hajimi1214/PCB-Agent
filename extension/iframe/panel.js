@@ -6748,7 +6748,7 @@ export function renderTaskState(state) {
       ? JSON.stringify(result, null, 2)
       : active?.error?.code ? `任务失败：${active.error.code}` : `任务状态：${taskStatusText[status] || '等待操作'}`;
     byId('autodesign-result').textContent = result
-      ? `软件候选估算：布局候选 ${layoutCandidateCount} 个 · 可行 ${result.eligible_candidate_count ?? '未知'} 个 · Pareto 前沿 ${paretoCount} 个 · 布线状态 ${routingStatus} · 预计走线 ${metricText(routeSummary?.length_mm_estimate)} mm · 过孔 ${metricText(routeSummary?.via_count)} 个 · HPWL ${metricText(placementObjectives?.hpwl)} mm · 功能组跨度 ${metricText(placementObjectives?.functional_group_spread)} mm · 位姿移动 ${metricText(placementObjectives?.movement_from_current)} mm · 布局分散 ${metricText(placementObjectives?.placement_spread)}。独立网格复核 ${verificationStatus}。没有写入 EDA，未执行原生 DRC 或制造验证。`
+      ? `软件候选估算：布局候选 ${layoutCandidateCount} 个 · 可行 ${result.eligible_candidate_count ?? '未知'} 个 · Pareto 前沿 ${paretoCount} 个 · 布线状态 ${routingStatus} · 预计走线 ${metricText(routeSummary?.length_mm_estimate)} mm · 过孔 ${metricText(routeSummary?.via_count)} 个 · 转弯 ${metricText(routeSummary?.bend_count)} 次 · 拥塞搜索代价 ${metricText(routeSummary?.negotiated_congestion_penalty)} · HPWL ${metricText(placementObjectives?.hpwl)} mm · 功能组跨度 ${metricText(placementObjectives?.functional_group_spread)} mm · 位姿移动 ${metricText(placementObjectives?.movement_from_current)} mm · 布局分散 ${metricText(placementObjectives?.placement_spread)}。独立网格复核 ${verificationStatus}。没有写入 EDA，未执行原生 DRC 或制造验证。`
       : '任务运行中；自动读取完成状态。';
   } else if (result?.valid === true) {
     conclusion.textContent = '结构/语义校验通过';
@@ -7265,7 +7265,8 @@ function selectBestDesignRepairCandidate() {
     byId('design-repair-status').textContent = '原候选和修复重跑均无通过独立网格复核的方案。';
     return;
   }
-  const objectiveNames = ['via_count', 'route_length_mm', 'hpwl', 'functional_group_spread',
+  const objectiveNames = ['via_count', 'route_length_mm', 'route_bend_count',
+    'negotiated_congestion_penalty', 'hpwl', 'functional_group_spread',
     'movement_from_current', 'placement_spread'];
   const objectiveNumber = value => {
     if ((typeof value !== 'number' && typeof value !== 'string') || value === '') return null;
@@ -7278,6 +7279,8 @@ function selectBestDesignRepairCandidate() {
     const objectives = {
       via_count: objectiveNumber(routing.via_count),
       route_length_mm: objectiveNumber(routing.length_mm_estimate),
+      route_bend_count: objectiveNumber(routing.bend_count),
+      negotiated_congestion_penalty: objectiveNumber(routing.negotiated_congestion_penalty),
       hpwl: objectiveNumber(placement.hpwl),
       functional_group_spread: objectiveNumber(placement.functional_group_spread),
       movement_from_current: objectiveNumber(placement.movement_from_current),
@@ -7288,7 +7291,7 @@ function selectBestDesignRepairCandidate() {
     return { candidate, candidateId: candidate.placement_candidate_id, objectives };
   }).filter(Boolean);
   if (!candidates.length) {
-    byId('design-repair-status').textContent = '通过硬门槛的候选缺少完整六项目标数值，保留当前设计不变。';
+    byId('design-repair-status').textContent = '通过硬门槛的候选缺少完整八项目标数值，保留当前设计不变。';
     return;
   }
   const noWorse = (left, right) => objectiveNames.every(name => left.objectives[name] <= right.objectives[name]);
@@ -7332,9 +7335,11 @@ function selectBestDesignRepairCandidate() {
   renderAutodesignPreview(byId('autodesign-preview'), currentAutodesignResult);
   byId('autodesign-result-json').textContent = JSON.stringify(currentAutodesignResult, null, 2);
   byId('autodesign-result').textContent = '原方案与 ' + feedback.repairs.length +
-    ' 个修复重跑方案已按六目标 Pareto 遗憾排序；已选择 ' + selected.placement_candidate_id +
+    ' 个修复重跑方案已按八目标 Pareto 遗憾排序；已选择 ' + selected.placement_candidate_id +
     '，估算长度 ' + selected.routing.summary.length_mm_estimate + ' mm，过孔 ' +
-    selected.routing.summary.via_count + '。未证明 EDA DRC、保存或制造通过。';
+    selected.routing.summary.via_count + '，转弯 ' + selected.routing.summary.bend_count +
+    ' 次，拥塞搜索代价 ' + selected.routing.summary.negotiated_congestion_penalty +
+    '。未证明 EDA DRC、保存或制造通过。';
   byId('design-repair-status').textContent = '已切换到重新计算且独立网格复核通过的候选；原始验证回执未更改。';
   updateDesignApplyControls();
 }

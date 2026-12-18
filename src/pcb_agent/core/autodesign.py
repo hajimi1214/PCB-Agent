@@ -456,7 +456,12 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
             "summary": {"total_nets": len(routes), "routed_nets": sum(row["status"] == "routed" for row in routes),
                         "via_count": sum(len(row["vias"]) for row in routes),
                         "length_mm_estimate": str(sum((Decimal(row["cost"]["length_mm_estimate"])
-                                                       for row in routes if row["cost"]), Decimal(0)))}}
+                                                       for row in routes if row["cost"]), Decimal(0))),
+                        "bend_count": sum((row.get("cost") or {}).get("bend_count", 0)
+                                              for row in routes),
+                        "negotiated_congestion_penalty": sum(
+                            (row.get("cost") or {}).get("negotiated_congestion_penalty", 0)
+                            for row in routes)}}
 
 
 def _terminal_tree_route_orders(branch_specs, nets_by_id):
@@ -595,6 +600,11 @@ def _route_terminal_tree_attempt(pads, nets_by_id, branch_specs, order_indices, 
             "via_count": sum(len(row.get("vias", [])) for row in routes),
             "length_mm_estimate": str(sum((Decimal(row["cost"]["length_mm_estimate"])
                                              for row in routes if row.get("cost")), Decimal(0))),
+            "bend_count": sum((row.get("cost") or {}).get("bend_count", 0)
+                                  for row in routes),
+            "negotiated_congestion_penalty": sum(
+                (row.get("cost") or {}).get("negotiated_congestion_penalty", 0)
+                for row in routes),
         },
     }
 
@@ -744,6 +754,8 @@ def _objective_values(candidate: dict) -> dict[str, Decimal]:
     return {
         "via_count": Decimal(routing["via_count"]),
         "route_length_mm": Decimal(routing["length_mm_estimate"]),
+        "route_bend_count": Decimal(routing.get("bend_count", 0)),
+        "negotiated_congestion_penalty": Decimal(routing.get("negotiated_congestion_penalty", 0)),
         "hpwl": Decimal(placement["hpwl"]),
         "functional_group_spread": Decimal(placement["functional_group_spread"]),
         "movement_from_current": Decimal(placement["movement_from_current"]),

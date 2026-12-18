@@ -452,6 +452,14 @@ class AutodesignTests(unittest.TestCase):
         selected = result["selected"]
         self.assertEqual(selected["routing"]["independent_verification"]["status"], "pass")
         self.assertEqual(selected["routing"]["summary"]["routed_nets"], 2)
+        routes = selected["routing"]["routes"]
+        summary = selected["routing"]["summary"]
+        self.assertEqual(summary["bend_count"], sum(
+            (route.get("cost") or {}).get("bend_count", 0) for route in routes))
+        self.assertEqual(summary["negotiated_congestion_penalty"], sum(
+            (route.get("cost") or {}).get("negotiated_congestion_penalty", 0) for route in routes))
+        self.assertIn("route_bend_count", result["selection"]["objectives"])
+        self.assertIn("negotiated_congestion_penalty", result["selection"]["objectives"])
         eligible = [row for row in result["candidates"] if row["eligible"]]
         self.assertEqual(len(eligible), 2)
         self.assertTrue(selected["pareto_optimal"])
@@ -513,6 +521,11 @@ class AutodesignTests(unittest.TestCase):
         self.assertEqual(routing["summary"]["routed_nets"], 1)
         self.assertEqual(routing["summary"]["total_branches"], 2)
         self.assertEqual(routing["summary"]["routed_branches"], 2)
+        self.assertEqual(routing["summary"]["bend_count"], sum(
+            (route.get("cost") or {}).get("bend_count", 0) for route in routing["routes"]))
+        self.assertEqual(routing["summary"]["negotiated_congestion_penalty"], sum(
+            (route.get("cost") or {}).get("negotiated_congestion_penalty", 0)
+            for route in routing["routes"]))
         self.assertEqual(routing["terminal_tree_verification"], [{
             "net_id": "signal", "status": "pass", "terminal_count": 3,
             "routed_branch_count": 2, "required_branch_count": 2,

@@ -135,6 +135,8 @@ function candidateComparison(documentRef, candidates) {
   const metrics = [
     ['估算走线长度（mm）', candidate => metricText(candidate?.routing?.summary?.length_mm_estimate)],
     ['过孔数', candidate => metricText(candidate?.routing?.summary?.via_count, true)],
+    ['走线转弯数', candidate => metricText(candidate?.routing?.summary?.bend_count, true)],
+    ['协商拥塞惩罚（算法成本）', candidate => metricText(candidate?.routing?.summary?.negotiated_congestion_penalty, true)],
     ['HPWL 布局目标（mm）', candidate => metricText(candidate?.placement_objectives?.hpwl)],
     ['功能组跨度目标（mm）', candidate => metricText(candidate?.placement_objectives?.functional_group_spread)],
     ['位姿移动目标（mm）', candidate => metricText(candidate?.placement_objectives?.movement_from_current)],

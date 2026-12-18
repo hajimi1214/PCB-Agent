@@ -85,12 +85,13 @@ test('compares only candidate metrics present in the result and marks missing va
     current.candidates = [
       {
         placement_candidate_id: 'a'.repeat(64),
-        routing: { summary: { length_mm_estimate: '12.50', via_count: 0 } },
+        routing: { summary: { length_mm_estimate: '12.50', via_count: 0, bend_count: 2,
+          negotiated_congestion_penalty: 40 } },
         placement_objectives: { hpwl: '8.25', functional_group_spread: '2' },
       },
       {
         placement_candidate_id: 'b'.repeat(64),
-        routing: { summary: { via_count: 3 } },
+        routing: { summary: { via_count: 3, bend_count: 1 } },
         placement_objectives: { movement_from_current: '1.5' },
       },
     ];
@@ -109,6 +110,8 @@ test('compares only candidate metrics present in the result and marks missing va
     assert.deepEqual(rows.map(row => row.children.slice(1).map(cell => cell.textContent)), [
       ['12.50', '未知'],
       ['0', '3'],
+      ['2', '1'],
+      ['40', '未知'],
       ['8.25', '未知'],
       ['2', '未知'],
       ['未知', '1.5'],
