@@ -157,7 +157,7 @@ function abortIfRequested(signal) {
 }
 
 function requireHost(host) {
-  const required = ['getBinding', 'assertTarget', 'beginCommandGroup', 'commitCommandGroup', 'rollbackCommandGroup', 'undoLastCommandGroup', 'createTrack', 'createVia', 'modifyComponent', 'save', 'readback'];
+  const required = ['getBinding', 'assertTarget', 'beginCommandGroup', 'commitCommandGroup', 'rollbackCommandGroup', 'createTrack', 'createVia', 'modifyComponent', 'save', 'readback'];
   if (!record(host) || host.capability !== 'pcb-agent.native-design-write.v1' || required.some(method => typeof host[method] !== 'function')) throw fail('design_apply_host_unavailable');
   if (!OFFICIAL_HOSTS.has(host)) throw fail('design_apply_host_untrusted');
   return host;
@@ -172,7 +172,6 @@ export function createOfficialEdaWriteHost(api, resolveRegisteredBinding) {
     typeof api.pcb_Document?.beginCommandGroup !== 'function' ||
     typeof api.pcb_Document?.commitCommandGroup !== 'function' ||
     typeof api.pcb_Document?.rollbackCommandGroup !== 'function' ||
-    typeof api.pcb_Document?.undoLastCommandGroup !== 'function' ||
     typeof api.pcb_Document?.save !== 'function' ||
     typeof api.dmt_SelectControl?.getCurrentDocumentInfo !== 'function' ||
     typeof api.pcb_PrimitiveLine?.create !== 'function' || typeof api.pcb_PrimitiveLine?.get !== 'function' ||
@@ -202,9 +201,6 @@ export function createOfficialEdaWriteHost(api, resolveRegisteredBinding) {
     },
     async rollbackCommandGroup(groupId) {
       return api.pcb_Document.rollbackCommandGroup(groupId);
-    },
-    async undoLastCommandGroup() {
-      return api.pcb_Document.undoLastCommandGroup();
     },
     async createTrack(operation) {
       const line = await api.pcb_PrimitiveLine.create(operation.net, operation.layer,
@@ -298,7 +294,7 @@ export function createDesignApplyController({ host, authorize = async () => fals
       const attemptId = createTaskId();
       let groupId = null;
       const created = [];
-      let committed = false;
+      let commitAttempted = false;
       try {
         const opened = await nativeHost.beginCommandGroup(`PCB-Agent ${plan.candidate_id}`);
         groupId = typeof opened === 'string' ? opened : opened?.groupId;
@@ -317,8 +313,8 @@ export function createDesignApplyController({ host, authorize = async () => fals
         }
         abortIfRequested(signal);
         if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_before_commit');
+        commitAttempted = true;
         if (await nativeHost.commitCommandGroup(groupId) !== true) throw fail('design_apply_commit_failed');
-        committed = true;
         if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_after_commit');
         abortIfRequested(signal);
         if (await nativeHost.save() !== true) throw fail('design_apply_save_failed');
@@ -331,17 +327,18 @@ export function createDesignApplyController({ host, authorize = async () => fals
         if (!sameTarget(plan.target, afterTarget)) throw fail('design_apply_target_changed_after_write');
         return { status: 'save_requested', persistence: 'not_independently_verified', plan_sha256: plan.plan_sha256, attempt_id: attemptId, created, readback };
       } catch (error) {
-        let rollback = 'unknown';
-        try {
-          const targetStable = await nativeHost.assertTarget(plan.target);
-          const reverted = targetStable === true && (committed
-            ? await nativeHost.undoLastCommandGroup()
-            : typeof groupId === 'string' ? await nativeHost.rollbackCommandGroup(groupId) : false);
-          if (reverted === true && await nativeHost.assertTarget(plan.target) === true &&
-              await nativeHost.save() === true && await nativeHost.assertTarget(plan.target) === true &&
-              (await nativeHost.readback(created, { mode: 'restored' }))?.status === 'pass') rollback = 'pass';
-          else if (reverted === false) rollback = 'failed';
-        } catch { }
+        let rollback = commitAttempted ? 'not_attempted_after_commit' : 'unknown';
+        if (!commitAttempted && typeof groupId === 'string') {
+          try {
+            const targetStable = await nativeHost.assertTarget(plan.target);
+            const reverted = targetStable === true && await nativeHost.rollbackCommandGroup(groupId);
+            if (reverted === true && await nativeHost.assertTarget(plan.target) === true &&
+                await nativeHost.save() === true && await nativeHost.assertTarget(plan.target) === true &&
+                (await nativeHost.readback(created, { mode: 'restored' }))?.status === 'pass' &&
+                await nativeHost.assertTarget(plan.target) === true) rollback = 'pass';
+            else if (reverted === false) rollback = 'failed';
+          } catch { }
+        }
         const failure = fail(error?.code || 'design_apply_failed');
         failure.attempt_id = attemptId;
         failure.status = rollback === 'pass' ? 'rolled_back' : 'outcome_unknown';

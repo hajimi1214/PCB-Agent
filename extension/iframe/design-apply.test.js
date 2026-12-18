@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { captureSnapshot } from '../capture-fixture.js';
 import { targetForSnapshot } from './ipc.js';
-import { buildDesignApplyPlan, createDesignApplyController } from './design-apply.js';
+import { buildDesignApplyPlan, createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 
 const observed = value => ({ status: 'observed', value, reason: null });
 
@@ -22,6 +22,50 @@ function unlockedSnapshot() {
   snapshot.details.layers[2].name = observed('In2.Cu');
   snapshot.details.layers[3].name = observed('B.Cu');
   return snapshot;
+}
+
+async function applyHarness({ failure, failTargetCheck } = {}) {
+  const snapshot = unlockedSnapshot();
+  const target = await targetForSnapshot(snapshot);
+  const plan = await buildDesignApplyPlan({
+    snapshot, target, netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    result: result([{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+      start_mm: { x: 1, y: 2 }, end_mm: { x: 3, y: 4 }, width_mm: 0.254 }]),
+  });
+  const calls = [];
+  let bindingReads = 0;
+  const api = {
+    pcb_Document: {
+      beginCommandGroup: async () => { calls.push(['begin']); return 'group-1'; },
+      commitCommandGroup: async groupId => { calls.push(['commit', groupId]); return true; },
+      rollbackCommandGroup: async groupId => { calls.push(['rollback', groupId]); return true; },
+      save: async () => { calls.push(['save']); return failure !== 'save'; },
+    },
+    dmt_SelectControl: { getCurrentDocumentInfo: async () => ({
+      documentType: 3, uuid: 'pcb-document-1', parentProjectUuid: 'project-1',
+    }) },
+    pcb_PrimitiveLine: {
+      create: async () => {
+        if (failure === 'create') throw new Error('synthetic pre-commit failure');
+        return { getState_PrimitiveId: () => 'track-1' };
+      },
+      get: async () => failure === 'readback' ? null : ({
+        getState_PrimitiveId: () => 'track-1', getState_Net: () => 'GND', getState_Layer: () => 1,
+        getState_StartX: () => 39.37007874015748, getState_StartY: () => 78.74015748031496,
+        getState_EndX: () => 118.11023622047244, getState_EndY: () => 157.48031496062993,
+        getState_LineWidth: () => 10,
+      }),
+    },
+    pcb_PrimitiveVia: { create: async () => undefined, get: async () => undefined },
+    pcb_PrimitiveComponent: { modify: async () => undefined, get: async () => undefined },
+  };
+  const host = createOfficialEdaWriteHost(api, () => {
+    bindingReads += 1;
+    return { status: bindingReads === failTargetCheck ? 'unbound' : 'bound',
+      isolated: true, original_read_only: true, target };
+  });
+  const controller = createDesignApplyController({ host, authorize: async () => true, getSnapshot: async () => snapshot });
+  return { calls, controller, plan };
 }
 
 test('builds current-target plan with exact native mapping and mil conversion', async () => {
@@ -76,4 +120,35 @@ test('does not execute a plan when trusted native host binding is absent', async
   await assert.rejects(controller.apply({ schema: 'pcb-agent-design-apply-plan/1', operations: [] }),
     error => error.code === 'design_apply_host_unavailable');
   assert.equal(called, false);
+});
+
+for (const failure of ['target', 'save', 'readback']) {
+  test(`keeps post-commit ${failure} failure outcome unknown without undoing another command`, async () => {
+    const harness = await applyHarness({ failure: failure === 'target' ? undefined : failure,
+      failTargetCheck: failure === 'target' ? 6 : undefined });
+    await assert.rejects(harness.controller.apply(harness.plan), error => {
+      assert.equal(error.status, 'outcome_unknown');
+      assert.equal(error.rollback, 'not_attempted_after_commit');
+      assert.equal(typeof error.attempt_id, 'string');
+      assert.equal(error.created.length, 1);
+      assert.deepEqual(error.created[0], { operation_index: 0, type: 'track.create', id: 'track-1' });
+      return true;
+    });
+    assert.ok(harness.calls.some(([name]) => name === 'commit'));
+    assert.equal(harness.calls.filter(([name]) => name === 'rollback').length, 0);
+    assert.equal(harness.calls.filter(([name]) => name === 'save').length, failure === 'target' ? 0 : 1);
+  });
+}
+
+test('rolls back only the uncommitted command group and confirms restored readback', async () => {
+  const apiFailure = await applyHarness({ failure: 'create' });
+  await assert.rejects(apiFailure.controller.apply(apiFailure.plan), error => {
+    assert.equal(error.status, 'rolled_back');
+    assert.equal(error.rollback, 'pass');
+    assert.deepEqual(error.created, []);
+    return true;
+  });
+  assert.ok(apiFailure.calls.some(([name, groupId]) => name === 'rollback' && groupId === 'group-1'));
+  assert.ok(apiFailure.calls.some(([name]) => name === 'save'));
+  assert.equal(apiFailure.calls.some(([name]) => name === 'commit'), false);
 });
