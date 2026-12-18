@@ -219,6 +219,44 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual(error.exception.code,
                          "routing_ir_primitive_mechanical_boundary_unsupported")
 
+    def test_unmapped_native_type_has_specific_routing_diagnostic(self):
+        board = board_fixture()
+        fill = BoardPrimitive(
+            "copper-fill-1", PrimitiveKind.OTHER, unknown("native_fill_geometry_not_mapped"),
+            observed(("layer-fcu",)), unknown("native_fill_net_not_captured"),
+            (evidence("/primitives/fill-1"),), native_kind="Fill",
+        )
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(replace(board, primitives=(*board.primitives, fill)),
+                                  grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(error.exception.code, "routing_ir_primitive_fill_unsupported")
+
+    def test_non_copper_track_and_graphic_primitives_do_not_block_copper_routing(self):
+        board = board_fixture()
+        silk_layer = Layer("layer-fsilk", observed("F.Silk"), observed("silkscreen"),
+                           observed(False), observed(True), observed("board-frame"),
+                           (evidence("/layers/fsilk"),))
+        silk_track = BoardPrimitive(
+            "silk-track-1", PrimitiveKind.TRACK, unknown("silkscreen_geometry_not_needed"),
+            observed(("layer-fsilk",)), unknown("silkscreen_has_no_net"),
+            (evidence("/primitives/silk-track-1"),),
+        )
+        silk_image = BoardPrimitive(
+            "silk-image-1", PrimitiveKind.OTHER, unknown("native_image_geometry_not_mapped"),
+            observed(("layer-fsilk",)), unknown("native_image_net_not_captured"),
+            (evidence("/primitives/silk-image-1"),), native_kind="Image",
+        )
+        coverage = dict(board.coverage)
+        coverage["layers"] = Coverage(CoverageStatus.COMPLETE, 2, 2)
+        coverage["primitives"] = Coverage(CoverageStatus.COMPLETE, 3, 3)
+        board = replace(board, layers=(*board.layers, silk_layer),
+                        primitives=(*board.primitives, silk_track, silk_image), coverage=coverage)
+
+        problem, _ = build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
+
+        self.assertFalse(any("silk-track-1" in item["id"] for item in problem["obstacles"]))
+        self.assertFalse(any("silk-image-1" in item["id"] for item in problem["obstacles"]))
+
     def test_unenumerated_primitive_inventory_reports_coverage_gap(self):
         board = board_fixture()
         coverage = dict(board.coverage)

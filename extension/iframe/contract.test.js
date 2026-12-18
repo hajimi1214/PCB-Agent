@@ -696,6 +696,42 @@ test('PCB-IR preserves observed poured copper fills without treating them as pou
   assert.deepEqual(JSON.parse(validation.stdout).filter(item => item.level === 'error'), []);
 });
 
+test('PCB-IR reconciles native primitive identities and retains an unsupported copper type', async () => {
+  const snapshot = captureSnapshot('pcb');
+  const types = ['Arc', 'Component', 'Pad', 'ComponentPad', 'Polyline', 'Pour', 'Fill', 'Region',
+    'Line', 'Via', 'Dimension', 'Image', 'Object', 'Poured', 'String', 'Attribute'];
+  const inventory = [
+    { primitiveId: 'component-1', type: 'Component', layerId: 1 },
+    { primitiveId: 'pad-1', type: 'ComponentPad', layerId: 1 },
+    { primitiveId: 'line-1', type: 'Line', layerId: 1 },
+    { primitiveId: 'arc-1', type: 'Arc', layerId: 2 },
+    { primitiveId: 'via-1', type: 'Via', layerId: 1 },
+    { primitiveId: 'outline-1', type: 'Polyline', layerId: 11 },
+    { primitiveId: 'pour-1', type: 'Pour', layerId: 1 },
+    { primitiveId: 'region-1', type: 'Region', layerId: 1 },
+    { primitiveId: 'fill-1', type: 'Fill', layerId: 1 },
+  ];
+  const typeCounts = Object.fromEntries(types.map(type => [type, 0]));
+  for (const row of inventory) typeCounts[row.type] += 1;
+  snapshot.details.primitiveInventory = inventory;
+  snapshot.statistics.primitiveInventory = observed({
+    count: inventory.length, scope: 'current_pcb_document', typeCounts,
+  });
+
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const board = ir.project.boards[0];
+  const fill = board.primitives.find(row => row.primitive_id === 'fill-1');
+
+  assert.deepEqual(board.coverage.primitives, { status: 'complete', expected: 7, observed: 7, omitted_reason: null });
+  assert.equal(fill.kind, 'other');
+  assert.equal(fill.native_kind, 'Fill');
+  assert.deepEqual(fill.geometry.limitation_codes, ['native_fill_geometry_not_mapped']);
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout).filter(item => item.level === 'error'), []);
+});
+
 test('PCB-IR preserves PCB Net raw length JSON and evidence without assigning units', async () => {
   const snapshot = captureSnapshot('pcb');
   snapshot.details.nets = [

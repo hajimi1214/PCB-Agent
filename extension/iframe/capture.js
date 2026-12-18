@@ -1,5 +1,11 @@
 const unknown = reason => ({ status: 'unknown', value: null, reason });
 const observed = value => ({ status: 'observed', value, reason: null });
+const PCB_PRIMITIVE_TYPES = Object.freeze([
+  'Arc', 'Component', 'Pad', 'ComponentPad', 'Polyline', 'Pour', 'Fill', 'Region',
+  'Line', 'Via', 'Dimension', 'Image', 'Object', 'Poured', 'String', 'Attribute',
+]);
+const MAX_PRIMITIVE_INVENTORY_ROWS = 100000;
+const MAX_PRIMITIVE_INVENTORY_PAGES = 500;
 
 function read(object, getter) {
   if (!object || typeof object[getter] !== 'function') return unknown(`api_missing:${getter}`);
@@ -166,16 +172,74 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       copperPours: { ...field, scope: 'current_document' },
       pouredCopperRegions: { ...field, scope: 'current_document' },
       constraintRegions: { ...field, scope: 'current_document' },
+      primitiveInventory: { ...field, scope: 'current_document' },
       physicalStackup: { ...field },
     },
     details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown(reason),
-      copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], boardInventory: field },
+      copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], boardInventory: field },
     diagnostics: [reason],
   };
 }
 
 function isRecord(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+async function capturePrimitiveInventory(api) {
+  if (!hasApi(api, 'pcb_Primitive', 'findPrimitives')) {
+    return { statistic: unknown('api_missing:pcb_Primitive.findPrimitives'), rows: [] };
+  }
+  const rows = [];
+  const primitiveIds = new Set();
+  const seenCursors = new Set();
+  let cursor;
+  let declaredTotal;
+  try {
+    for (let pageIndex = 0; pageIndex < MAX_PRIMITIVE_INVENTORY_PAGES; pageIndex += 1) {
+      const options = { types: PCB_PRIMITIVE_TYPES, limit: 200 };
+      if (cursor !== undefined) options.cursor = cursor;
+      const page = await api.pcb_Primitive.findPrimitives(options);
+      if (!isRecord(page) || !Array.isArray(page.items) || typeof page.hasMore !== 'boolean' ||
+        page.items.length > 200 || (page.total !== undefined &&
+          (!Number.isSafeInteger(page.total) || page.total < 0))) {
+        throw new Error('primitive_inventory_page_invalid');
+      }
+      if (page.total !== undefined) {
+        if (declaredTotal !== undefined && declaredTotal !== page.total) {
+          throw new Error('primitive_inventory_total_changed');
+        }
+        declaredTotal = page.total;
+      }
+      for (const item of page.items) {
+        if (!isRecord(item) || typeof item.primitiveId !== 'string' || !item.primitiveId ||
+          !PCB_PRIMITIVE_TYPES.includes(item.type) || !Number.isSafeInteger(item.layerId) || item.layerId < 0 ||
+          primitiveIds.has(item.primitiveId) || rows.length >= MAX_PRIMITIVE_INVENTORY_ROWS) {
+          throw new Error('primitive_inventory_item_invalid_or_ambiguous');
+        }
+        primitiveIds.add(item.primitiveId);
+        rows.push({ primitiveId: item.primitiveId, type: item.type, layerId: item.layerId });
+      }
+      if (!page.hasMore) {
+        if (page.nextCursor !== undefined || (declaredTotal !== undefined && declaredTotal !== rows.length)) {
+          throw new Error('primitive_inventory_termination_mismatch');
+        }
+        const typeCounts = Object.fromEntries(PCB_PRIMITIVE_TYPES.map(type => [type, 0]));
+        for (const row of rows) typeCounts[row.type] += 1;
+        return { statistic: observed({ count: rows.length, scope: 'current_pcb_document', typeCounts }), rows };
+      }
+      if (!page.items.length || typeof page.nextCursor !== 'string' || !page.nextCursor ||
+        seenCursors.has(page.nextCursor) || pageIndex + 1 === MAX_PRIMITIVE_INVENTORY_PAGES) {
+        throw new Error('primitive_inventory_pagination_invalid');
+      }
+      seenCursors.add(page.nextCursor);
+      cursor = page.nextCursor;
+    }
+  } catch (error) {
+    const reason = error instanceof Error && error.message.startsWith('primitive_inventory_')
+      ? error.message : 'primitive_inventory_read_failed';
+    return { statistic: unknown(reason), rows: [] };
+  }
+  return { statistic: unknown('primitive_inventory_page_limit_exceeded'), rows: [] };
 }
 
 function nativeStringFact(value, reason) {
@@ -336,8 +400,9 @@ async function captureSchematic(api, projectUuid, pageUuid, schematicUuid) {
     copperPours: unknown('not_applicable_without_pcb_document'),
     pouredCopperRegions: unknown('not_applicable_without_pcb_document'),
     constraintRegions: unknown('not_applicable_without_pcb_document'),
+    primitiveInventory: unknown('not_applicable_without_pcb_document'),
     physicalStackup: unknown('not_applicable_without_pcb_document'),
-    details: { components: [], pins: [], pads: [], nets: [], layers: [], stackup: unknown('not_applicable_without_pcb_document'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+    details: { components: [], pins: [], pads: [], nets: [], layers: [], stackup: unknown('not_applicable_without_pcb_document'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [] },
   });
   if (!hasApi(api, 'sch_PrimitiveComponent', 'getAll')) return unavailable('api_missing:sch_PrimitiveComponent.getAll');
 
@@ -540,8 +605,9 @@ async function captureSchematic(api, projectUuid, pageUuid, schematicUuid) {
       copperPours: unknown('not_applicable_without_pcb_document'),
       pouredCopperRegions: unknown('not_applicable_without_pcb_document'),
       constraintRegions: unknown('not_applicable_without_pcb_document'),
+      primitiveInventory: unknown('not_applicable_without_pcb_document'),
       physicalStackup: unknown('not_applicable_without_pcb_document'),
-      details: { components, pins, pads: [], nets: schematicNets, layers: [], stackup: unknown('not_applicable_without_pcb_document'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+      details: { components, pins, pads: [], nets: schematicNets, layers: [], stackup: unknown('not_applicable_without_pcb_document'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [] },
     };
   } catch {
     return unavailable('schematic_capture_failed');
@@ -697,7 +763,8 @@ async function capturePcb(api) {
     copperPours: unknown('api_missing:pcb_PrimitivePour.getAll'),
     pouredCopperRegions: unknown('api_missing:pcb_PrimitivePoured.getAll'),
     constraintRegions: unknown('api_missing:pcb_PrimitiveRegion.getAll'),
-    details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [] },
+    primitiveInventory: unknown('api_missing:pcb_Primitive.findPrimitives'),
+    details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [] },
   };
   let nativeComponents = null;
   const componentIds = new Set();
@@ -1013,6 +1080,10 @@ async function capturePcb(api) {
     result.constraintRegions = unknown('api_missing:pcb_PrimitiveRegion.getAll');
   }
 
+  const primitiveInventory = await capturePrimitiveInventory(api);
+  result.primitiveInventory = primitiveInventory.statistic;
+  result.details.primitiveInventory = primitiveInventory.rows;
+
   return result;
 }
 
@@ -1077,10 +1148,11 @@ export async function captureCurrentScope(api) {
         copperPours: none,
         pouredCopperRegions: none,
         constraintRegions: none,
+        primitiveInventory: none,
         physicalStackup: none,
         explicitNoConnects: none,
         details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: none,
-          copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], boardInventory },
+          copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], boardInventory },
       };
     }
     facts.details.boardInventory = boardInventory;
@@ -1110,6 +1182,7 @@ export async function captureCurrentScope(api) {
         copperPours: facts.copperPours,
         pouredCopperRegions: facts.pouredCopperRegions,
         constraintRegions: facts.constraintRegions,
+        primitiveInventory: facts.primitiveInventory ?? unknown('not_applicable_without_pcb_document'),
         physicalStackup: facts.physicalStackup ?? unknown('not_applicable_without_pcb_document'),
         explicitNoConnects: facts.explicitNoConnects ?? unknown('only_available_on_current_schematic_page'),
       },

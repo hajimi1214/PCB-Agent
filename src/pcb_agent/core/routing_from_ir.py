@@ -297,6 +297,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         raise RoutingIrError("routing_ir_board_frame_unit_unsupported")
 
     layer_name_by_id = {}
+    known_non_copper_layer_ids = set()
     active_layers = []
     for layer in board.layers:
         name = _known(layer.name, "routing_ir_layer_name_unknown")
@@ -306,6 +307,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             raise RoutingIrError("routing_ir_layer_name_invalid")
         if layer.layer_id in layer_name_by_id or name in active_layers:
             raise RoutingIrError("routing_ir_layer_identity_ambiguous")
+        if copper is False:
+            known_non_copper_layer_ids.add(layer.layer_id)
         if copper is True and enabled is True:
             layer_name_by_id[layer.layer_id] = name
             active_layers.append(name)
@@ -326,23 +329,41 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                               PrimitiveKind.TRACK, PrimitiveKind.ARC, PrimitiveKind.VIA,
                               PrimitiveKind.COPPER_REGION}
     region_geometries = {}
+    def only_non_copper_layers(primitive):
+        layer_fact = primitive.layer_ids
+        return (layer_fact.status in _VALUE_STATUSES and isinstance(layer_fact.value, tuple) and
+                bool(layer_fact.value) and all(layer_id in known_non_copper_layer_ids
+                                               for layer_id in layer_fact.value))
+
     unsupported_primitives = [row for row in board.primitives
-                              if row.kind not in supported_region_kinds]
+                              if row.kind not in supported_region_kinds and not only_non_copper_layers(row)]
     if unsupported_primitives:
         kinds = sorted({row.kind.value for row in unsupported_primitives})
         if len(kinds) == 1:
+            native_kind_codes = {
+                "Attribute": "attribute", "Dimension": "dimension", "Fill": "fill",
+                "Image": "image", "Object": "object", "Polyline": "polyline",
+                "Region": "region", "String": "string",
+            }
+            native_kinds = {native_kind_codes[row.native_kind] for row in unsupported_primitives
+                            if row.kind == PrimitiveKind.OTHER and row.native_kind in native_kind_codes}
+            if len(native_kinds) == 1:
+                raise RoutingIrError(f"routing_ir_primitive_{next(iter(native_kinds))}_unsupported")
             raise RoutingIrError(f"routing_ir_primitive_{kinds[0]}_unsupported")
         raise RoutingIrError("routing_ir_multiple_primitive_kinds_unsupported")
     extra_points = []
     existing_tracks = {}
     for primitive in board.primitives:
         if primitive.kind == PrimitiveKind.TRACK:
+            raw_layers = _known(primitive.layer_ids, "routing_ir_track_layers_unknown")
+            if isinstance(raw_layers, tuple) and raw_layers and all(
+                    layer_id in known_non_copper_layer_ids for layer_id in raw_layers):
+                continue
             geometry = _known(primitive.geometry, "routing_ir_track_geometry_unknown")
             if geometry.kind != ShapeKind.SEGMENT or len(geometry.points) != 2:
                 raise RoutingIrError("routing_ir_track_geometry_unsupported")
             if geometry.width is None:
                 raise RoutingIrError("routing_ir_track_width_unknown")
-            raw_layers = _known(primitive.layer_ids, "routing_ir_track_layers_unknown")
             if not isinstance(raw_layers, tuple) or not raw_layers or any(
                     layer_id not in layer_name_by_id for layer_id in raw_layers):
                 raise RoutingIrError("routing_ir_track_layer_unknown")
@@ -397,6 +418,10 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             extra_points.append(center)
             continue
         if primitive.kind == PrimitiveKind.ARC:
+            raw_layers = _known(primitive.layer_ids, "routing_ir_arc_layers_unknown")
+            if isinstance(raw_layers, tuple) and raw_layers and all(
+                    layer_id in known_non_copper_layer_ids for layer_id in raw_layers):
+                continue
             geometry = _known(primitive.geometry, "routing_ir_arc_geometry_unknown")
             if geometry.kind != ShapeKind.ARC or len(geometry.points) != 2:
                 raise RoutingIrError("routing_ir_arc_geometry_unsupported")
@@ -416,7 +441,6 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                                                "routing_ir_arc_width_unknown")
             if radius <= 0 or width <= 0:
                 raise RoutingIrError("routing_ir_arc_dimensions_invalid")
-            raw_layers = _known(primitive.layer_ids, "routing_ir_arc_layers_unknown")
             if not isinstance(raw_layers, tuple) or not raw_layers or any(
                     layer_id not in layer_name_by_id for layer_id in raw_layers):
                 raise RoutingIrError("routing_ir_arc_layer_unknown")

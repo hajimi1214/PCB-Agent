@@ -499,6 +499,7 @@ class BoardPrimitive:
     evidence_refs: tuple[EvidenceRef, ...]
     native_geometry_json: Fact[str] | None = field(default=None, metadata={"omit_none": True})
     locked: Fact[bool] | None = field(default=None, metadata={"omit_none": True})
+    native_kind: str | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)

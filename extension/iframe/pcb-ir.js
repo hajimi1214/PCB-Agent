@@ -118,6 +118,10 @@ function copperPrimitiveRows(snapshot) {
   return Array.isArray(snapshot.details?.copperPrimitives) ? snapshot.details.copperPrimitives : [];
 }
 
+function primitiveInventoryRows(snapshot) {
+  return Array.isArray(snapshot.details?.primitiveInventory) ? snapshot.details.primitiveInventory : [];
+}
+
 function layerRows(snapshot) {
   return Array.isArray(snapshot.details?.layers) ? snapshot.details.layers : [];
 }
@@ -1415,19 +1419,98 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       evidence_refs: [primitiveEvidence],
     });
   }
-  const primitiveInventoryFacts = ['trackPrimitives', 'vias', 'boardOutlines', 'copperPours', 'pouredCopperRegions']
-    .map(key => snapshot.statistics[key]);
-  const primitiveInventoriesObserved = primitiveInventoryFacts.filter(fact => fact?.status === 'observed');
-  const knownPrimitiveCount = primitiveInventoriesObserved.reduce((sum, fact) => sum + fact.value.count, 0);
-  const allPrimitiveInventoriesObserved = primitiveInventoriesObserved.length === primitiveInventoryFacts.length;
+  const inventoryRows = primitiveInventoryRows(snapshot);
+  const inventoryStatistic = snapshot.statistics?.primitiveInventory;
+  const inventoryIdsByType = new Map();
+  const inventoryIds = new Set();
+  let inventoryRowsComplete = inventoryStatistic?.status === 'observed' &&
+    Number.isSafeInteger(inventoryStatistic.value?.count) &&
+    inventoryStatistic.value.count === inventoryRows.length;
+  for (const row of inventoryRows) {
+    if (!row || typeof row.primitiveId !== 'string' || !row.primitiveId ||
+      !Number.isSafeInteger(row.layerId) || row.layerId < 0 ||
+      !['Arc', 'Component', 'Pad', 'ComponentPad', 'Polyline', 'Pour', 'Fill', 'Region',
+        'Line', 'Via', 'Dimension', 'Image', 'Object', 'Poured', 'String', 'Attribute'].includes(row.type) ||
+      inventoryIds.has(row.primitiveId)) {
+      inventoryRowsComplete = false;
+      continue;
+    }
+    inventoryIds.add(row.primitiveId);
+    if (!inventoryIdsByType.has(row.type)) inventoryIdsByType.set(row.type, []);
+    inventoryIdsByType.get(row.type).push(row);
+  }
+  const inventoryRowsFor = type => inventoryIdsByType.get(type) || [];
+  const factIds = rows => rows.map(row => usableNativeId(row?.primitiveId)).filter(Boolean);
+  const sameIds = (left, right) => {
+    if (left.length !== right.length) return false;
+    const leftIds = new Set(left);
+    const rightIds = new Set(right);
+    return leftIds.size === left.length && rightIds.size === right.length &&
+      [...leftIds].every(id => rightIds.has(id));
+  };
+  const detailedRowsByType = {
+    Line: copperPrimitiveRows(snapshot).filter(row => row.kind === 'line'),
+    Arc: copperPrimitiveRows(snapshot).filter(row => row.kind === 'arc'),
+    Via: copperPrimitiveRows(snapshot).filter(row => row.kind === 'via'),
+    Polyline: copperPrimitiveRows(snapshot).filter(row => row.kind === 'board_outline'),
+    Pour: copperPrimitiveRows(snapshot).filter(row => row.kind === 'copper_pour'),
+    Poured: Array.isArray(snapshot.details?.pouredCopperRegions) ? snapshot.details.pouredCopperRegions : [],
+    Region: constraintRegionRows(snapshot),
+  };
+  const inventorySpecializedTypesMatch = Object.entries(detailedRowsByType).every(([type, rows]) => {
+    const inventoryRowsForType = inventoryRowsFor(type).filter(row => type !== 'Polyline' || row.layerId === 11);
+    return sameIds(inventoryRowsForType.map(row => row.primitiveId), factIds(rows));
+  });
+  const componentInventoryMatches = sameIds(
+    inventoryRowsFor('Component').map(row => row.primitiveId), factIds(componentRows(snapshot)));
+  const physicalPadInventoryRows = [...inventoryRowsFor('Pad'), ...inventoryRowsFor('ComponentPad')];
+  const padInventoryMatches = sameIds(physicalPadInventoryRows.map(row => row.primitiveId),
+    padRows(snapshot).map(row => usableNativeId(row?.primitiveId)).filter(Boolean));
+  const mappedNativeIds = new Set();
+  for (const rows of Object.values(detailedRowsByType)) {
+    for (const id of factIds(rows)) mappedNativeIds.add(id);
+  }
+  for (const [index, row] of inventoryRows.entries()) {
+    if (!row || typeof row.primitiveId !== 'string' || !row.primitiveId ||
+      typeof row.type !== 'string' || !Number.isSafeInteger(row.layerId) || row.layerId < 0) continue;
+    if (row.type === 'Component' || row.type === 'Pad' || row.type === 'ComponentPad') continue;
+    const hasDetailedMapping = ['Line', 'Arc', 'Via', 'Polyline', 'Pour', 'Poured'].includes(row.type) &&
+      mappedNativeIds.has(row.primitiveId) && (row.type !== 'Polyline' || row.layerId === 11);
+    if (hasDetailedMapping || primitiveIds.has(row.primitiveId)) continue;
+    primitiveIds.add(row.primitiveId);
+    const primitiveEvidence = evidence(documentType, documentInfo.uuid,
+      apiFieldPath('primitiveInventory', index, 'primitiveId'));
+    const layerEvidence = evidence(documentType, documentInfo.uuid,
+      apiFieldPath('primitiveInventory', index, 'layerId'));
+    const layerId = String(row.layerId);
+    mappedBoardPrimitives.push({
+      primitive_id: row.primitiveId,
+      kind: 'other',
+      geometry: factUnknown('native_' + row.type.toLowerCase() + '_geometry_not_mapped', primitiveEvidence),
+      layer_ids: layerIds.has(layerId) ? factObserved([layerId], layerEvidence)
+        : factUnknown('primitive_layer_not_resolved_to_observed_board_layer', layerEvidence),
+      net_id: factUnknown('native_' + row.type.toLowerCase() + '_net_not_captured', primitiveEvidence),
+      locked: factUnknown('native_primitive_lock_not_captured', primitiveEvidence),
+      native_kind: row.type,
+      evidence_refs: [primitiveEvidence],
+    });
+  }
+  const expectedBoardPrimitiveCount = inventoryRows.filter(row =>
+    !['Component', 'Pad', 'ComponentPad'].includes(row?.type)).length;
+  const primitiveInventoryComplete = inventoryRowsComplete && inventoryIds.size === inventoryRows.length &&
+    inventorySpecializedTypesMatch && componentInventoryMatches && padInventoryMatches &&
+    mappedBoardPrimitives.length === expectedBoardPrimitiveCount;
   const primitiveCoverage = !isPcb
     ? unknownCoverage('board_primitives_not_read_without_pcb_focus')
-    : !primitiveInventoriesObserved.length
-      ? unknownCoverage('board_primitive_inventory_unavailable')
-      : partialCoverage(null, mappedBoardPrimitives.length,
-        !allPrimitiveInventoriesObserved || mappedBoardPrimitives.length !== knownPrimitiveCount
-          ? 'some_supported_primitive_inventory_or_identity_is_incomplete'
-          : 'other_board_primitive_categories_not_enumerated');
+    : primitiveInventoryComplete
+      ? exactCoverage(mappedBoardPrimitives.length)
+      : inventoryStatistic?.status === 'observed'
+        ? partialCoverage(expectedBoardPrimitiveCount, mappedBoardPrimitives.length,
+          'primitive_inventory_or_identity_reconciliation_incomplete')
+        : partialCoverage(null, mappedBoardPrimitives.length,
+          inventoryStatistic?.reason === 'api_missing:pcb_Primitive.findPrimitives'
+            ? 'other_board_primitive_categories_not_enumerated'
+            : 'some_supported_primitive_inventory_or_identity_is_incomplete');
 
   const nativeConstraintRows = constraintRegionRows(snapshot);
   const regionStatistic = snapshot.statistics?.constraintRegions;

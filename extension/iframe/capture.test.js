@@ -646,6 +646,48 @@ test('capture PCB layers, used copper count, route primitives, and vias from rea
   assert.deepEqual(rows[9].complexPolygonSource.value, [[100, 200, 'L', 300, 400], ['CIRCLE', 500, 600, 80]]);
 });
 
+test('generic PCB primitive inventory follows cursor pages and stores only identity, type, and layer', async () => {
+  const api = pcbApi(-90);
+  const calls = [];
+  api.pcb_Primitive = { findPrimitives: async options => {
+    calls.push(options);
+    if (!options.cursor) return {
+      items: [{ primitiveId: 'line-summary-1', type: 'Line', layerId: 1,
+        net: 'private-net-name', bbox: { left: 1, right: 2, top: 3, bottom: 4 } }],
+      hasMore: true, nextCursor: 'page-2', total: 2,
+    };
+    return { items: [{ primitiveId: 'arc-summary-1', type: 'Arc', layerId: 2 }], hasMore: false, total: 2 };
+  } };
+
+  const snapshot = await captureCurrentScope(api);
+
+  assert.equal(snapshot.statistics.primitiveInventory.status, 'observed');
+  assert.equal(snapshot.statistics.primitiveInventory.value.count, 2);
+  assert.equal(snapshot.statistics.primitiveInventory.value.typeCounts.Line, 1);
+  assert.equal(snapshot.statistics.primitiveInventory.value.typeCounts.Arc, 1);
+  assert.deepEqual(snapshot.details.primitiveInventory, [
+    { primitiveId: 'line-summary-1', type: 'Line', layerId: 1 },
+    { primitiveId: 'arc-summary-1', type: 'Arc', layerId: 2 },
+  ]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].types, calls[1].types);
+  assert.equal(calls[0].limit, 200);
+  assert.equal(calls[1].cursor, 'page-2');
+});
+
+test('generic PCB primitive inventory rejects repeated continuation cursors', async () => {
+  const api = pcbApi(-90);
+  api.pcb_Primitive = { findPrimitives: async options => options.cursor
+    ? { items: [{ primitiveId: 'line-summary-2', type: 'Line', layerId: 1 }], hasMore: true, nextCursor: 'page-2' }
+    : { items: [{ primitiveId: 'line-summary-1', type: 'Line', layerId: 1 }], hasMore: true, nextCursor: 'page-2' } };
+
+  const snapshot = await captureCurrentScope(api);
+
+  assert.equal(snapshot.statistics.primitiveInventory.status, 'unknown');
+  assert.equal(snapshot.statistics.primitiveInventory.reason, 'primitive_inventory_pagination_invalid');
+  assert.deepEqual(snapshot.details.primitiveInventory, []);
+});
+
 test('physical stackup preserves missing documented fields as unknown', async () => {
   const api = pcbApi(-90);
   api.pcb_Layer.getStackup = async () => ({
