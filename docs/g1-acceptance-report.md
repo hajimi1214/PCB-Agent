@@ -58,6 +58,8 @@
 
 CI 回归闭环：修复多端树软件回归与 synthetic PCB-IR 无孔事实后，提交 61d4ab4 对应 GitHub Actions run [50379960628](https://github.com/hajimi1214/PCB-Agent/actions/runs/50379960628) 的 Windows、Ubuntu、Official SDK install package 三项 job 全部通过。该运行证明该提交的软件/打包门槛通过，不代表真实 EDA 宿主、工程写回、原生 DRC 或保存重开验收通过。
 
+交付 artifact：提交 d9d1ef2 的 Actions run [50385696207](https://github.com/hajimi1214/PCB-Agent/actions/runs/50385696207) 已提供 pcb-agent-official-eext-d9d1ef2590d62dd6ce250c8eec9b93e96329e313，235 KB，公开 Checks 页摘要 SHA-256 fb3126a6fc19db1c07b7c51036a34523881b57f27dc3f177f9973795484fd18f。这是包含选中候选 THT/NPTH、板框及保守静态障碍预览代码的 SDK 官方包 artifact；真实客户端安装与运行仍未验证。
+
 随后提交 44c17da 的 GitHub Actions run [50388463268](https://github.com/hajimi1214/PCB-Agent/actions/runs/50388463268) 也已在公开 Checks 页确认 Windows、Ubuntu 与 Official SDK install package 三项 job 全部成功；本地复用定向 THT/预览回归通过。真实 EDA 宿主和工程写入边界不因 CI 通过而改变。
 
 2026-12-18 自动设计接线增量：组件拥有且具有完整同板 ROUND/typed 孔径、零偏移、未镀层及 NetReference(net_id=None) 事实的 NPTH Pad 在 design.autoplan 中以机械圆孔障碍参与候选路由，障碍按候选器件位姿重新换算；缺少 Pad-kind 标签时仅凭完整 NPTH 物理障碍或经过路由桥验证的镀通孔事实确定性推导 npth/tht，显式矛盾标签拒绝。仅移除相同 Pad ID 的静态源坐标障碍，原生 HOLE 与未分配机械 Pad 仍作静态 keepout。含 NPTH 绕障候选、既有 THT/SMD 与切除区路径的 7 项定向回归通过，候选独立网格验证通过且无 EDA 写入。此为软件/合成 PCB-IR 证据，真实嘉立创工程输入、宿主、原生 DRC、写回与保存重开仍未验证。
