@@ -5615,6 +5615,30 @@ function renderTaskEventTimeline(active) {
   }
 }
 
+function taskFailureSummary(active) {
+  if (active?.taskType !== 'design.autoplan' || active.status !== 'failed' ||
+    typeof active.error?.code !== 'string') return null;
+  const messages = {
+    autodesign_ir_primitive_inventory_api_unavailable:
+      '自动设计已停止：当前 EDA API 未提供完整 PCB 图元目录查询。请更新至支持该只读目录接口的版本、重读 PCB 后重试；本次没有生成设计候选。',
+    autodesign_ir_primitive_inventory_unreadable:
+      '自动设计已停止：PCB 图元目录读取或分页校验失败。请重新捕获当前 PCB 并重试；不完整目录不会进入路由。',
+    autodesign_ir_primitive_inventory_identity_reconciliation_incomplete:
+      '自动设计已停止：完整图元目录与逐类对象 ID/数量无法一致核对。请刷新当前 PCB 捕获；不会忽略不一致对象继续布线。',
+    autodesign_ir_primitive_inventory_or_identity_incomplete:
+      '自动设计已停止：PCB 图元库存或对象身份不完整。请重新捕获并确认当前焦点为目标 PCB。',
+    autodesign_ir_primitive_categories_unenumerated:
+      '自动设计已停止：PCB 图元类别清单未完整枚举。当前数据不能安全用于自动布线。',
+  };
+  const unsupportedPrimitive = /^autodesign_ir_primitive_([a-z0-9_]+)_unsupported$/.exec(active.error.code);
+  const message = messages[active.error.code] || (unsupportedPrimitive
+    ? '自动设计已停止：板上存在当前尚无保守障碍模型的图元类型 ' + unsupportedPrimitive[1] + '。请补齐该类型模型后重试；本次没有生成候选。'
+    : active.error.code === 'autodesign_ir_multiple_primitive_kinds_unsupported'
+      ? '自动设计已停止：板上存在多类尚无保守障碍模型的图元。请补齐图元模型后重试；本次没有生成候选。'
+      : '自动设计任务失败（' + active.error.code + '）；没有生成可用候选。');
+  return message + ' 诊断码：' + active.error.code;
+}
+
 function bomCostScenarioText(name, scenario) {
   if (!scenario || typeof scenario !== 'object') return `${name}: 方案未知。`;
   const total = scenario.total_cost || {};
@@ -6649,7 +6673,8 @@ export function renderTaskState(state) {
           ? '结果目标与当前工程捕获一致。'
           : '任务结果对应先前或不同的工程捕获；当前诊断导航已禁用。'
     : null;
-  byId('task-message').textContent = state.error || storageMessage || (active
+  const failureSummary = taskFailureSummary(active);
+  byId('task-message').textContent = state.error || storageMessage || failureSummary || (active
     ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256 ? `${active.inputSha256.slice(0, 16)}…` : '重启后未保存'} · 事件 ${active.lastSequence}${targetFreshness ? ` · ${targetFreshness}` : ''}`
     : state.ready === false ? '正在恢复本地任务记录…' : '需要先读取工程身份并连接本地计算内核。');
   renderTaskEventTimeline(active);

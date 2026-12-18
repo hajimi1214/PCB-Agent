@@ -272,6 +272,12 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                     raise RoutingIrError("routing_ir_primitive_categories_unenumerated")
                 if coverage.omitted_reason == "some_supported_primitive_inventory_or_identity_is_incomplete":
                     raise RoutingIrError("routing_ir_primitive_inventory_or_identity_incomplete")
+                if coverage.omitted_reason == "primitive_inventory_api_unavailable":
+                    raise RoutingIrError("routing_ir_primitive_inventory_api_unavailable")
+                if coverage.omitted_reason == "primitive_inventory_unreadable":
+                    raise RoutingIrError("routing_ir_primitive_inventory_unreadable")
+                if coverage.omitted_reason == "primitive_inventory_or_identity_reconciliation_incomplete":
+                    raise RoutingIrError("routing_ir_primitive_inventory_identity_reconciliation_incomplete")
             raise RoutingIrError(f"routing_ir_{key}_coverage_incomplete")
     constraint_report = extract_design_constraints(board)
     if board.constraints:
@@ -295,7 +301,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if len(board_frames) != 1:
         raise RoutingIrError("routing_ir_board_frame_ambiguous")
     board_frame = board_frames[0]
-    if board_frame.unit not in (LengthUnit.MM, LengthUnit.MIL):
+    if board_frame.unit not in (LengthUnit.MM, LengthUnit.MIL, LengthUnit.UM, LengthUnit.INCH):
         raise RoutingIrError("routing_ir_board_frame_unit_unsupported")
 
     layer_name_by_id = {}

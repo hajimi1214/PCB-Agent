@@ -4671,13 +4671,24 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.equal('result' in missingResultReceipt, false);
     assert.doesNotMatch(nodes.get('task-result').textContent, /secret|hidden/);
 
-    render({ ...task('task-5', 'failed', null), error: { code: 'schema_invalid' } });
+    render({ ...task('task-5', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_primitive_inventory_api_unavailable' } });
+    assert.match(nodes.get('task-message').textContent,
+      /当前 EDA API 未提供完整 PCB 图元目录查询/);
+    assert.match(nodes.get('task-message').textContent, /更新至支持该只读目录接口的版本、重读 PCB 后重试/);
     await exportButton.click();
     const failedReceipt = JSON.parse(await exportedTaskJson);
     assert.equal(failedReceipt.status, 'failed');
-    assert.deepEqual(failedReceipt.error, { code: 'schema_invalid', retryable: false });
+    assert.equal(failedReceipt.task_type, 'design.autoplan');
+    assert.deepEqual(failedReceipt.error, {
+      code: 'autodesign_ir_primitive_inventory_api_unavailable', retryable: false,
+    });
     assert.deepEqual(failedReceipt.events, []);
     assert.equal('result' in failedReceipt, false);
+    render({ ...task('task-6', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_primitive_fill_unsupported' } });
+    assert.match(nodes.get('task-message').textContent, /尚无保守障碍模型的图元类型 fill/);
+    assert.match(nodes.get('task-message').textContent, /补齐该类型模型后重试/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

@@ -7,9 +7,10 @@ from pcb_agent.core.autodesign import AutodesignError, run_autodesign
 from pcb_agent.core.autodesign_from_ir import (
     AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
 )
+from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
-    AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, Geometry,
+    AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, CoverageStatus, Geometry,
     FrameKind, Handedness, LengthUnit, NativeIdentity, NetReference, PadShape, Point2D,
     PrimitiveKind, ShapeKind, _canonical, build_ir, to_dict,
 )
@@ -291,6 +292,78 @@ class AutodesignFromIrTests(unittest.TestCase):
             build_autodesign_problem(board, rules, Decimal("1"))
 
         self.assertEqual(error.exception.code, "autodesign_ir_component_envelope_unknown")
+
+    def test_primitive_inventory_failures_have_specific_autodesign_diagnostics(self):
+        failure_codes = {
+            "other_board_primitive_categories_not_enumerated":
+                "autodesign_ir_primitive_categories_unenumerated",
+            "some_supported_primitive_inventory_or_identity_is_incomplete":
+                "autodesign_ir_primitive_inventory_or_identity_incomplete",
+            "primitive_inventory_api_unavailable": "autodesign_ir_primitive_inventory_api_unavailable",
+            "primitive_inventory_unreadable": "autodesign_ir_primitive_inventory_unreadable",
+            "primitive_inventory_or_identity_reconciliation_incomplete":
+                "autodesign_ir_primitive_inventory_identity_reconciliation_incomplete",
+        }
+        for omitted_reason, expected_code in failure_codes.items():
+            with self.subTest(omitted_reason=omitted_reason):
+                board, rules = ir_board_and_rules()
+                coverage = dict(board.coverage)
+                coverage["primitives"] = replace(
+                    coverage["primitives"], status=CoverageStatus.PARTIAL, omitted_reason=omitted_reason,
+                )
+                board = replace(board, coverage=coverage)
+
+                with self.assertRaises(AutodesignIrError) as error:
+                    build_autodesign_problem(board, rules, Decimal("1"))
+
+                self.assertEqual(error.exception.code, expected_code)
+
+    def test_mil_board_frame_reaches_layout_and_routing_problem_in_mm(self):
+        board, rules = ir_board_and_rules(("2.54", "5.08"))
+
+        def mil(quantity):
+            return replace(quantity, value=Decimal(str(quantity.value)) / Decimal("0.0254"),
+                           unit=LengthUnit.MIL)
+
+        frames = []
+        for frame in board.frames:
+            if frame.kind == FrameKind.BOARD:
+                frames.append(replace(frame, unit=LengthUnit.MIL))
+            elif frame.to_parent is not None and frame.to_parent.status is EvidenceStatus.OBSERVED:
+                transform = frame.to_parent.value
+                transform = replace(transform, offset_x=mil(transform.offset_x),
+                                    offset_y=mil(q("2.54")))
+                frames.append(replace(frame, to_parent=replace(frame.to_parent, value=transform)))
+            else:
+                frames.append(frame)
+        components = []
+        for component in board.components:
+            pose_fact = component.pose
+            pose = pose_fact.value
+            position = replace(pose.position, y=q("2.54"))
+            components.append(replace(component, pose=replace(pose_fact, value=replace(pose, position=position))))
+        primitives = []
+        for primitive in board.primitives:
+            if primitive.kind == PrimitiveKind.BOARD_OUTLINE and primitive.geometry.status is EvidenceStatus.OBSERVED:
+                geometry_fact = primitive.geometry
+                geometry = geometry_fact.value
+                points = tuple(replace(point, x=mil(point.x), y=mil(point.y))
+                               for point in geometry.points)
+                primitive = replace(primitive, geometry=replace(geometry_fact,
+                    value=replace(geometry, points=points)))
+            primitives.append(primitive)
+        board = replace(board, frames=tuple(frames), components=tuple(components),
+                        primitives=tuple(primitives))
+
+        problem = build_autodesign_problem(board, rules, "0.254")
+
+        self.assertEqual(problem["placement"]["board"]["unit"], "mm")
+        self.assertLess(abs(Decimal(problem["placement"]["board"]["width"]) - Decimal("10")),
+                        Decimal("1e-25"))
+        self.assertLess(abs(Decimal(problem["placement"]["board"]["height"]) - Decimal("6")),
+                        Decimal("1e-25"))
+        self.assertEqual(problem["placement"]["components"][0]["pose"]["x"], "2.54")
+        self.assertEqual(problem["placement"]["components"][1]["pose"]["x"], "5.08")
 
     def test_smd_rect_oval_use_conservative_circumscribed_circle_and_unknown_shapes_fail(self):
         board, rules = ir_board_and_rules()

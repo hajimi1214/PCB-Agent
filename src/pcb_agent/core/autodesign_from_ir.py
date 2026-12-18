@@ -177,6 +177,19 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     for key in ("frames", "components", "nets", "layers", "primitives", "pads", "constraints"):
         coverage = board.coverage.get(key)
         if coverage is None or coverage.status is not CoverageStatus.COMPLETE:
+            if key == "primitives" and coverage is not None:
+                primitive_reasons = {
+                    "other_board_primitive_categories_not_enumerated": "primitive_categories_unenumerated",
+                    "some_supported_primitive_inventory_or_identity_is_incomplete":
+                        "primitive_inventory_or_identity_incomplete",
+                    "primitive_inventory_api_unavailable": "primitive_inventory_api_unavailable",
+                    "primitive_inventory_unreadable": "primitive_inventory_unreadable",
+                    "primitive_inventory_or_identity_reconciliation_incomplete":
+                        "primitive_inventory_identity_reconciliation_incomplete",
+                }
+                diagnostic = primitive_reasons.get(coverage.omitted_reason)
+                if diagnostic:
+                    raise AutodesignIrError(f"autodesign_ir_{diagnostic}")
             raise AutodesignIrError(f"autodesign_ir_{key}_coverage_incomplete")
     supplied_rules = _rules_for_board(board, rules)
     envelopes = rules.get("footprint_envelopes")
@@ -191,7 +204,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     if len(board_frames) != 1:
         raise AutodesignIrError("autodesign_ir_board_frame_ambiguous")
     frame = board_frames[0]
-    if frame.unit is not LengthUnit.MM or _known(frame.handedness, "autodesign_ir_board_handedness_unknown") is not Handedness.RIGHT:
+    if frame.unit not in (LengthUnit.MM, LengthUnit.MIL, LengthUnit.UM, LengthUnit.INCH) or \
+            _known(frame.handedness, "autodesign_ir_board_handedness_unknown") is not Handedness.RIGHT:
         raise AutodesignIrError("autodesign_ir_board_frame_unsupported")
     components = {}
     placements = []

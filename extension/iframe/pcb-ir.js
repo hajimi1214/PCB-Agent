@@ -1507,10 +1507,15 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       : inventoryStatistic?.status === 'observed'
         ? partialCoverage(expectedBoardPrimitiveCount, mappedBoardPrimitives.length,
           'primitive_inventory_or_identity_reconciliation_incomplete')
+        : inventoryStatistic?.status === 'unknown' &&
+          inventoryStatistic.reason === 'api_missing:pcb_Primitive.findPrimitives'
+          ? partialCoverage(null, mappedBoardPrimitives.length, 'primitive_inventory_api_unavailable')
+          : inventoryStatistic?.status === 'unknown' &&
+            typeof inventoryStatistic.reason === 'string' &&
+            inventoryStatistic.reason.startsWith('primitive_inventory_')
+            ? partialCoverage(null, mappedBoardPrimitives.length, 'primitive_inventory_unreadable')
         : partialCoverage(null, mappedBoardPrimitives.length,
-          inventoryStatistic?.reason === 'api_missing:pcb_Primitive.findPrimitives'
-            ? 'other_board_primitive_categories_not_enumerated'
-            : 'some_supported_primitive_inventory_or_identity_is_incomplete');
+          'some_supported_primitive_inventory_or_identity_is_incomplete');
 
   const nativeConstraintRows = constraintRegionRows(snapshot);
   const regionStatistic = snapshot.statistics?.constraintRegions;

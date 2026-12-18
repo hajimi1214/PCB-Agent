@@ -31,6 +31,8 @@ flowchart LR
 
 当前安装端 Pro **4.1.126.e878aa07** 提供公开 `SYS_WebSocket.register/send/close`，示例 URI 使用 `ws://127.0.0.1`；扩展须获用户开启的“外部交互”权限，否则方法会抛错。安装端签名为 `register(id, serviceUri, receiveMessageCallFn?, connectedCallFn?, protocols?)`；它没有可依赖的返回字段，连接状态由回调判断；同 ID 连接活跃时，再以不同参数注册不会更新既有连接，URI 变化时应先 `close` 再按真实行为重连。Pro V3 官方使用指南指出在 **Advanced → Extension Manager → Installed → 选择该扩展 → enabled/permissions** 管理开关；V2 入口不同，不硬编码旧版路径。`SYS_MessageBus` 的 RPC/topic/service 是扩展内 RPC，不能作为 Python 服务传输；`SYS_IFrame` 当前参考没有 message callback 合同；SDK 的 `ws://localhost:59394` 仅为开发热推送，不能用于产品数据通道。故 G1 应以官方 `SYS_WebSocket` 作为 Extension → 本机 Python kernel 的正式传输入口，同时验证连接生命周期、权限 UI、三种 EDA 运行模式和断连恢复。扩展没有已证实的启动本机进程 API，服务必须由单独安装的用户态 kernel launcher/service 启动；不能假设 `fetch`、Node `child_process`、任意文件访问或私有宿主接口可用。
 
+更新 2026-12-18：上段路由对象范围为较早的软件状态。现 standalone PCB-IR 路由可将观测到的 Track、Arc、Via、Copper region 外环和 Keepout 变成保守障碍；未建模铜层对象或未完整盘点的图元库存仍阻断自动路由。design.autoplan 对既有铜依然 fail-closed；实际宿主目录 API、插件采集、原生 DRC 和写回仍 NOT VERIFIED。
+
 ### 模块划分与依赖方向
 
 | 模块 | 职责与接口 | 依赖 / 当前状态 |

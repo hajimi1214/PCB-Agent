@@ -730,6 +730,15 @@ test('PCB-IR reconciles native primitive identities and retains an unsupported c
   assert.ifError(validation.error);
   assert.equal(validation.status, 0, validation.stderr);
   assert.deepEqual(JSON.parse(validation.stdout).filter(item => item.level === 'error'), []);
+
+  const unavailableInventorySnapshot = captureSnapshot('pcb');
+  unavailableInventorySnapshot.details.primitiveInventory = [];
+  unavailableInventorySnapshot.statistics.primitiveInventory = unknown('api_missing:pcb_Primitive.findPrimitives');
+  const unavailableInventoryIr = await buildCapturePcbIrV1(
+    unavailableInventorySnapshot, await targetForSnapshot(unavailableInventorySnapshot));
+  assert.equal(unavailableInventoryIr.project.boards[0].coverage.primitives.status, 'partial');
+  assert.equal(unavailableInventoryIr.project.boards[0].coverage.primitives.omitted_reason,
+    'primitive_inventory_api_unavailable');
 });
 
 test('PCB-IR preserves PCB Net raw length JSON and evidence without assigning units', async () => {
