@@ -1,5 +1,9 @@
 # G2 真实 PCB 自主设计进度
 
+最新状态（2026-12-18）：standalone PCB-IR 路由已保守建模直线 Track、Via、Arc 和 Copper region 障碍；下方较早的“Arc/Copper region 仍拒绝”描述已被后续切片取代。Copper region 使用外环 AABB，不重建洞区；Arc 用全圆加线宽 AABB。完整 `design.autoplan` 对已有铜仍拒绝。
+
+unsupported primitive 现在以单一 primitive kind 的稳定错误码拒绝，多个未知类别返回聚合错误；不再只给通用“已有铜/Keepout不支持”提示，也不将其静默忽略。
+
 ## 当前里程碑：候选闭环与原生写回前置
 
 2026-12-18：自动设计候选评分现将 A* 实际输出的弯折数与协商拥塞惩罚并入布局/布线 Pareto 目标；原值保留在每个候选路由摘要，面板比较及修复重跑选择同步按八目标归一化遗憾评分。它们只是软件搜索代价，不替代真实板级 DRC、电气或制造验证。

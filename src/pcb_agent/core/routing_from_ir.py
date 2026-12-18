@@ -322,7 +322,10 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     unsupported_primitives = [row for row in board.primitives
                               if row.kind not in supported_region_kinds]
     if unsupported_primitives:
-        raise RoutingIrError("routing_ir_existing_copper_or_keepout_unsupported")
+        kinds = sorted({row.kind.value for row in unsupported_primitives})
+        if len(kinds) == 1:
+            raise RoutingIrError(f"routing_ir_primitive_{kinds[0]}_unsupported")
+        raise RoutingIrError("routing_ir_multiple_primitive_kinds_unsupported")
     extra_points = []
     existing_tracks = {}
     for primitive in board.primitives:

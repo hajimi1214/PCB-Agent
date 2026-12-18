@@ -204,6 +204,21 @@ class RoutingFromIrTests(unittest.TestCase):
 
         self.assertEqual(error.exception.code, "routing_ir_primitive_identity_ambiguous")
 
+    def test_unsupported_primitive_kind_has_actionable_routing_diagnostic(self):
+        board = board_fixture()
+        other = BoardPrimitive(
+            "mechanical-primitive-1", PrimitiveKind.MECHANICAL_BOUNDARY,
+            unknown("mechanical_geometry_not_supported"),
+            unknown("mechanical_layer_not_supported"),
+            unknown("mechanical_net_not_applicable"),
+            (evidence("/mechanical/primitive-1"),),
+        )
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(replace(board, primitives=(*board.primitives, other)),
+                                  grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(error.exception.code,
+                         "routing_ir_primitive_mechanical_boundary_unsupported")
+
     def test_observed_polygon_cutout_is_transformed_and_blocked_by_conservative_bbox(self):
         board = board_fixture()
         local_frame = CoordinateFrame(
