@@ -371,14 +371,21 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             height = _mm(_known(pad.shape.height, "autodesign_ir_pad_dimension_unknown"),
                          "autodesign_ir_pad_dimension_invalid")
             pad_kind_fact = pad_kinds.get(pad.pad_id)
-            pad_kind = _known(pad_kind_fact, "autodesign_ir_pad_kind_unknown")
+            derived_npth = (pad.pad_id in npth_obstacle_ids and
+                            (pad_kind_fact is None or
+                             isinstance(pad_kind_fact, Fact) and
+                             (pad_kind_fact.status not in _USABLE or pad_kind_fact.value is None)))
+            pad_kind = "npth" if derived_npth else _known(
+                pad_kind_fact, "autodesign_ir_pad_kind_unknown",
+            )
             if not isinstance(pad_kind, str):
                 raise AutodesignIrError("autodesign_ir_pad_kind_unknown")
-            try:
-                _require_sources_bound_to_pad(
-                    pad, (pad_kind_fact,), "autodesign_ir_pad_kind_evidence_target_mismatch")
-            except RoutingIrError:
-                raise AutodesignIrError("autodesign_ir_pad_kind_evidence_target_mismatch")
+            if not derived_npth:
+                try:
+                    _require_sources_bound_to_pad(
+                        pad, (pad_kind_fact,), "autodesign_ir_pad_kind_evidence_target_mismatch")
+                except RoutingIrError:
+                    raise AutodesignIrError("autodesign_ir_pad_kind_evidence_target_mismatch")
             owner_component = component_by_id[component.component_id]
             footprint_identity = _known(owner_component.footprint_identity,
                                         "autodesign_ir_footprint_identity_unknown")

@@ -393,7 +393,6 @@ class AutodesignFromIrTests(unittest.TestCase):
             coverage={**board.coverage,
                       "pads": replace(board.coverage["pads"], expected=3, observed=3)},
         )
-        rules["pad_kinds_by_id"][pad_id] = observed("npth", f"{pad_path}/kind", pad_id)
         footprint_id = component.footprint_identity.value.native_id
         rules["footprint_envelopes"][footprint_id] = FootprintEnvelope(
             footprint_id, observed(q("2.6"), f"/footprints/{footprint_id}/width"),
@@ -421,6 +420,11 @@ class AutodesignFromIrTests(unittest.TestCase):
             result["selected"]["routing"]["independent_verification"]["status"], "pass",
         )
         self.assertFalse(result["eda_written"])
+
+        rules["pad_kinds_by_id"][pad_id] = observed("smd", f"{pad_path}/kind", pad_id)
+        with self.assertRaises(AutodesignIrError) as conflict_error:
+            build_autodesign_problem(board, rules, "0.1")
+        self.assertEqual(conflict_error.exception.code, "autodesign_ir_pad_kind_hole_conflict")
 
     def test_tht_unknown_hole_unplated_pad_and_partial_layer_span_fail_closed(self):
         mutations = (
