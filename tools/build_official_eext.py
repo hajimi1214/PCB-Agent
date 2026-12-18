@@ -78,19 +78,28 @@ def sha256(data: bytes) -> str:
 def normalize_archive(source: Path, target: Path) -> str:
     """Pin ZIP metadata and ordering so the official builder output is reproducible."""
     with zipfile.ZipFile(source) as archive:
-        names = [name for name in archive.namelist() if not name.endswith("/")]
+        source_names = archive.namelist()
+        names = [name for name in source_names if not name.endswith("/")]
         if len(names) != len(set(names)):
             raise RuntimeError("Official SDK package contains duplicate file members.")
         if set(names) != set(PACKAGE_FILES):
             raise RuntimeError(f"Official SDK package members differ: {sorted(names)}")
+        directories = [name for name in source_names if name.endswith("/")]
+        if set(directories) != {"dist/", "iframe/"}:
+            raise RuntimeError(f"Official SDK package directory members differ: {sorted(directories)}")
         contents = {name: archive.read(name) for name in names}
 
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for name in sorted(contents):
+        ordered_names = ["extension.json", "dist/", "dist/index.js", "iframe/"] + sorted(
+            name for name in contents if name.startswith("iframe/"))
+        for name in ordered_names:
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
-            info.external_attr = 0o100644 << 16
+            info.external_attr = (0o40775 if name.endswith("/") else 0o100644) << 16
+            if name.endswith("/"):
+                archive.writestr(info, b"", compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+                continue
             archive.writestr(info, contents[name], compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
     return sha256(target.read_bytes())
 
@@ -199,7 +208,7 @@ def main() -> None:
         "package": str(final_package.relative_to(ROOT)).replace("\\", "/"),
         "package_sha256": sha256(final_package.read_bytes()),
         "package_bytes": final_package.stat().st_size,
-        "package_members": len(PACKAGE_FILES),
+        "package_members": len(PACKAGE_FILES) + 2,
         "reproducible": True,
     }, ensure_ascii=False, indent=2))
 
