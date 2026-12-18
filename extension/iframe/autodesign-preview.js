@@ -59,9 +59,23 @@ function padGeometry(pads) {
     const x = numberMm(pad?.x_mm);
     const y = numberMm(pad?.y_mm);
     const diameter = numberMm(pad?.diameter_mm);
-    if (x === null || y === null || diameter === null || diameter <= 0 ||
-      typeof pad?.layer !== 'string' || !pad.layer) continue;
-    rows.push({ id: typeof pad.id === 'string' ? pad.id : 'unknown', x, y, radius: diameter / 2, layer: pad.layer });
+    if (x === null || y === null || diameter === null || diameter <= 0) continue;
+    if (pad.kind === 'npth' || pad.kind === 'tht') {
+      const layers = Array.isArray(pad.layers) && pad.layers.length > 0 &&
+        pad.layers.every(layer => typeof layer === 'string' && layer.length > 0)
+        ? [...new Set(pad.layers)] : null;
+      const holeDiameter = numberMm(pad.hole_diameter_mm);
+      if (!layers || layers.length !== pad.layers.length || holeDiameter === null || holeDiameter <= 0) continue;
+      if (pad.kind === 'npth') {
+        if (pad.plated !== false || diameter !== holeDiameter) continue;
+      } else if (pad.plated !== true || holeDiameter >= diameter) continue;
+      rows.push({ id: typeof pad.id === 'string' ? pad.id : 'unknown', x, y,
+        radius: diameter / 2, holeRadius: holeDiameter / 2, layers, kind: pad.kind });
+      continue;
+    }
+    if (typeof pad.layer !== 'string' || !pad.layer || pad.kind !== 'smd') continue;
+    rows.push({ id: typeof pad.id === 'string' ? pad.id : 'unknown', x, y,
+      radius: diameter / 2, layer: pad.layer, layers: [pad.layer], kind: 'smd' });
   }
   return rows;
 }
@@ -208,6 +222,7 @@ export function renderAutodesignPreview(container, result) {
   const pads = padGeometry(selected.pads);
   const { tracks, vias } = operationGeometry(selected.operations);
   const branchCount = routedBranchCount(selected.routing);
+  const mechanicalHoleCount = pads.filter(pad => pad.kind === 'npth').length;
   if (!components.length && !pads.length && !tracks.length && !vias.length) {
     return clearWithMessage(container, documentRef, 'empty', '已选候选没有可绘制的毫米坐标。');
   }
@@ -252,10 +267,12 @@ export function renderAutodesignPreview(container, result) {
   const title = element(documentRef, 'title', { id: 'autodesign-preview-title' });
   title.textContent = '自动设计已选布局与布线候选预览';
   const description = element(documentRef, 'desc', { id: 'autodesign-preview-desc' });
-  description.textContent = `显示 ${components.length} 个器件包络、${pads.length} 个 Pad、${tracks.length} 段毫米走线和 ${vias.length} 个过孔候选。${NOTE}`;
+  description.textContent = ['显示 ', components.length, ' 个器件包络、', pads.length,
+    ' 个 Pad（含 ', mechanicalHoleCount, ' 个全层禁布机械孔）、', tracks.length,
+    ' 段毫米走线和 ', vias.length, ' 个过孔候选。', NOTE].join('');
   svg.append(title, description);
 
-  const layers = [...new Set([...pads.map(pad => pad.layer), ...tracks.map(track => track.layer)])];
+  const layers = [...new Set([...pads.flatMap(pad => pad.layers), ...tracks.map(track => track.layer)])];
   const colors = layerColors(layers);
   for (const track of tracks) {
     svg.append(element(documentRef, 'line', {
@@ -283,11 +300,45 @@ export function renderAutodesignPreview(container, result) {
     });
   }
   for (const pad of pads) {
-    svg.append(element(documentRef, 'circle', {
+    const circle = {
       cx: projectX(pad.x), cy: projectY(pad.y), r: Math.max(2.5, pad.radius * scale),
-      fill: colors.get(pad.layer), stroke: '#ffffff', 'stroke-width': 1,
-      'data-layer': pad.layer, 'aria-label': `Pad ${pad.id}，${pad.layer}`,
-    }));
+      'data-kind': pad.kind,
+    };
+    if (pad.kind === 'smd') {
+      svg.append(element(documentRef, 'circle', {
+        ...circle, fill: colors.get(pad.layer), stroke: '#ffffff', 'stroke-width': 1,
+        'data-layer': pad.layer, 'aria-label': 'Pad ' + pad.id + '，' + pad.layer,
+      }));
+    } else if (pad.kind === 'tht') {
+      svg.append(element(documentRef, 'circle', {
+        ...circle, fill: '#d8af63', stroke: '#604513', 'stroke-width': 1.5,
+        'data-layers': pad.layers.join(','),
+        'aria-label': 'Pad ' + pad.id + '，镀通层 ' + pad.layers.join('、') + '，孔径 ' +
+          (pad.holeRadius * 2) + ' mm',
+      }));
+      svg.append(element(documentRef, 'circle', {
+        cx: circle.cx, cy: circle.cy, r: Math.max(1.5, pad.holeRadius * scale),
+        fill: '#ffffff', stroke: '#604513', 'stroke-width': 1,
+        'data-kind': 'tht-drill', 'aria-label': 'Pad ' + pad.id + ' 钻孔',
+      }));
+    } else {
+      svg.append(element(documentRef, 'circle', {
+        ...circle, fill: '#f8dddd', stroke: '#a62323', 'stroke-width': 2,
+        'stroke-dasharray': '4 2', 'data-layers': pad.layers.join(','),
+        'aria-label': 'NPTH ' + pad.id + '，全活动铜层机械禁布，孔径 ' +
+          (pad.holeRadius * 2) + ' mm',
+      }));
+      svg.append(element(documentRef, 'line', {
+        x1: circle.cx - circle.r * 0.7, y1: circle.cy - circle.r * 0.7,
+        x2: circle.cx + circle.r * 0.7, y2: circle.cy + circle.r * 0.7,
+        stroke: '#a62323', 'stroke-width': 1.5, 'data-kind': 'npth-mark',
+      }));
+      svg.append(element(documentRef, 'line', {
+        x1: circle.cx - circle.r * 0.7, y1: circle.cy + circle.r * 0.7,
+        x2: circle.cx + circle.r * 0.7, y2: circle.cy - circle.r * 0.7,
+        stroke: '#a62323', 'stroke-width': 1.5, 'data-kind': 'npth-mark',
+      }));
+    }
   }
   for (const via of vias) {
     svg.append(element(documentRef, 'circle', {
@@ -304,7 +355,8 @@ export function renderAutodesignPreview(container, result) {
 
   const note = documentRef.createElement('p');
   const missingTracks = branchCount > 0 && tracks.length === 0;
-  note.textContent = `已选候选：${components.length} 个器件包络、${pads.length} 个 Pad、${branchCount} 条已布分支。` +
+  note.textContent = ['已选候选：', components.length, ' 个器件包络、', pads.length,
+    ' 个 Pad（含 ', mechanicalHoleCount, ' 个全层禁布机械孔）、', branchCount, ' 条已布分支。'].join('') +
     (missingTracks ? '结果未提供可用的毫米走线操作，路径未绘制。' : '') +
     (vias.length ? ` ${vias.length} 个过孔为候选位置。` : '') + ` ${NOTE}`;
   const comparison = candidateComparison(documentRef, Array.isArray(result.candidates) ? result.candidates : []);

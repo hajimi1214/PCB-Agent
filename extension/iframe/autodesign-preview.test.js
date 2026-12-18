@@ -33,8 +33,8 @@ function result() {
         { reference: 'U1', center: { x: '10', y: '3', unit: 'mm' }, envelope: { width: '2', height: '4', unit: 'mm' } },
       ] },
       pads: [
-        { id: 'J1.1', x_mm: '2', y_mm: '3', diameter_mm: '0.4', layer: 'F.Cu' },
-        { id: 'U1.1', x_mm: '10', y_mm: '3', diameter_mm: '0.4', layer: 'B.Cu' },
+        { id: 'J1.1', kind: 'smd', x_mm: '2', y_mm: '3', diameter_mm: '0.4', layer: 'F.Cu' },
+        { id: 'U1.1', kind: 'smd', x_mm: '10', y_mm: '3', diameter_mm: '0.4', layer: 'B.Cu' },
       ],
       operations: [
         { type: 'track.create', net_id: 'sig', layer: 'F.Cu', start_mm: { x: '2', y: '3' }, end_mm: { x: '6', y: '3' }, width_mm: '0.2' },
@@ -70,6 +70,41 @@ test('renders selected millimeter envelopes, pads, layer-specific tracks and via
       child.getAttribute('aria-label')?.startsWith('过孔候选')).length, 1);
     assert.match(note.textContent, /布局\/网格候选示意，单位 mm/);
     assert.doesNotMatch(svg.textContent, /9999|8888/, 'Grid-coordinate route paths are never projected as millimeters.');
+  } finally {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  }
+});
+
+test('renders plated drill stacks and NPTH mechanical keepouts distinctly', () => {
+  const priorDocument = globalThis.document;
+  globalThis.document = documentRef;
+  try {
+    const current = result();
+    current.selected.pads.push(
+      { id: 'J1.2', kind: 'tht', plated: true, layers: ['F.Cu', 'In1.Cu', 'B.Cu'],
+        x_mm: '4', y_mm: '5', diameter_mm: '1.2', hole_diameter_mm: '0.4' },
+      { id: 'MH1', kind: 'npth', plated: false, layers: ['F.Cu', 'In1.Cu', 'B.Cu'],
+        x_mm: '7', y_mm: '5', diameter_mm: '0.8', hole_diameter_mm: '0.8' },
+    );
+    const container = new Element('container');
+
+    const outcome = renderAutodesignPreview(container, current);
+
+    assert.equal(outcome.status, 'rendered');
+    const [svg] = container.children;
+    const plated = svg.children.find(node => node.getAttribute('data-kind') === 'tht');
+    const platedDrill = svg.children.find(node => node.getAttribute('data-kind') === 'tht-drill');
+    const npth = svg.children.find(node => node.getAttribute('data-kind') === 'npth');
+    const marks = svg.children.filter(node => node.getAttribute('data-kind') === 'npth-mark');
+    assert.equal(plated.getAttribute('data-layers'), 'F.Cu,In1.Cu,B.Cu');
+    assert.match(plated.getAttribute('aria-label'), /镀通层 F\.Cu、In1\.Cu、B\.Cu/);
+    assert.ok(platedDrill);
+    assert.equal(npth.getAttribute('data-layers'), 'F.Cu,In1.Cu,B.Cu');
+    assert.match(npth.getAttribute('aria-label'), /全活动铜层机械禁布/);
+    assert.equal(marks.length, 2);
+    assert.match(svg.children.find(node => node.name === 'desc').textContent, /1 个全层禁布机械孔/);
+    assert.match(container.children[1].textContent, /4 个 Pad/);
   } finally {
     if (priorDocument === undefined) delete globalThis.document;
     else globalThis.document = priorDocument;
