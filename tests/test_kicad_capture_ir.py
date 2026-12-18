@@ -35,6 +35,35 @@ class KicadCaptureIrTests(unittest.TestCase):
         self.assertEqual(board.primitives[0].net_id.value.net_id, board.nets[0].net_id)
         self.assertFalse([item for item in validate_ir(model) if item.level == DiagnosticLevel.ERROR])
 
+    def test_maps_round_through_hole_drill_with_same_pad_evidence(self):
+        source = b'''(kicad_pcb
+          (net 1 "SIG")
+          (footprint "Demo:J" (at 0 0) (layer "F.Cu")
+            (property "Reference" "J1")
+            (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6)
+              (drill 0.8) (layers "*.Cu") (net 1 "SIG"))))'''
+        report = parse_kicad_pcb(source)
+        self.assertEqual(report["preview"]["pads"][0]["drill"],
+                         {"kind": "ROUND", "diameter": "0.8", "unit": "mm"})
+        pad = parse_kicad_pcb_to_ir(source).project.boards[0].components[0].pads[0]
+        self.assertEqual(pad.shape.hole_diameter.value.value, Decimal("0.8"))
+        self.assertEqual(pad.shape.hole_diameter.value.unit.value, "mm")
+        self.assertEqual(pad.shape.hole_diameter.evidence_refs[0].field_path.endswith("/drill"), True)
+        self.assertEqual(pad.shape.opaque_payload.value["native_hole_unit"], "mm")
+
+    def test_keeps_non_round_drill_unknown(self):
+        source = b'''(kicad_pcb
+          (footprint "Demo:J" (at 0 0) (layer "F.Cu")
+            (property "Reference" "J1")
+            (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6)
+              (drill oval 0.8 1.0) (layers "*.Cu"))))'''
+        report = parse_kicad_pcb(source)
+        self.assertIsNone(report["preview"]["pads"][0]["drill"])
+        self.assertEqual(report["preview"]["pads"][0]["drill_reason"],
+                         "pad_oval_drill_unsupported")
+        pad = parse_kicad_pcb_to_ir(source).project.boards[0].components[0].pads[0]
+        self.assertEqual(pad.shape.hole_diameter.status, EvidenceStatus.UNKNOWN)
+
     def test_converts_declared_board_data_and_keeps_unresolved_facts_unknown(self):
         source = EXAMPLE.read_bytes()
         report = parse_kicad_pcb(source)

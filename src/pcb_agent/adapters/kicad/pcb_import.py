@@ -580,6 +580,23 @@ def parse_kicad_pcb(data: bytes) -> dict:
                 angle = _decimal_text(angle_value) if angle_value is not None else None
             size_field = _field(pad, "size")
             size = _point(size_field)
+            drill_forms = _forms(pad, "drill")
+            drill = None
+            drill_reason = None
+            if len(drill_forms) == 1 and len(drill_forms[0]) >= 2:
+                drill_form = drill_forms[0]
+                if len(drill_form) == 2:
+                    diameter = _decimal(drill_form[1])
+                    if diameter is not None and diameter > 0:
+                        drill = {"kind": "ROUND", "diameter": _decimal_text(diameter), "unit": "mm"}
+                    else:
+                        drill_reason = "pad_round_drill_invalid"
+                elif len(drill_form) == 4 and _scalar(drill_form[1]) == "oval":
+                    drill_reason = "pad_oval_drill_unsupported"
+                else:
+                    drill_reason = "pad_drill_geometry_unsupported"
+            elif drill_forms:
+                drill_reason = "pad_drill_geometry_unsupported"
             layers_field = _field(pad, "layers")
             layers = None if layers_field is None else [_scalar(value) for value in layers_field[1:]]
             net_field = _field(pad, "net")
@@ -596,7 +613,7 @@ def parse_kicad_pcb(data: bytes) -> dict:
                 "reason": None if net_known else "pad_net_field_missing_or_incomplete",
             }
             geometry_known = at is not None and size is not None and pad_type is not None and shape is not None
-            preview_pads.append({
+            preview_pad = {
                 "source_footprint_form_index": footprint_index,
                 "source_pad_index": pad_index,
                 "reference": reference,
@@ -611,7 +628,11 @@ def parse_kicad_pcb(data: bytes) -> dict:
                 "declared_net": net,
                 "geometry_status": "observed" if geometry_known else "unknown",
                 "reason": None if geometry_known else "pad_local_geometry_incomplete",
-            })
+            }
+            if drill_forms:
+                preview_pad["drill"] = drill
+                preview_pad["drill_reason"] = drill_reason
+            preview_pads.append(preview_pad)
 
         at_field = _field(footprint, "at")
         at = _point(at_field, allow_angle=True)

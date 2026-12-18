@@ -181,6 +181,9 @@ def _require_supported_pad_attachment(pad: PhysicalPad, *, allow_annular_termina
     native_hole_json = payload.value.get("native_hole_json")
     if not isinstance(native_hole_json, str) or len(native_hole_json) > 8192:
         raise RoutingIrError("routing_ir_pad_hole_state_unknown")
+    native_hole_unit = payload.value.get("native_hole_unit", "mil")
+    if native_hole_unit not in {"mil", "mm"}:
+        raise RoutingIrError("routing_ir_pad_hole_state_unknown")
     pad_targets = _evidence_sources(pad.evidence_refs)
     plated_targets = {(ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,
                        ref.native_document.document_type, ref.native_document.native_id)
@@ -235,7 +238,8 @@ def _require_supported_pad_attachment(pad: PhysicalPad, *, allow_annular_termina
     if (isinstance(raw_diameter, bool) or not raw_diameter_mil.is_finite() or
             raw_diameter_mil <= 0 or typed_diameter_mm <= 0):
         raise RoutingIrError("routing_ir_pad_hole_diameter_invalid")
-    expected_diameter_mm = raw_diameter_mil * Decimal("0.0254")
+    expected_diameter_mm = (raw_diameter_mil * Decimal("0.0254")
+                            if native_hole_unit == "mil" else raw_diameter_mil)
     if abs(expected_diameter_mm - typed_diameter_mm) > Decimal("1e-12"):
         raise RoutingIrError("routing_ir_pad_hole_facts_conflict")
 

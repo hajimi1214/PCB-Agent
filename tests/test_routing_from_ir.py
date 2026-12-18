@@ -18,7 +18,9 @@ from pcb_agent.core.pcb_ir_v1 import (
     LengthUnit, Net, NetMember, NetMemberKind, NativeIdentity, NetReference,
     PadShape, PhysicalPad, Point2D, Pose2D, PrimitiveKind, Quantity, ShapeKind, Side, build_ir, to_dict,
 )
-from pcb_agent.core.routing_from_ir import RoutingIrError, build_routing_problem, route_board_ir
+from pcb_agent.core.routing_from_ir import (
+    RoutingIrError, _require_supported_pad_attachment, build_routing_problem, route_board_ir,
+)
 from tests.test_pcb_ir_v1 import project_fixture
 
 
@@ -260,6 +262,21 @@ class RoutingFromIrTests(unittest.TestCase):
                                           allow_annular_pad_terminals=True)
 
                 self.assertEqual(error.exception.code, expected)
+
+    def test_annular_pad_accepts_explicit_mm_native_hole_units(self):
+        board = board_fixture()
+        pad = board.components[0].pads[0]
+        shape = replace(
+            pad.shape, kind=observed(ShapeKind.CIRCLE), width=observed(q("3")),
+            height=observed(q("3")), hole_diameter=observed(q("0.2"), "/pads/pad-1/hole_diameter"),
+            opaque_payload=observed({
+                "native_hole_json": '["ROUND","0.2"]', "native_hole_unit": "mm",
+            }, "/pads/pad-1/shape"),
+        )
+        _require_supported_pad_attachment(
+            replace(pad, shape=shape, plated=observed(True, "/pads/pad-1/plated")),
+            allow_annular_terminal=True,
+        )
 
     def test_router_rejects_plated_pads_and_unknown_or_present_drills(self):
         cases = (

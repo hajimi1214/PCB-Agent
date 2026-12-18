@@ -214,6 +214,29 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
         shape_kind = _SHAPES.get(shape_name) if shape_name else None
         pad_type = row.get("type")
         is_smd = pad_type == "smd"
+        drill = row.get("drill") if isinstance(row.get("drill"), dict) else None
+        round_drill = (drill is not None and drill.get("kind") == "ROUND" and
+                       isinstance(drill.get("diameter"), str) and drill.get("unit") == "mm")
+        if pad_type in {"thru_hole", "np_thru_hole"} and round_drill:
+            hole_diameter = observed(
+                Quantity(Decimal(drill["diameter"]), LengthUnit.MM),
+                f"{source_path}/drill",
+            )
+        elif is_smd:
+            hole_diameter = _unknown("native_pad_hole_not_applicable")
+        elif row.get("drill_reason"):
+            hole_diameter = _unknown(row["drill_reason"])
+        else:
+            hole_diameter = _unknown("pad_hole_diameter_not_observed")
+        if round_drill:
+            native_hole_json = json.dumps(["ROUND", drill["diameter"]], separators=(",", ":"))
+            native_hole_unit = "mm"
+        elif is_smd:
+            native_hole_json = "null"
+            native_hole_unit = None
+        else:
+            native_hole_json = json.dumps(drill, sort_keys=True, separators=(",", ":")) if drill else "null"
+            native_hole_unit = None
         shape = PadShape(
             observed(shape_kind, f"{source_path}/shape") if shape_kind is not None
             else observed(ShapeKind.UNKNOWN, f"{source_path}/shape"),
@@ -222,9 +245,10 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
             observed(Quantity(height, LengthUnit.MM), f"{source_path}/size/y")
             if height is not None else _unknown("pad_height_not_observed"),
             _unknown("pad_corner_radius_not_captured"),
-            _unknown("native_pad_hole_not_applicable" if is_smd else "pad_hole_diameter_not_captured"),
-            observed({"native_hole_json": "null", "source_shape": shape_name,
-                      "source_pad_type": row.get("type")},
+            hole_diameter,
+            observed({"native_hole_json": native_hole_json,
+                      **({"native_hole_unit": native_hole_unit} if native_hole_unit else {}),
+                      "source_shape": shape_name, "source_pad_type": row.get("type")},
                      source_path),
         )
 
