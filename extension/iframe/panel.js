@@ -8469,9 +8469,14 @@ function renderCliExtensionStatus(status) {
     callback.textContent = '未知';
     callback.className = 'pill neutral';
   }
+  const recovery = status.complete && status.dashboard_callback_registered === false
+    ? '下一步：在 EDA 扩展管理器重新导入当前 .eext、启用 PCB-Agent 和外部交互并重启 EDA；重跑 panel-check，回调未显示已注册前不要运行 open-panel。'
+    : status.complete && status.dashboard_callback_registered === true
+      ? '下一步：确认 EDA 菜单和面板实际显示，再运行 host-check 导出脱敏宿主诊断。'
+      : '下一步：保持当前状态为 NOT VERIFIED，打开一个用户 EDA 窗口后重跑 panel-check。';
   byId('cli-extension-status-message').textContent =
     `已检查 ${status.inspected_sessions} / ${status.session_count} 个 CLI 会话（总清单包括已关闭会话），${status.complete ? '检查完整' : '检查不完整'}。` +
-    '回调注册不证明菜单可见或可点击，也不证明面板正在运行；CLI 注册信息不提供当前 IFrame 工程绑定或 EDA 写入授权。';
+    '回调注册不证明菜单可见或可点击，也不证明面板正在运行；CLI 注册信息不提供当前 IFrame 工程绑定或 EDA 写入授权。' + recovery;
 }
 
 async function queryCliExtensionStatus() {

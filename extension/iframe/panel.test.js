@@ -433,6 +433,8 @@ test('authentication failure state callback immediately disables the real task c
       /已检查 2 \/ 2 个 CLI 会话（总清单包括已关闭会话），检查完整/);
     assert.match(nodes.get('cli-extension-status-message').textContent,
       /回调注册不证明菜单可见或可点击，也不证明面板正在运行/);
+    assert.match(nodes.get('cli-extension-status-message').textContent,
+      /确认 EDA 菜单和面板实际显示，再运行 host-check/);
     assert.equal(cliExtensionStatusRequests[0].operation, 'eda.extension.status.get');
     assert.deepEqual(cliExtensionStatusRequests[0].payload, {});
     assert.equal(cliExtensionStatusRequests[0].target, null);
@@ -442,6 +444,8 @@ test('authentication failure state callback immediately disables the real task c
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-extension-recognition').textContent, 'CLI 未发现 PCB-Agent 扩展注册项');
     assert.equal(nodes.get('cli-dashboard-callback').textContent, '未注册');
+    assert.match(nodes.get('cli-extension-status-message').textContent,
+      /重新导入当前 \.eext.*重跑 panel-check.*不要运行 open-panel/);
     assert.match(nodes.get('cli-extension-status-message').textContent,
       /已检查 1 \/ 2 个 CLI 会话（总清单包括已关闭会话），检查完整/);
     cliExtensionStatusResult = { recognized: false, dashboard_callback_registered: null,
