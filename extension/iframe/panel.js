@@ -3,6 +3,7 @@ import { KernelConnection, targetForSnapshot } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
 import { createPcbPreview } from './preview.js';
 import { renderAutodesignPreview } from './autodesign-preview.js';
+import { buildAutodesignReview } from './autodesign-review.js';
 import { createBoardOutlinePreview } from './board-outline-preview.js';
 import { buildCapturedBoardOutlineAreaInputs } from './board-outline-area.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
@@ -173,6 +174,7 @@ const submitGeometryButton = byId('submit-geometry');
 const submitAutodesignButton = byId('submit-autodesign');
 const autodesignInput = byId('autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
+const exportAutodesignReviewButton = byId('export-autodesign-review');
 const buildDesignApplyPlanButton = byId('build-design-apply-plan');
 const applyDesignCandidateButton = byId('apply-design-candidate');
 const retryDesignRepairButton = byId('retry-design-repair');
@@ -226,6 +228,7 @@ let currentTaskReceipt = null;
 let currentTaskInventory = null;
 let currentGeometryRun = null;
 let currentAutodesignResult = null;
+let currentAutodesignResultSource = null;
 let currentDesignApplyPlan = null;
 let currentAutodesignResultTaskId = null;
 let currentDesignRepairResult = null;
@@ -6670,6 +6673,7 @@ export function renderTaskState(state) {
     renderAutodesignPreview(byId('autodesign-preview'), result);
     byId('autodesign-preview-source').textContent = '来源：本次内核任务返回的候选；未写入 EDA。';
     currentAutodesignResult = result?.schema === 'pcb-agent-autodesign/1' ? result : null;
+    currentAutodesignResultSource = currentAutodesignResult ? 'task_result' : null;
     currentAutodesignResultTaskId = currentAutodesignResult && active.taskId === trustedAutodesignTaskId ? active.taskId : null;
     currentDesignRepairResult = currentAutodesignResult?.repair_feedback || null;
     const repairRows = currentDesignRepairResult?.repairs;
@@ -6694,6 +6698,7 @@ export function renderTaskState(state) {
     if (!currentAutodesignResult) currentDesignApplyPlan = null;
     updateDesignApplyControls();
     byId('export-autodesign-result').disabled = !currentAutodesignResult;
+    exportAutodesignReviewButton.disabled = !currentAutodesignResult;
     byId('autodesign-result-export-status').textContent = currentAutodesignResult
       ? '当前有内核自动设计结果，可保存原结果 JSON；不含任务回执或工程身份。'
       : '尚无可保存的自动设计结果。';
@@ -7349,6 +7354,7 @@ async function importAutodesignResult() {
   if (!file || typeof file.text !== 'function') return;
   const source = byId('autodesign-preview-source');
   currentAutodesignResult = null;
+  currentAutodesignResultSource = null;
   currentDesignApplyPlan = null;
   currentAutodesignResultTaskId = null;
   trustedAutodesignTaskId = null;
@@ -7356,6 +7362,7 @@ async function importAutodesignResult() {
   retryDesignRepairButton.disabled = true;
   byId('design-apply-plan-json').textContent = '导入文件仅供预览，不能生成写回计划。';
   byId('export-autodesign-result').disabled = true;
+  exportAutodesignReviewButton.disabled = true;
   byId('autodesign-result-export-status').textContent = '正在读取自动设计结果…';
   renderAutodesignPreview(byId('autodesign-preview'), null);
   try {
@@ -7367,7 +7374,9 @@ async function importAutodesignResult() {
     if (result?.schema !== 'pcb-agent-autodesign/1') throw new Error('请选择自动设计结果或 autodesign/autodesign-ir 生成的 JSON 回执。');
     const preview = renderAutodesignPreview(byId('autodesign-preview'), result);
     currentAutodesignResult = result;
+    currentAutodesignResultSource = 'imported_result';
     byId('export-autodesign-result').disabled = false;
+    exportAutodesignReviewButton.disabled = false;
     byId('autodesign-result-export-status').textContent =
       '已载入自动设计结果原文；可保存为本页可重新打开的 JSON，不含外层任务回执或工程身份。';
     source.textContent = preview.status === 'rendered'
@@ -7375,7 +7384,9 @@ async function importAutodesignResult() {
       : '来源：本地导入文件（未经认证），当前结果没有可显示的毫米坐标候选。';
   } catch (error) {
     currentAutodesignResult = null;
+    currentAutodesignResultSource = null;
     byId('export-autodesign-result').disabled = true;
+    exportAutodesignReviewButton.disabled = true;
     byId('autodesign-result-export-status').textContent = '文件无法作为自动设计结果使用；当前没有可保存结果。';
     source.textContent = error instanceof SyntaxError ? 'JSON 格式错误，旧预览已清除。'
       : error instanceof Error ? error.message : '候选文件读取失败，旧预览已清除。';
@@ -7404,7 +7415,28 @@ function exportAutodesignResult() {
   }
 }
 
+function exportAutodesignReview() {
+  const review = buildAutodesignReview(currentAutodesignResult, currentAutodesignResultSource);
+  if (!review) return;
+  try {
+    const blob = new Blob([JSON.stringify(review, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-autodesign-review.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    byId('autodesign-result-export-status').textContent =
+      '已导出脱敏候选审核包；包含八项目标、独立复核和未完成门槛，不含任务/工程身份、网络名或几何。';
+  } catch {
+    byId('autodesign-result-export-status').textContent = '候选审核包导出失败；当前自动设计结果仍保留。';
+  }
+}
+
 autodesignResultFile.addEventListener('change', importAutodesignResult);
+exportAutodesignReviewButton.addEventListener('click', exportAutodesignReview);
 
 submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostTask));
 captureBomCostInputButton.addEventListener('click', captureBomCostDraft);

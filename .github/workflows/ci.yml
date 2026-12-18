@@ -141,6 +141,7 @@ jobs:
                       "iframe/panel.js", "iframe/capture.js", "iframe/ipc.js",
                       "iframe/preview.js", "iframe/pcb-ir.js", "iframe/tasks.js", "iframe/design-apply.js",
                       "iframe/autodesign-preview.js",
+                      "iframe/autodesign-review.js",
                       "iframe/board-outline-preview.js",
                       "iframe/board-outline-area.js",
                       "iframe/drc.js", "iframe/ratlines.js", "iframe/ratline-endpoint-selection.js", "iframe/geometry-preview.js",
