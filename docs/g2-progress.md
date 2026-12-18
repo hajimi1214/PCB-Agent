@@ -8,7 +8,7 @@ unsupported primitive 现在以单一 primitive kind 的稳定错误码拒绝，
 
 2026-12-18：固定 SDK 类型包 @jlceda/pro-api-types 0.4.29 声明 beta pcb_Primitive.findPrimitives 分页查询及 16 个 EPCB_PrimitiveType 值。只读采集现逐页保留图元 ID/类型/图层，校验 cursor、总数、重复 ID，并限制 500 页/100,000 图元；PCB-IR 将目录与专用 Line/Arc/Via/Outline/Pour/Poured/Region 及 Component/Pad 身份交叉核对。未建模图元保留为 other 并标注 native type；路由对铜层对象给出类型化 unsupported 错误，只略过已确认非铜层上的图形与走线。API 类型声明和离线软件合同不证明 Pro 宿主实际支持/返回此查询；真实宿主采集仍 **NOT VERIFIED**。目录 API 缺失或身份对账不一致时，路由覆盖保持不完整。
 
-2026-12-18：现有 .github/workflows/ci.yml 在代码推送时执行 official-extension-package，使用固定官方 SDK 重建并校验候选清单，再上传单独的 .eext 与含审核清单的候选包 artifact，保留 30 天。本轮代码推送会触发该流程；是否成功生成可下载 artifact 仍以该 SHA 的 Actions 运行结果为准，目前不冒称已验证。
+2026-12-18：现有 .github/workflows/ci.yml 在代码推送时执行 official-extension-package，使用固定官方 SDK 重建、验证候选清单，并上传单独的 .eext 与含审核清单的候选 artifact（30 天保留）。def63e6 的 Actions run 487 中该 job 成功，上传 pcb-agent-official-eext 与 pcb-agent-install-candidate 两项可下载 artifact；Ubuntu/Windows 软件 job 则因添加 optional native_kind 后未重生成 JSON Schema，在 schema 门禁失败。已本地按生成器更新 schema，待随修复提交重跑；该 run 整体仍 FAIL，不把包 job 成功冒称全 CI 通过。
 
 ## 当前里程碑：候选闭环与原生写回前置
 

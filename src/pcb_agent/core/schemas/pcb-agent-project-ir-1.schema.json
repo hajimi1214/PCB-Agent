@@ -263,6 +263,16 @@
               "type": "null"
             }
           ]
+        },
+        "native_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
