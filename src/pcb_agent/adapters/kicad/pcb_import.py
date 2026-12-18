@@ -583,7 +583,9 @@ def parse_kicad_pcb(data: bytes) -> dict:
             drill_forms = _forms(pad, "drill")
             drill = None
             drill_reason = None
-            if len(drill_forms) == 1 and len(drill_forms[0]) >= 2:
+            if pad_type not in {"thru_hole", "np_thru_hole"} and drill_forms:
+                drill_reason = "smd_pad_drill_conflict" if pad_type == "smd" else "pad_drill_not_applicable"
+            elif len(drill_forms) == 1 and len(drill_forms[0]) >= 2:
                 drill_form = drill_forms[0]
                 if len(drill_form) == 2:
                     diameter = _decimal(drill_form[1])

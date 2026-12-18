@@ -64,6 +64,20 @@ class KicadCaptureIrTests(unittest.TestCase):
         pad = parse_kicad_pcb_to_ir(source).project.boards[0].components[0].pads[0]
         self.assertEqual(pad.shape.hole_diameter.status, EvidenceStatus.UNKNOWN)
 
+    def test_smd_drill_field_is_a_conflict_not_a_hole_fact(self):
+        source = b'''(kicad_pcb
+          (footprint "Demo:R" (at 0 0) (layer "F.Cu")
+            (property "Reference" "R1")
+            (pad "1" smd rect (at 0 0) (size 1 1)
+              (drill 0.4) (layers "F.Cu"))))'''
+        report = parse_kicad_pcb(source)
+        row = report["preview"]["pads"][0]
+        self.assertIsNone(row["drill"])
+        self.assertEqual(row["drill_reason"], "smd_pad_drill_conflict")
+        pad = parse_kicad_pcb_to_ir(source).project.boards[0].components[0].pads[0]
+        self.assertEqual(pad.shape.hole_diameter.limitation_codes,
+                         ("native_pad_hole_not_applicable",))
+
     def test_converts_declared_board_data_and_keeps_unresolved_facts_unknown(self):
         source = EXAMPLE.read_bytes()
         report = parse_kicad_pcb(source)
