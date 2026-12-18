@@ -7256,25 +7256,74 @@ function selectBestDesignRepairCandidate() {
     byId('design-repair-status').textContent = '原候选和修复重跑均无通过独立网格复核的方案。';
     return;
   }
-  const metric = (candidate, key) => {
-    const value = Number(candidate.routing?.summary?.[key]);
-    return Number.isFinite(value) && value >= 0 ? value : Number.MAX_SAFE_INTEGER;
+  const objectiveNames = ['via_count', 'route_length_mm', 'hpwl', 'functional_group_spread',
+    'movement_from_current', 'placement_spread'];
+  const objectiveNumber = value => {
+    if ((typeof value !== 'number' && typeof value !== 'string') || value === '') return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
   };
-  alternatives.sort((left, right) => metric(left, 'via_count') - metric(right, 'via_count') ||
-    metric(left, 'length_mm_estimate') - metric(right, 'length_mm_estimate') ||
-    Number(left.placement_objectives?.hpwl || 0) - Number(right.placement_objectives?.hpwl || 0) ||
-    String(left.placement_candidate_id).localeCompare(String(right.placement_candidate_id)));
-  const selected = alternatives[0];
+  const candidates = alternatives.map(candidate => {
+    const routing = candidate.routing?.summary || {};
+    const placement = candidate.placement_objectives || {};
+    const objectives = {
+      via_count: objectiveNumber(routing.via_count),
+      route_length_mm: objectiveNumber(routing.length_mm_estimate),
+      hpwl: objectiveNumber(placement.hpwl),
+      functional_group_spread: objectiveNumber(placement.functional_group_spread),
+      movement_from_current: objectiveNumber(placement.movement_from_current),
+      placement_spread: objectiveNumber(placement.placement_spread),
+    };
+    if (objectiveNames.some(name => objectives[name] === null) ||
+      typeof candidate.placement_candidate_id !== 'string' || !candidate.placement_candidate_id) return null;
+    return { candidate, candidateId: candidate.placement_candidate_id, objectives };
+  }).filter(Boolean);
+  if (!candidates.length) {
+    byId('design-repair-status').textContent = '通过硬门槛的候选缺少完整六项目标数值，保留当前设计不变。';
+    return;
+  }
+  const noWorse = (left, right) => objectiveNames.every(name => left.objectives[name] <= right.objectives[name]);
+  const strictlyBetter = (left, right) => objectiveNames.some(name => left.objectives[name] < right.objectives[name]);
+  const frontier = candidates.filter(candidate => !candidates.some(other =>
+    other.candidateId !== candidate.candidateId && noWorse(other, candidate) && strictlyBetter(other, candidate)));
+  const ranges = Object.fromEntries(objectiveNames.map(name => [name, {
+    best: Math.min(...frontier.map(candidate => candidate.objectives[name])),
+    worst: Math.max(...frontier.map(candidate => candidate.objectives[name])),
+  }]));
+  const ranked = frontier.map(row => {
+    const normalizedRegrets = Object.fromEntries(objectiveNames.map(name => {
+      const range = ranges[name];
+      return [name, range.worst === range.best ? 0 :
+        (row.objectives[name] - range.best) / (range.worst - range.best)];
+    }));
+    const regrets = Object.values(normalizedRegrets);
+    return { ...row, normalizedRegrets, maxRegret: Math.max(...regrets), sumRegret: regrets.reduce((sum, value) => sum + value, 0) };
+  }).sort((left, right) => left.maxRegret - right.maxRegret || left.sumRegret - right.sumRegret ||
+    left.candidateId.localeCompare(right.candidateId));
+  const selected = ranked[0].candidate;
+  const repairComparison = {
+    policy: 'pareto_minimax_normalized_regret/1',
+    scope: 'independently_verified_selected_candidates_across_repair_attempts',
+    objectives: objectiveNames,
+    objective_ranges: Object.fromEntries(Object.entries(ranges).map(([name, range]) =>
+      [name, { best: String(range.best), worst: String(range.worst) }])),
+    pareto_candidate_ids: ranked.map(row => row.candidateId),
+    ranked_frontier: ranked.map(row => ({ candidate_id: row.candidateId,
+      max_normalized_regret: String(row.maxRegret), sum_normalized_regret: String(row.sumRegret),
+      normalized_regrets: Object.fromEntries(Object.entries(row.normalizedRegrets).map(([name, value]) =>
+        [name, String(value)])) })),
+    selected_candidate_id: selected.placement_candidate_id,
+  };
   currentAutodesignResult = { ...active.result, selected, chosen: {
     layout_candidate_id: selected.placement_candidate_id, routing_status: selected.routing.status || 'routed',
     independent_verification_status: selected.routing.independent_verification.status,
-  } };
+  }, selection: repairComparison };
   currentDesignApplyPlan = null;
   byId('design-apply-plan-json').textContent = '已选择重算方案；请重新生成写回计划。';
   renderAutodesignPreview(byId('autodesign-preview'), currentAutodesignResult);
   byId('autodesign-result-json').textContent = JSON.stringify(currentAutodesignResult, null, 2);
   byId('autodesign-result').textContent = '原方案与 ' + feedback.repairs.length +
-    ' 个修复重跑方案完成比较；已选择 ' + selected.placement_candidate_id +
+    ' 个修复重跑方案已按六目标 Pareto 遗憾排序；已选择 ' + selected.placement_candidate_id +
     '，估算长度 ' + selected.routing.summary.length_mm_estimate + ' mm，过孔 ' +
     selected.routing.summary.via_count + '。未证明 EDA DRC、保存或制造通过。';
   byId('design-repair-status').textContent = '已切换到重新计算且独立网格复核通过的候选；原始验证回执未更改。';

@@ -751,6 +751,21 @@ def _objective_values(candidate: dict) -> dict[str, Decimal]:
     }
 
 
+def _pareto_minimax_regrets(objective_values: dict[str, dict[str, Decimal]],
+                            candidate_ids: list[str]) -> tuple[dict[str, dict[str, Decimal]], dict[str, dict[str, Decimal]]]:
+    objectives = tuple(next(iter(objective_values.values()))) if objective_values else ()
+    ranges = {name: (min(objective_values[identity][name] for identity in candidate_ids),
+                     max(objective_values[identity][name] for identity in candidate_ids))
+              for name in objectives}
+    regrets = {}
+    for identity in candidate_ids:
+        regrets[identity] = {}
+        for name, (best, worst) in ranges.items():
+            span = worst - best
+            regrets[identity][name] = (objective_values[identity][name] - best) / span if span else Decimal(0)
+    return ranges, regrets
+
+
 def _dominates(left: dict[str, Decimal], right: dict[str, Decimal]) -> bool:
     """Return true when every design objective is no worse and one is better."""
     return all(left[name] <= right[name] for name in left) and any(
@@ -792,19 +807,17 @@ def run_autodesign(problem: dict) -> dict:
     pareto_ids = {row["placement_candidate_id"] for row in pareto}
     for row in eligible:
         row["pareto_optimal"] = row["placement_candidate_id"] in pareto_ids
-    # Hard-validator failures never enter the objective comparison. Among the
-    # feasible frontier, use a stable priority: fewer vias, shorter routing,
-    # then placement quality and movement, finally the content-derived ID.
-    eligible.sort(key=lambda row: (
-        objective_values[row["placement_candidate_id"]]["via_count"],
-        objective_values[row["placement_candidate_id"]]["route_length_mm"],
-        objective_values[row["placement_candidate_id"]]["hpwl"],
-        objective_values[row["placement_candidate_id"]]["functional_group_spread"],
-        objective_values[row["placement_candidate_id"]]["movement_from_current"],
-        objective_values[row["placement_candidate_id"]]["placement_spread"],
-        row["placement_candidate_id"],
-    ))
-    selected = deepcopy(eligible[0]) if eligible else None
+    frontier_ids = sorted(pareto_ids)
+    objective_ranges, objective_regrets = _pareto_minimax_regrets(objective_values, frontier_ids)
+
+    def selection_key(identity: str):
+        regrets = objective_regrets[identity]
+        return (max(regrets.values(), default=Decimal(0)), sum(regrets.values(), Decimal(0)), identity)
+
+    ranked_frontier_ids = sorted(frontier_ids, key=selection_key)
+    selected_id = ranked_frontier_ids[0] if ranked_frontier_ids else None
+    selected_row = next((row for row in eligible if row["placement_candidate_id"] == selected_id), None)
+    selected = deepcopy(selected_row) if selected_row is not None else None
     if selected is not None:
         selected["operations"] = _operations(selected["placement"], selected["routing"], origin, pitch, request["rules"])
     chosen = ({"layout_candidate_id": selected["placement_candidate_id"],
@@ -812,11 +825,25 @@ def run_autodesign(problem: dict) -> dict:
                selected["routing"]["summary"]["total_nets"] else "partial",
                "independent_verification_status": selected["routing"]["independent_verification"]["status"]}
               if selected is not None else None)
+    selection = {
+        "policy": "pareto_minimax_normalized_regret/1",
+        "objectives": list(next(iter(objective_values.values())).keys()) if objective_values else [],
+        "objective_ranges": {name: {"best": str(bounds[0]), "worst": str(bounds[1])}
+                              for name, bounds in objective_ranges.items()},
+        "ranked_frontier": [{
+            "candidate_id": identity,
+            "max_normalized_regret": str(max(objective_regrets[identity].values(), default=Decimal(0))),
+            "sum_normalized_regret": str(sum(objective_regrets[identity].values(), Decimal(0))),
+            "normalized_regrets": {name: str(value) for name, value in objective_regrets[identity].items()},
+        } for identity in ranked_frontier_ids],
+        "selected_candidate_id": selected_id,
+    }
     return {"schema": "pcb-agent-autodesign/1", "status": "candidate" if selected else "infeasible",
             "candidate_only": True, "candidate_count": len(candidates), "eligible_candidate_count": len(eligible),
             "chosen": chosen, "selected": selected, "candidates": candidates,
             "pareto_candidate_ids": [row["placement_candidate_id"] for row in candidates
                                      if row["placement_candidate_id"] in pareto_ids],
+            "selection": selection,
             "eda_access": False, "design_writes": 0,
             "eda_written": False, "drc_verified": False, "manufacturing_verified": False,
             "limitations": ["Explicit empty rectangular mm board and circular single-layer SMD pads only.",
