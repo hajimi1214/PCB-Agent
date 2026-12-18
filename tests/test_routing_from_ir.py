@@ -313,6 +313,36 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual(result["routes"][0]["status"], "routed")
         self.assertIn("existing_tracks_blocked_by_conservative_width_aabb", result["limitations"])
 
+    def test_observed_via_blocks_all_nets_when_net_ownership_is_unknown(self):
+        board = board_fixture()
+        via = BoardPrimitive(
+            "via-existing-1", PrimitiveKind.VIA,
+            observed(Geometry(
+                ShapeKind.VIA, "board-frame",
+                center=observed(Point2D(q("5"), q("3"), "board-frame"),
+                                "/vias/via-existing-1/center"),
+                radius=observed(q("1.5"), "/vias/via-existing-1/radius"),
+            )),
+            unknown("via_layer_span_not_observed_block_all_copper"),
+            unknown("via_net_not_observed_block_all_nets"),
+            (evidence("/vias/via-existing-1"),),
+        )
+        board = replace(board, primitives=(*board.primitives, via), coverage={
+            **board.coverage,
+            "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
+        })
+        problem, provenance = build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
+        obstacle = next(row for row in problem["obstacles"]
+                        if row["id"] == "existing-via:via-existing-1")
+        self.assertNotIn("net_id", obstacle)
+        physical = next(row for row in provenance["physical_obstacles"]
+                        if row["id"] == "via-existing-1")
+        self.assertEqual(physical["source_geometry"], "via_circle_aabb_all_copper_layers")
+
+        result = route_board_ir(board, grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(result["routes"][0]["status"], "unrouted")
+        self.assertIn("existing_vias_blocked_by_conservative_all_layer_aabb", result["limitations"])
+
     def test_cutout_unknown_or_unsupported_geometry_fails_closed(self):
         board = board_fixture()
         unknown_cutout = BoardPrimitive(

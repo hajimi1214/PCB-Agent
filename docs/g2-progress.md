@@ -6,7 +6,7 @@
 
 2026-12-18：PCB-IR 路由适配新增已观测 `KEEPOUT` 的层作用域保守 AABB 障碍，自动布局与试布线共同使用同一障碍范围；未知层/几何/洞区仍 fail-closed。既有 Track、Arc、Via、Copper region 仍明确拒绝，不被当作不存在，也不把该软件障碍验证写成原生 DRC。
 
-2026-12-18：离线 `route_board_ir` 现把已观测直线 Track 的端点、宽度和活动层转换成保守宽度膨胀 AABB；有已知 Net 的现有铜仅允许同 Net 的候选路径共享，异网及 Net unknown 铜阻挡路由。独立验证明确不证明与旧铜的连续导通；Arc/Via/Copper region 仍拒绝。整体 `design.autoplan` 遇到已有铜仍 fail-closed，待增量连通与重布模型形成前不冒充支持。
+2026-12-18：离线 `route_board_ir` 现把已观测直线 Track 的端点/宽度/活动层与圆形 Via 的半径转换成保守 AABB；有已知 Net 的现有铜仅允许同 Net 的候选路径共享，异网或 Net unknown 铜阻挡路由；Via 层跨度未知时保守阻挡全部活动铜层。独立验证明确不证明与旧铜的连续导通；Arc/Copper region 仍拒绝。整体 `design.autoplan` 遇到已有铜仍 fail-closed，待增量连通与拆线重布模型形成前不冒充支持。
 
 2026-12-18：独立网格验证发现走线/过孔与障碍冲突时，诊断附带对应 `obstacle_id`；自动修复分类继续保留这些障碍身份及受影响 Net，便于后续针对性布局重算。验证器仍只做显式网格模型检查，不等同 EDA DRC/物理铜连通。
 

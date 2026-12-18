@@ -1,8 +1,9 @@
 """Build deterministic routing candidates from sufficiently observed PCB-IR.
 
-The bridge is deliberately fail-closed: observed straight tracks, typed physical
-cutouts, holes and keepouts become conservative bounding-box obstacles; arcs, vias
-and copper regions remain unsupported. It never derives manufacturing rules from defaults.
+The bridge is deliberately fail-closed: observed straight tracks, circular vias,
+typed physical cutouts, holes and keepouts become conservative bounding-box obstacles;
+arcs and copper regions remain unsupported. It never derives manufacturing rules
+from defaults.
 """
 from __future__ import annotations
 
@@ -313,7 +314,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
            component.coverage["pads"].status.value != "complete" for component in board.components):
         raise RoutingIrError("routing_ir_component_pad_coverage_incomplete")
     supported_region_kinds = {PrimitiveKind.BOARD_OUTLINE, PrimitiveKind.CUTOUT,
-                              PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT, PrimitiveKind.TRACK}
+                              PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT,
+                              PrimitiveKind.TRACK, PrimitiveKind.VIA}
     region_geometries = {}
     unsupported_primitives = [row for row in board.primitives
                               if row.kind not in supported_region_kinds]
@@ -358,6 +360,29 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             }
             extra_points.extend(geometry.points)
             region_geometries[primitive.primitive_id] = geometry
+            continue
+        if primitive.kind == PrimitiveKind.VIA:
+            geometry = _known(primitive.geometry, "routing_ir_via_geometry_unknown")
+            if geometry.kind not in {ShapeKind.VIA, ShapeKind.CIRCLE}:
+                raise RoutingIrError("routing_ir_via_geometry_unsupported")
+            center = _known(geometry.center, "routing_ir_via_center_unknown")
+            if center.frame_id != geometry.frame_id or center.x.unit != center.y.unit:
+                raise RoutingIrError("routing_ir_via_frame_mismatch")
+            radius = _quantity_fraction_in_unit(geometry.radius, center.x.unit.value,
+                                                "routing_ir_via_radius_unknown")
+            if radius <= 0:
+                raise RoutingIrError("routing_ir_via_radius_invalid")
+            via_net = None
+            if primitive.net_id.status in _VALUE_STATUSES and isinstance(primitive.net_id.value, NetReference):
+                via_net = primitive.net_id.value.net_id
+            elif primitive.net_id.status in _VALUE_STATUSES and primitive.net_id.value is not None:
+                raise RoutingIrError("routing_ir_via_net_invalid")
+            existing_tracks[primitive.primitive_id] = {
+                "geometry": geometry, "layers": active_layers, "net_id": via_net,
+                "radius": radius, "is_via": True,
+            }
+            region_geometries[primitive.primitive_id] = geometry
+            extra_points.append(center)
             continue
         if primitive.kind not in {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT}:
             continue
@@ -428,6 +453,33 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             source_geometry = "segment_width_aabb"
             region_layers = track["layers"]
             obstacle_net_id = track["net_id"]
+        elif primitive.kind == PrimitiveKind.VIA:
+            via = existing_tracks[primitive.primitive_id]
+            center = _known(geometry.center, "routing_ir_via_center_unknown")
+            radius = via["radius"]
+            local_bounds = (
+                (Fraction(center.x.value) - radius, Fraction(center.y.value) - radius),
+                (Fraction(center.x.value) - radius, Fraction(center.y.value) + radius),
+                (Fraction(center.x.value) + radius, Fraction(center.y.value) - radius),
+                (Fraction(center.x.value) + radius, Fraction(center.y.value) + radius),
+            )
+            board_bounds = []
+            for x, y in local_bounds:
+                local_x, error_x = _decimal_with_error(x)
+                local_y, error_y = _decimal_with_error(y)
+                corner = Point2D(Quantity(local_x, center.x.unit), Quantity(local_y, center.y.unit),
+                                 center.frame_id)
+                board_bounds.append(_point_to_board(
+                    corner, graph, board, board_frame, include_error=True,
+                    input_error=max(error_x, error_y),
+                ))
+            region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_bounds)
+            region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_bounds)
+            region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_bounds)
+            region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_bounds)
+            source_geometry = "via_circle_aabb_all_copper_layers"
+            region_layers = via["layers"]
+            obstacle_net_id = via["net_id"]
         else:
             obstacle_net_id = None
             region_layers = layers
@@ -439,7 +491,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             if any(layer_id not in layer_name_by_id for layer_id in raw_layers):
                 raise RoutingIrError("routing_ir_keepout_layer_unknown")
             region_layers = [layer_name_by_id[layer_id] for layer_id in raw_layers]
-        if primitive.kind == PrimitiveKind.TRACK:
+        if primitive.kind in {PrimitiveKind.TRACK, PrimitiveKind.VIA}:
             pass
         elif geometry.kind == ShapeKind.CIRCLE:
             center = _known(geometry.center, "routing_ir_physical_region_center_unknown")
@@ -491,8 +543,9 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         if low_x < 0 or low_y < 0 or high_x >= width_cells or high_y >= height_cells:
             raise RoutingIrError("routing_ir_physical_region_grid_bounds_invalid")
         region_obstacles.append({
-            "id": f"existing-track:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.TRACK
-                   else f"physical-region:{primitive.primitive_id}",
+            "id": (f"existing-track:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.TRACK else
+                    f"existing-via:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.VIA else
+                    f"physical-region:{primitive.primitive_id}"),
             "min_x": low_x, "min_y": low_y, "max_x": high_x, "max_y": high_y,
             "layers": region_layers,
             **({"net_id": obstacle_net_id} if obstacle_net_id is not None else {}),
@@ -639,7 +692,10 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if any(row["kind"] == PrimitiveKind.KEEPOUT.value for row in physical_obstacles):
         limitations.append("keepouts_blocked_by_conservative_aabb")
     if existing_tracks:
-        limitations.append("existing_tracks_blocked_by_conservative_width_aabb")
+        if any(not row.get("is_via") for row in existing_tracks.values()):
+            limitations.append("existing_tracks_blocked_by_conservative_width_aabb")
+        if any(row.get("is_via") for row in existing_tracks.values()):
+            limitations.append("existing_vias_blocked_by_conservative_all_layer_aabb")
     if unresolved_track_nets:
         limitations.append("existing_track_net_owner_unroutable_blocks_all_nets")
     return problem, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
