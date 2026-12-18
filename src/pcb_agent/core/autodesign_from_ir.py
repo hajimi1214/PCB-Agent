@@ -587,11 +587,14 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                 "max_y": str(y0 + pitch * (max_y + 1)),
             },
             "layers": obstacle_layers,
+            "preview_kind": "unassigned_pad",
         })
     keepouts = [{
         "bounds_mm": {"min_x": row["x"], "min_y": row["y"],
                        "max_x": row["x_max"], "max_y": row["y_max"]},
         "layers": row.get("layers", active_layers),
+        "preview_kind": "physical_pad_hole" if row.get("kind") == "physical_pad_hole"
+        else row.get("kind") if row.get("kind") in {"cutout", "hole", "keepout"} else "keepout",
     } for row in provenance["physical_obstacles"]
         if not (row.get("kind") == "physical_pad_hole" and row["id"] in moving_npth_ids)]
     keepouts.extend(unassigned_pad_keepouts)

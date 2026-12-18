@@ -111,6 +111,39 @@ test('renders plated drill stacks and NPTH mechanical keepouts distinctly', () =
   }
 });
 
+test('renders the candidate board boundary and conservative static keepout AABBs', () => {
+  const priorDocument = globalThis.document;
+  globalThis.document = documentRef;
+  try {
+    const current = result();
+    current.selected.preview_geometry = {
+      board_bounds_mm: { min_x: '0', min_y: '0', max_x: '20', max_y: '10' },
+      obstacles: [{ kind: 'cutout', bounds_mm: {
+        min_x: '4', min_y: '2', max_x: '6.5', max_y: '5.5',
+      }, layers: ['F.Cu', 'B.Cu'] }],
+    };
+    const container = new Element('container');
+
+    renderAutodesignPreview(container, current);
+
+    const [svg] = container.children;
+    const boardOutline = svg.children.find(node => node.getAttribute('data-board-outline') === 'true');
+    const cutout = svg.children.find(node => node.getAttribute('data-obstacle-kind') === 'cutout');
+    assert.ok(boardOutline);
+    assert.ok(cutout);
+    assert.equal(cutout.getAttribute('data-layers'), 'F.Cu,B.Cu');
+    assert.match(cutout.getAttribute('aria-label'), /AABB/);
+    assert.match(svg.children.find(node => node.name === 'desc').textContent, /1 个保守 AABB 障碍/);
+    current.selected.preview_geometry.obstacles_truncated = true;
+    renderAutodesignPreview(container, current);
+    assert.match(container.children[0].children.find(node => node.name === 'desc').textContent,
+      /障碍显示已截断/);
+  } finally {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  }
+});
+
 test('compares only candidate metrics present in the result and marks missing values unknown', () => {
   const priorDocument = globalThis.document;
   globalThis.document = documentRef;

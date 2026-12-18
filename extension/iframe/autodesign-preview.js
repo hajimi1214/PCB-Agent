@@ -80,6 +80,33 @@ function padGeometry(pads) {
   return rows;
 }
 
+function obstacleGeometry(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { board: null, obstacles: [] };
+  const boardBounds = value.board_bounds_mm;
+  const board = boardBounds && typeof boardBounds === 'object'
+    ? Object.fromEntries(['min_x', 'min_y', 'max_x', 'max_y'].map(key => [key, numberMm(boardBounds[key])]))
+    : null;
+  const validBoard = board && Object.values(board).every(Number.isFinite) &&
+    board.min_x < board.max_x && board.min_y < board.max_y ? board : null;
+  const supportedKinds = new Set(['cutout', 'hole', 'keepout', 'physical_pad_hole', 'unassigned_pad']);
+  const obstacles = [];
+  for (const row of Array.isArray(value.obstacles) ? value.obstacles.slice(0, 4096) : []) {
+    const rawBounds = row?.bounds_mm;
+    const bounds = rawBounds && typeof rawBounds === 'object'
+      ? Object.fromEntries(['min_x', 'min_y', 'max_x', 'max_y'].map(key => [key, numberMm(rawBounds[key])]))
+      : null;
+    const layers = Array.isArray(row?.layers) && row.layers.length > 0 &&
+      row.layers.every(layer => typeof layer === 'string' && layer.length > 0) ? row.layers : null;
+    if (!bounds || !Object.values(bounds).every(Number.isFinite) ||
+      bounds.min_x >= bounds.max_x || bounds.min_y >= bounds.max_y || !layers) continue;
+    obstacles.push({
+      kind: supportedKinds.has(row.kind) ? row.kind : 'keepout',
+      bounds, layers: [...new Set(layers)],
+    });
+  }
+  return { board: validBoard, obstacles, obstaclesTruncated: value.obstacles_truncated === true };
+}
+
 function operationGeometry(operations) {
   const tracks = [];
   const vias = [];
@@ -220,6 +247,7 @@ export function renderAutodesignPreview(container, result) {
   const selected = result.selected;
   const components = componentGeometry(selected.placement?.placements);
   const pads = padGeometry(selected.pads);
+  const previewGeometry = obstacleGeometry(selected.preview_geometry);
   const { tracks, vias } = operationGeometry(selected.operations);
   const branchCount = routedBranchCount(selected.routing);
   const mechanicalHoleCount = pads.filter(pad => pad.kind === 'npth').length;
@@ -236,6 +264,19 @@ export function renderAutodesignPreview(container, result) {
     bounds.maxY = Math.max(bounds.maxY, component.y + component.height / 2);
   }
   for (const pad of pads) addBounds(bounds, pad.x, pad.y, pad.radius);
+  if (previewGeometry.board) {
+    const board = previewGeometry.board;
+    bounds.minX = Math.min(bounds.minX, board.min_x);
+    bounds.minY = Math.min(bounds.minY, board.min_y);
+    bounds.maxX = Math.max(bounds.maxX, board.max_x);
+    bounds.maxY = Math.max(bounds.maxY, board.max_y);
+  }
+  for (const obstacle of previewGeometry.obstacles) {
+    bounds.minX = Math.min(bounds.minX, obstacle.bounds.min_x);
+    bounds.minY = Math.min(bounds.minY, obstacle.bounds.min_y);
+    bounds.maxX = Math.max(bounds.maxX, obstacle.bounds.max_x);
+    bounds.maxY = Math.max(bounds.maxY, obstacle.bounds.max_y);
+  }
   for (const track of tracks) {
     addBounds(bounds, track.x1, track.y1, track.width / 2);
     addBounds(bounds, track.x2, track.y2, track.width / 2);
@@ -268,12 +309,44 @@ export function renderAutodesignPreview(container, result) {
   title.textContent = '自动设计已选布局与布线候选预览';
   const description = element(documentRef, 'desc', { id: 'autodesign-preview-desc' });
   description.textContent = ['显示 ', components.length, ' 个器件包络、', pads.length,
-    ' 个 Pad（含 ', mechanicalHoleCount, ' 个全层禁布机械孔）、', tracks.length,
-    ' 段毫米走线和 ', vias.length, ' 个过孔候选。', NOTE].join('');
+    ' 个 Pad（含 ', mechanicalHoleCount, ' 个全层禁布机械孔）、', previewGeometry.obstacles.length,
+    ' 个保守 AABB 障碍', previewGeometry.obstaclesTruncated ? '（障碍显示已截断）' : '',
+    '、', tracks.length, ' 段毫米走线和 ', vias.length, ' 个过孔候选。', NOTE].join('');
   svg.append(title, description);
 
   const layers = [...new Set([...pads.flatMap(pad => pad.layers), ...tracks.map(track => track.layer)])];
   const colors = layerColors(layers);
+  if (previewGeometry.board) {
+    const board = previewGeometry.board;
+    svg.append(element(documentRef, 'rect', {
+      x: projectX(board.min_x), y: projectY(board.max_y),
+      width: (board.max_x - board.min_x) * scale,
+      height: (board.max_y - board.min_y) * scale,
+      fill: 'none', stroke: '#334155', 'stroke-width': 2,
+      'data-board-outline': 'true', 'aria-label': '毫米板框范围',
+    }));
+  }
+  const obstacleStyles = {
+    cutout: { fill: '#f8dddd', stroke: '#a62323', label: '板框切除区域' },
+    hole: { fill: '#f8dddd', stroke: '#a62323', label: '机械孔保守障碍' },
+    physical_pad_hole: { fill: '#f8dddd', stroke: '#a62323', label: 'Pad 机械孔保守障碍' },
+    unassigned_pad: { fill: '#e8dff4', stroke: '#6755a5', label: '未分配 Pad 保守障碍' },
+    keepout: { fill: '#fdebcf', stroke: '#a35b00', label: '禁布区/物理区保守障碍' },
+  };
+  for (const obstacle of previewGeometry.obstacles) {
+    const style = obstacleStyles[obstacle.kind];
+    const box = obstacle.bounds;
+    svg.append(element(documentRef, 'rect', {
+      x: projectX(box.min_x), y: projectY(box.max_y),
+      width: (box.max_x - box.min_x) * scale,
+      height: (box.max_y - box.min_y) * scale,
+      fill: style.fill, 'fill-opacity': 0.28,
+      stroke: style.stroke, 'stroke-width': 1.5, 'stroke-dasharray': '5 3',
+      'data-obstacle-kind': obstacle.kind,
+      'data-layers': obstacle.layers.join(','),
+      'aria-label': style.label + '，AABB，层 ' + obstacle.layers.join('、'),
+    }));
+  }
   for (const track of tracks) {
     svg.append(element(documentRef, 'line', {
       x1: projectX(track.x1), y1: projectY(track.y1),
@@ -356,7 +429,8 @@ export function renderAutodesignPreview(container, result) {
   const note = documentRef.createElement('p');
   const missingTracks = branchCount > 0 && tracks.length === 0;
   note.textContent = ['已选候选：', components.length, ' 个器件包络、', pads.length,
-    ' 个 Pad（含 ', mechanicalHoleCount, ' 个全层禁布机械孔）、', branchCount, ' 条已布分支。'].join('') +
+    ' 个 Pad（含 ', mechanicalHoleCount, ' 个全层禁布机械孔）、', branchCount, ' 条已布分支。',
+    previewGeometry.obstaclesTruncated ? '预览障碍数量已达上限。' : ''].join('') +
     (missingTracks ? '结果未提供可用的毫米走线操作，路径未绘制。' : '') +
     (vias.length ? ` ${vias.length} 个过孔为候选位置。` : '') + ` ${NOTE}`;
   const comparison = candidateComparison(documentRef, Array.isArray(result.candidates) ? result.candidates : []);

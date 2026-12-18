@@ -6,12 +6,13 @@
 ``reference``, local ``x``/``y`` offsets from the unrotated component center,
 ``diameter_mm``, and ``net_id`` (null means explicit NC). SMD pads declare one
 copper ``layer``; THT pads declare their full copper ``layers``, plating, known
-circular-hole diameter and known zero hole offsets.
+circular-hole diameter and known zero hole offsets. NPTH pads declare explicit
+null nets, their full active copper layers and matching round-hole diameter.
 Nets declare ``id``, two or more ``pad_ids``, ``allowed_layers`` and ``max_vias``.
 Coordinates are millimeters, rotations are counterclockwise quarter turns.
 
-Only circular SMD and explicitly plated circular THT pads on an empty board are
-supported. Every candidate is checked against pad obstacles and then independently
+Only circular SMD, explicitly plated circular THT and netless round NPTH pads on
+an empty board are supported. Every candidate is checked against pad obstacles and then independently
 checked as a complete multi-net result. A grid-model pass never certifies native
 copper, DRC or DFM.
 """
@@ -24,6 +25,9 @@ from fractions import Fraction
 from pcb_agent.core.placement_candidates import generate_placement_candidates
 from pcb_agent.core.route_verifier import verify_route_candidate
 from pcb_agent.core.routing import MAX_OBSTACLES, route_board
+
+
+_MAX_PREVIEW_OBSTACLES = 1024
 
 
 class AutodesignError(ValueError):
@@ -78,6 +82,49 @@ def _rectangle(identity, bounds, layers, origin, pitch, width, height):
     return {"id": identity, "min_x": max(0, low_x), "min_y": max(0, low_y),
             "max_x": min(width - 1, high_x), "max_y": min(height - 1, high_y),
             "layers": list(layers)}
+
+
+def _preview_geometry(placement, routing_request, origin, pitch):
+    board = placement["board"]
+    pitch_fraction = Fraction(pitch)
+    board_x, board_y = _number(board.get("x")), _number(board.get("y"))
+    board_width, board_height = _number(board.get("width")), _number(board.get("height"))
+    board_bounds = {
+        "min_x": str(board_x), "min_y": str(board_y),
+        "max_x": str(board_x + board_width), "max_y": str(board_y + board_height),
+    }
+    supported_kinds = {"cutout", "hole", "keepout", "physical_pad_hole", "unassigned_pad"}
+    obstacles = []
+    truncated = False
+    for row in routing_request["obstacles"]:
+        identity = row.get("id")
+        if isinstance(identity, str) and identity.startswith(("board-edge:", "tht-drill:")):
+            continue
+        if len(obstacles) >= _MAX_PREVIEW_OBSTACLES:
+            truncated = True
+            break
+        bounds = tuple(row.get(key) for key in ("min_x", "min_y", "max_x", "max_y"))
+        layers = row.get("layers")
+        if (any(type(value) is not int for value in bounds) or
+                not isinstance(layers, list) or not layers or
+                any(not isinstance(layer, str) for layer in layers)):
+            continue
+        kind = row.get("preview_kind")
+        if kind not in supported_kinds:
+            kind = "keepout"
+        min_x, min_y, max_x, max_y = bounds
+        obstacles.append({
+            "kind": kind,
+            "bounds_mm": {
+                "min_x": str(Fraction(origin[0]) + pitch_fraction * min_x),
+                "min_y": str(Fraction(origin[1]) + pitch_fraction * min_y),
+                "max_x": str(Fraction(origin[0]) + pitch_fraction * (max_x + 1)),
+                "max_y": str(Fraction(origin[1]) + pitch_fraction * (max_y + 1)),
+            },
+            "layers": list(layers),
+        })
+    return {"board_bounds_mm": board_bounds, "obstacles": obstacles,
+            "obstacles_truncated": truncated}
 
 
 def _fraction_floor(value: Fraction) -> int:
@@ -304,8 +351,12 @@ def _prepare(problem: dict):
                 raise AutodesignError("autodesign_obstacle_invalid")
             bounds = (x, y, Fraction(x) + Fraction(w), Fraction(y) + Fraction(h))
         occupied = _layers(row.get("layers", layers), layers)
-        obstacles.append(_rectangle(f"keepout:{index}", bounds, occupied,
-                                    origin, pitch, width, height))
+        obstacle = _rectangle(f"keepout:{index}", bounds, occupied,
+                              origin, pitch, width, height)
+        preview_kind = row.get("preview_kind", row.get("source_kind"))
+        if isinstance(preview_kind, str):
+            obstacle["preview_kind"] = preview_kind
+        obstacles.append(obstacle)
     # Boundary strips retain an explicit copper-to-edge margin. Router dilation
     # adds trace/via radii and their own clearances conservatively.
     x, y = Fraction(origin[0]), Fraction(origin[1])
@@ -1127,7 +1178,8 @@ def run_autodesign(problem: dict) -> dict:
         routed = _route_layout(transformed, nets, candidate_request, obstacles)
         candidates.append({"placement_candidate_id": row["candidate_id"], "eligible": routed["eligible"],
                            "placement": row["candidate"], "placement_objectives": row["raw_objectives"],
-                           "pads": list(transformed.values()), "routing": routed, "pareto_optimal": False})
+                           "pads": list(transformed.values()), "routing": routed,
+                           "pareto_optimal": False})
     eligible = [row for row in candidates if row["eligible"]]
     objective_values = {row["placement_candidate_id"]: _objective_values(row) for row in eligible}
     pareto = [row for row in eligible if not any(
@@ -1151,6 +1203,13 @@ def run_autodesign(problem: dict) -> dict:
     selected_row = next((row for row in eligible if row["placement_candidate_id"] == selected_id), None)
     selected = deepcopy(selected_row) if selected_row is not None else None
     if selected is not None:
+        _, _, selected_drill_obstacles = _transformed_pads(
+            pads, selected["placement"], origin, pitch, request,
+        )
+        selected_request = {**request, "obstacles": [*request["obstacles"], *selected_drill_obstacles]}
+        selected["preview_geometry"] = _preview_geometry(
+            placement_problem, selected_request, origin, pitch,
+        )
         selected["operations"] = _operations(selected["placement"], selected["routing"], origin, pitch, request["rules"])
     chosen = ({"layout_candidate_id": selected["placement_candidate_id"],
                "routing_status": "routed" if selected["routing"]["summary"]["routed_nets"] ==

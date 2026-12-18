@@ -54,6 +54,8 @@
 
 同日候选预览增量：插件离线 SVG 预览现在分别显示单层 SMD、带孔径/铜层列表的 THT Pad 与带全层机械禁布标记的 NPTH 孔，不再静默漏掉需要多层表达的 Pad。预览回归 4/4 通过；它仍是所选候选的毫米示意，不表示 EDA 原生几何、DRC 或制造验证。
 
+同日几何预览补充：只在最终选中候选附加精确板框范围和至多 1024 个经网格解析的静态障碍 AABB，避免重复候选导致结果膨胀；列表达上限时明确标记截断。预览将 cutout/hole/keepout、未分配 Pad 障碍与板界绘成分层示意，不把动态组件孔错误固定在源坐标。跨 PCB-IR 路由与预览 Python 回归 4/4、SVG 回归 5/5、面板接线 1/1 通过。障碍外框为保守 AABB；示意不等同原生几何、连通、DRC 或制造验证。
+
 CI 回归闭环：修复多端树软件回归与 synthetic PCB-IR 无孔事实后，提交 61d4ab4 对应 GitHub Actions run [50379960628](https://github.com/hajimi1214/PCB-Agent/actions/runs/50379960628) 的 Windows、Ubuntu、Official SDK install package 三项 job 全部通过。该运行证明该提交的软件/打包门槛通过，不代表真实 EDA 宿主、工程写回、原生 DRC 或保存重开验收通过。
 
 2026-12-18 自动设计接线增量：组件拥有且具有完整同板 ROUND/typed 孔径、零偏移、未镀层及 NetReference(net_id=None) 事实的 NPTH Pad 在 design.autoplan 中以机械圆孔障碍参与候选路由，障碍按候选器件位姿重新换算；缺少 Pad-kind 标签时仅凭完整 NPTH 物理障碍或经过路由桥验证的镀通孔事实确定性推导 npth/tht，显式矛盾标签拒绝。仅移除相同 Pad ID 的静态源坐标障碍，原生 HOLE 与未分配机械 Pad 仍作静态 keepout。含 NPTH 绕障候选、既有 THT/SMD 与切除区路径的 7 项定向回归通过，候选独立网格验证通过且无 EDA 写入。此为软件/合成 PCB-IR 证据，真实嘉立创工程输入、宿主、原生 DRC、写回与保存重开仍未验证。

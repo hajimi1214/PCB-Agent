@@ -11,7 +11,7 @@ from pcb_agent.core.autodesign import (
     AutodesignError, _branch_obstacles, _compress_track_operations, _minimum_spanning_branches,
     _prepare, _rectangle, _tht_attach_cell, _transformed_pads, _verify_pad_contacts,
     _route_layout, _route_layout_terminal_trees, _route_terminal_tree_attempt,
-    _terminal_tree_route_orders, run_autodesign,
+    _preview_geometry, _terminal_tree_route_orders, run_autodesign,
 )
 from unittest.mock import patch
 from pcb_agent.core.routing import route_board
@@ -61,6 +61,25 @@ def tree_candidate(eligible, status, via_count, length, diagnostics=None):
 
 
 class AutodesignTests(unittest.TestCase):
+    def test_preview_geometry_is_bounded_and_kept_only_on_selected_candidate(self):
+        obstacles = [dict(id=f"keepout:{index}", min_x=1, min_y=1, max_x=2, max_y=2,
+                          layers=["F.Cu"], preview_kind="cutout")
+                     for index in range(1030)]
+        preview = _preview_geometry(
+            {"board": {"x": "0", "y": "0", "width": "10", "height": "8"}},
+            {"obstacles": obstacles}, (Decimal("0"), Decimal("0")), Decimal("0.5"),
+        )
+
+        self.assertEqual(preview["board_bounds_mm"], {
+            "min_x": "0", "min_y": "0", "max_x": "10", "max_y": "8",
+        })
+        self.assertEqual(len(preview["obstacles"]), 1024)
+        self.assertTrue(preview["obstacles_truncated"])
+        self.assertEqual(preview["obstacles"][0]["kind"], "cutout")
+        result = run_autodesign(problem())
+        self.assertIn("preview_geometry", result["selected"])
+        self.assertTrue(all("preview_geometry" not in row for row in result["candidates"]))
+
     def test_plated_tht_pad_routes_on_explicit_inner_layer_without_added_vias(self):
         source = problem()
         components = {row["reference"]: copy.deepcopy(row)
@@ -95,6 +114,7 @@ class AutodesignTests(unittest.TestCase):
         self.assertTrue(result["selected"]["eligible"])
         self.assertEqual(result["selected"]["routing"]["summary"]["via_count"], 0)
         selected = result["selected"]
+        self.assertIn("board_bounds_mm", selected["preview_geometry"])
         self.assertEqual(attach_picker.call_count, len(source["pads"]) * len(result["candidates"]))
         self.assertEqual(selected["routing"]["pad_contact_verification"]["status"], "pass")
         pads = {pad["id"]: pad for pad in selected["pads"]}

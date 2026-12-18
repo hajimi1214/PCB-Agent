@@ -213,6 +213,11 @@ class AutodesignFromIrTests(unittest.TestCase):
                          (Decimal("3"), Decimal("2"), Decimal("4"), Decimal("4")))
         self.assertEqual(keepout["layers"], ["F.Cu"])
         self.assertIsNotNone(result["selected"])
+        preview = result["selected"]["preview_geometry"]
+        self.assertEqual(preview["board_bounds_mm"], {
+            "min_x": "0", "min_y": "0", "max_x": "10", "max_y": "6",
+        })
+        self.assertEqual({row["kind"] for row in preview["obstacles"]}, {"cutout", "hole"})
         for candidate in result["candidates"]:
             if not candidate.get("eligible"):
                 continue
