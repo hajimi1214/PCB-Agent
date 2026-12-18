@@ -316,10 +316,13 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         for pad in component.pads:
             kind_fact = pad_kinds.get(pad.pad_id)
             if (isinstance(kind_fact, Fact) and kind_fact.status in _USABLE and
-                    isinstance(kind_fact.value, str) and kind_fact.value in {"tht", "pth"} and
+                    isinstance(kind_fact.value, str) and kind_fact.value in {"tht", "pth", "npth"} and
                     (not isinstance(pad.layer_ids, Fact) or pad.layer_ids.status not in _USABLE or
                      pad.layer_ids.value is None)):
-                raise AutodesignIrError("autodesign_ir_tht_pad_layer_span_unknown")
+                raise AutodesignIrError(
+                    "autodesign_ir_pad_layer_span_unknown" if kind_fact.value == "npth" else
+                    "autodesign_ir_tht_pad_layer_span_unknown",
+                )
     try:
         route_problem, provenance = build_routing_problem(
             board, grid_pitch_mm=pitch, rules=supplied_rules, include_multi_terminal_nets=True,
@@ -339,6 +342,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         if layer.copper.status in _USABLE and layer.copper.value is True and layer.enabled.status in _USABLE and layer.enabled.value is True:
             layer_name[layer.layer_id] = _known(layer.name, "autodesign_ir_layer_name_unknown")
 
+    npth_obstacle_ids = {row["id"] for row in provenance["physical_obstacles"]
+                         if row.get("kind") == "physical_pad_hole"}
     pad_facts = {}
     component_by_id = {component.component_id: component for component in board.components}
     for component in board.components:
@@ -379,13 +384,16 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                                         "autodesign_ir_footprint_identity_unknown")
             pad_sources = _source_set(pad.evidence_refs)
             is_tht_pad = pad_kind in {"tht", "pth"}
+            is_npth_pad = pad_kind == "npth"
+            if (pad.pad_id in npth_obstacle_ids) != is_npth_pad:
+                raise AutodesignIrError("autodesign_ir_pad_kind_hole_conflict")
             if (kind not in {ShapeKind.CIRCLE, ShapeKind.RECTANGLE, ShapeKind.OVAL, ShapeKind.ELLIPSE} or
                     width <= 0 or height <= 0 or
                     (kind is ShapeKind.CIRCLE and width != height)):
                 raise AutodesignIrError("autodesign_ir_pad_shape_unsupported")
-            if is_tht_pad and (not isinstance(pad.layer_ids, Fact) or
+            if (is_tht_pad or is_npth_pad) and (not isinstance(pad.layer_ids, Fact) or
                                pad.layer_ids.status not in _USABLE or pad.layer_ids.value is None):
-                raise AutodesignIrError("autodesign_ir_tht_pad_layer_span_unknown")
+                raise AutodesignIrError("autodesign_ir_pad_layer_span_unknown")
             layer_ids = _known(pad.layer_ids, "autodesign_ir_pad_layers_unknown")
             if (not isinstance(layer_ids, tuple) or not layer_ids or
                     len(set(layer_ids)) != len(layer_ids) or
@@ -432,11 +440,36 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                 if set(layer_ids) != set(layer_name):
                     raise AutodesignIrError("autodesign_ir_tht_pad_layer_span_incomplete")
                 pad_layer_names = [layer_name[layer_id] for layer_id in layer_ids]
+            elif is_npth_pad:
+                if _known(pad.plated, "autodesign_ir_pad_plating_unknown") is not False:
+                    raise AutodesignIrError("autodesign_ir_npth_pad_must_be_unplated")
+                hole_fact = pad.shape.hole_diameter
+                hole_diameter = _mm(
+                    _known(hole_fact, "autodesign_ir_pad_hole_diameter_unknown"),
+                    "autodesign_ir_pad_hole_diameter_invalid",
+                )
+                if not _source_set(hole_fact.evidence_refs).issubset(pad_sources):
+                    raise AutodesignIrError("autodesign_ir_pad_hole_evidence_target_mismatch")
+                hole_offsets = []
+                for axis, offset_fact in (("x", pad.raw_hole_offset_x),
+                                          ("y", pad.raw_hole_offset_y)):
+                    offset = _known(
+                        offset_fact, f"autodesign_ir_pad_hole_offset_{axis}_unknown",
+                    )
+                    if not _source_set(offset_fact.evidence_refs).issubset(pad_sources):
+                        raise AutodesignIrError("autodesign_ir_pad_hole_offset_evidence_target_mismatch")
+                    if not isinstance(offset, Decimal) or not offset.is_finite() or offset != 0:
+                        raise AutodesignIrError("autodesign_ir_pad_hole_offset_unsupported")
+                    hole_offsets.append(offset)
+                pad_layer_names = list(active_layers)
+                envelope_diameter = hole_diameter
             else:
                 raise AutodesignIrError("autodesign_ir_pad_kind_unsupported")
             pad_net = _known(pad.net_id, "autodesign_ir_pad_net_unknown")
             if not isinstance(pad_net, NetReference):
                 raise AutodesignIrError("autodesign_ir_pad_net_unknown")
+            if is_npth_pad and pad_net.net_id is not None:
+                raise AutodesignIrError("autodesign_ir_npth_pad_net_unsupported")
             # The axis-aligned obstacle model accepts only circles. For a
             # measured rectangle/oval/ellipse, the circumscribed circle keeps
             # every point of the pad inside the routing obstacle, even after a
@@ -444,27 +477,39 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             # rounded square root conservative when it is not exactly finite.
             envelope_diameter = width if kind is ShapeKind.CIRCLE else \
                 (width * width + height * height).sqrt().next_plus()
+            if is_npth_pad:
+                envelope_diameter = hole_diameter
             # IR footprint frames are kept separate from component poses; require
             # the observed frame transform and pose to agree before reusing offsets.
             pad_fact = {"id": pad.pad_id, "reference": owner["reference"],
-                        "kind": "smd" if pad_kind == "smd" else "tht",
+                        "kind": "npth" if is_npth_pad else "smd" if pad_kind == "smd" else "tht",
                         "shape": "circle",
                         "x": str(_mm(position.x, "autodesign_ir_pad_position_invalid")),
                         "y": str(_mm(position.y, "autodesign_ir_pad_position_invalid")),
                         "diameter_mm": str(envelope_diameter),
                         "source_shape": kind.value,
-                        "routing_envelope": {"kind": "native_circle" if kind is ShapeKind.CIRCLE
-                                             else "circumscribed_circle",
+                        "routing_envelope": {"kind": "native_round_hole" if is_npth_pad else
+                                             "native_circle" if kind is ShapeKind.CIRCLE else
+                                             "circumscribed_circle",
                                              "source_width_mm": str(width),
                                              "source_height_mm": str(height)},
                         "net_id": pad_net.net_id}
             if pad_kind == "smd":
                 pad_fact["layer"] = pad_layer_names[0]
-            else:
+            elif is_tht_pad:
                 pad_fact.update({
                     "layers": pad_layer_names,
                     "layer_span_basis": "observed_complete_copper_layer_inventory",
                     "plated": True,
+                    "hole_diameter_mm": str(hole_diameter),
+                    "hole_offset_x_mm": str(hole_offsets[0]),
+                    "hole_offset_y_mm": str(hole_offsets[1]),
+                })
+            else:
+                pad_fact.update({
+                    "layers": pad_layer_names,
+                    "layer_span_basis": "observed_active_copper_layer_inventory",
+                    "plated": False,
                     "hole_diameter_mm": str(hole_diameter),
                     "hole_offset_x_mm": str(hole_offsets[0]),
                     "hole_offset_y_mm": str(hole_offsets[1]),
@@ -493,11 +538,13 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     with localcontext() as context:
         context.prec = 192
         board_width, board_height = x1 - x0, y1 - y0
+    moving_npth_ids = {identity for identity, row in pad_facts.items() if row["kind"] == "npth"}
     keepouts = [{
         "bounds_mm": {"min_x": row["x"], "min_y": row["y"],
                        "max_x": row["x_max"], "max_y": row["y_max"]},
         "layers": row.get("layers", active_layers),
-    } for row in provenance["physical_obstacles"]]
+    } for row in provenance["physical_obstacles"]
+        if not (row.get("kind") == "physical_pad_hole" and row["id"] in moving_npth_ids)]
     placement_clearance = _mm(_known(supplied_rules["clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
                               "autodesign_ir_placement_rules_invalid")
     edge_clearance = _mm(_known(supplied_rules["edge_clearance_mm"], "autodesign_ir_placement_rules_incomplete"),

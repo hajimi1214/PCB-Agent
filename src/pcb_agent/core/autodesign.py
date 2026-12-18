@@ -203,7 +203,7 @@ def _prepare(problem: dict):
     for row in raw_pads:
         pad_kind = row.get("kind") if isinstance(row, dict) else None
         if (not isinstance(row, dict) or row.get("shape") != "circle" or
-                not isinstance(pad_kind, str) or pad_kind not in {"smd", "tht"}):
+                not isinstance(pad_kind, str) or pad_kind not in {"smd", "tht", "npth"}):
             raise AutodesignError("autodesign_circular_smd_pad_required")
         identity, reference = _identity(row.get("id")), _identity(row.get("reference"))
         if identity in pads or reference not in components:
@@ -212,12 +212,19 @@ def _prepare(problem: dict):
             if row.get("layer") not in layers:
                 raise AutodesignError("autodesign_pad_identity_invalid")
             routing_layers = [row["layer"]]
-        else:
+        elif pad_kind == "tht":
             if "layer" in row or row.get("plated") is not True:
                 raise AutodesignError("autodesign_tht_pad_plating_or_layers_invalid")
             routing_layers = _layers(row.get("layers"), layers)
             if set(routing_layers) != set(layers):
                 raise AutodesignError("autodesign_tht_pad_layer_span_incomplete")
+        else:
+            if ("layer" in row or row.get("plated") is not False or
+                    row.get("net_id") is not None):
+                raise AutodesignError("autodesign_npth_pad_physics_invalid")
+            routing_layers = _layers(row.get("layers"), layers)
+            if set(routing_layers) != set(layers):
+                raise AutodesignError("autodesign_npth_pad_layer_span_incomplete")
         diameter = _number(row.get("diameter_mm"))
         local_x, local_y = _number(row.get("x")), _number(row.get("y"))
         if pad_kind == "tht":
@@ -231,6 +238,16 @@ def _prepare(problem: dict):
                 raise AutodesignError("autodesign_tht_hole_offset_invalid")
             if hole_diameter <= 0 or hole_diameter >= diameter:
                 raise AutodesignError("autodesign_tht_hole_diameter_invalid")
+        elif pad_kind == "npth":
+            hole_diameter = _number(row.get("hole_diameter_mm"),
+                                    "autodesign_npth_hole_diameter_invalid")
+            hole_offset_x = _number(row.get("hole_offset_x_mm"),
+                                    "autodesign_npth_hole_offset_invalid")
+            hole_offset_y = _number(row.get("hole_offset_y_mm"),
+                                    "autodesign_npth_hole_offset_invalid")
+            if (hole_diameter <= 0 or diameter != hole_diameter or
+                    hole_offset_x != 0 or hole_offset_y != 0):
+                raise AutodesignError("autodesign_npth_pad_physics_invalid")
         owner = components[reference]
         if (diameter <= 0 or abs(local_x) + diameter / 2 > _number(owner.get("width")) / 2 or
                 abs(local_y) + diameter / 2 > _number(owner.get("height")) / 2):
@@ -338,8 +355,26 @@ def _transformed_pads(pads, placement, origin, pitch, request):
                 drill_obstacle, origin, pitch, board,
             )
             drill_obstacles.append(drill_obstacle)
+        elif pad["kind"] == "npth":
+            attach_x, attach_y = _grid(x, origin[0], pitch), _grid(y, origin[1], pitch)
         else:
             attach_x, attach_y = _grid(x, origin[0], pitch), _grid(y, origin[1], pitch)
+        if pad["kind"] == "smd":
+            pad_geometry = {"layer": pad["layer"]}
+        elif pad["kind"] == "tht":
+            pad_geometry = {
+                "kind": "tht", "layers": list(pad["_routing_layers"]),
+                "plated": True, "hole_diameter_mm": pad["hole_diameter_mm"],
+                "hole_offset_x_mm": pad["hole_offset_x_mm"],
+                "hole_offset_y_mm": pad["hole_offset_y_mm"],
+            }
+        else:
+            pad_geometry = {
+                "kind": "npth", "layers": list(pad["_routing_layers"]),
+                "plated": False, "hole_diameter_mm": pad["hole_diameter_mm"],
+                "hole_offset_x_mm": pad["hole_offset_x_mm"],
+                "hole_offset_y_mm": pad["hole_offset_y_mm"],
+            }
         transformed[identity] = {
             "id": identity, "reference": pad["reference"],
             "x_mm": str(x), "y_mm": str(y),
@@ -347,12 +382,7 @@ def _transformed_pads(pads, placement, origin, pitch, request):
             "shape": pad["shape"],
             "diameter_mm": pad["diameter_mm"],
             "x": attach_x, "y": attach_y,
-            **({"layer": pad["layer"]} if pad["kind"] == "smd" else {
-                "kind": "tht", "layers": list(pad["_routing_layers"]),
-                "plated": True, "hole_diameter_mm": pad["hole_diameter_mm"],
-                "hole_offset_x_mm": pad["hole_offset_x_mm"],
-                "hole_offset_y_mm": pad["hole_offset_y_mm"],
-            }),
+            **pad_geometry,
         }
         pad_obstacles[identity] = _rectangle(
             f"pad:{identity}", (x - radius, y - radius, x + radius, y + radius),
@@ -465,13 +495,13 @@ def _verify_terminal_trees(nets, routes):
 
 def _verify_pad_contacts(pads, nets, routes, request):
     """Recheck routed terminal cells against the physical pad and drill geometry."""
+    if any(pad.get("kind") not in {"smd", "tht", "npth"} for pad in pads.values()):
+        return {"status": "fail", "checked_terminal_count": 0,
+                "diagnostics": [{"code": "autodesign_terminal_pad_model_incomplete"}]}
     physical_pads = {identity: pad for identity, pad in pads.items()
                      if pad.get("kind") in {"smd", "tht"}}
     if not physical_pads:
         return {"status": "pass", "checked_terminal_count": 0, "diagnostics": []}
-    if len(physical_pads) != len(pads):
-        return {"status": "fail", "checked_terminal_count": 0,
-                "diagnostics": [{"code": "autodesign_terminal_pad_model_incomplete"}]}
 
     diagnostics = []
     net_by_id = {net["id"]: net for net in nets}

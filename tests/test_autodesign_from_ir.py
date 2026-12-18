@@ -345,6 +345,83 @@ class AutodesignFromIrTests(unittest.TestCase):
                             for point in route["path"]))
         self.assertEqual(result["design_writes"], 0)
 
+    def test_npth_pad_is_movable_mechanical_obstacle_not_a_net_terminal(self):
+        board, rules = ir_board_and_rules()
+        component = board.components[0]
+        source_pad = component.pads[0]
+        pad_id = "mount-hole-pad"
+        pad_path = f"/pads/{pad_id}"
+        npth_pad = replace(
+            source_pad,
+            pad_id=pad_id,
+            pad_number=observed("MH", f"{pad_path}/number", pad_id),
+            local_position=observed(
+                Point2D(q("1"), q("0"), "footprint-1"), f"{pad_path}/position", pad_id,
+            ),
+            shape=replace(
+                source_pad.shape,
+                kind=observed(ShapeKind.RECTANGLE, f"{pad_path}/shape", pad_id),
+                width=observed(q("1"), f"{pad_path}/width", pad_id),
+                height=observed(q("1"), f"{pad_path}/height", pad_id),
+                hole_diameter=observed(q("0.5"), f"{pad_path}/hole_diameter", pad_id),
+                opaque_payload=observed({
+                    "native_hole_json": '["ROUND","0.5"]', "native_hole_unit": "mm",
+                }, f"{pad_path}/shape", pad_id),
+            ),
+            net_id=observed(NetReference(None), f"{pad_path}/net", pad_id),
+            layer_ids=observed(("layer-fcu",), f"{pad_path}/layers", pad_id),
+            plated=observed(False, f"{pad_path}/plated", pad_id),
+            evidence_refs=(evidence(pad_path, pad_id),),
+            raw_hole_offset_x=observed(Decimal(0), f"{pad_path}/hole_offset_x", pad_id),
+            raw_hole_offset_y=observed(Decimal(0), f"{pad_path}/hole_offset_y", pad_id),
+        )
+        component = replace(
+            component, pads=(*component.pads, npth_pad),
+            locked=observed(True, f"/components/{component.component_id}/locked"),
+            fixed=observed(True, f"/components/{component.component_id}/fixed"),
+            coverage={**component.coverage,
+                      "pads": replace(component.coverage["pads"], expected=2, observed=2)},
+        )
+        second_component = replace(
+            board.components[1],
+            locked=observed(True, f"/components/{board.components[1].component_id}/locked"),
+            fixed=observed(True, f"/components/{board.components[1].component_id}/fixed"),
+        )
+        board = replace(
+            board,
+            components=(component, second_component),
+            coverage={**board.coverage,
+                      "pads": replace(board.coverage["pads"], expected=3, observed=3)},
+        )
+        rules["pad_kinds_by_id"][pad_id] = observed("npth", f"{pad_path}/kind", pad_id)
+        footprint_id = component.footprint_identity.value.native_id
+        rules["footprint_envelopes"][footprint_id] = FootprintEnvelope(
+            footprint_id, observed(q("2.6"), f"/footprints/{footprint_id}/width"),
+            observed(q("1"), f"/footprints/{footprint_id}/height"),
+        )
+
+        problem = build_autodesign_problem(board, rules, "0.1")
+        result = run_autodesign(problem)
+
+        mechanical = next(pad for pad in problem["pads"] if pad["id"] == pad_id)
+        self.assertEqual(mechanical["kind"], "npth")
+        self.assertIsNone(mechanical["net_id"])
+        self.assertEqual(mechanical["layers"], ["F.Cu"])
+        self.assertEqual(mechanical["diameter_mm"], "0.5")
+        self.assertNotIn(pad_id, problem["nets"][0]["pad_ids"])
+        self.assertEqual(problem["placement"]["keepouts"], [])
+        self.assertIsNotNone(result["selected"])
+        route = result["selected"]["routing"]["routes"][0]
+        self.assertEqual(route["status"], "routed")
+        self.assertTrue(all(
+            not (27 <= point["x"] <= 33 and 27 <= point["y"] <= 33)
+            for point in route["path"]
+        ))
+        self.assertEqual(
+            result["selected"]["routing"]["independent_verification"]["status"], "pass",
+        )
+        self.assertFalse(result["eda_written"])
+
     def test_tht_unknown_hole_unplated_pad_and_partial_layer_span_fail_closed(self):
         mutations = (
             ("hole_unknown", {"hole_diameter": unknown("not_captured")}, None),
@@ -352,7 +429,7 @@ class AutodesignFromIrTests(unittest.TestCase):
             ("layer_span_unknown", {"layer_ids": unknown("multi_layer_selector_not_mapped")}, None),
             ("hole_offset_unknown", {"raw_hole_offset_x": unknown("offset_not_captured")}, None),
             ("hole_offset_nonzero", {"raw_hole_offset_x": observed(Decimal("0.1"),
-                                                                          "/pads/pad-1/offset_x")}, None),
+                                                                          "/pads/pad-1/hole_offset_x")}, None),
             ("typed_native_hole_mismatch", {"native_hole_json": '["ROUND",80]'}, None),
             ("native_hole_missing", {"native_hole_json": "null"}, None),
             ("partial_layer_span", {"layer_ids": observed(("layer-fcu", "layer-bcu"),
@@ -360,7 +437,7 @@ class AutodesignFromIrTests(unittest.TestCase):
         )
         expected_codes = {
             "hole_unknown": "autodesign_ir_pad_hole_diameter_unknown",
-            "unplated": "autodesign_ir_pad_plating_hole_conflict",
+            "unplated": "autodesign_ir_npth_pad_net_unsupported",
             "layer_span_unknown": "autodesign_ir_tht_pad_layer_span_unknown",
             "hole_offset_unknown": "autodesign_ir_pad_hole_offset_x_unknown",
             "hole_offset_nonzero": "autodesign_ir_pad_hole_offset_unsupported",
