@@ -8,6 +8,8 @@
 
 2026-12-18：按固定官方 SDK 1.6.31（提交 `53b8e442452a064418e84ed0abf91f789e3160e2`）重新生成可交付 `.eext`：`local/continuation/g2-0.1.11-review-eext-20261218/pcb-agent_v0.1.11.eext`，46 个 ZIP 成员（含 `iframe/autodesign-review.js` 与 `dist/`、`iframe/` 目录），235,680 bytes，SHA-256 `50d2eff30f7119389ef37685a28117e60b9460b60e08768b3463729cdb288143`，官方构建器重复归一化构建一致。旧 `0.1.11` 包保留。合成审核包离线重开 smoke 为 `analysis=autodesign_review`、`status=observed`、`report_reopened=true`、`eda_access=false`、`design_writes=0`；不代表真实安装、菜单/回调、宿主通信或工程验收。
 
+CI 官方扩展 job 现额外上传 `pcb-agent-install-candidate-<commit-sha>` artifact，包含可下载 `.eext` 与脱敏 `candidate-manifest.json`；校验工具固定确认 ZIP 目录/成员合同、版本文件名、`dist/index.js` 和审核模块存在，并输出 SHA-256。原有 `pcb-agent-official-eext-<commit-sha>` artifact 保留。
+
 2026-12-18：确定性 `design.autoplan` 仍使用真实 PCB-IR 解码入口和现有布局/布线核心。任务完成后，内核从未布网络、拥塞和独立验证诊断中生成最多两组只修改布局软偏好的修复输入，保留规则、障碍、Pad、Net、层和过孔预算，再重新执行完整布局/布线及验证。插件可比较原方案和重算修复方案，并选择通过独立网格复核的候选。
 
 新增写回计划模块将本次任务目标绑定到当前捕获，拒绝导入文件/旧结果、身份漂移、未验证候选、重复或未知 Net 名、未确认图层映射、锁定/身份不明器件和未知钻孔参数；明确钻孔尺寸的通孔候选可转换为官方 mil 参数，未知尺寸及非通孔类型仍 fail closed。通孔路由和独立复核现在按整板铜层占用，避免只检查路径两端而漏掉中间层冲突。写回控制器在授权、每个异步原生操作、提交、保存和读回边界重核目标；事务串行化，回滚须再次保存并以原语读回确认，否则保留未知结果。官方 Pro 4.1.126 文档及锁定 `@jlceda/pro-api-types@0.4.29` 声明包括 Track/Via 创建、器件修改、命令组和保存 API。面板执行仍关闭：当前没有可信隔离目标绑定，EDA 窗口为空白且未登录。未执行任何 EDA 写操作。

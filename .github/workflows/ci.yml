@@ -353,10 +353,36 @@ jobs:
               raise SystemExit(result.returncode)
           print(result.stdout, end="")
           PY
+      - name: Verify downloadable extension candidate
+        shell: python
+        run: |
+          import json
+          import subprocess
+          from pathlib import Path
+
+          package = next(Path("local/ci/official-eext").glob("*.eext"))
+          manifest = Path("local/ci/official-eext/candidate-manifest.json")
+          subprocess.run([
+              "python", "tools/verify_eext_candidate.py",
+              "--package", str(package), "--manifest", str(manifest),
+              "--sdk-commit", "53b8e442452a064418e84ed0abf91f789e3160e2",
+          ], check=True)
+          indexed = json.loads(manifest.read_text(encoding="utf-8"))
+          assert indexed["review_module"] == "iframe/autodesign-review.js"
+          print(f"Downloadable candidate indexed: {indexed['package']} {indexed['sha256']}")
       - uses: actions/upload-artifact@v4
         with:
           name: pcb-agent-official-eext-${{ github.sha }}
           path: local/ci/official-eext/*.eext
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pcb-agent-install-candidate-${{ github.sha }}
+          path: |
+            local/ci/official-eext/*.eext
+            local/ci/official-eext/candidate-manifest.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
