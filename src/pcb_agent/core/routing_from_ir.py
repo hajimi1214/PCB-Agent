@@ -262,7 +262,14 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         raise RoutingIrError("routing_ir_primitive_identity_ambiguous")
     for key in ("primitives", "layers", "components", "nets", "pads", "constraints"):
         coverage = board.coverage.get(key)
-        if coverage is None or coverage.status.value != "complete":
+        if coverage is None:
+            raise RoutingIrError(f"routing_ir_{key}_coverage_incomplete")
+        if coverage.status.value != "complete":
+            if key == "primitives":
+                if coverage.omitted_reason == "other_board_primitive_categories_not_enumerated":
+                    raise RoutingIrError("routing_ir_primitive_categories_unenumerated")
+                if coverage.omitted_reason == "some_supported_primitive_inventory_or_identity_is_incomplete":
+                    raise RoutingIrError("routing_ir_primitive_inventory_or_identity_incomplete")
             raise RoutingIrError(f"routing_ir_{key}_coverage_incomplete")
     constraint_report = extract_design_constraints(board)
     if board.constraints:

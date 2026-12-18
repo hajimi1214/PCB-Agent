@@ -219,6 +219,18 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual(error.exception.code,
                          "routing_ir_primitive_mechanical_boundary_unsupported")
 
+    def test_unenumerated_primitive_inventory_reports_coverage_gap(self):
+        board = board_fixture()
+        coverage = dict(board.coverage)
+        coverage["primitives"] = Coverage(
+            CoverageStatus.PARTIAL, None, len(board.primitives),
+            "other_board_primitive_categories_not_enumerated",
+        )
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(replace(board, coverage=coverage),
+                                  grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(error.exception.code,"routing_ir_primitive_categories_unenumerated")
+
     def test_observed_polygon_cutout_is_transformed_and_blocked_by_conservative_bbox(self):
         board = board_fixture()
         local_frame = CoordinateFrame(

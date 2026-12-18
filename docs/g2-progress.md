@@ -4,6 +4,8 @@
 
 unsupported primitive 现在以单一 primitive kind 的稳定错误码拒绝，多个未知类别返回聚合错误；不再只给通用“已有铜/Keepout不支持”提示，也不将其静默忽略。
 
+`PCB-IR primitives` coverage 不完整时也返回专用原因：已知类型清单未穷尽与已捕获 inventory/identity 不完整分别报不同 stable code；完整 coverage 门槛不降低。
+
 ## 当前里程碑：候选闭环与原生写回前置
 
 2026-12-18：自动设计候选评分现将 A* 实际输出的弯折数与协商拥塞惩罚并入布局/布线 Pareto 目标；原值保留在每个候选路由摘要，面板比较及修复重跑选择同步按八目标归一化遗憾评分。它们只是软件搜索代价，不替代真实板级 DRC、电气或制造验证。
