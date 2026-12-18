@@ -4,9 +4,7 @@
 
 2026-12-18：自动设计候选评分现将 A* 实际输出的弯折数与协商拥塞惩罚并入布局/布线 Pareto 目标；原值保留在每个候选路由摘要，面板比较及修复重跑选择同步按八目标归一化遗憾评分。它们只是软件搜索代价，不替代真实板级 DRC、电气或制造验证。
 
-2026-12-18：PCB-IR 路由适配新增已观测 `KEEPOUT` 的层作用域保守 AABB 障碍；未知层/几何/洞区仍 fail-closed。其后 standalone 路由器只将已观察直线 Track 与圆形 Via 用作保守障碍，未建模铜连通；Arc 与 Copper region 仍拒绝。`design.autoplan` 对一切已有铜仍 fail-closed。上述软件障碍检查不等于原生 DRC。
-
-2026-12-18：离线 `route_board_ir` 现把已观测直线 Track 的端点/宽度/活动层与圆形 Via 的半径转换成保守 AABB；有已知 Net 的现有铜仅允许同 Net 的候选路径共享，异网或 Net unknown 铜阻挡路由；Via 层跨度未知时保守阻挡全部活动铜层。独立验证明确不证明与旧铜的连续导通；Arc/Copper region 仍拒绝。整体 `design.autoplan` 遇到已有铜仍 fail-closed，待增量连通与拆线重布模型形成前不冒充支持。
+2026-12-18：PCB-IR standalone 路由适配将已观测直线 Track（宽度扩张 AABB）、圆形 Via（未知层跨度时全铜层 AABB）、Arc（全圆加线宽 AABB，不推断扫角）和有层声明的 Keepout 转为保守障碍。Net 已知时同 Net 候选路径可共享 Track/Via，异网与 Net unknown 铜阻挡路由；Arc/Keepout 按对应铜层阻挡。几何/宽度/层事实 unknown 时 fail-closed；Copper region 仍拒绝。独立网格检查不证明候选与旧铜连续导通。完整 `design.autoplan` 对任意已有铜仍 fail-closed，未建模增量铜连通或拆线重布；这些 software obstacles 不等同原生 DRC。
 
 2026-12-18：独立网格验证发现走线/过孔与障碍冲突时，诊断附带对应 `obstacle_id`；自动修复分类继续保留这些障碍身份及受影响 Net，便于后续针对性布局重算。验证器仍只做显式网格模型检查，不等同 EDA DRC/物理铜连通。
 

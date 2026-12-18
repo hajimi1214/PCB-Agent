@@ -343,6 +343,36 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual(result["routes"][0]["status"], "unrouted")
         self.assertIn("existing_vias_blocked_by_conservative_all_layer_aabb", result["limitations"])
 
+    def test_observed_arc_uses_full_circle_width_expanded_obstacle(self):
+        board = board_fixture()
+        arc = BoardPrimitive(
+            "arc-existing-1", PrimitiveKind.ARC,
+            observed(Geometry(
+                ShapeKind.ARC, "board-frame",
+                points=(Point2D(q("6"), q("3"), "board-frame"),
+                        Point2D(q("5"), q("4"), "board-frame")),
+                center=observed(Point2D(q("5"), q("3"), "board-frame"),
+                                "/arcs/arc-existing-1/center"),
+                radius=observed(q("1"), "/arcs/arc-existing-1/radius"),
+                width=observed(q("0.2"), "/arcs/arc-existing-1/width"),
+            )),
+            observed(("layer-fcu",), "/arcs/arc-existing-1/layers"),
+            unknown("arc_net_not_observed"), (evidence("/arcs/arc-existing-1"),),
+        )
+        board = replace(board, primitives=(*board.primitives, arc), coverage={
+            **board.coverage,
+            "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
+        })
+        problem, provenance = build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
+        obstacle = next(row for row in problem["obstacles"]
+                        if row["id"] == "existing-arc:arc-existing-1")
+        self.assertNotIn("net_id", obstacle)
+        physical = next(row for row in provenance["physical_obstacles"]
+                        if row["id"] == "arc-existing-1")
+        self.assertEqual(physical["source_geometry"], "arc_full_circle_width_aabb_conservative")
+        self.assertLessEqual(Decimal(physical["x"]), Decimal("3.9"))
+        self.assertGreaterEqual(Decimal(physical["x_max"]), Decimal("6.1"))
+
     def test_cutout_unknown_or_unsupported_geometry_fails_closed(self):
         board = board_fixture()
         unknown_cutout = BoardPrimitive(
