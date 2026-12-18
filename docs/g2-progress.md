@@ -8,6 +8,8 @@
 
 2026-12-19：在不打开工程、不切换文档、不写入设计的前提下，Pro 4.1.126 只读环境探测恢复为 available，CLI 版本匹配、在线运行态及固定 API 能力可见；当前工程仍为 none，Loopback Bridge 仍不可达。该证据只证明宿主环境可探测，不证明 PCB-Agent 扩展已安装/面板已显示，也不证明真实工程闭环。
 
+2026-12-19：真实用户 EDA 会话运行后执行脱敏 `panel-check`：CLI/版本匹配为 observed，但 `recognized=false`、`dashboard_callback_registered=false`、`project_read=false`、`design_writes=0`。回执给出当前 `pcb-agent_v0.1.11.eext` 的停用旧版→导入→启用外部交互→重启→复查顺序；未执行 `open-panel`，因为回调尚未注册。
+
 2026-12-18：`design.autoplan` 核心可处理明确圆形镀通孔（THT/PTH）端点：Pad 类型事实须绑定同一次捕获和同一 PCB 文档，且需镀层、原生 ROUND drill 与 typed 孔径一致、零孔偏移、正面积环形接触点及与完整活动铜层清单完全一致的 Pad 层身份。附着格点不可用时拒绝候选；钻孔 AABB 按全层并含 track clearance 膨胀，禁止穿孔，独立复核重查端点仍位于环形铜上。SMD 既有路径保持兼容；插槽、偏心孔和分辨率不足均 fail closed。**当前 live PCB 捕获适配器仍只把单个原生 Pad layer ID 映射到 PCB-IR，`MULTI` 尚未映射为完整层跨度，因此插件真实捕获暂不能满足此 THT 前置条件**；面板会显示未知/冲突原因且不猜叠层。此仅是软件候选能力，不证明原生几何连接或 DRC。
 
 2026-12-18：自动设计候选间的通孔障碍现覆盖整板所有铜层，避免后续不同网络在通孔中间层穿越；独立网格 verifier 同样按全层检查。既有铜板完整自动设计仍因增量连通/拆线重布未建模而拒绝。11 项定向回归及 Python 编译、差异空白检查通过；没有操作真实 EDA。
