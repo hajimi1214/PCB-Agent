@@ -44,6 +44,19 @@ OFFLINE_EXAMPLES = {
     "kicad-pad-preview.kicad_pcb",
 }
 
+_PANEL_RECOVERY_STEPS = {
+    "start_eda": ("start_or_restart_eda", "rerun_panel_check"),
+    "open_eda_window": ("open_one_eda_user_window", "rerun_panel_check"),
+    "import_extension": (
+        "deactivate_old_extension_if_needed", "import_current_version_package",
+        "enable_extension", "enable_external_interactions", "restart_eda",
+        "rerun_panel_check", "open_panel_if_registered",
+    ),
+    "check_session": ("open_one_eda_user_window", "rerun_panel_check"),
+    "confirm_panel": ("confirm_panel_visible", "keep_not_verified_until_confirmed"),
+    "check_panel_status": ("check_extension_runtime_logs", "rerun_panel_check"),
+}
+
 PCB_IR_INVENTORY_LABELS = (
     ("boards", "Board"),
     ("components", "器件"),
@@ -439,11 +452,17 @@ def _panel_check_receipt(value: object) -> dict | None:
             "confirm_panel" if callback is True else
             "import_extension" if callback is False else "open_eda_window"
         )
-        recovery = {"action": recovery_action, "extension_filename": None}
+        recovery = {"action": recovery_action, "extension_filename": None,
+                    "steps": list(_PANEL_RECOVERY_STEPS[recovery_action])}
     if not isinstance(recovery, dict):
         return None
     if recovery.get("action") not in {"start_eda", "open_eda_window", "import_extension", "check_session",
                                        "confirm_panel", "check_panel_status"}:
+        return None
+    expected_steps = _PANEL_RECOVERY_STEPS[recovery["action"]]
+    if "steps" not in recovery:
+        recovery = {**recovery, "steps": list(expected_steps)}
+    if recovery.get("steps") != list(expected_steps):
         return None
     extension_filename = recovery.get("extension_filename")
     if extension_filename is not None and (not isinstance(extension_filename, str) or
@@ -495,7 +514,8 @@ def _panel_check_receipt(value: object) -> dict | None:
             "open_requested": opening["open_requested"],
             "panel_display_confirmed": False,
         },
-        "recovery": {"action": recovery["action"], "extension_filename": extension_filename},
+        "recovery": {"action": recovery["action"], "extension_filename": extension_filename,
+                      "steps": list(expected_steps)},
         "panel_display_confirmed": False, "project_read": False,
         "eda_access": True, "design_writes": 0,
     }
@@ -2325,17 +2345,27 @@ class KernelLauncher:
             opening = details["panel_open"]
             recovery = details["recovery"]
             recovery_text = {
-                "start_eda": "启动或重启匹配版本的 EDA 后重试",
-                "open_eda_window": "先在 EDA 打开用户窗口，再重试",
-                "import_extension": f"从高级 → 扩展管理器导入 {recovery['extension_filename']} 并启用",
-                "check_session": "检查 EDA 用户会话后重试",
-                "confirm_panel": "在 EDA 界面确认面板是否显示",
-                "check_panel_status": "检查 EDA 面板和扩展日志",
-            }[recovery["action"]]
+                "start_or_restart_eda": "启动或重启匹配版本的 EDA",
+                "open_one_eda_user_window": "在 EDA 中打开一个用户窗口",
+                "deactivate_old_extension_if_needed": "在“已安装”中停用旧 PCB-Agent（如有）",
+                "import_current_version_package":
+                    f"在“扩展管理器 → 导入”选择 {recovery['extension_filename'] or '当前版本包'}",
+                "enable_extension": "在“已安装”中启用 PCB-Agent",
+                "enable_external_interactions": "仅在该扩展设置中启用外部交互权限",
+                "restart_eda": "完全退出并重新打开 EDA Pro",
+                "rerun_panel_check": "重新运行 panel-check",
+                "open_panel_if_registered":
+                    "仅当回调已注册时运行 open-panel，并在 EDA 界面确认",
+                "confirm_panel_visible": "在 EDA 界面确认面板已显示",
+                "keep_not_verified_until_confirmed": "确认前保持 NOT VERIFIED",
+                "check_extension_runtime_logs": "查看扩展运行日志中的安全错误码",
+            }
+            recovery_steps = [recovery_text[step] for step in recovery["steps"]]
+            recovery_summary = " → ".join(recovery_steps)
             self.analysis_status.set(
                 f"已重新打开面板检查快照：EDA CLI {'已连接' if cli.get('connected') else '未确认连接'} · "
                 f"PCB-Agent 回调 {'已注册' if extension.get('dashboard_callback_registered') else '未注册/未知'} · "
-                f"面板请求 {'已发出' if opening.get('open_requested') else '未发出'}。下一步：{recovery_text}。"
+                f"面板请求 {'已发出' if opening.get('open_requested') else '未发出'}。恢复顺序：{recovery_summary}。"
                 "面板显示与真实工程读取未验证；这是保存的检查快照，重开不会重新连接 EDA。"
             )
         elif report["status"] == "complete":

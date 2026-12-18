@@ -51,6 +51,18 @@ PCB_AGENT_EXTERNAL_NAMESPACE = "pcbAgent_fc2772281b9343f9ad5a1fdcf366c810"
 PCB_AGENT_OPEN_DASHBOARD_CODE = (
     f"return await external.{PCB_AGENT_EXTERNAL_NAMESPACE}.openDashboard();"
 )
+PANEL_RECOVERY_STEPS = {
+    "start_eda": ("start_or_restart_eda", "rerun_panel_check"),
+    "open_eda_window": ("open_one_eda_user_window", "rerun_panel_check"),
+    "import_extension": (
+        "deactivate_old_extension_if_needed", "import_current_version_package",
+        "enable_extension", "enable_external_interactions", "restart_eda",
+        "rerun_panel_check", "open_panel_if_registered",
+    ),
+    "check_session": ("open_one_eda_user_window", "rerun_panel_check"),
+    "confirm_panel": ("confirm_panel_visible", "keep_not_verified_until_confirmed"),
+    "check_panel_status": ("check_extension_runtime_logs", "rerun_panel_check"),
+}
 
 
 def _linked_path(path: Path) -> bool:
@@ -412,6 +424,21 @@ def _bundled_extension_filename() -> str | None:
     return expected
 
 
+def _extension_recovery_steps(filename: str | None) -> str:
+    package = filename or "当前版本 .eext"
+    return (
+        f"1) 在 EDA 高级 → 扩展管理器 → 已安装中停用旧 PCB-Agent（如有）；"
+        f"2) 导入 {package}；3) 在已安装中启用 PCB-Agent 和外部交互权限；"
+        "4) 完全退出并重新打开 EDA Pro；5) 重新运行 panel-check；"
+        "6) 仅当 dashboard_callback_registered=true 时再运行 open-panel，并在界面确认面板。"
+    )
+
+
+def _panel_recovery(action: str, filename: str | None = None) -> dict:
+    return {"action": action, "extension_filename": filename,
+            "steps": list(PANEL_RECOVERY_STEPS[action])}
+
+
 def _open_panel_result(status: str, reason_code: str, *, registered=None, requested=False,
                        session_count=0, next_step="检查 CLI 会话和扩展注册状态后重试") -> dict:
     return {
@@ -493,7 +520,7 @@ def _request_dashboard_open(executable=None, runner=None) -> dict:
         return _open_panel_result(
             "unavailable", "dashboard_callback_not_registered", registered=False,
             session_count=1,
-            next_step="通过 EDA 扩展管理器安装并启用 PCB-Agent，然后重新运行 open-panel",
+            next_step=_extension_recovery_steps(_bundled_extension_filename()),
         )
 
     invoke = subprocess.run if runner is None else runner
@@ -767,13 +794,13 @@ def main(argv=None) -> int:
                     "unavailable", "eda_cli_unavailable", registered=callback_registered,
                     next_step="启动或重启版本匹配的嘉立创 EDA Pro 后重新运行 panel-check",
                 )
-                recovery = {"action": "start_eda", "extension_filename": None}
+                recovery = _panel_recovery("start_eda")
             elif type(session_count) is int and session_count == 0:
                 opening = _open_panel_result(
                     "unknown", "no_user_session", registered=None,
                     next_step="在 EDA 打开一个用户窗口后重新运行 panel-check；空会话清单不能判断扩展是否已安装",
                 )
-                recovery = {"action": "open_eda_window", "extension_filename": None}
+                recovery = _panel_recovery("open_eda_window")
             elif callback_registered is not True:
                 extension_filename = _bundled_extension_filename() if callback_registered is False else None
                 opening = _open_panel_result(
@@ -782,20 +809,20 @@ def main(argv=None) -> int:
                     else "dashboard_callback_status_unknown",
                     registered=callback_registered,
                     next_step=(
-                        f"在 EDA 打开 高级 → 扩展管理器 → 导入，选择便携包根目录的 {extension_filename}，"
-                        "安装/启用后重新运行 panel-check。"
+                        _extension_recovery_steps(extension_filename)
                         if callback_registered is False and extension_filename else
                         "在 EDA 扩展管理器检查 PCB-Agent 安装和外部交互权限，再运行 panel-check。"
                         if callback_registered is False else
                         "先打开一个 EDA 用户窗口并重试；当前 CLI 没有足够会话信息判断扩展状态。"
                     ),
                 )
-                recovery = {"action": "import_extension" if callback_registered is False else "check_session",
-                            "extension_filename": extension_filename}
+                recovery = _panel_recovery(
+                    "import_extension" if callback_registered is False else "check_session",
+                    extension_filename)
             else:
                 opening = _request_dashboard_open(args.executable)
-                recovery = {"action": "confirm_panel" if opening["open_requested"] else "check_panel_status",
-                            "extension_filename": None}
+                recovery = _panel_recovery(
+                    "confirm_panel" if opening["open_requested"] else "check_panel_status")
             receipt = {
                 "schema_version": "pcb-agent-panel-check/1",
                 "generated_at": started_at,
