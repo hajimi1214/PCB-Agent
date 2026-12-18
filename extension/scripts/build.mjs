@@ -65,6 +65,7 @@ async function main() {
     'iframe/panel.js',
     'iframe/capture.js',
     'iframe/preview.js',
+    'iframe/autodesign-review.js',
     'iframe/autodesign-preview.js',
     'iframe/board-outline-preview.js',
     'iframe/board-outline-area.js',
