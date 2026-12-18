@@ -155,9 +155,11 @@ class KicadLauncherFlowTests(unittest.TestCase):
 
         self.assertEqual(report["analysis"], "panel_check_report")
         self.assertTrue(report["report_reopened"])
-        self.assertEqual(report["panel_check"]["recovery"], {
-            "action": "import_extension", "extension_filename": "pcb-agent_v0.1.3.eext",
-        })
+        self.assertEqual(report["panel_check"]["recovery"]["action"], "import_extension")
+        self.assertEqual(report["panel_check"]["recovery"]["extension_filename"],
+                         "pcb-agent_v0.1.3.eext")
+        self.assertEqual(report["panel_check"]["recovery"]["commands"][1],
+                         "python -m pcb_agent open-panel --receipt local/open-panel.json")
         self.assertEqual(report["panel_check"]["design_writes"], 0)
 
     def test_imported_native_preview_projects_dict_coordinates(self):

@@ -28,6 +28,33 @@ Windows 可交付预览包把 `.eext`、本地内核、KiCad 合成示例和启�
 在 EDA 的 PCB-Agent 面板中，将“本地计算内核”区域显示的 IFrame Origin 原样填入启动器的 Origin 白名单，再启动内核并复制配对口令；回到面板粘贴口令并连接。Origin 只用于限制 WebSocket 来源，不证明工程身份或授权写入；`null` 不透明来源无法通过本机内核的 Origin 校验。PCB-IR 模型校验、几何关系试算与 BOM 成本优化通过同一认证任务通道访问本地计算内核，不会修改 EDA。连接内核后还可查询官方 CLI 的 `doctor`、纯文本 `--help` 版本首行与 `mode query` 状态；面板展示连接、版本匹配、客户端版本、Bridge 版本和运行模式，不传工程路径或会话清单。便携启动器的 CLI 只读诊断还会显示“PCB-Agent 扩展=已识别 / 未识别 / 未知”：它只读取 CLI 会话的扩展函数注册清单，显示是否发现注册项、已检查会话数及检查完整性；会话 ID、窗口标题、工程路径和原始清单不会返回面板。这个状态只代表 CLI 会话观察，不等于嘉立创 EDA 宿主已经安装、加载或运行插件，也不认证当前工程或授权写入。另可查询安装端 CLI 文档中的固定 API 能力目录，包括 PCB Net 长度读取声明；这只显示当前客户端文档与可见性，不是插件宿主调用测试。完整检查仍未发现注册项，只表示本次检查的 CLI 会话注册表中没有该项，不等于扩展未安装或不可用；检查不完整时状态为未知。以上 CLI 诊断都不证明插件面板正在运行。当前客户端没有可信 IFrame 到 EDA 会话/工程路径绑定能力，原生写入因此保持禁用；扩展在 Pro 4.1.126 中的安装、真实面板捕获和端到端通信尚未验收。
 
 本地计算内核目前提供三个确定性能力：`model.validate` 校验 PCB-IR V1 结构，`geometry.evaluate` 计算两个几何对象之间的关系，`bom.cost.optimize` 根据用户提供的价格、库存和五项硬兼容事实计算原始、经济与稳定供应方案。BOM 方案可从原理图面板提交，也可在便携程序“离线工程分析”页运行；价格和兼容事实由用户提供，不会联网认证，也不会改写原理图。几何核心也提供离线命令 `pcb-agent geometry --input <request.json> --receipt local/<result.json>`，可不启动 EDA 或插件面板而运行公开合成案例，回执保存在新建的 `local/` 文件中；独立运行不证明输入来自 EDA。原生面板中的几何试算则需要当前 PCB 面板捕获和已连接内核：在焦点为 PCB 时点“生成 PCB-IR 预览”，从“捕获几何对象 A/B”分别选一条完整走线或过孔，点“载入 A/B”，再点“运行几何试算”。提交时面板会按图元 ID 重新读取当前数据，并更新输入与预览；板、对象或坐标信息不一致时拒绝提交。手动输入支持 AABB 矩形和圆弧预览。过孔按外径圆盘计算，不表示钻孔环形铜或跨层连通；弧线、重复 ID 和未知尺寸不参与捕获。面板结果可导出为包含实际提交输入和内核输出的 JSON 报告。几何关系只供试算，不是 DRC、电气间距、铜连通、制造或功能验证，也不代表 EDA 宿主运行已验收。
+### 插件安装到宿主诊断的恢复闭环
+
+这条流程只检查扩展注册、面板请求和脱敏宿主状态，不读取 Cookie、IndexedDB、账号或私有工程内容。
+
+1. 在嘉立创 EDA Pro 的“高级 → 扩展管理器 → 已安装”中停用旧版 PCB-Agent（如有），导入当前 `.eext` 包，在同一页启用 PCB-Agent，并只打开该扩展需要的外部交互权限。
+2. 完全退出并重新打开 EDA Pro，保持一个用户窗口，然后运行：
+
+   ```powershell
+   python -m pcb_agent panel-check --receipt local/panel-check.json
+   ```
+
+   Windows 便携包使用 `Start-PCB-Agent.cmd panel-check --receipt local/panel-check.json`。只有回执中的 `extension_registry.dashboard_callback_registered=true` 才继续请求面板；`false` 或 `null` 时按回执中的包名和恢复顺序处理，不运行写入动作。
+3. 回调已注册但面板未显示时，单独请求一次面板：
+
+   ```powershell
+   python -m pcb_agent open-panel --receipt local/open-panel.json
+   ```
+
+   便携包对应 `Start-PCB-Agent.cmd open-panel --receipt local/open-panel.json`。`open_requested=true` 只表示已向宿主发出请求，必须在 EDA 界面确认面板实际显示。
+4. 面板显示后导出脱敏宿主诊断：
+
+   ```powershell
+   python -m pcb_agent host-check --receipt local/host-check.json
+   ```
+
+   在 `panel-check`、`open-panel`、`host-check` 和面板显示/工程读取全部有独立证据前，产品状态保持 `NOT VERIFIED`；这些命令始终写入 `design_writes=0`，不能替代隔离工程写回、保存重开或原生 DRC 验收。
+
 ### 独立布局与布线候选
 
 本地内核已提供确定性 PCB-IR 校验、几何、BOM 成本、器件拓扑和布局/布线候选能力。可从仓库根目录直接运行公开合成样例：

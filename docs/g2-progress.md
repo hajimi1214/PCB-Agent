@@ -8,7 +8,7 @@
 
 新增写回计划模块将本次任务目标绑定到当前捕获，拒绝导入文件/旧结果、身份漂移、未验证候选、重复或未知 Net 名、未确认图层映射、锁定/身份不明器件和未知钻孔参数；明确钻孔尺寸的通孔候选可转换为官方 mil 参数，未知尺寸及非通孔类型仍 fail closed。通孔路由和独立复核现在按整板铜层占用，避免只检查路径两端而漏掉中间层冲突。写回控制器在授权、每个异步原生操作、提交、保存和读回边界重核目标；事务串行化，回滚须再次保存并以原语读回确认，否则保留未知结果。官方 Pro 4.1.126 文档及锁定 `@jlceda/pro-api-types@0.4.29` 声明包括 Track/Via 创建、器件修改、命令组和保存 API。面板执行仍关闭：当前没有可信隔离目标绑定，EDA 窗口为空白且未登录。未执行任何 EDA 写操作。
 2026-12-18：确认此前安装尝试使用的归一化包删除了官方 SDK 包中的 `dist/`、`iframe/` 两个目录成员；这解释了文件结构与官方 `build/dist` 产物不一致。构建器已修复为保留目录成员，并生成可安装候选 `local/continuation/g2-0.1.11-installable-eext/pcb-agent_v0.1.11.eext`：45 项成员（含两个目录）、232,354 字节，SHA-256 `a03db0243ddf3a1c696c31e6cf054dedf160e69c7bfad2e3e8c4efd19a7e552a`，连续构建可复现。此前安装器尝试的 43 项包不作为宿主证据；新 45 项包仍需在 Pro 中实际显示并启用后，才能验证菜单/面板。
-2026-12-18：脱敏 `panel-check` 在 Pro 4.1.126 上观测到 CLI/Bridge 连接和版本匹配，但 `recognized=false`、`dashboard_callback_registered=false`、`project_read=false`、`design_writes=0`；恢复提示已改为当前 `pcb-agent_v0.1.11.eext`。真实扩展安装、菜单注册、面板显示和宿主通信仍 **NOT VERIFIED**。
+2026-12-18：脱敏 `panel-check` 在 Pro 4.1.126 上观测到 CLI/Bridge 连接和版本匹配，但 `recognized=false`、`dashboard_callback_registered=false`、`project_read=false`、`design_writes=0`；恢复回执现同时给出当前包名、安装/启用/重启动作和固定命令顺序：`panel-check` →（回调为 true 后）`open-panel` → `host-check`。真实扩展安装、菜单注册、面板显示和宿主通信仍 **NOT VERIFIED**。
 
 写回控制器要求登记隔离副本绑定、原工程只读、每次用户授权、可取消单次 attempt、命令组回滚、操作后读回和保存；保存返回值明确标记为“已请求保存”，不冒充磁盘持久化。独立重开及 native DRC 尚未接线到该闭环。
 

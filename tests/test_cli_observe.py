@@ -88,6 +88,11 @@ class ObserveCommandTests(unittest.TestCase):
             self.assertEqual(receipt["design_writes"], 0)
             self.assertEqual(receipt["recovery"]["action"], "import_extension")
             self.assertEqual(receipt["recovery"]["extension_filename"], "pcb-agent_v0.1.3.eext")
+            self.assertEqual(receipt["recovery"]["commands"], [
+                "python -m pcb_agent panel-check --receipt local/panel-check.json",
+                "python -m pcb_agent open-panel --receipt local/open-panel.json",
+                "python -m pcb_agent host-check --receipt local/host-check.json",
+            ])
             self.assertIn("receipt_sha256", json.loads(output.getvalue()))
 
     def test_panel_check_empty_session_inventory_stays_unknown_and_guides_user_to_open_eda(self):

@@ -56,6 +56,28 @@ _PANEL_RECOVERY_STEPS = {
     "confirm_panel": ("confirm_panel_visible", "keep_not_verified_until_confirmed"),
     "check_panel_status": ("check_extension_runtime_logs", "rerun_panel_check"),
 }
+_PANEL_RECOVERY_COMMANDS = {
+    "start_eda": (
+        "python -m pcb_agent panel-check --receipt local/panel-check.json",
+    ),
+    "open_eda_window": (
+        "python -m pcb_agent panel-check --receipt local/panel-check.json",
+    ),
+    "import_extension": (
+        "python -m pcb_agent panel-check --receipt local/panel-check.json",
+        "python -m pcb_agent open-panel --receipt local/open-panel.json",
+        "python -m pcb_agent host-check --receipt local/host-check.json",
+    ),
+    "check_session": (
+        "python -m pcb_agent panel-check --receipt local/panel-check.json",
+    ),
+    "confirm_panel": (
+        "python -m pcb_agent host-check --receipt local/host-check.json",
+    ),
+    "check_panel_status": (
+        "python -m pcb_agent panel-check --receipt local/panel-check.json",
+    ),
+}
 
 PCB_IR_INVENTORY_LABELS = (
     ("boards", "Board"),
@@ -453,7 +475,8 @@ def _panel_check_receipt(value: object) -> dict | None:
             "import_extension" if callback is False else "open_eda_window"
         )
         recovery = {"action": recovery_action, "extension_filename": None,
-                    "steps": list(_PANEL_RECOVERY_STEPS[recovery_action])}
+                    "steps": list(_PANEL_RECOVERY_STEPS[recovery_action]),
+                    "commands": list(_PANEL_RECOVERY_COMMANDS[recovery_action])}
     if not isinstance(recovery, dict):
         return None
     if recovery.get("action") not in {"start_eda", "open_eda_window", "import_extension", "check_session",
@@ -463,6 +486,11 @@ def _panel_check_receipt(value: object) -> dict | None:
     if "steps" not in recovery:
         recovery = {**recovery, "steps": list(expected_steps)}
     if recovery.get("steps") != list(expected_steps):
+        return None
+    expected_commands = _PANEL_RECOVERY_COMMANDS[recovery["action"]]
+    if "commands" not in recovery:
+        recovery = {**recovery, "commands": list(expected_commands)}
+    if recovery.get("commands") != list(expected_commands):
         return None
     extension_filename = recovery.get("extension_filename")
     if extension_filename is not None and (not isinstance(extension_filename, str) or
@@ -515,7 +543,8 @@ def _panel_check_receipt(value: object) -> dict | None:
             "panel_display_confirmed": False,
         },
         "recovery": {"action": recovery["action"], "extension_filename": extension_filename,
-                      "steps": list(expected_steps)},
+                      "steps": list(expected_steps),
+                      "commands": list(expected_commands)},
         "panel_display_confirmed": False, "project_read": False,
         "eda_access": True, "design_writes": 0,
     }
@@ -2356,16 +2385,20 @@ class KernelLauncher:
                 "rerun_panel_check": "重新运行 panel-check",
                 "open_panel_if_registered":
                     "仅当回调已注册时运行 open-panel，并在 EDA 界面确认",
+                "run_host_check":
+                    "面板显示后运行 host-check，导出脱敏宿主诊断",
                 "confirm_panel_visible": "在 EDA 界面确认面板已显示",
                 "keep_not_verified_until_confirmed": "确认前保持 NOT VERIFIED",
                 "check_extension_runtime_logs": "查看扩展运行日志中的安全错误码",
             }
             recovery_steps = [recovery_text[step] for step in recovery["steps"]]
             recovery_summary = " → ".join(recovery_steps)
+            command_summary = "；命令顺序：" + " → ".join(recovery.get("commands", ()))
             self.analysis_status.set(
                 f"已重新打开面板检查快照：EDA CLI {'已连接' if cli.get('connected') else '未确认连接'} · "
                 f"PCB-Agent 回调 {'已注册' if extension.get('dashboard_callback_registered') else '未注册/未知'} · "
                 f"面板请求 {'已发出' if opening.get('open_requested') else '未发出'}。恢复顺序：{recovery_summary}。"
+                f"{command_summary}。"
                 "面板显示与真实工程读取未验证；这是保存的检查快照，重开不会重新连接 EDA。"
             )
         elif report["status"] == "complete":

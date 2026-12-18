@@ -63,6 +63,28 @@ PANEL_RECOVERY_STEPS = {
     "confirm_panel": ("confirm_panel_visible", "keep_not_verified_until_confirmed"),
     "check_panel_status": ("check_extension_runtime_logs", "rerun_panel_check"),
 }
+PANEL_RECOVERY_COMMANDS = {
+    "start_eda": (
+        "python -m pcb_agent panel-check --receipt local/panel-check.json",
+    ),
+    "open_eda_window": (
+        "python -m pcb_agent panel-check --receipt local/panel-check.json",
+    ),
+    "import_extension": (
+        "python -m pcb_agent panel-check --receipt local/panel-check.json",
+        "python -m pcb_agent open-panel --receipt local/open-panel.json",
+        "python -m pcb_agent host-check --receipt local/host-check.json",
+    ),
+    "check_session": (
+        "python -m pcb_agent panel-check --receipt local/panel-check.json",
+    ),
+    "confirm_panel": (
+        "python -m pcb_agent host-check --receipt local/host-check.json",
+    ),
+    "check_panel_status": (
+        "python -m pcb_agent panel-check --receipt local/panel-check.json",
+    ),
+}
 
 
 def _linked_path(path: Path) -> bool:
@@ -436,7 +458,8 @@ def _extension_recovery_steps(filename: str | None) -> str:
 
 def _panel_recovery(action: str, filename: str | None = None) -> dict:
     return {"action": action, "extension_filename": filename,
-            "steps": list(PANEL_RECOVERY_STEPS[action])}
+            "steps": list(PANEL_RECOVERY_STEPS[action]),
+            "commands": list(PANEL_RECOVERY_COMMANDS[action])}
 
 
 def _open_panel_result(status: str, reason_code: str, *, registered=None, requested=False,
