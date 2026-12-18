@@ -99,7 +99,7 @@ def _require_sources_bound_to_pad(pad: PhysicalPad, facts, code: str) -> None:
     for fact in facts:
         if not isinstance(fact, Fact):
             raise RoutingIrError(code)
-        if fact.status not in _VALUE_STATUSES or fact.value is None:
+        if fact.status not in _VALUE_STATUSES:
             continue
         if not fact.evidence_refs:
             raise RoutingIrError(code)
@@ -131,6 +131,20 @@ def _require_sources_bound_to_pad(pad: PhysicalPad, facts, code: str) -> None:
                 raise RoutingIrError(code)
 
 
+def _require_pad_field_evidence(pad: PhysicalPad, fact: Fact, field_names, code: str) -> None:
+    matched = False
+    for ref in fact.evidence_refs:
+        path = ref.field_path
+        if not _entity_field_path(path, "pad", pad.pad_id):
+            continue
+        field_name = path.rsplit("/", 1)[-1]
+        if field_name not in field_names:
+            raise RoutingIrError(code)
+        matched = True
+    if not matched:
+        raise RoutingIrError(code)
+
+
 def _require_pad_candidate_provenance(board: Board, pad: PhysicalPad, frames, board_frame: CoordinateFrame) -> None:
     identity_sources = _evidence_sources(pad.evidence_refs)
     board_sources = _evidence_sources(board.evidence_refs)
@@ -140,12 +154,14 @@ def _require_pad_candidate_provenance(board: Board, pad: PhysicalPad, frames, bo
         raise RoutingIrError("routing_ir_pad_evidence_target_mismatch")
     consumed_facts = [pad.local_position, pad.layer_ids, pad.shape.kind, pad.shape.width,
                       pad.shape.height, pad.plated, pad.shape.opaque_payload]
-    if pad.net_id.status in _VALUE_STATUSES and pad.net_id.value is not None:
-        consumed_facts.append(pad.net_id)
+    consumed_facts.append(pad.net_id)
     if (pad.shape.hole_diameter is not None and
             pad.shape.hole_diameter.status in _VALUE_STATUSES and
             pad.shape.hole_diameter.value is not None):
         consumed_facts.append(pad.shape.hole_diameter)
+    for hole_offset in (pad.raw_hole_offset_x, pad.raw_hole_offset_y):
+        if hole_offset is not None:
+            consumed_facts.append(hole_offset)
     position = _known(pad.local_position, "routing_ir_pad_position_unknown")
     if not board_frame.evidence_refs:
         raise RoutingIrError("routing_ir_pad_evidence_target_mismatch")
@@ -169,11 +185,12 @@ def _require_pad_candidate_provenance(board: Board, pad: PhysicalPad, frames, bo
     _require_sources_bound_to_pad(pad, consumed_facts, "routing_ir_pad_evidence_target_mismatch")
 
 
-def _require_supported_pad_attachment(pad: PhysicalPad, *, allow_annular_terminal: bool) -> None:
+def _require_supported_pad_attachment(pad: PhysicalPad, *, allow_annular_terminal: bool) -> Decimal | None:
     plated = _known(pad.plated, "routing_ir_pad_plating_unknown")
-    if plated is not False:
-        if not allow_annular_terminal or plated is not True:
-            raise RoutingIrError("routing_ir_plated_pad_attachment_unsupported")
+    if plated is True and not allow_annular_terminal:
+        raise RoutingIrError("routing_ir_plated_pad_attachment_unsupported")
+    if plated not in (True, False):
+        raise RoutingIrError("routing_ir_pad_plating_unknown")
     payload = pad.shape.opaque_payload
     if not isinstance(payload, Fact) or payload.status not in _VALUE_STATUSES or \
             not isinstance(payload.value, Mapping):
@@ -210,18 +227,16 @@ def _require_supported_pad_attachment(pad: PhysicalPad, *, allow_annular_termina
             raise RoutingIrError("routing_ir_plated_pad_without_hole")
         if (plated is False and not typed_hole_present and hole_diameter is not None and
                 "native_pad_hole_not_applicable" in hole_diameter.limitation_codes):
-            return
+            return None
         if typed_hole_present or typed_non_round:
             raise RoutingIrError("routing_ir_pad_hole_facts_conflict")
-        return
-    if (not isinstance(native_hole, list) or len(native_hole) != 2 or
-            native_hole[0] != "ROUND" or pad.shape.kind.status not in _VALUE_STATUSES or
-            pad.shape.kind.value is not ShapeKind.CIRCLE):
+        return None
+    if not isinstance(native_hole, list) or len(native_hole) != 2 or native_hole[0] != "ROUND":
         raise RoutingIrError("routing_ir_pad_hole_geometry_unsupported")
-    if not allow_annular_terminal:
+    if (plated is True and
+            (pad.shape.kind.status not in _VALUE_STATUSES or
+             pad.shape.kind.value is not ShapeKind.CIRCLE)):
         raise RoutingIrError("routing_ir_pad_hole_geometry_unsupported")
-    if plated is not True:
-        raise RoutingIrError("routing_ir_pad_plating_hole_conflict")
     if not typed_hole_present:
         raise RoutingIrError("routing_ir_pad_hole_diameter_unknown")
     hole_targets = {(ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,
@@ -242,6 +257,38 @@ def _require_supported_pad_attachment(pad: PhysicalPad, *, allow_annular_termina
                             if native_hole_unit == "mil" else raw_diameter_mil)
     if abs(expected_diameter_mm - typed_diameter_mm) > Decimal("1e-12"):
         raise RoutingIrError("routing_ir_pad_hole_facts_conflict")
+    for axis, offset in (("x", pad.raw_hole_offset_x), ("y", pad.raw_hole_offset_y)):
+        code = f"routing_ir_pad_hole_offset_{axis}_unknown"
+        if offset is None:
+            raise RoutingIrError(code)
+        value = _known(offset, code)
+        _require_pad_field_evidence(
+            pad, offset,
+            {f"hole_offset_{axis}", f"raw_hole_offset_{axis}", f"holeOffset{axis.upper()}"},
+            f"routing_ir_pad_hole_offset_{axis}_evidence_invalid",
+        )
+        if isinstance(value, bool):
+            raise RoutingIrError("routing_ir_pad_hole_offset_invalid")
+        try:
+            offset_value = Decimal(str(value))
+        except (ArithmeticError, InvalidOperation, ValueError):
+            raise RoutingIrError("routing_ir_pad_hole_offset_invalid") from None
+        if not offset_value.is_finite():
+            raise RoutingIrError("routing_ir_pad_hole_offset_invalid")
+        if offset_value != 0:
+            raise RoutingIrError("routing_ir_pad_hole_offset_unsupported")
+    return typed_diameter_mm
+
+
+def _require_unconnected_npth(pad: PhysicalPad) -> None:
+    net_fact = pad.net_id
+    if (net_fact.status not in _VALUE_STATUSES or
+            not isinstance(net_fact.value, NetReference) or net_fact.value.net_id is not None):
+        raise RoutingIrError("routing_ir_npth_pad_net_unsupported")
+    _require_pad_field_evidence(
+        pad, net_fact, {"net", "net_id"}, "routing_ir_npth_pad_net_evidence_invalid",
+    )
+    _require_sources_bound_to_pad(pad, (net_fact,), "routing_ir_npth_pad_net_evidence_invalid")
 
 
 def _frame_chain(frame_id: str, frames: Mapping[str, CoordinateFrame], board_frame_id: str):
@@ -314,6 +361,31 @@ def _point_to_board(point, framegraph: FrameGraph, board: Board, board_frame: Co
     if include_error:
         return x, y, convert(transformed.error, transformed.unit, "mm")
     return x, y
+
+
+def _transformed_circle_bounds(center: Point2D, radius: Fraction, framegraph: FrameGraph,
+                               board: Board, board_frame: CoordinateFrame):
+    if center.x.unit != center.y.unit:
+        raise RoutingIrError("routing_ir_pad_hole_frame_mismatch")
+    bounds = []
+    for x, y in ((Fraction(center.x.value) - radius, Fraction(center.y.value) - radius),
+                 (Fraction(center.x.value) - radius, Fraction(center.y.value) + radius),
+                 (Fraction(center.x.value) + radius, Fraction(center.y.value) - radius),
+                 (Fraction(center.x.value) + radius, Fraction(center.y.value) + radius)):
+        local_x, error_x = _decimal_with_error(x)
+        local_y, error_y = _decimal_with_error(y)
+        corner = Point2D(Quantity(local_x, center.x.unit), Quantity(local_y, center.y.unit),
+                         center.frame_id)
+        bounds.append(_point_to_board(
+            corner, framegraph, board, board_frame, include_error=True,
+            input_error=max(error_x, error_y),
+        ))
+    return (
+        min(Fraction(x) - Fraction(error) for x, _, error in bounds),
+        min(Fraction(y) - Fraction(error) for _, y, error in bounds),
+        max(Fraction(x) + Fraction(error) for x, _, error in bounds),
+        max(Fraction(y) + Fraction(error) for _, y, error in bounds),
+    )
 
 
 def _board_outline(board: Board, framegraph: FrameGraph, board_frame: CoordinateFrame):
@@ -921,7 +993,9 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         if pad.pad_id in pad_by_key:
             raise RoutingIrError("routing_ir_pad_identity_ambiguous")
         _require_pad_candidate_provenance(board, pad, frames, board_frame)
-        _require_supported_pad_attachment(pad, allow_annular_terminal=allow_annular_pad_terminals)
+        drill_diameter_mm = _require_supported_pad_attachment(
+            pad, allow_annular_terminal=allow_annular_pad_terminals,
+        )
         position = _known(pad.local_position, "routing_ir_pad_position_unknown")
         x, y = _point_to_board(position, graph, board, board_frame)
         cell_x = _grid_index(x, min_x, pitch, exact=True)
@@ -956,6 +1030,50 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             "id": f"pad:{pad.pad_id}", "min_x": low_x, "min_y": low_y,
             "max_x": high_x, "max_y": high_y, "layers": pad_layers,
         }
+        if drill_diameter_mm is not None and _known(
+                pad.plated, "routing_ir_pad_plating_unknown") is False:
+            _require_unconnected_npth(pad)
+            hole_radius = _quantity_fraction_in_unit(
+                pad.shape.hole_diameter, position.x.unit.value,
+                "routing_ir_pad_hole_diameter_unknown",
+            ) / 2
+            if hole_radius <= 0:
+                raise RoutingIrError("routing_ir_pad_hole_diameter_invalid")
+            hole_min_x, hole_min_y, hole_max_x, hole_max_y = _transformed_circle_bounds(
+                position, hole_radius, graph, board, board_frame,
+            )
+            if (hole_min_x < Fraction(min_x) or hole_min_y < Fraction(min_y) or
+                    hole_max_x > Fraction(max_x) or hole_max_y > Fraction(max_y) or
+                    hole_min_x == hole_max_x or hole_min_y == hole_max_y):
+                raise RoutingIrError("routing_ir_physical_region_bounds_invalid")
+            hole_low_x, hole_high_x = _cell_bounds(hole_min_x, hole_max_x, min_x, pitch)
+            hole_low_y, hole_high_y = _cell_bounds(hole_min_y, hole_max_y, min_y, pitch)
+            if (hole_low_x < 0 or hole_low_y < 0 or hole_high_x >= width_cells or
+                    hole_high_y >= height_cells):
+                raise RoutingIrError("routing_ir_physical_region_grid_bounds_invalid")
+            region_obstacles.append({
+                "id": f"physical-pad-hole:{pad.pad_id}",
+                "min_x": hole_low_x, "min_y": hole_low_y,
+                "max_x": hole_high_x, "max_y": hole_high_y,
+                "layers": layers,
+            })
+            physical_min_x = _outward_decimal(hole_min_x, lower=True)
+            physical_min_y = _outward_decimal(hole_min_y, lower=True)
+            physical_max_x = _outward_decimal(hole_max_x, lower=False)
+            physical_max_y = _outward_decimal(hole_max_y, lower=False)
+            physical_obstacles.append({
+                "id": pad.pad_id, "kind": "physical_pad_hole",
+                "x": str(physical_min_x), "y": str(physical_min_y),
+                "x_max": str(physical_max_x), "y_max": str(physical_max_y),
+                "width": str(_outward_decimal(
+                    Fraction(physical_max_x) - Fraction(physical_min_x), lower=False,
+                )),
+                "height": str(_outward_decimal(
+                    Fraction(physical_max_y) - Fraction(physical_min_y), lower=False,
+                )),
+                "source_geometry": "pad_round_hole_aabb_all_copper_layers",
+                "layers": list(layers),
+            })
 
     supported_nets = []
     multi_terminal_nets = []

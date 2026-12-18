@@ -234,7 +234,7 @@ class RoutingFromIrTests(unittest.TestCase):
     def test_internal_annular_pad_mode_rejects_hole_and_plating_fact_conflicts(self):
         cases = (
             ("unplated_drilled_pad", False, "[\"ROUND\",100]", "2.54",
-             "routing_ir_pad_plating_hole_conflict"),
+             "routing_ir_npth_pad_net_unsupported"),
             ("plated_without_hole", True, "null", None,
              "routing_ir_plated_pad_without_hole"),
             ("typed_raw_diameter_mismatch", True, "[\"ROUND\",100]", "1.27",
@@ -248,12 +248,16 @@ class RoutingFromIrTests(unittest.TestCase):
                 hole_fact = (unknown("native_pad_hole_not_applicable") if typed_diameter is None else
                              observed(q(typed_diameter), "/pads/pad-1/hole_diameter"))
                 shape = replace(
-                    pad.shape, kind=observed(ShapeKind.CIRCLE), width=observed(q("3")),
-                    height=observed(q("3")), hole_diameter=hole_fact,
+                    pad.shape, kind=observed(ShapeKind.CIRCLE),
+                    width=observed(q("0.4") if name == "unplated_drilled_pad" else q("3")),
+                    height=observed(q("0.4") if name == "unplated_drilled_pad" else q("3")),
+                    hole_diameter=hole_fact,
                     opaque_payload=observed({"native_hole_json": raw_hole_json}, "/pads/pad-1/shape"),
                 )
                 components[0] = replace(components[0], pads=(replace(
                     pad, shape=shape, plated=observed(plated, "/pads/pad-1/plated"),
+                    raw_hole_offset_x=observed(Decimal(0), "/pads/pad-1/hole_offset_x"),
+                    raw_hole_offset_y=observed(Decimal(0), "/pads/pad-1/hole_offset_y"),
                 ),))
                 board = replace(board, components=tuple(components))
 
@@ -274,7 +278,9 @@ class RoutingFromIrTests(unittest.TestCase):
             }, "/pads/pad-1/shape"),
         )
         _require_supported_pad_attachment(
-            replace(pad, shape=shape, plated=observed(True, "/pads/pad-1/plated")),
+            replace(pad, shape=shape, plated=observed(True, "/pads/pad-1/plated"),
+                    raw_hole_offset_x=observed(Decimal(0), "/pads/pad-1/hole_offset_x"),
+                    raw_hole_offset_y=observed(Decimal(0), "/pads/pad-1/hole_offset_y")),
             allow_annular_terminal=True,
         )
 
@@ -285,7 +291,7 @@ class RoutingFromIrTests(unittest.TestCase):
              "routing_ir_plated_pad_attachment_unsupported"),
             ("present_unplated_hole", observed(False),
              observed({"native_hole_json": '["ROUND",0.2]'}, "/pads/pad-1/shape"),
-             "routing_ir_pad_hole_geometry_unsupported"),
+             "routing_ir_pad_hole_diameter_unknown"),
             ("conflicting_hole_facts", observed(False),
              observed({"native_hole_json": "null"}, "/pads/pad-1/shape"),
              "routing_ir_pad_hole_facts_conflict"),
@@ -310,6 +316,113 @@ class RoutingFromIrTests(unittest.TestCase):
                     build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules())
 
                 self.assertEqual(error.exception.code, expected)
+
+    def test_npth_drill_is_netless_all_copper_mechanical_obstacle(self):
+        board = board_fixture()
+        component = board.components[0]
+        template = component.pads[0]
+        pad_id = "mount-hole-pad"
+        pad_path = f"/pads/{pad_id}"
+        mechanical_pad = replace(
+            template,
+            pad_id=pad_id,
+            pad_number=observed("MH", f"{pad_path}/number", pad_id),
+            local_position=observed(
+                Point2D(q("3"), q("0"), "footprint-1"), f"{pad_path}/position", pad_id,
+            ),
+            shape=replace(
+                template.shape,
+                kind=observed(ShapeKind.RECTANGLE, f"{pad_path}/shape", pad_id),
+                width=observed(q("1"), f"{pad_path}/width", pad_id),
+                height=observed(q("1"), f"{pad_path}/height", pad_id),
+                hole_diameter=observed(q("0.5"), f"{pad_path}/hole_diameter", pad_id),
+                opaque_payload=observed({
+                    "native_hole_json": '["ROUND","0.5"]', "native_hole_unit": "mm",
+                }, f"{pad_path}/shape", pad_id),
+            ),
+            net_id=observed(NetReference(None), f"{pad_path}/net", pad_id),
+            layer_ids=observed(("layer-fcu",), f"{pad_path}/layers", pad_id),
+            plated=observed(False, f"{pad_path}/plated", pad_id),
+            evidence_refs=(evidence(pad_path, pad_id),),
+            raw_hole_offset_x=observed(Decimal(0), f"{pad_path}/hole_offset_x", pad_id),
+            raw_hole_offset_y=observed(Decimal(0), f"{pad_path}/hole_offset_y", pad_id),
+        )
+        component = replace(
+            component, pads=(*component.pads, mechanical_pad),
+            coverage={"pads": Coverage(CoverageStatus.COMPLETE, 2, 2)},
+        )
+        back_layer = Layer(
+            "layer-bcu", observed("B.Cu"), observed("copper"), observed(True), observed(True),
+            observed("board-frame"), (evidence("/layers/bcu"),),
+        )
+        board = replace(
+            board,
+            components=(component, *board.components[1:]),
+            layers=(*board.layers, back_layer),
+            coverage={
+                **board.coverage,
+                "pads": Coverage(CoverageStatus.COMPLETE, 3, 3),
+                "layers": Coverage(CoverageStatus.COMPLETE, 2, 2),
+            },
+        )
+
+        problem, provenance = build_routing_problem(
+            board, grid_pitch_mm="0.5", rules=global_rules(),
+        )
+
+        obstacle = next(row for row in problem["obstacles"]
+                        if row["id"] == f"physical-pad-hole:{pad_id}")
+        self.assertEqual(obstacle["layers"], ["F.Cu", "B.Cu"])
+        self.assertEqual((obstacle["min_x"], obstacle["max_x"],
+                          obstacle["min_y"], obstacle["max_y"]), (9, 11, 5, 7))
+        self.assertNotIn(pad_id, problem["nets"][0]["terminal_pad_ids"])
+        physical = next(row for row in provenance["physical_obstacles"] if row["id"] == pad_id)
+        self.assertEqual(physical["kind"], "physical_pad_hole")
+        self.assertEqual(physical["source_geometry"], "pad_round_hole_aabb_all_copper_layers")
+        self.assertEqual(physical["layers"], ["F.Cu", "B.Cu"])
+        result = route_board_ir(board, grid_pitch_mm="0.5", rules=global_rules())
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertEqual(result["routes"][0]["status"], "routed")
+        self.assertTrue(all(
+            not (9 <= point["x"] <= 11 and 5 <= point["y"] <= 7)
+            for point in result["routes"][0]["path"]
+        ))
+
+        connected_pad = replace(
+            mechanical_pad, net_id=observed(NetReference("net-1"), f"{pad_path}/net", pad_id),
+        )
+        connected_component = replace(component, pads=(component.pads[0], connected_pad))
+        with self.assertRaises(RoutingIrError) as connected_error:
+            build_routing_problem(
+                replace(board, components=(connected_component, *board.components[1:])),
+                grid_pitch_mm="0.5", rules=global_rules(),
+            )
+        self.assertEqual(connected_error.exception.code, "routing_ir_npth_pad_net_unsupported")
+
+        wrong_offset_source = replace(
+            mechanical_pad,
+            raw_hole_offset_x=observed(Decimal(0), f"{pad_path}/height", pad_id),
+        )
+        wrong_offset_component = replace(component, pads=(component.pads[0], wrong_offset_source))
+        with self.assertRaises(RoutingIrError) as offset_error:
+            build_routing_problem(
+                replace(board, components=(wrong_offset_component, *board.components[1:])),
+                grid_pitch_mm="0.5", rules=global_rules(),
+            )
+        self.assertEqual(
+            offset_error.exception.code, "routing_ir_pad_hole_offset_x_evidence_invalid",
+        )
+
+        unknown_net_pad = replace(
+            mechanical_pad, net_id=unknown("pad_net_unknown_or_declaration_conflict"),
+        )
+        unknown_net_component = replace(component, pads=(component.pads[0], unknown_net_pad))
+        with self.assertRaises(RoutingIrError) as unknown_net_error:
+            build_routing_problem(
+                replace(board, components=(unknown_net_component, *board.components[1:])),
+                grid_pitch_mm="0.5", rules=global_rules(),
+            )
+        self.assertEqual(unknown_net_error.exception.code, "routing_ir_npth_pad_net_unsupported")
 
     def test_board_grid_extent_uses_exact_fractional_cell_count(self):
         board = board_fixture()
