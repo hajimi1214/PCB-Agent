@@ -429,6 +429,7 @@ test('authentication failure state callback immediately disables the real task c
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-extension-recognition').textContent, 'CLI 发现 PCB-Agent 扩展注册项');
     assert.equal(nodes.get('cli-dashboard-callback').textContent, '已注册');
+    assert.equal(nodes.get('cli-extension-next-step').textContent, '确认面板 → host-check');
     assert.match(nodes.get('cli-extension-status-message').textContent,
       /已检查 2 \/ 2 个 CLI 会话（总清单包括已关闭会话），检查完整/);
     assert.match(nodes.get('cli-extension-status-message').textContent,
@@ -444,6 +445,7 @@ test('authentication failure state callback immediately disables the real task c
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-extension-recognition').textContent, 'CLI 未发现 PCB-Agent 扩展注册项');
     assert.equal(nodes.get('cli-dashboard-callback').textContent, '未注册');
+    assert.equal(nodes.get('cli-extension-next-step').textContent, '重新导入/启用 → panel-check');
     assert.match(nodes.get('cli-extension-status-message').textContent,
       /重新导入当前 \.eext.*重跑 panel-check.*不要运行 open-panel/);
     assert.match(nodes.get('cli-extension-status-message').textContent,
@@ -453,6 +455,7 @@ test('authentication failure state callback immediately disables the real task c
     await queryCliExtensionStatus.click();
     assert.equal(nodes.get('cli-dashboard-callback').textContent, '未知',
       'A null callback registration value stays unknown even after a complete scan.');
+    assert.equal(nodes.get('cli-extension-next-step').textContent, '打开用户窗口 → panel-check');
     cliExtensionStatusResult = { recognized: false, dashboard_callback_registered: true,
       session_count: 2, inspected_sessions: 1, complete: false };
     await queryCliExtensionStatus.click();

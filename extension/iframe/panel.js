@@ -8330,7 +8330,7 @@ function clearEdaCliStatus() {
 }
 
 function clearCliExtensionStatus() {
-  for (const id of ['cli-extension-recognition', 'cli-dashboard-callback']) {
+  for (const id of ['cli-extension-recognition', 'cli-dashboard-callback', 'cli-extension-next-step']) {
     byId(id).textContent = '未知';
     byId(id).className = 'pill neutral';
   }
@@ -8468,6 +8468,17 @@ function renderCliExtensionStatus(status) {
   } else {
     callback.textContent = '未知';
     callback.className = 'pill neutral';
+  }
+  const nextStep = byId('cli-extension-next-step');
+  if (status.complete && status.dashboard_callback_registered === false) {
+    nextStep.textContent = '重新导入/启用 → panel-check';
+    nextStep.className = 'pill neutral';
+  } else if (status.complete && status.dashboard_callback_registered === true) {
+    nextStep.textContent = '确认面板 → host-check';
+    nextStep.className = 'pill good';
+  } else {
+    nextStep.textContent = '打开用户窗口 → panel-check';
+    nextStep.className = 'pill neutral';
   }
   const recovery = status.complete && status.dashboard_callback_registered === false
     ? '下一步：在 EDA 扩展管理器重新导入当前 .eext、启用 PCB-Agent 和外部交互并重启 EDA；重跑 panel-check，回调未显示已注册前不要运行 open-panel。'
