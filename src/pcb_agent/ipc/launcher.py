@@ -699,6 +699,104 @@ def _host_diagnostics_next_step(details: dict) -> str | None:
     return "打开 PCB-Agent 面板运行宿主诊断"
 
 
+_AUTODESIGN_REVIEW_OBJECTIVES = (
+    "via_count", "route_length_mm", "route_bend_count",
+    "negotiated_congestion_penalty", "hpwl", "functional_group_spread",
+    "movement_from_current", "placement_spread",
+)
+
+
+def _autodesign_review_receipt(value: object) -> dict | None:
+    if not isinstance(value, dict) or value.get("schema") != "pcb-agent-autodesign-review/1":
+        return None
+    expected = {
+        "schema", "status", "source", "candidate_count",
+        "eligible_candidate_count", "pareto_candidate_count",
+        "pareto_candidate_ids", "selected", "selection", "gate", "limitations",
+    }
+    if (set(value) != expected or
+            value.get("status") not in {"candidate", "infeasible"} or
+            value.get("source") not in {"task_result", "imported_result", "unknown"}):
+        return None
+    counts = []
+    for key in ("candidate_count", "eligible_candidate_count", "pareto_candidate_count"):
+        count = value.get(key)
+        if type(count) is not int or count < 0 or count > 10000:
+            return None
+        counts.append(count)
+    pareto_ids = value.get("pareto_candidate_ids")
+    if not isinstance(pareto_ids, list) or len(pareto_ids) != counts[2] or any(
+            not isinstance(item, str) or not item or len(item) > 128 for item in pareto_ids):
+        return None
+
+    def candidate(candidate):
+        if candidate is None:
+            return None
+        if not isinstance(candidate, dict) or set(candidate) != {
+                "candidate_id", "eligible", "pareto_optimal", "routing_status",
+                "independent_verification_status", "metrics"}:
+            return None
+        identity = candidate.get("candidate_id")
+        if identity is not None and (not isinstance(identity, str) or len(identity) > 128):
+            return None
+        if (type(candidate.get("eligible")) is not bool or
+                type(candidate.get("pareto_optimal")) is not bool or
+                candidate.get("routing_status") not in {"routed", "partial", "unknown"} or
+                candidate.get("independent_verification_status") not in {"pass", "fail", "partial", "unknown"}):
+            return None
+        metrics = candidate.get("metrics")
+        if not isinstance(metrics, dict) or set(metrics) != set(_AUTODESIGN_REVIEW_OBJECTIVES) or any(
+                item is not None and (not isinstance(item, str) or len(item) > 128) for item in metrics.values()):
+            return None
+        return {
+            "candidate_id": identity, "eligible": candidate["eligible"],
+            "pareto_optimal": candidate["pareto_optimal"],
+            "routing_status": candidate["routing_status"],
+            "independent_verification_status": candidate["independent_verification_status"],
+            "metrics": {key: metrics[key] for key in _AUTODESIGN_REVIEW_OBJECTIVES},
+        }
+
+    selected = candidate(value.get("selected"))
+    selection = value.get("selection")
+    if (not isinstance(selection, dict) or
+            set(selection) != {"policy", "objectives", "selected_candidate_id"} or
+            not isinstance(selection.get("policy"), str) or len(selection["policy"]) > 128 or
+            not isinstance(selection.get("objectives"), list) or
+            any(item not in _AUTODESIGN_REVIEW_OBJECTIVES for item in selection["objectives"])):
+        return None
+    selected_id = selection.get("selected_candidate_id")
+    if selected_id is not None and (not isinstance(selected_id, str) or len(selected_id) > 128):
+        return None
+    gate = value.get("gate")
+    if not isinstance(gate, dict) or set(gate) != {
+            "independent_verification", "native_drc", "electrical_connectivity",
+            "manufacturing_validation", "eda_access", "design_writes"}:
+        return None
+    if (gate.get("independent_verification") not in {"pass", "fail", "partial", "unknown"} or
+            gate.get("native_drc") != "not_performed" or
+            gate.get("electrical_connectivity") != "not_performed" or
+            gate.get("manufacturing_validation") != "not_performed" or
+            gate.get("eda_access") is not False or gate.get("design_writes") != 0):
+        return None
+    limitations = value.get("limitations")
+    if not isinstance(limitations, list) or not limitations or any(
+            not isinstance(item, str) or not item or len(item) > 512 for item in limitations):
+        return None
+    return {
+        "schema": value["schema"], "status": value["status"],
+        "source": value["source"], "candidate_count": counts[0],
+        "eligible_candidate_count": counts[1], "pareto_candidate_count": counts[2],
+        "pareto_candidate_ids": list(pareto_ids), "selected": selected,
+        "selection": {"policy": selection["policy"],
+                       "objectives": list(selection["objectives"]),
+                       "selected_candidate_id": selected_id},
+        "gate": {key: gate[key] for key in (
+            "independent_verification", "native_drc", "electrical_connectivity",
+            "manufacturing_validation", "eda_access", "design_writes")},
+        "limitations": list(limitations),
+    }
+
+
 def analyze_offline_file(path: Path) -> dict:
     """Run the deterministic core on a user-selected, bounded offline input file."""
     if path.suffix.lower() == ".csv":
@@ -771,6 +869,18 @@ def analyze_offline_file(path: Path) -> dict:
             return _analyze_autodesign_ir_request(
                 payload, input_sha256=artifact.sha256, input_size=artifact.size,
             )
+        review = _autodesign_review_receipt(payload)
+        if review is not None:
+            report.update(
+                schema_version="pcb-agent-autodesign-review/1", analysis="autodesign_review",
+                status="observed", review=review, report_reopened=True,
+                input_project_identity_authenticated=False,
+            )
+            return report
+        if isinstance(payload, dict) and payload.get("schema") == "pcb-agent-autodesign-review/1":
+            report.update(analysis="autodesign_review", status="invalid",
+                          reason_code="autodesign_review_receipt_invalid", report_reopened=False)
+            return report
         source_report = None
         panel_check = _panel_check_receipt(payload)
         if panel_check is not None:
@@ -2400,6 +2510,15 @@ class KernelLauncher:
                 f"面板请求 {'已发出' if opening.get('open_requested') else '未发出'}。恢复顺序：{recovery_summary}。"
                 f"{command_summary}。"
                 "面板显示与真实工程读取未验证；这是保存的检查快照，重开不会重新连接 EDA。"
+            )
+        elif report.get("analysis") == "autodesign_review" and report.get("status") == "observed":
+            review = report["review"]
+            selected = review.get("selected") or {}
+            self.analysis_status.set(
+                f"已重新打开脱敏自动设计审核包：候选 {review['candidate_count']} 个 · "
+                f"可行 {review['eligible_candidate_count']} 个 · Pareto {review['pareto_candidate_count']} 个 · "
+                f"选中独立复核 {selected.get('independent_verification_status', 'unknown')}。"
+                "这是软件候选审核，不是原生 DRC、电气、制造、保存重开或工程写回验收；写入 0。"
             )
         elif report["status"] == "complete":
             result = report["result"]

@@ -35,6 +35,38 @@ SYNTHETIC_BOARD = b'''(kicad_pcb
 
 
 class KicadLauncherFlowTests(unittest.TestCase):
+    def test_autodesign_review_reopens_as_bounded_offline_report(self):
+        receipt = {
+            "schema": "pcb-agent-autodesign-review/1", "status": "candidate",
+            "source": "imported_result", "candidate_count": 1,
+            "eligible_candidate_count": 1, "pareto_candidate_count": 1,
+            "pareto_candidate_ids": ["candidate-a"],
+            "selected": {"candidate_id": "candidate-a", "eligible": True,
+                "pareto_optimal": True, "routing_status": "routed",
+                "independent_verification_status": "pass",
+                "metrics": {key: "1" for key in (
+                    "via_count", "route_length_mm", "route_bend_count",
+                    "negotiated_congestion_penalty", "hpwl",
+                    "functional_group_spread", "movement_from_current", "placement_spread")}},
+            "selection": {"policy": "pareto_minimax_normalized_regret/1",
+                "objectives": ["via_count", "route_length_mm"],
+                "selected_candidate_id": "candidate-a"},
+            "gate": {"independent_verification": "pass",
+                "native_drc": "not_performed",
+                "electrical_connectivity": "not_performed",
+                "manufacturing_validation": "not_performed",
+                "eda_access": False, "design_writes": 0},
+            "limitations": ["software review only"],
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "review.json"
+            source.write_text(json.dumps(receipt), encoding="utf-8")
+            report = analyze_offline_file(source)
+        self.assertEqual(report["analysis"], "autodesign_review")
+        self.assertEqual(report["status"], "observed")
+        self.assertEqual(report["review"]["gate"]["design_writes"], 0)
+        self.assertNotIn("task_id", json.dumps(report))
+
     def test_host_diagnostics_json_reopens_as_sanitized_snapshot(self):
         receipt = {
             "schema_version": "pcb-agent-host-diagnostics/1", "generated_at": "2026-12-13T10:00:00Z",
