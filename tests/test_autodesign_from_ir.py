@@ -3,14 +3,14 @@ from decimal import Decimal
 import asyncio
 import unittest
 
-from pcb_agent.core.autodesign import run_autodesign
+from pcb_agent.core.autodesign import AutodesignError, run_autodesign
 from pcb_agent.core.autodesign_from_ir import (
     AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
 )
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, Geometry,
-    FrameKind, Handedness, LengthUnit, NativeIdentity, PadShape, Point2D,
+    FrameKind, Handedness, LengthUnit, NativeIdentity, NetReference, PadShape, Point2D,
     PrimitiveKind, ShapeKind, _canonical, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import build_routing_problem
@@ -216,6 +216,30 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(result["chosen"]["routing_status"], "routed")
         self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
         self.assertFalse(result["eda_written"])
+
+    def test_autodesign_refuses_existing_track_copper_until_incremental_connectivity_is_modeled(self):
+        board, rules = ir_board_and_rules()
+        track = BoardPrimitive(
+            "track-existing-1", PrimitiveKind.TRACK,
+            observed(Geometry(
+                ShapeKind.SEGMENT, "board-frame",
+                (Point2D(q("4"), q("3"), "board-frame"),
+                 Point2D(q("6"), q("3"), "board-frame")),
+                width=observed(q("0.2"), "/tracks/track-existing-1/width"),
+            )),
+            observed(("layer-fcu",), "/tracks/track-existing-1/layers"),
+            observed(NetReference("net-1"), "/tracks/track-existing-1/net"),
+            (evidence("/tracks/track-existing-1"),),
+        )
+        board = replace(board, primitives=(*board.primitives, track), coverage={
+            **board.coverage,
+            "primitives": replace(board.coverage["primitives"], expected=2, observed=2),
+        })
+        problem = build_autodesign_problem(board, rules, "0.5")
+        self.assertEqual(problem["routing"]["existing_copper"], "present")
+        with self.assertRaises(AutodesignError) as error:
+            run_autodesign(problem)
+        self.assertEqual(str(error.exception), "autodesign_empty_copper_required")
 
     def test_json_pcb_ir_request_runs_the_closed_layout_to_route_ipc_task(self):
         from dataclasses import replace as dc_replace

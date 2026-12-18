@@ -102,7 +102,7 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
         return {"status": "unknown", "diagnostics": [{"code": "route_branch_owners_invalid"}],
                 "native_drc": "not_performed", "electrical_connectivity": "not_performed"}
 
-    obstacles: list[tuple[int, int, int, int, set[str], str]] = []
+    obstacles: list[tuple[int, int, int, int, set[str], str, str | None]] = []
     for obstacle_index, row in enumerate(raw_obstacles):
         if not isinstance(row, dict):
             diagnostics.append({"code": "obstacle_invalid"})
@@ -119,7 +119,11 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
         obstacle_id = row.get("id")
         if not isinstance(obstacle_id, str) or not obstacle_id:
             obstacle_id = f"obstacle-{obstacle_index}"
-        obstacles.append((x0, y0, x1, y1, occupied, obstacle_id))
+        obstacle_net = row.get("net_id")
+        if obstacle_net is not None and (not isinstance(obstacle_net, str) or not obstacle_net):
+            diagnostics.append({"code": "obstacle_invalid"})
+            continue
+        obstacles.append((x0, y0, x1, y1, occupied, obstacle_id, obstacle_net))
 
     route_by_net: dict[str, dict] = {}
     features: list[tuple[str, str, str, tuple[int, int], tuple[int, int], Fraction]] = []
@@ -194,8 +198,8 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
         trace_radius_mm = Fraction(trace_width) / 2 + Fraction(clearance)
         radius = _radius_cells(trace_radius_mm, pitch)
         for x, y, layer in points:
-            obstacle = next((obstacle_id for min_x, min_y, max_x, max_y, obstacle_layers, obstacle_id in obstacles
-                             if layer in obstacle_layers and
+            obstacle = next((obstacle_id for min_x, min_y, max_x, max_y, obstacle_layers, obstacle_id, obstacle_net in obstacles
+                             if obstacle_net != logical_id and layer in obstacle_layers and
                              min_x - radius <= x <= max_x + radius and
                              min_y - radius <= y <= max_y + radius), None)
             if obstacle is not None:
@@ -210,8 +214,8 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
                 covered_points.update((previous, current))
             if previous[2] == current[2] and previous[0] != current[0] and previous[1] != current[1]:
                 for cx, cy in ((previous[0], current[1]), (current[0], previous[1])):
-                    obstacle = next((obstacle_id for min_x, min_y, max_x, max_y, obstacle_layers, obstacle_id in obstacles
-                                     if previous[2] in obstacle_layers and
+                    obstacle = next((obstacle_id for min_x, min_y, max_x, max_y, obstacle_layers, obstacle_id, obstacle_net in obstacles
+                                     if obstacle_net != logical_id and previous[2] in obstacle_layers and
                                      min_x - radius <= cx <= max_x + radius and
                                      min_y - radius <= cy <= max_y + radius), None)
                     if obstacle is not None:
@@ -228,8 +232,8 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
             center = (via["x"], via["y"])
             for layer in layers:
                 features.append((row["net_id"], logical_id, layer, center, center, via_radius_mm))
-                obstacle = next((obstacle_id for min_x, min_y, max_x, max_y, obstacle_layers, obstacle_id in obstacles
-                                 if layer in obstacle_layers and
+                obstacle = next((obstacle_id for min_x, min_y, max_x, max_y, obstacle_layers, obstacle_id, obstacle_net in obstacles
+                                 if obstacle_net != logical_id and layer in obstacle_layers and
                                  min_x - via_radius_cells <= center[0] <= max_x + via_radius_cells and
                                  min_y - via_radius_cells <= center[1] <= max_y + via_radius_cells), None)
                 if obstacle is not None:

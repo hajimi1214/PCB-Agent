@@ -1,8 +1,8 @@
 """Build deterministic routing candidates from sufficiently observed PCB-IR.
 
-The bridge is deliberately fail-closed: tracks and copper remain unsupported;
-typed physical cutouts, holes and keepouts become conservative bounding-box
-obstacles. It never derives manufacturing rules from defaults.
+The bridge is deliberately fail-closed: observed straight tracks, typed physical
+cutouts, holes and keepouts become conservative bounding-box obstacles; arcs, vias
+and copper regions remain unsupported. It never derives manufacturing rules from defaults.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pcb_agent.core.geometry import Frame, FrameGraph, GeometryError, Point, Tra
 from pcb_agent.core.design_constraints import extract_design_constraints
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
-    Board, CoordinateFrame, Fact, FrameKind, Geometry, LengthUnit, Net, NetMemberKind,
+    Board, CoordinateFrame, Fact, FrameKind, Geometry, LengthUnit, Net, NetMemberKind, NetReference,
     PhysicalPad, Point2D, PrimitiveKind, Quantity, ShapeKind,
 )
 from pcb_agent.core.routing import ALGORITHM, route_board
@@ -313,14 +313,52 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
            component.coverage["pads"].status.value != "complete" for component in board.components):
         raise RoutingIrError("routing_ir_component_pad_coverage_incomplete")
     supported_region_kinds = {PrimitiveKind.BOARD_OUTLINE, PrimitiveKind.CUTOUT,
-                              PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT}
+                              PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT, PrimitiveKind.TRACK}
     region_geometries = {}
     unsupported_primitives = [row for row in board.primitives
                               if row.kind not in supported_region_kinds]
     if unsupported_primitives:
         raise RoutingIrError("routing_ir_existing_copper_or_keepout_unsupported")
     extra_points = []
+    existing_tracks = {}
     for primitive in board.primitives:
+        if primitive.kind == PrimitiveKind.TRACK:
+            geometry = _known(primitive.geometry, "routing_ir_track_geometry_unknown")
+            if geometry.kind != ShapeKind.SEGMENT or len(geometry.points) != 2:
+                raise RoutingIrError("routing_ir_track_geometry_unsupported")
+            if geometry.width is None:
+                raise RoutingIrError("routing_ir_track_width_unknown")
+            raw_layers = _known(primitive.layer_ids, "routing_ir_track_layers_unknown")
+            if not isinstance(raw_layers, tuple) or not raw_layers or any(
+                    layer_id not in layer_name_by_id for layer_id in raw_layers):
+                raise RoutingIrError("routing_ir_track_layer_unknown")
+            frame = next((item for item in board.frames if item.frame_id == geometry.frame_id), None)
+            if frame is None:
+                raise RoutingIrError("routing_ir_track_frame_unknown")
+            width = _quantity_fraction_in_unit(geometry.width, frame.unit.value,
+                                               "routing_ir_track_width_unknown")
+            if width <= 0:
+                raise RoutingIrError("routing_ir_track_width_invalid")
+            first, second = geometry.points
+            if (first.frame_id != geometry.frame_id or second.frame_id != geometry.frame_id or
+                    first.x.unit != first.y.unit or second.x.unit != second.y.unit or
+                    first.x.unit != frame.unit or second.x.unit != frame.unit):
+                raise RoutingIrError("routing_ir_track_frame_mismatch")
+            net_id = None
+            if primitive.net_id.status in _VALUE_STATUSES and isinstance(primitive.net_id.value, NetReference):
+                net_id = primitive.net_id.value.net_id
+            elif primitive.net_id.status in _VALUE_STATUSES and primitive.net_id.value is not None:
+                raise RoutingIrError("routing_ir_track_net_invalid")
+            existing_tracks[primitive.primitive_id] = {
+                "geometry": geometry,
+                "layers": [layer_name_by_id[layer_id] for layer_id in raw_layers],
+                "net_id": net_id,
+                "half_width": width / 2,
+                "unit": frame.unit,
+            }
+            extra_points.extend(geometry.points)
+            region_geometries[primitive.primitive_id] = geometry
+            continue
         if primitive.kind not in {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT}:
             continue
         is_hole = primitive.kind == PrimitiveKind.HOLE
@@ -370,8 +408,30 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         geometry = region_geometries.get(primitive.primitive_id)
         if geometry is None:
             continue
+        if primitive.kind == PrimitiveKind.TRACK:
+            track = existing_tracks[primitive.primitive_id]
+            geometry_points = []
+            for point in geometry.points:
+                for offset_x in (-track["half_width"], track["half_width"]):
+                    for offset_y in (-track["half_width"], track["half_width"]):
+                        x, error_x = _decimal_with_error(Fraction(point.x.value) + offset_x)
+                        y, error_y = _decimal_with_error(Fraction(point.y.value) + offset_y)
+                        corner = Point2D(Quantity(x, point.x.unit), Quantity(y, point.y.unit), point.frame_id)
+                        geometry_points.append(_point_to_board(
+                            corner, graph, board, board_frame, include_error=True,
+                            input_error=max(error_x, error_y),
+                        ))
+            region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in geometry_points)
+            region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in geometry_points)
+            region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in geometry_points)
+            region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in geometry_points)
+            source_geometry = "segment_width_aabb"
+            region_layers = track["layers"]
+            obstacle_net_id = track["net_id"]
+        else:
+            obstacle_net_id = None
+            region_layers = layers
         is_hole = primitive.kind == PrimitiveKind.HOLE
-        region_layers = layers
         if primitive.kind == PrimitiveKind.KEEPOUT:
             raw_layers = _known(primitive.layer_ids, "routing_ir_keepout_layers_unknown")
             if not isinstance(raw_layers, tuple) or not raw_layers:
@@ -379,7 +439,9 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             if any(layer_id not in layer_name_by_id for layer_id in raw_layers):
                 raise RoutingIrError("routing_ir_keepout_layer_unknown")
             region_layers = [layer_name_by_id[layer_id] for layer_id in raw_layers]
-        if geometry.kind == ShapeKind.CIRCLE:
+        if primitive.kind == PrimitiveKind.TRACK:
+            pass
+        elif geometry.kind == ShapeKind.CIRCLE:
             center = _known(geometry.center, "routing_ir_physical_region_center_unknown")
             if center.x.unit != center.y.unit or center.frame_id != geometry.frame_id:
                 raise RoutingIrError("routing_ir_physical_region_frame_mismatch")
@@ -429,9 +491,11 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         if low_x < 0 or low_y < 0 or high_x >= width_cells or high_y >= height_cells:
             raise RoutingIrError("routing_ir_physical_region_grid_bounds_invalid")
         region_obstacles.append({
-            "id": f"physical-region:{primitive.primitive_id}",
+            "id": f"existing-track:{primitive.primitive_id}" if primitive.kind == PrimitiveKind.TRACK
+                   else f"physical-region:{primitive.primitive_id}",
             "min_x": low_x, "min_y": low_y, "max_x": high_x, "max_y": high_y,
             "layers": region_layers,
+            **({"net_id": obstacle_net_id} if obstacle_net_id is not None else {}),
         })
         physical_min_x = _outward_decimal(region_min_x, lower=True)
         physical_min_y = _outward_decimal(region_min_y, lower=True)
@@ -445,6 +509,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             "height": str(_outward_decimal(Fraction(physical_max_y) - Fraction(physical_min_y), lower=False)),
             "source_geometry": source_geometry,
             "layers": list(region_layers),
+            **({"net_id": obstacle_net_id} if obstacle_net_id is not None else {}),
         })
 
     pad_by_key = {}
@@ -548,6 +613,14 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         {"id": "board-edge-bottom", "min_x": 0, "min_y": height_cells-1, "max_x": width_cells-1, "max_y": height_cells-1, "layers": layers},
         *region_obstacles,
     ]
+    routable_net_ids = {row["id"] for row in supported_nets}
+    if include_multi_terminal_nets:
+        routable_net_ids.update(row["id"] for row in multi_terminal_nets)
+    unresolved_track_nets = set()
+    for obstacle in obstacles:
+        if obstacle.get("net_id") is not None and obstacle["net_id"] not in routable_net_ids:
+            unresolved_track_nets.add(obstacle["id"])
+            obstacle.pop("net_id")
     problem = {
         "board": {"width_cells": width_cells, "height_cells": height_cells,
                   "grid_pitch_mm": str(pitch), "layers": layers},
@@ -565,6 +638,10 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         limitations.append("physical_regions_blocked_by_conservative_aabb")
     if any(row["kind"] == PrimitiveKind.KEEPOUT.value for row in physical_obstacles):
         limitations.append("keepouts_blocked_by_conservative_aabb")
+    if existing_tracks:
+        limitations.append("existing_tracks_blocked_by_conservative_width_aabb")
+    if unresolved_track_nets:
+        limitations.append("existing_track_net_owner_unroutable_blocks_all_nets")
     return problem, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
         "rule_evidence": rule_evidence, "grid_pitch_is_solver_resolution": True,
         "pad_obstacles": pad_obstacles,
@@ -617,7 +694,8 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         "rule_evidence": provenance["rule_evidence"],
         "routing_algorithm": ALGORITHM,
         "limitations": provenance["known_limitations"] + [
-            "Candidate generation requires a complete empty-copper board and explicitly observed global rules.",
+            "Only observed straight tracks are modeled as width-expanded AABB obstacles; arcs, vias and copper regions remain unsupported.",
+            "Same-net obstacle overlap is permitted for candidate routing, but copper connectivity to prior track geometry is not independently proven.",
             "Native DRC, electrical connectivity, and manufacturing checks are required before any use.",
         ],
     }

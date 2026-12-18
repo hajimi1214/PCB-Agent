@@ -281,6 +281,38 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertIn("keepouts_blocked_by_conservative_aabb",
                       provenance["known_limitations"])
 
+    def test_observed_straight_track_is_net_scoped_routing_obstacle(self):
+        board = board_fixture()
+        track = BoardPrimitive(
+            "track-existing-1", PrimitiveKind.TRACK,
+            observed(Geometry(
+                ShapeKind.SEGMENT, "board-frame",
+                (Point2D(q("4"), q("3"), "board-frame"),
+                 Point2D(q("6"), q("3"), "board-frame")),
+                width=observed(q("0.2"), "/tracks/track-existing-1/width"),
+            )),
+            observed(("layer-fcu",), "/tracks/track-existing-1/layers"),
+            observed(NetReference("net-1"), "/tracks/track-existing-1/net"),
+            (evidence("/tracks/track-existing-1"),),
+        )
+        board = replace(board, primitives=(*board.primitives, track), coverage={
+            **board.coverage,
+            "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
+        })
+        problem, provenance = build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
+        obstacle = next(row for row in problem["obstacles"] if row["id"] == "existing-track:track-existing-1")
+        self.assertEqual(obstacle["net_id"], "net-1")
+        self.assertEqual(obstacle["layers"], ["F.Cu"])
+        physical = next(row for row in provenance["physical_obstacles"]
+                        if row["id"] == "track-existing-1")
+        self.assertEqual(physical["source_geometry"], "segment_width_aabb")
+        self.assertLessEqual(Decimal(physical["x"]), Decimal("3.9"))
+        self.assertGreaterEqual(Decimal(physical["x_max"]), Decimal("6.1"))
+
+        result = route_board_ir(board, grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(result["routes"][0]["status"], "routed")
+        self.assertIn("existing_tracks_blocked_by_conservative_width_aabb", result["limitations"])
+
     def test_cutout_unknown_or_unsupported_geometry_fails_closed(self):
         board = board_fixture()
         unknown_cutout = BoardPrimitive(

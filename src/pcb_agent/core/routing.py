@@ -40,6 +40,7 @@ class _Obstacle:
     max_x: int
     max_y: int
     layers: frozenset[str]
+    net_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -159,7 +160,10 @@ def _parse(payload: Any) -> tuple[dict, Decimal, tuple[str, ...], list[_Obstacle
         if min_x > max_x or min_y > max_y:
             raise RoutingError("obstacle_bounds_invalid")
         occupied_layers = _parse_layers(row.get("layers"), "obstacle_layers_invalid", known_layers)
-        obstacles.append(_Obstacle(obstacle_id, min_x, min_y, max_x, max_y, occupied_layers))
+        obstacle_net = row.get("net_id")
+        if obstacle_net is not None:
+            obstacle_net = _text(obstacle_net, "obstacle_net_invalid")
+        obstacles.append(_Obstacle(obstacle_id, min_x, min_y, max_x, max_y, occupied_layers, obstacle_net))
 
     raw_nets = _array(root.get("nets"), "nets_required")
     if not raw_nets or len(raw_nets) > _MAX_NETS:
@@ -197,10 +201,10 @@ def _parse(payload: Any) -> tuple[dict, Decimal, tuple[str, ...], list[_Obstacle
 
 
 def _obstacle_cells(obstacles: list[_Obstacle], layer: str, radius: int,
-                    width: int, height: int) -> set[tuple[int, int]]:
+                    width: int, height: int, net_id: str) -> set[tuple[int, int]]:
     blocked: set[tuple[int, int]] = set()
     for obstacle in obstacles:
-        if layer not in obstacle.layers:
+        if layer not in obstacle.layers or obstacle.net_id == net_id:
             continue
         for y in range(max(0, obstacle.min_y-radius), min(height-1, obstacle.max_y+radius)+1):
             for x in range(max(0, obstacle.min_x-radius), min(width-1, obstacle.max_x+radius)+1):
@@ -233,9 +237,9 @@ def _route_net(net: _Net, board: dict, all_layers: tuple[str, ...], obstacles: l
     width, height = board["width"], board["height"]
     track_radius = _grid_radius(net.width / 2 + net.clearance, pitch)
     via_radius = _grid_radius(board["via_diameter"] / 2 + board["via_clearance"], pitch)
-    track_blocked = {layer: _obstacle_cells(obstacles, layer, track_radius, width, height)
+    track_blocked = {layer: _obstacle_cells(obstacles, layer, track_radius, width, height, net.net_id)
                      for layer in net.layers}
-    via_blocked = {layer: _obstacle_cells(obstacles, layer, via_radius, width, height)
+    via_blocked = {layer: _obstacle_cells(obstacles, layer, via_radius, width, height, net.net_id)
                    for layer in all_layers}
     usage_max_radius = {layer: max((radius for (_, _, used_layer), entries in usage.items()
                                    if used_layer == layer for _, radius in entries),

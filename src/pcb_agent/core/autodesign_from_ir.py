@@ -345,7 +345,9 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                       "grid_pitch": str(pitch), "clearance": str(placement_clearance),
                       "edge_clearance": str(edge_clearance), "components": placements,
                       "nets": [], "keepouts": keepouts},
-        "routing": {"grid_pitch_mm": str(pitch), "layers": active_layers, "existing_copper": "empty",
+        "routing": {"grid_pitch_mm": str(pitch), "layers": active_layers,
+                    "existing_copper": "present" if any(
+                        primitive.kind.value == "track" for primitive in board.primitives) else "empty",
                     "rules": {**route_problem["rules"], "edge_clearance_mm": str(edge_clearance)},
                     "obstacles": []},
         "pads": list(pad_facts.values()), "nets": nets,
