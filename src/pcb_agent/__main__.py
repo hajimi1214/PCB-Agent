@@ -378,18 +378,38 @@ def _dashboard_callback_registered(functions) -> bool | None:
     )
 
 
+def _current_extension_filename() -> str | None:
+    roots = (
+        Path(__file__).resolve().parents[2],
+        Path(sys.executable).resolve().parent.parent,
+        Path(sys.executable).resolve().parent,
+    )
+    for root in roots:
+        for manifest_path in (root / "extension" / "extension.json", root / "extension.json"):
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            name, version = manifest.get("name"), manifest.get("version")
+            if (isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", name) and
+                    isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", version)):
+                return f"{name}_v{version}.eext"
+    return None
+
+
 def _bundled_extension_filename() -> str | None:
+    expected = _current_extension_filename()
+    if expected is None:
+        return None
     roots = (
         Path(sys.executable).resolve().parent.parent,
         Path(sys.executable).resolve().parent,
         Path(__file__).resolve().parents[2] / "extension" / "build" / "dist",
     )
     for root in roots:
-        if root.is_dir():
-            package = next(iter(sorted(root.glob("pcb-agent_v*.eext"))), None)
-            if package is not None:
-                return package.name
-    return None
+        if (root / expected).is_file():
+            return expected
+    return expected
 
 
 def _open_panel_result(status: str, reason_code: str, *, registered=None, requested=False,
