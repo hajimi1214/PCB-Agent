@@ -2,6 +2,10 @@
 
 最新状态（2026-12-18）：standalone PCB-IR 路由已保守建模直线 Track、Via、Arc 和 Copper region 障碍；下方较早的“Arc/Copper region 仍拒绝”描述已被后续切片取代。Copper region 使用外环 AABB，不重建洞区；Arc 用全圆加线宽 AABB。完整 `design.autoplan` 对已有铜仍拒绝。
 
+2026-12-18：`design.autoplan` 现支持显式识别的圆形镀通孔（THT/PTH）端点。Pad 类型事实须绑定同一次捕获和同一 PCB 文档；仅接受 `plated=true`、正且小于 Pad 尺寸的已观测孔径，以及与完整活动铜层清单完全一致的 Pad 层身份。孔区与 Pad 外形按保守圆形包络阻挡异网，端点可落到完整层栈中的内层。SMD 既有路径保持兼容；未知孔径、非镀层、错板证据、形状不支持或层跨度不全均 fail closed。此为软件候选能力，不证明原生几何连接或 DRC。
+
+2026-12-18：自动设计候选间的通孔障碍现覆盖整板所有铜层，避免后续不同网络在通孔中间层穿越；独立网格 verifier 同样按全层检查。既有铜板完整自动设计仍因增量连通/拆线重布未建模而拒绝。11 项定向回归及 Python 编译、差异空白检查通过；没有操作真实 EDA。
+
 unsupported primitive 现在以单一 primitive kind 的稳定错误码拒绝，多个未知类别返回聚合错误；不再只给通用“已有铜/Keepout不支持”提示，也不将其静默忽略。
 
 `PCB-IR primitives` coverage 不完整时也返回专用原因：已知类型清单未穷尽与已捕获 inventory/identity 不完整分别报不同 stable code；完整 coverage 门槛不降低。

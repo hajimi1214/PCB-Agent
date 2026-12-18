@@ -14,6 +14,41 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples/routing-plan.synthetic
 
 
 class RouteVerifierTests(unittest.TestCase):
+    def test_through_via_clearance_includes_middle_copper_layer(self):
+        layers = ["F.Cu", "In1.Cu", "B.Cu"]
+        request = {
+            "board": {"width_cells": 12, "height_cells": 12,
+                      "grid_pitch_mm": "1", "layers": layers},
+            "rules": {"trace_width_mm": "0.2", "clearance_mm": "0",
+                       "via_diameter_mm": "1.6", "via_clearance_mm": "0"},
+            "obstacles": [],
+            "nets": [
+                {"id": "via-net", "allowed_layers": layers, "max_vias": 1,
+                 "start": {"x": 5, "y": 5, "layers": ["F.Cu"]},
+                 "end": {"x": 5, "y": 5, "layers": ["B.Cu"]}},
+                {"id": "middle-net", "allowed_layers": layers, "max_vias": 0,
+                 "start": {"x": 3, "y": 5, "layers": ["In1.Cu"]},
+                 "end": {"x": 7, "y": 5, "layers": ["In1.Cu"]}},
+            ],
+        }
+        candidate = {
+            "routes": [
+                {"net_id": "via-net", "status": "routed",
+                 "path": [{"x": 5, "y": 5, "layer": "F.Cu"},
+                           {"x": 5, "y": 5, "layer": "B.Cu"}],
+                 "vias": [{"x": 5, "y": 5, "from_layer": "F.Cu","to_layer": "B.Cu"}]},
+                {"net_id": "middle-net", "status": "routed",
+                 "path": [{"x": x, "y": 5, "layer": "In1.Cu"}
+                           for x in range(3, 8)], "vias": []},
+            ],
+        }
+
+        verification = verify_route_candidate(request, candidate)
+
+        self.assertEqual(verification["status"], "fail")
+        self.assertIn("route_net_clearance_violation",
+                      {row["code"] for row in verification["diagnostics"]})
+
     @staticmethod
     def _clearance_case(paths, *, grid_pitch="1", trace_width="0.8", clearance="0.05",
                         via_diameter="1", via_clearance="0.1"):

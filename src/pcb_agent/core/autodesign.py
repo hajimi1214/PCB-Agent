@@ -8,9 +8,10 @@
 Nets declare ``id``, two or more ``pad_ids``, ``allowed_layers`` and ``max_vias``.
 Coordinates are millimeters, rotations are counterclockwise quarter turns.
 
-Only circular SMD copper pads and an empty board are supported. Every candidate
-is checked against pad obstacles and then independently checked as a complete
-multi-net result. A grid-model pass never certifies native copper, DRC or DFM.
+Only circular SMD and explicitly plated circular THT pads on an empty board are
+supported. Every candidate is checked against pad obstacles and then independently
+checked as a complete multi-net result. A grid-model pass never certifies native
+copper, DRC or DFM.
 """
 from __future__ import annotations
 
@@ -145,20 +146,37 @@ def _prepare(problem: dict):
         raise AutodesignError("autodesign_pad_and_net_inventory_required")
     pads = {}
     for row in raw_pads:
-        if not isinstance(row, dict) or row.get("shape") != "circle" or row.get("kind") != "smd":
+        pad_kind = row.get("kind") if isinstance(row, dict) else None
+        if (not isinstance(row, dict) or row.get("shape") != "circle" or
+                not isinstance(pad_kind, str) or pad_kind not in {"smd", "tht"}):
             raise AutodesignError("autodesign_circular_smd_pad_required")
         identity, reference = _identity(row.get("id")), _identity(row.get("reference"))
-        if identity in pads or reference not in components or row.get("layer") not in layers:
+        if identity in pads or reference not in components:
             raise AutodesignError("autodesign_pad_identity_invalid")
+        if pad_kind == "smd":
+            if row.get("layer") not in layers:
+                raise AutodesignError("autodesign_pad_identity_invalid")
+            routing_layers = [row["layer"]]
+        else:
+            if "layer" in row or row.get("plated") is not True:
+                raise AutodesignError("autodesign_tht_pad_plating_or_layers_invalid")
+            routing_layers = _layers(row.get("layers"), layers)
+            if set(routing_layers) != set(layers):
+                raise AutodesignError("autodesign_tht_pad_layer_span_incomplete")
         diameter = _number(row.get("diameter_mm"))
         local_x, local_y = _number(row.get("x")), _number(row.get("y"))
+        if pad_kind == "tht":
+            hole_diameter = _number(row.get("hole_diameter_mm"),
+                                    "autodesign_tht_hole_diameter_invalid")
+            if hole_diameter <= 0 or hole_diameter >= diameter:
+                raise AutodesignError("autodesign_tht_hole_diameter_invalid")
         owner = components[reference]
         if (diameter <= 0 or abs(local_x) + diameter / 2 > _number(owner.get("width")) / 2 or
                 abs(local_y) + diameter / 2 > _number(owner.get("height")) / 2):
             raise AutodesignError("autodesign_pad_outside_component_envelope")
         if "net_id" not in row or (row["net_id"] is not None and not isinstance(row["net_id"], str)):
             raise AutodesignError("autodesign_pad_net_unknown")
-        pads[identity] = row
+        pads[identity] = {**row, "kind": pad_kind, "_routing_layers": routing_layers}
     nets, net_ids, used_pads, placement_nets = [], set(), set(), []
     for row in raw_nets:
         if not isinstance(row, dict):
@@ -238,13 +256,26 @@ def _transformed_pads(pads, placement, origin, pitch, request):
         y += _number(pose["center"]["y"])
         radius = _number(pad["diameter_mm"]) / 2
         board = request["board"]
-        transformed[identity] = {"id": identity, "reference": pad["reference"],
-                                 "x_mm": str(x), "y_mm": str(y), "layer": pad["layer"],
-                                 "net_id": pad["net_id"], "diameter_mm": pad["diameter_mm"],
-                                 "x": _grid(x, origin[0], pitch), "y": _grid(y, origin[1], pitch)}
+        transformed[identity] = {
+            "id": identity, "reference": pad["reference"],
+            "x_mm": str(x), "y_mm": str(y),
+            "net_id": pad["net_id"], "diameter_mm": pad["diameter_mm"],
+            "x": _grid(x, origin[0], pitch), "y": _grid(y, origin[1], pitch),
+            **({"layer": pad["layer"]} if pad["kind"] == "smd" else {
+                "kind": "tht", "layers": list(pad["_routing_layers"]),
+                "plated": True, "hole_diameter_mm": pad["hole_diameter_mm"],
+            }),
+        }
         obstacles[identity] = _rectangle(f"pad:{identity}", (x - radius, y - radius, x + radius, y + radius),
-                                          [pad["layer"]], origin, pitch, board["width_cells"], board["height_cells"])
+                                          pad["_routing_layers"], origin, pitch,
+                                          board["width_cells"], board["height_cells"])
     return transformed, obstacles
+
+
+def _endpoint_layers(pad):
+    if "layers" in pad:
+        return pad["layers"]
+    return [pad["layer"]]
 
 
 def _minimum_spanning_branches(pad_ids, pads):
@@ -265,11 +296,11 @@ def _minimum_spanning_branches(pad_ids, pads):
     return branches
 
 
-def _branch_obstacles(route, logical_net_id, branch_key):
+def _branch_obstacles(route, logical_net_id, branch_key, all_layers):
     """Return compact, layer-aware obstacles for a routed branch.
 
-    Collinear path steps are represented by one bounding rectangle and vias
-    block both connected layers. IDs use only the bounded internal branch key,
+    Collinear path steps are represented by one bounding rectangle and through
+    vias block every copper layer. IDs use only the bounded internal branch key,
     never the caller's potentially long logical net ID.
     """
     points = route["path"]
@@ -300,7 +331,7 @@ def _branch_obstacles(route, logical_net_id, branch_key):
                 "id": f"route:{branch_key}:v:{index}",
                 "min_x": first["x"], "max_x": first["x"],
                 "min_y": first["y"], "max_y": first["y"],
-                "layers": sorted({first["layer"], second["layer"]}),
+                "layers": list(all_layers),
             }))
             continue
         direction = (second["x"] - first["x"], second["y"] - first["y"])
@@ -405,9 +436,9 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
     for row in nets:
         endpoints = [pads[identity] for identity in row["pad_ids"]]
         source_nets.append({"id": row["id"], "start": {"x": endpoints[0]["x"], "y": endpoints[0]["y"],
-                                                   "layers": [endpoints[0]["layer"]]},
+                                                   "layers": _endpoint_layers(endpoints[0])},
                             "end": {"x": endpoints[1]["x"], "y": endpoints[1]["y"],
-                                    "layers": [endpoints[1]["layer"]]},
+                                    "layers": _endpoint_layers(endpoints[1])},
                             "allowed_layers": list(row["allowed_layers"]), "max_vias": row["max_vias"]})
     routes, checks, routed_obstacles = [], [], []
     terminals_by_net = {row["id"]: set(row["pad_ids"]) for row in nets}
@@ -433,7 +464,8 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
         routes.append(route)
         if check["status"] == "pass" and route["status"] == "routed":
             routed_obstacles.extend(
-                _branch_obstacles(route, net["id"], f"autodesign-net-{index}"))
+                _branch_obstacles(route, net["id"], f"autodesign-net-{index}",
+                                  request["board"]["layers"]))
     combined = {"routes": routes}
     if obstacle_limit_exceeded:
         verification = {
@@ -544,7 +576,8 @@ def _route_terminal_tree_attempt(pads, nets_by_id, branch_specs, order_indices, 
                        "execution_index": execution_index})
         if check["status"] == "pass" and route["status"] == "routed":
             routed_obstacles.extend(
-                _branch_obstacles(route, logical_id, branch["id"]))
+                _branch_obstacles(route, logical_id, branch["id"],
+                                  request["board"]["layers"]))
 
     owners = {branch["id"]: branch["logical_net_id"] for branch in branch_specs}
     combined = verify_route_candidate({**request, "nets": branch_specs}, {"routes": grid_routes},
@@ -622,8 +655,10 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
                 "logical_net_id": logical_net["id"],
                 "branch_index": branch_index,
                 "branch_pad_ids": [first_id, second_id],
-                "start": {"x": first["x"], "y": first["y"], "layers": [first["layer"]]},
-                "end": {"x": second["x"], "y": second["y"], "layers": [second["layer"]]},
+                "start": {"x": first["x"], "y": first["y"],
+                            "layers": _endpoint_layers(first)},
+                "end": {"x": second["x"], "y": second["y"],
+                          "layers": _endpoint_layers(second)},
                 "allowed_layers": list(logical_net["allowed_layers"]),
                 "max_vias": logical_net["max_vias"],
             })

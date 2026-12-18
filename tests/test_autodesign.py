@@ -59,6 +59,52 @@ def tree_candidate(eligible, status, via_count, length, diagnostics=None):
 
 
 class AutodesignTests(unittest.TestCase):
+    def test_plated_tht_pad_routes_on_explicit_inner_layer_without_added_vias(self):
+        source = problem()
+        for pad in source["pads"]:
+            pad.pop("layer")
+            pad.update({
+                "kind": "tht", "layers": ["F.Cu", "B.Cu"],
+                "plated": True, "hole_diameter_mm": "0.2",
+            })
+        for net in source["nets"]:
+            net.update({"allowed_layers": ["B.Cu"], "max_vias": 0})
+
+        result = run_autodesign(source)
+
+        self.assertIsNotNone(result["selected"])
+        self.assertTrue(result["selected"]["eligible"])
+        self.assertEqual(result["selected"]["routing"]["summary"]["via_count"], 0)
+        self.assertTrue(all(
+            point["layer"] == "B.Cu"
+            for route in result["selected"]["routing"]["routes"]
+            for point in route["path"]
+        ))
+
+    def test_tht_requires_complete_plated_stack_and_known_hole(self):
+        mutations = (
+            ("partial_stack", {"layers": ["F.Cu"], "plated": True, "hole_diameter_mm": "0.2"}),
+            ("unplated", {"layers": ["F.Cu", "B.Cu"], "plated": False, "hole_diameter_mm": "0.2"}),
+            ("unknown_hole", {"layers": ["F.Cu", "B.Cu"], "plated": True}),
+        )
+        for name, facts in mutations:
+            with self.subTest(name=name):
+                source = problem()
+                pad = source["pads"][0]
+                pad.pop("layer")
+                pad.update({"kind": "tht", **facts})
+                with self.assertRaises(AutodesignError):
+                    _prepare(source)
+
+    def test_pad_kind_with_invalid_type_returns_stable_autodesign_error(self):
+        source = problem()
+        source["pads"][0]["kind"] = []
+
+        with self.assertRaises(AutodesignError) as error:
+            _prepare(source)
+
+        self.assertEqual(str(error.exception), "autodesign_circular_smd_pad_required")
+
     def test_obstacle_bounds_round_out_exactly_above_grid_lines(self):
         obstacle = _rectangle(
             "narrow-physical-region",
@@ -567,13 +613,22 @@ class AutodesignTests(unittest.TestCase):
         path = [{"x": index, "y": 0, "layer": "F.Cu"} for index in range(30_001)]
 
         obstacles = _branch_obstacles(
-            {"path": path}, "n" * 128, "autodesign-branch-123")
+            {"path": path}, "n" * 128, "autodesign-branch-123", ["F.Cu", "B.Cu"])
 
         self.assertEqual(len(obstacles), 1)
         self.assertEqual(obstacles[0][1]["min_x"], 0)
         self.assertEqual(obstacles[0][1]["max_x"], 30_000)
         self.assertLessEqual(len(obstacles[0][1]["id"]), 128)
         self.assertNotIn("n" * 64, obstacles[0][1]["id"])
+
+    def test_branch_via_obstacle_spans_every_board_copper_layer(self):
+        all_layers = ["F.Cu", "In1.Cu", "B.Cu"]
+        obstacles = _branch_obstacles({"path": [
+            {"x": 4, "y": 4, "layer": "F.Cu"},
+            {"x": 4, "y": 4, "layer": "B.Cu"},
+        ]}, "net-1", "branch-1", all_layers)
+
+        self.assertEqual(obstacles[0][1]["layers"], all_layers)
 
     def test_long_net_id_does_not_leak_into_obstacle_ids_for_following_net(self):
         source = problem()

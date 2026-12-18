@@ -218,6 +218,113 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
         self.assertFalse(result["eda_written"])
 
+    def test_complete_plated_tht_stack_routes_to_an_inner_layer_endpoint(self):
+        board, rules = ir_board_and_rules()
+        base_layer = board.layers[0]
+        inner_layer = replace(base_layer, layer_id="layer-inner",
+                              name=observed("In1.Cu", "/layers/inner/name"),
+                              evidence_refs=(evidence("/layers/inner"),))
+        back_layer = replace(base_layer, layer_id="layer-bcu",
+                             name=observed("B.Cu", "/layers/back/name"),
+                             evidence_refs=(evidence("/layers/back"),))
+        components = []
+        for component in board.components:
+            pad = component.pads[0]
+            pad = replace(
+                pad,
+                shape=replace(pad.shape, hole_diameter=observed(
+                    q("0.2"), f"/pads/{pad.pad_id}/hole_diameter")),
+                layer_ids=observed(("layer-fcu", "layer-inner", "layer-bcu"),
+                                   f"/pads/{pad.pad_id}/layers"),
+                plated=observed(True, f"/pads/{pad.pad_id}/plated"),
+            )
+            components.append(replace(component, pads=(pad,)))
+            rules["pad_kinds_by_id"][pad.pad_id] = observed(
+                "tht", f"/pads/{pad.pad_id}/kind")
+        board = replace(board, components=tuple(components), layers=(base_layer, inner_layer, back_layer),
+                        coverage={**board.coverage,
+                                  "layers": replace(board.coverage["layers"], expected=3, observed=3)})
+        rules["allowed_layers_by_net"] = {"net-1": ["In1.Cu"]}
+
+        problem = build_autodesign_problem(board, rules, "0.5")
+        result = run_autodesign(problem)
+
+        self.assertEqual(problem["pads"][0]["layers"], ["F.Cu", "In1.Cu", "B.Cu"])
+        self.assertEqual(problem["pads"][0]["layer_span_basis"],
+                         "observed_complete_copper_layer_inventory")
+        self.assertEqual(result["selected"]["routing"]["summary"]["via_count"], 0)
+        self.assertTrue(all(point["layer"] == "In1.Cu"
+                            for route in result["selected"]["routing"]["routes"]
+                            for point in route["path"]))
+        self.assertEqual(result["design_writes"], 0)
+
+    def test_tht_unknown_hole_unplated_pad_and_partial_layer_span_fail_closed(self):
+        mutations = (
+            ("hole_unknown", {"hole_diameter": unknown("not_captured")}, None),
+            ("unplated", {}, False),
+            ("partial_layer_span", {"layer_ids": observed(("layer-fcu", "layer-bcu"),
+                                                                    "/pads/layers")}, True),
+        )
+        expected_codes = {
+            "hole_unknown": "autodesign_ir_pad_hole_diameter_unknown",
+            "unplated": "autodesign_ir_tht_pad_must_be_plated",
+            "partial_layer_span": "autodesign_ir_tht_pad_layer_span_incomplete",
+        }
+        for name, pad_changes, plated in mutations:
+            with self.subTest(name=name):
+                board, rules = ir_board_and_rules()
+                layer_ids = ("layer-fcu",)
+                if name == "partial_layer_span":
+                    base_layer = board.layers[0]
+                    inner_layer = replace(base_layer, layer_id="layer-inner",
+                                          name=observed("In1.Cu", "/layers/inner/name"),
+                                          evidence_refs=(evidence("/layers/inner"),))
+                    back_layer = replace(base_layer, layer_id="layer-bcu",
+                                         name=observed("B.Cu", "/layers/back/name"),
+                                         evidence_refs=(evidence("/layers/back"),))
+                    board = replace(board, layers=(base_layer, inner_layer, back_layer), coverage={
+                        **board.coverage,
+                        "layers": replace(board.coverage["layers"], expected=3, observed=3),
+                    })
+                    layer_ids = ("layer-fcu", "layer-inner", "layer-bcu")
+                components = []
+                for component in board.components:
+                    pad = component.pads[0]
+                    shape = replace(pad.shape, kind=observed(ShapeKind.CIRCLE),
+                                    width=observed(q("0.4")), height=observed(q("0.4")),
+                                    hole_diameter=observed(q("0.2"),
+                                                           f"/pads/{pad.pad_id}/hole_diameter"))
+                    pad = replace(pad, shape=shape, plated=observed(True),
+                                  layer_ids=observed(layer_ids, f"/pads/{pad.pad_id}/layers"))
+                    if pad.pad_id == "pad-1":
+                        if "hole_diameter" in pad_changes:
+                            pad = replace(pad, shape=replace(pad.shape,
+                                hole_diameter=pad_changes["hole_diameter"]))
+                        if "layer_ids" in pad_changes:
+                            pad = replace(pad, layer_ids=pad_changes["layer_ids"])
+                        if plated is not None:
+                            pad = replace(pad, plated=observed(plated))
+                    components.append(replace(component, pads=(pad,)))
+                    rules["pad_kinds_by_id"][pad.pad_id] = observed(
+                        "tht", f"/pads/{pad.pad_id}/kind")
+                board = replace(board, components=tuple(components))
+
+                with self.assertRaises(AutodesignIrError) as error:
+                    build_autodesign_problem(board, rules, "0.5")
+                self.assertEqual(error.exception.code, expected_codes[name])
+
+    def test_pad_kind_evidence_from_another_board_is_rejected(self):
+        board, rules = ir_board_and_rules()
+        fact = rules["pad_kinds_by_id"]["pad-1"]
+        other_document = replace(fact.evidence_refs[0].native_document, native_id="another-board")
+        rules["pad_kinds_by_id"]["pad-1"] = replace(
+            fact, evidence_refs=(replace(fact.evidence_refs[0], native_document=other_document),))
+
+        with self.assertRaises(AutodesignIrError) as error:
+            build_autodesign_problem(board, rules, "0.5")
+
+        self.assertEqual(error.exception.code, "autodesign_ir_pad_kind_evidence_target_mismatch")
+
     def test_autodesign_refuses_existing_track_copper_until_incremental_connectivity_is_modeled(self):
         board, rules = ir_board_and_rules()
         track = BoardPrimitive(

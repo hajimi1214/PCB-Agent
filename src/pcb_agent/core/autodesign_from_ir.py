@@ -288,16 +288,54 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                         "autodesign_ir_pad_dimension_invalid")
             height = _mm(_known(pad.shape.height, "autodesign_ir_pad_dimension_unknown"),
                          "autodesign_ir_pad_dimension_invalid")
-            pad_kind = _known(pad_kinds.get(pad.pad_id), "autodesign_ir_pad_kind_unknown")
+            pad_kind_fact = pad_kinds.get(pad.pad_id)
+            pad_kind = _known(pad_kind_fact, "autodesign_ir_pad_kind_unknown")
+            if not isinstance(pad_kind, str):
+                raise AutodesignIrError("autodesign_ir_pad_kind_unknown")
+            pad_sources = {(ref.artifact_sha256, ref.capture_id,
+                            ref.native_document.adapter_id, ref.native_document.document_type,
+                            ref.native_document.native_id) for ref in pad.evidence_refs}
+            kind_sources = {(ref.artifact_sha256, ref.capture_id,
+                             ref.native_document.adapter_id, ref.native_document.document_type,
+                             ref.native_document.native_id)
+                            for ref in pad_kind_fact.evidence_refs}
+            if not pad_sources or not pad_sources.intersection(kind_sources):
+                raise AutodesignIrError("autodesign_ir_pad_kind_evidence_target_mismatch")
             if (kind not in {ShapeKind.CIRCLE, ShapeKind.RECTANGLE, ShapeKind.OVAL, ShapeKind.ELLIPSE} or
                     width <= 0 or height <= 0 or
-                    (kind is ShapeKind.CIRCLE and width != height) or pad_kind != "smd"):
+                    (kind is ShapeKind.CIRCLE and width != height)):
                 raise AutodesignIrError("autodesign_ir_pad_shape_unsupported")
-            if _known(pad.plated, "autodesign_ir_pad_plating_unknown") is not False:
-                raise AutodesignIrError("autodesign_ir_nonplated_smd_pad_required")
             layer_ids = _known(pad.layer_ids, "autodesign_ir_pad_layers_unknown")
-            if len(layer_ids) != 1 or layer_ids[0] not in layer_name:
-                raise AutodesignIrError("autodesign_ir_single_active_pad_layer_required")
+            if (not isinstance(layer_ids, tuple) or not layer_ids or
+                    len(set(layer_ids)) != len(layer_ids) or
+                    any(not isinstance(layer_id, str) or layer_id not in layer_name for layer_id in layer_ids)):
+                raise AutodesignIrError("autodesign_ir_pad_layer_identity_incomplete")
+            if pad_kind == "smd":
+                if _known(pad.plated, "autodesign_ir_pad_plating_unknown") is not False:
+                    raise AutodesignIrError("autodesign_ir_nonplated_smd_pad_required")
+                if len(layer_ids) != 1:
+                    raise AutodesignIrError("autodesign_ir_single_active_pad_layer_required")
+                pad_layer_names = [layer_name[layer_ids[0]]]
+            elif pad_kind in {"tht", "pth"}:
+                if kind is not ShapeKind.CIRCLE:
+                    raise AutodesignIrError("autodesign_ir_tht_pad_shape_unsupported")
+                if _known(pad.plated, "autodesign_ir_pad_plating_unknown") is not True:
+                    raise AutodesignIrError("autodesign_ir_tht_pad_must_be_plated")
+                hole_fact = pad.shape.hole_diameter
+                hole_diameter = _mm(_known(hole_fact, "autodesign_ir_pad_hole_diameter_unknown"),
+                                    "autodesign_ir_pad_hole_diameter_invalid")
+                if not pad_sources or not any(
+                    (ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,
+                     ref.native_document.document_type, ref.native_document.native_id) in pad_sources
+                        for ref in hole_fact.evidence_refs):
+                    raise AutodesignIrError("autodesign_ir_pad_hole_evidence_target_mismatch")
+                if hole_diameter <= 0 or hole_diameter >= width or hole_diameter >= height:
+                    raise AutodesignIrError("autodesign_ir_pad_hole_diameter_invalid")
+                if set(layer_ids) != set(layer_name):
+                    raise AutodesignIrError("autodesign_ir_tht_pad_layer_span_incomplete")
+                pad_layer_names = [layer_name[layer_id] for layer_id in layer_ids]
+            else:
+                raise AutodesignIrError("autodesign_ir_pad_kind_unsupported")
             pad_net = _known(pad.net_id, "autodesign_ir_pad_net_unknown")
             if not isinstance(pad_net, NetReference):
                 raise AutodesignIrError("autodesign_ir_pad_net_unknown")
@@ -310,16 +348,28 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                 (width * width + height * height).sqrt().next_plus()
             # IR footprint frames are kept separate from component poses; require
             # the observed frame transform and pose to agree before reusing offsets.
-            pad_facts[pad.pad_id] = {"id": pad.pad_id, "reference": owner["reference"], "kind": "smd",
-                                     "shape": "circle", "x": str(_mm(position.x, "autodesign_ir_pad_position_invalid")),
-                                     "y": str(_mm(position.y, "autodesign_ir_pad_position_invalid")),
-                                     "diameter_mm": str(envelope_diameter), "layer": layer_name[layer_ids[0]],
-                                     "source_shape": kind.value,
-                                     "routing_envelope": {"kind": "native_circle" if kind is ShapeKind.CIRCLE
-                                                          else "circumscribed_circle",
-                                                          "source_width_mm": str(width),
-                                                          "source_height_mm": str(height)},
-                                     "net_id": pad_net.net_id}
+            pad_fact = {"id": pad.pad_id, "reference": owner["reference"],
+                        "kind": "smd" if pad_kind == "smd" else "tht",
+                        "shape": "circle",
+                        "x": str(_mm(position.x, "autodesign_ir_pad_position_invalid")),
+                        "y": str(_mm(position.y, "autodesign_ir_pad_position_invalid")),
+                        "diameter_mm": str(envelope_diameter),
+                        "source_shape": kind.value,
+                        "routing_envelope": {"kind": "native_circle" if kind is ShapeKind.CIRCLE
+                                             else "circumscribed_circle",
+                                             "source_width_mm": str(width),
+                                             "source_height_mm": str(height)},
+                        "net_id": pad_net.net_id}
+            if pad_kind == "smd":
+                pad_fact["layer"] = pad_layer_names[0]
+            else:
+                pad_fact.update({
+                    "layers": pad_layer_names,
+                    "layer_span_basis": "observed_complete_copper_layer_inventory",
+                    "plated": True,
+                    "hole_diameter_mm": str(hole_diameter),
+                })
+            pad_facts[pad.pad_id] = pad_fact
 
     nets = []
     route_sources = [*route_problem["nets"], *route_problem.get("multi_terminal_nets", [])]
