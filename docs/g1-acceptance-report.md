@@ -50,6 +50,8 @@
 
 后续增量：拥有归属未知但来源/几何完整的 Pad 若网络显式为空，作为静态物理 keepout 进入自动设计；网络 unknown 或实际绑定网络则 fail-closed，避免丢失终端或铜约束。该门槛保持用户电气和机械边界，不推测未分配 Pad 的器件/网络关系。tests.test_autodesign_from_ir 18/18 通过，覆盖三种 Pad-kind 推导、NPTH 随组件位姿移动、未分配 Pad keepout 绕行、未知/有网拒绝及 THT/切除区既有边界；另 iframe/panel.test.js 对应失败诊断回归 1/1、iframe/contract.test.js 空网络事实合同 1/1 通过。均为离线软件/合成 PCB-IR 证据，不是真实 PCB 捕获或宿主验收。
 
+同日 CI 修复：公开 Windows/Ubuntu job 均失败在 Run unit tests，失败项为多端树选择和 synthetic PCB-IR 离线重开。前者的内部路由 fixture 有意不含 Pad-kind，独立终端接触子校验现只在显式 physical kind 存在时运行（生产输入仍由 _prepare 强制完整 Pad-kind）；后者补齐 synthetic SMD 的无孔 raw payload，并重算 PCB-IR canonical payload digest。相关 PCB-IR 自动设计模块与两条原失败回归共 21/21 通过。本修复后的 Actions 尚待远端运行；旧失败 run 不计为通过。
+
 2026-12-18 自动设计接线增量：组件拥有且具有完整同板 ROUND/typed 孔径、零偏移、未镀层及 NetReference(net_id=None) 事实的 NPTH Pad 在 design.autoplan 中以机械圆孔障碍参与候选路由，障碍按候选器件位姿重新换算；缺少 Pad-kind 标签时仅凭完整 NPTH 物理障碍或经过路由桥验证的镀通孔事实确定性推导 npth/tht，显式矛盾标签拒绝。仅移除相同 Pad ID 的静态源坐标障碍，原生 HOLE 与未分配机械 Pad 仍作静态 keepout。含 NPTH 绕障候选、既有 THT/SMD 与切除区路径的 7 项定向回归通过，候选独立网格验证通过且无 EDA 写入。此为软件/合成 PCB-IR 证据，真实嘉立创工程输入、宿主、原生 DRC、写回与保存重开仍未验证。
 
 同日后续：Pad-kind 缺失或 unknown 可在路由桥已严格生成对应 NPTH 物理孔障碍时归类为 npth，由 observed plated+drill Facts 推导为 tht，或由单层、无孔、未镀且已分配 Net 的完整事实推导为 surface/smd；显式矛盾标签拒绝。覆盖三类自动归类、THT 保持及不确定孔事实拒绝的 4 项窄回归通过；不改变原生验收门槛。

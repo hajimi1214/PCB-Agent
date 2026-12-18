@@ -8,7 +8,7 @@
       "editor_version": "4.1.126",
       "sdk_version": "1.6.31"
     },
-    "payload_sha256": "9076a99dab36e897445c9f2a3a6b367b0893b831f8a896156b3cae5e2a65982c",
+    "payload_sha256": "989e24d04bd99388273357bfa9d69e6971df0815a2a8cb9a003148dd8b88a0d7",
     "project": {
       "boards": [
         {
@@ -328,7 +328,7 @@
                     "hole_diameter": {
                       "evidence_refs": [],
                       "limitation_codes": [
-                        "no_hole"
+                        "native_pad_hole_not_applicable"
                       ],
                       "status": "unknown"
                     },
@@ -353,11 +353,26 @@
                       "value": "circle"
                     },
                     "opaque_payload": {
-                      "evidence_refs": [],
-                      "limitation_codes": [
-                        "no_opaque_shape"
+                      "evidence_refs": [
+                        {
+                          "adapter_id": "lceda",
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "capture_id": "capture-1",
+                          "editor_version": "4.1.126",
+                          "field_path": "/pads/pad-1/shape",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "pcb",
+                            "native_id": "board-1"
+                          },
+                          "native_object_id": null
+                        }
                       ],
-                      "status": "unknown"
+                      "limitation_codes": [],
+                      "status": "observed",
+                      "value": {
+                        "native_hole_json": "null"
+                      }
                     },
                     "width": {
                       "evidence_refs": [
@@ -808,7 +823,7 @@
                     "hole_diameter": {
                       "evidence_refs": [],
                       "limitation_codes": [
-                        "no_hole"
+                        "native_pad_hole_not_applicable"
                       ],
                       "status": "unknown"
                     },
@@ -833,11 +848,26 @@
                       "value": "circle"
                     },
                     "opaque_payload": {
-                      "evidence_refs": [],
-                      "limitation_codes": [
-                        "no_opaque_shape"
+                      "evidence_refs": [
+                        {
+                          "adapter_id": "lceda",
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "capture_id": "capture-1",
+                          "editor_version": "4.1.126",
+                          "field_path": "/pads/pad-2/shape",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "pcb",
+                            "native_id": "board-1"
+                          },
+                          "native_object_id": null
+                        }
                       ],
-                      "status": "unknown"
+                      "limitation_codes": [],
+                      "status": "observed",
+                      "value": {
+                        "native_hole_json": "null"
+                      }
                     },
                     "width": {
                       "evidence_refs": [
@@ -1288,7 +1318,7 @@
                     "hole_diameter": {
                       "evidence_refs": [],
                       "limitation_codes": [
-                        "no_hole"
+                        "native_pad_hole_not_applicable"
                       ],
                       "status": "unknown"
                     },
@@ -1313,11 +1343,26 @@
                       "value": "circle"
                     },
                     "opaque_payload": {
-                      "evidence_refs": [],
-                      "limitation_codes": [
-                        "no_opaque_shape"
+                      "evidence_refs": [
+                        {
+                          "adapter_id": "lceda",
+                          "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                          "capture_id": "capture-1",
+                          "editor_version": "4.1.126",
+                          "field_path": "/pads/pad-3/shape",
+                          "native_document": {
+                            "adapter_id": "lceda",
+                            "document_type": "pcb",
+                            "native_id": "board-1"
+                          },
+                          "native_object_id": null
+                        }
                       ],
-                      "status": "unknown"
+                      "limitation_codes": [],
+                      "status": "observed",
+                      "value": {
+                        "native_hole_json": "null"
+                      }
                     },
                     "width": {
                       "evidence_refs": [

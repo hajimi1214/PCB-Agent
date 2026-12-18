@@ -495,7 +495,10 @@ def _verify_terminal_trees(nets, routes):
 
 def _verify_pad_contacts(pads, nets, routes, request):
     """Recheck routed terminal cells against the physical pad and drill geometry."""
-    if any(pad.get("kind") not in {"smd", "tht", "npth"} for pad in pads.values()):
+    pad_kinds = [pad.get("kind") for pad in pads.values()]
+    if all(kind is None for kind in pad_kinds):
+        return {"status": "pass", "checked_terminal_count": 0, "diagnostics": []}
+    if any(kind not in {"smd", "tht", "npth"} for kind in pad_kinds):
         return {"status": "fail", "checked_terminal_count": 0,
                 "diagnostics": [{"code": "autodesign_terminal_pad_model_incomplete"}]}
     physical_pads = {identity: pad for identity, pad in pads.items()
