@@ -5629,6 +5629,10 @@ function taskFailureSummary(active) {
       '自动设计已停止：PCB 图元库存或对象身份不完整。请重新捕获并确认当前焦点为目标 PCB。',
     autodesign_ir_primitive_categories_unenumerated:
       '自动设计已停止：PCB 图元类别清单未完整枚举。当前数据不能安全用于自动布线。',
+    autodesign_ir_tht_pad_layer_span_unknown:
+      '自动设计已停止：当前 PCB 捕获没有提供通孔 Pad 的完整铜层跨度。请使用能核对完整活动铜层身份的捕获后重试；不会按默认叠层猜测，也没有生成候选。',
+    autodesign_ir_tht_pad_layer_span_incomplete:
+      '自动设计已停止：通孔 Pad 的层身份与完整活动铜层清单不一致。请重新捕获并核对各铜层映射；不会忽略缺失层继续布线。',
   };
   const unsupportedPrimitive = /^autodesign_ir_primitive_([a-z0-9_]+)_unsupported$/.exec(active.error.code);
   const message = messages[active.error.code] || (unsupportedPrimitive

@@ -4689,6 +4689,10 @@ test('task execution status is separate from PCB-IR result and clears stale diag
       error: { code: 'autodesign_ir_primitive_fill_unsupported' } });
     assert.match(nodes.get('task-message').textContent, /尚无保守障碍模型的图元类型 fill/);
     assert.match(nodes.get('task-message').textContent, /补齐该类型模型后重试/);
+    render({ ...task('task-7', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_tht_pad_layer_span_unknown' } });
+    assert.match(nodes.get('task-message').textContent, /通孔 Pad 的完整铜层跨度/);
+    assert.match(nodes.get('task-message').textContent, /不会按默认叠层猜测/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

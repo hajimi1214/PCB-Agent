@@ -245,6 +245,14 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     pitch = Decimal(str(grid_pitch_mm))
     if not pitch.is_finite() or pitch <= 0:
         raise AutodesignIrError("autodesign_ir_grid_pitch_invalid")
+    for component in board.components:
+        for pad in component.pads:
+            kind_fact = pad_kinds.get(pad.pad_id)
+            if (isinstance(kind_fact, Fact) and kind_fact.status in _USABLE and
+                    isinstance(kind_fact.value, str) and kind_fact.value in {"tht", "pth"} and
+                    (not isinstance(pad.layer_ids, Fact) or pad.layer_ids.status not in _USABLE or
+                     pad.layer_ids.value is None)):
+                raise AutodesignIrError("autodesign_ir_tht_pad_layer_span_unknown")
     try:
         route_problem, provenance = build_routing_problem(
             board, grid_pitch_mm=pitch, rules=supplied_rules, include_multi_terminal_nets=True,
@@ -301,22 +309,27 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                             for ref in pad_kind_fact.evidence_refs}
             if not pad_sources or not pad_sources.intersection(kind_sources):
                 raise AutodesignIrError("autodesign_ir_pad_kind_evidence_target_mismatch")
+            is_tht_pad = pad_kind in {"tht", "pth"}
             if (kind not in {ShapeKind.CIRCLE, ShapeKind.RECTANGLE, ShapeKind.OVAL, ShapeKind.ELLIPSE} or
                     width <= 0 or height <= 0 or
                     (kind is ShapeKind.CIRCLE and width != height)):
                 raise AutodesignIrError("autodesign_ir_pad_shape_unsupported")
+            if is_tht_pad and (not isinstance(pad.layer_ids, Fact) or
+                               pad.layer_ids.status not in _USABLE or pad.layer_ids.value is None):
+                raise AutodesignIrError("autodesign_ir_tht_pad_layer_span_unknown")
             layer_ids = _known(pad.layer_ids, "autodesign_ir_pad_layers_unknown")
             if (not isinstance(layer_ids, tuple) or not layer_ids or
                     len(set(layer_ids)) != len(layer_ids) or
                     any(not isinstance(layer_id, str) or layer_id not in layer_name for layer_id in layer_ids)):
-                raise AutodesignIrError("autodesign_ir_pad_layer_identity_incomplete")
+                raise AutodesignIrError("autodesign_ir_tht_pad_layer_span_incomplete" if is_tht_pad else
+                                        "autodesign_ir_pad_layer_identity_incomplete")
             if pad_kind == "smd":
                 if _known(pad.plated, "autodesign_ir_pad_plating_unknown") is not False:
                     raise AutodesignIrError("autodesign_ir_nonplated_smd_pad_required")
                 if len(layer_ids) != 1:
                     raise AutodesignIrError("autodesign_ir_single_active_pad_layer_required")
                 pad_layer_names = [layer_name[layer_ids[0]]]
-            elif pad_kind in {"tht", "pth"}:
+            elif is_tht_pad:
                 if kind is not ShapeKind.CIRCLE:
                     raise AutodesignIrError("autodesign_ir_tht_pad_shape_unsupported")
                 if _known(pad.plated, "autodesign_ir_pad_plating_unknown") is not True:

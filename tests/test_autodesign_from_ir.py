@@ -262,12 +262,14 @@ class AutodesignFromIrTests(unittest.TestCase):
         mutations = (
             ("hole_unknown", {"hole_diameter": unknown("not_captured")}, None),
             ("unplated", {}, False),
+            ("layer_span_unknown", {"layer_ids": unknown("multi_layer_selector_not_mapped")}, None),
             ("partial_layer_span", {"layer_ids": observed(("layer-fcu", "layer-bcu"),
                                                                     "/pads/layers")}, True),
         )
         expected_codes = {
             "hole_unknown": "autodesign_ir_pad_hole_diameter_unknown",
             "unplated": "autodesign_ir_tht_pad_must_be_plated",
+            "layer_span_unknown": "autodesign_ir_tht_pad_layer_span_unknown",
             "partial_layer_span": "autodesign_ir_tht_pad_layer_span_incomplete",
         }
         for name, pad_changes, plated in mutations:
