@@ -389,35 +389,6 @@ def _transformed_circle_bounds(center: Point2D, radius: Fraction, framegraph: Fr
     )
 
 
-def _board_outline(board: Board, framegraph: FrameGraph, board_frame: CoordinateFrame):
-    outlines = [row for row in board.primitives if row.kind == PrimitiveKind.BOARD_OUTLINE]
-    if len(outlines) != 1:
-        raise RoutingIrError("routing_ir_rectangular_outline_required")
-    outline = outlines[0]
-    if outline.geometry.status not in _VALUE_STATUSES or outline.geometry.value is None:
-        raise RoutingIrError("routing_ir_outline_geometry_unknown")
-    geometry = outline.geometry.value
-    if geometry.kind != ShapeKind.POLYGON or geometry.frame_id != board_frame.frame_id or len(geometry.points) not in (4, 5):
-        raise RoutingIrError("routing_ir_rectangular_outline_required")
-    if geometry.holes is None or _known(geometry.holes, "routing_ir_outline_holes_unknown_or_present") != ():
-        raise RoutingIrError("routing_ir_outline_holes_unknown_or_present")
-    points = []
-    for point in geometry.points:
-        x, y = _point_to_board(point, framegraph, board, board_frame)
-        points.append((x, y))
-    # A repeated closing vertex is accepted; the polygon otherwise closes implicitly.
-    if len(points) == 5 and points[-1] == points[0]:
-        points.pop()
-    if len(set(points)) != 4:
-        raise RoutingIrError("routing_ir_rectangular_outline_required")
-    min_x, max_x = min(x for x, _ in points), max(x for x, _ in points)
-    min_y, max_y = min(y for _, y in points), max(y for _, y in points)
-    if min_x >= max_x or min_y >= max_y or set(points) != {
-            (min_x, min_y), (min_x, max_y), (max_x, min_y), (max_x, max_y)}:
-        raise RoutingIrError("routing_ir_rectangular_outline_required")
-    return min_x, min_y, max_x, max_y
-
-
 def _routing_board_outline(board: Board, framegraph: FrameGraph, board_frame: CoordinateFrame):
     outlines = [row for row in board.primitives if row.kind == PrimitiveKind.BOARD_OUTLINE]
     if len(outlines) != 1:

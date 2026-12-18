@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation, localcontext
+from fractions import Fraction
 from typing import Mapping, Sequence
 
 from pcb_agent.core.model import EvidenceStatus
@@ -11,7 +12,7 @@ from pcb_agent.core.pcb_ir_v1 import (
 )
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.routing_from_ir import (
-    RoutingIrError, _board_outline, _entity_field_path, _graph_for_pad_frames,
+    RoutingIrError, _entity_field_path, _graph_for_pad_frames, _routing_board_outline,
     _identity_scope, _point_to_board, _require_sources_bound_to_pad,
     build_routing_problem,
 )
@@ -304,7 +305,14 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     pad_rows = tuple((component.component_id, pad) for component in board.components for pad in component.pads)
     try:
         graph, _ = _graph_for_pad_frames(board, pad_rows, frame)
-        x0, y0, x1, y1 = _board_outline(board, graph, frame)
+        _outline_ring, outline_bounds, _outline_rectangular, _outline_error = _routing_board_outline(
+            board, graph, frame,
+        )
+        with localcontext() as context:
+            context.prec = 192
+            x0, y0, x1, y1 = tuple(
+                Decimal(value.numerator) / Decimal(value.denominator) for value in outline_bounds
+            )
     except RoutingIrError as error:
         raise AutodesignIrError("autodesign_ir_" + error.code.removeprefix("routing_ir_")) from None
     pitch = Decimal(str(grid_pitch_mm))
@@ -339,6 +347,43 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     for layer in board.layers:
         if layer.copper.status in _USABLE and layer.copper.value is True and layer.enabled.status in _USABLE and layer.enabled.value is True:
             layer_name[layer.layer_id] = _known(layer.name, "autodesign_ir_layer_name_unknown")
+
+    placement_clearance = _mm(_known(supplied_rules["clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
+                              "autodesign_ir_placement_rules_invalid")
+    edge_clearance = _mm(_known(supplied_rules["edge_clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
+                         "autodesign_ir_placement_rules_invalid")
+    board_outline_keepouts = []
+    board_outline_grid_obstacles = []
+    if not _outline_rectangular:
+        outline_rows = [row for row in route_problem["obstacles"]
+                        if isinstance(row.get("id"), str) and
+                        row["id"].startswith("board-outline:outside")]
+        if not outline_rows or len(outline_rows) > 10_000:
+            raise AutodesignIrError("autodesign_ir_outline_obstacle_limit_exceeded")
+        board_outline_grid_obstacles = [{
+            "id": row["id"], "min_x": row["min_x"], "min_y": row["min_y"],
+            "max_x": row["max_x"], "max_y": row["max_y"],
+            "layers": list(active_layers), "preview_kind": "keepout",
+        } for row in outline_rows]
+        with localcontext() as context:
+            context.prec = 192
+            cell_margin = pitch / 2 + edge_clearance
+            for row in outline_rows:
+                bounds = tuple(row.get(key) for key in ("min_x", "min_y", "max_x", "max_y"))
+                if any(type(value) is not int for value in bounds):
+                    raise AutodesignIrError("autodesign_ir_outline_obstacle_invalid")
+                min_x, min_y, max_x, max_y = bounds
+                board_outline_keepouts.append({
+                    "bounds_mm": {
+                        "min_x": str(x0 + pitch * min_x - cell_margin),
+                        "min_y": str(y0 + pitch * min_y - cell_margin),
+                        "max_x": str(x0 + pitch * max_x + cell_margin),
+                        "max_y": str(y0 + pitch * max_y + cell_margin),
+                    },
+                    "layers": list(active_layers),
+                    "preview_kind": "keepout",
+                    "placement_only": True,
+                })
 
     npth_obstacle_ids = {row["id"] for row in provenance["physical_obstacles"]
                          if row.get("kind") == "physical_pad_hole"}
@@ -597,15 +642,19 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         else row.get("kind") if row.get("kind") in {"cutout", "hole", "keepout"} else "keepout",
     } for row in provenance["physical_obstacles"]
         if not (row.get("kind") == "physical_pad_hole" and row["id"] in moving_npth_ids)]
+    keepouts.extend(board_outline_keepouts)
     keepouts.extend(unassigned_pad_keepouts)
-    placement_clearance = _mm(_known(supplied_rules["clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
-                              "autodesign_ir_placement_rules_invalid")
-    edge_clearance = _mm(_known(supplied_rules["edge_clearance_mm"], "autodesign_ir_placement_rules_incomplete"),
-                         "autodesign_ir_placement_rules_invalid")
+    with localcontext() as context:
+        context.prec = 96
+        outline_points_mm = [[
+            str(Decimal(point[0].numerator) / Decimal(point[0].denominator)),
+            str(Decimal(point[1].numerator) / Decimal(point[1].denominator)),
+        ] for point in _outline_ring]
     return {
         "placement": {"board": {"board_id": board.identity.native_id, "frame_id": frame.frame_id,
                                   "unit": "mm", "x": str(x0), "y": str(y0),
-                                  "width": str(board_width), "height": str(board_height)},
+                                  "width": str(board_width), "height": str(board_height),
+                                  "outline_points_mm": outline_points_mm},
                       "grid_pitch": str(pitch), "clearance": str(placement_clearance),
                       "edge_clearance": str(edge_clearance), "components": placements,
                       "nets": [], "keepouts": keepouts},
@@ -614,6 +663,6 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                         primitive.kind.value in {"track", "arc", "via", "copper_region"}
                         for primitive in board.primitives) else "empty",
                     "rules": {**route_problem["rules"], "edge_clearance_mm": str(edge_clearance)},
-                    "obstacles": []},
+                    "obstacles": [], "grid_obstacles": board_outline_grid_obstacles},
         "pads": list(pad_facts.values()), "nets": nets,
     }

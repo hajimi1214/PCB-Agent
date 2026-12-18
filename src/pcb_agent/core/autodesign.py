@@ -1,4 +1,4 @@
-"""Deterministic layout-to-route planning for an explicit empty rectangular board.
+"""Deterministic layout-to-route planning for explicit, supported empty-board geometry.
 
 ``run_autodesign(problem)`` accepts ``placement`` (the placement engine input),
 ``routing`` (``grid_pitch_mm``, ``layers``, ``rules``, and physical rectangular
@@ -99,11 +99,25 @@ def _preview_geometry(placement, routing_request, origin, pitch):
         "min_x": str(board_x), "min_y": str(board_y),
         "max_x": str(board_x + board_width), "max_y": str(board_y + board_height),
     }
+    raw_outline = board.get("outline_points_mm")
+    outline_points = []
+    if raw_outline is not None:
+        if not isinstance(raw_outline, list) or not 3 <= len(raw_outline) <= 1024:
+            raise AutodesignError("autodesign_board_outline_invalid")
+        for point in raw_outline:
+            if not isinstance(point, list) or len(point) != 2:
+                raise AutodesignError("autodesign_board_outline_invalid")
+            x, y = (_number(value, "autodesign_board_outline_invalid") for value in point)
+            if not (board_x <= x <= board_x + board_width and board_y <= y <= board_y + board_height):
+                raise AutodesignError("autodesign_board_outline_invalid")
+            outline_points.append({"x": str(x), "y": str(y)})
     supported_kinds = {"cutout", "hole", "keepout", "physical_pad_hole", "unassigned_pad"}
     obstacles = []
     truncated = False
     for row in routing_request["obstacles"]:
         identity = row.get("id")
+        if isinstance(identity, str) and identity.startswith("board-outline:"):
+            continue
         if isinstance(identity, str) and identity.startswith(("board-edge:", "tht-drill:")):
             continue
         if len(obstacles) >= _MAX_PREVIEW_OBSTACLES:
@@ -129,7 +143,9 @@ def _preview_geometry(placement, routing_request, origin, pitch):
             },
             "layers": list(layers),
         })
-    return {"board_bounds_mm": board_bounds, "obstacles": obstacles,
+    return {"board_bounds_mm": board_bounds,
+            **({"board_outline_points_mm": outline_points} if outline_points else {}),
+            "obstacles": obstacles,
             "obstacles_truncated": truncated}
 
 
@@ -339,7 +355,19 @@ def _prepare(problem: dict):
     raw_obstacles = routing.get("obstacles")
     if not isinstance(raw_obstacles, list):
         raise AutodesignError("autodesign_obstacles_required")
-    for index, row in enumerate(raw_obstacles + placement.get("keepouts", [])):
+    placement_keepouts = placement.get("keepouts", [])
+    if not isinstance(placement_keepouts, list):
+        raise AutodesignError("autodesign_obstacles_required")
+    routing_keepouts = []
+    for row in placement_keepouts:
+        if not isinstance(row, dict):
+            raise AutodesignError("autodesign_obstacle_invalid")
+        placement_only = row.get("placement_only", False)
+        if type(placement_only) is not bool:
+            raise AutodesignError("autodesign_obstacle_invalid")
+        if not placement_only:
+            routing_keepouts.append(row)
+    for index, row in enumerate(raw_obstacles + routing_keepouts):
         if not isinstance(row, dict):
             raise AutodesignError("autodesign_obstacle_invalid")
         physical_bounds = row.get("bounds_mm")
@@ -360,6 +388,25 @@ def _prepare(problem: dict):
         obstacle = _rectangle(f"keepout:{index}", bounds, occupied,
                               origin, pitch, width, height)
         preview_kind = row.get("preview_kind", row.get("source_kind"))
+        if isinstance(preview_kind, str):
+            obstacle["preview_kind"] = preview_kind
+        obstacles.append(obstacle)
+    raw_grid_obstacles = routing.get("grid_obstacles", [])
+    if not isinstance(raw_grid_obstacles, list) or len(raw_grid_obstacles) > 20_000:
+        raise AutodesignError("autodesign_grid_obstacles_invalid")
+    for row in raw_grid_obstacles:
+        if not isinstance(row, dict):
+            raise AutodesignError("autodesign_grid_obstacle_invalid")
+        identity = _identity(row.get("id"))
+        bounds = tuple(row.get(key) for key in ("min_x", "min_y", "max_x", "max_y"))
+        if (any(type(value) is not int for value in bounds) or
+                bounds[0] < 0 or bounds[1] < 0 or bounds[2] < bounds[0] or bounds[3] < bounds[1] or
+                bounds[2] >= width or bounds[3] >= height):
+            raise AutodesignError("autodesign_grid_obstacle_bounds_invalid")
+        occupied = _layers(row.get("layers", layers), layers)
+        obstacle = {"id": identity, "min_x": bounds[0], "min_y": bounds[1],
+                    "max_x": bounds[2], "max_y": bounds[3], "layers": occupied}
+        preview_kind = row.get("preview_kind")
         if isinstance(preview_kind, str):
             obstacle["preview_kind"] = preview_kind
         obstacles.append(obstacle)

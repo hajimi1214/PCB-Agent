@@ -88,9 +88,16 @@ function obstacleGeometry(value) {
     : null;
   const validBoard = board && Object.values(board).every(Number.isFinite) &&
     board.min_x < board.max_x && board.min_y < board.max_y ? board : null;
+  const rawOutline = value.board_outline_points_mm;
+  const boardOutline = Array.isArray(rawOutline) && rawOutline.length >= 3 && rawOutline.length <= 1024
+    ? rawOutline.map(point => ({ x: numberMm(point?.x), y: numberMm(point?.y) }))
+    : null;
+  const validBoardOutline = boardOutline && boardOutline.every(point =>
+    Number.isFinite(point.x) && Number.isFinite(point.y)) ? boardOutline : null;
   const supportedKinds = new Set(['cutout', 'hole', 'keepout', 'physical_pad_hole', 'unassigned_pad']);
   const obstacles = [];
   for (const row of Array.isArray(value.obstacles) ? value.obstacles.slice(0, 4096) : []) {
+    if (typeof row?.id === 'string' && row.id.startsWith('board-outline:')) continue;
     const rawBounds = row?.bounds_mm;
     const bounds = rawBounds && typeof rawBounds === 'object'
       ? Object.fromEntries(['min_x', 'min_y', 'max_x', 'max_y'].map(key => [key, numberMm(rawBounds[key])]))
@@ -104,7 +111,8 @@ function obstacleGeometry(value) {
       bounds, layers: [...new Set(layers)],
     });
   }
-  return { board: validBoard, obstacles, obstaclesTruncated: value.obstacles_truncated === true };
+  return { board: validBoard, boardOutline: validBoardOutline,
+    obstacles, obstaclesTruncated: value.obstacles_truncated === true };
 }
 
 function operationGeometry(operations) {
@@ -271,6 +279,7 @@ export function renderAutodesignPreview(container, result) {
     bounds.maxX = Math.max(bounds.maxX, board.max_x);
     bounds.maxY = Math.max(bounds.maxY, board.max_y);
   }
+  for (const point of previewGeometry.boardOutline || []) addBounds(bounds, point.x, point.y);
   for (const obstacle of previewGeometry.obstacles) {
     bounds.minX = Math.min(bounds.minX, obstacle.bounds.min_x);
     bounds.minY = Math.min(bounds.minY, obstacle.bounds.min_y);
@@ -318,13 +327,22 @@ export function renderAutodesignPreview(container, result) {
   const colors = layerColors(layers);
   if (previewGeometry.board) {
     const board = previewGeometry.board;
-    svg.append(element(documentRef, 'rect', {
-      x: projectX(board.min_x), y: projectY(board.max_y),
-      width: (board.max_x - board.min_x) * scale,
-      height: (board.max_y - board.min_y) * scale,
-      fill: 'none', stroke: '#334155', 'stroke-width': 2,
-      'data-board-outline': 'true', 'aria-label': '毫米板框范围',
-    }));
+    if (previewGeometry.boardOutline) {
+      svg.append(element(documentRef, 'polygon', {
+        points: previewGeometry.boardOutline.map(point =>
+          String(projectX(point.x)) + ',' + String(projectY(point.y))).join(' '),
+        fill: '#f1f5f9', 'fill-opacity': 0.22, stroke: '#334155', 'stroke-width': 2,
+        'data-board-outline': 'true', 'aria-label': '毫米多边形板框轮廓',
+      }));
+    } else {
+      svg.append(element(documentRef, 'rect', {
+        x: projectX(board.min_x), y: projectY(board.max_y),
+        width: (board.max_x - board.min_x) * scale,
+        height: (board.max_y - board.min_y) * scale,
+        fill: 'none', stroke: '#334155', 'stroke-width': 2,
+        'data-board-outline': 'true', 'aria-label': '毫米板框范围',
+      }));
+    }
   }
   const obstacleStyles = {
     cutout: { fill: '#f8dddd', stroke: '#a62323', label: '板框切除区域' },

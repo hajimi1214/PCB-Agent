@@ -144,6 +144,40 @@ test('renders the candidate board boundary and conservative static keepout AABBs
   }
 });
 
+test('renders an observed nonrectangular board outline as its actual polygon', () => {
+  const priorDocument = globalThis.document;
+  globalThis.document = documentRef;
+  try {
+    const current = result();
+    current.selected.preview_geometry = {
+      board_bounds_mm: { min_x: '0', min_y: '0', max_x: '10', max_y: '6' },
+      board_outline_points_mm: [
+        { x: '0', y: '0' }, { x: '10', y: '0' }, { x: '10', y: '6' },
+        { x: '7', y: '6' }, { x: '7', y: '4' }, { x: '4', y: '4' },
+        { x: '4', y: '6' }, { x: '0', y: '6' },
+      ],
+      obstacles: [
+        { kind: 'keepout', id: 'board-outline:outside-1', bounds_mm: {
+          min_x: '4', min_y: '4', max_x: '7', max_y: '6',
+        }, layers: ['F.Cu'] },
+      ],
+    };
+    const container = new Element('container');
+
+    renderAutodesignPreview(container, current);
+
+    const [svg] = container.children;
+    const outline = svg.children.find(node => node.getAttribute('data-board-outline') === 'true');
+    assert.equal(outline.name, 'polygon');
+    assert.equal(outline.getAttribute('aria-label'), '毫米多边形板框轮廓');
+    assert.equal(outline.getAttribute('points').trim().split(/\s+/).length, 8);
+    assert.equal(svg.children.filter(node => node.getAttribute('data-obstacle-kind') !== null).length, 0);
+  } finally {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  }
+});
+
 test('compares only candidate metrics present in the result and marks missing values unknown', () => {
   const priorDocument = globalThis.document;
   globalThis.document = documentRef;

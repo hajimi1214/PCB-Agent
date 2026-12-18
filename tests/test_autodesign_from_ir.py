@@ -275,6 +275,58 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(ipc_result["chosen"]["independent_verification_status"], "pass")
         self.assertEqual(ipc_result["design_writes"], 0)
 
+    def test_nonrectangular_board_outline_constrains_autodesign_placement_and_routing(self):
+        board, rules = ir_board_and_rules()
+        outline = board.primitives[0]
+        geometry = outline.geometry.value
+        points = (
+            Point2D(q("0"), q("0"), "board-frame"),
+            Point2D(q("10"), q("0"), "board-frame"),
+            Point2D(q("10"), q("6"), "board-frame"),
+            Point2D(q("7"), q("6"), "board-frame"),
+            Point2D(q("7"), q("4"), "board-frame"),
+            Point2D(q("4"), q("4"), "board-frame"),
+            Point2D(q("4"), q("6"), "board-frame"),
+            Point2D(q("0"), q("6"), "board-frame"),
+        )
+        board = replace(board, primitives=(replace(
+            outline, geometry=observed(replace(geometry, points=points)),
+        ),))
+
+        problem = build_autodesign_problem(board, rules, "0.5")
+        result = run_autodesign(problem)
+
+        board_keepouts = [row for row in problem["placement"]["keepouts"]
+                          if row.get("preview_kind") == "keepout"]
+        self.assertTrue(board_keepouts)
+        self.assertTrue(any(
+            Decimal(row["bounds_mm"]["min_x"]) < Decimal("5.5") < Decimal(row["bounds_mm"]["max_x"]) and
+            Decimal(row["bounds_mm"]["min_y"]) < Decimal("5") < Decimal(row["bounds_mm"]["max_y"])
+            for row in board_keepouts
+        ))
+        self.assertIsNotNone(result["selected"])
+        self.assertEqual(result["selected"]["routing"]["independent_verification"]["status"], "pass")
+        preview_outline = result["selected"]["preview_geometry"]["board_outline_points_mm"]
+        self.assertEqual(len(preview_outline), len(points))
+        self.assertEqual(result["selected"]["preview_geometry"]["obstacles"], [])
+        for candidate in result["candidates"]:
+            if not candidate.get("eligible"):
+                continue
+            for placement in candidate["placement"]["placements"]:
+                center = placement["center"]
+                half_width = Decimal(placement["envelope"]["width"]) / 2
+                half_height = Decimal(placement["envelope"]["height"]) / 2
+                self.assertTrue(
+                    Decimal(center["x"]) + half_width <= Decimal("4") or
+                    Decimal(center["x"]) - half_width >= Decimal("7") or
+                    Decimal(center["y"]) + half_height <= Decimal("4") or
+                    Decimal(center["y"]) - half_height >= Decimal("6"),
+                )
+        self.assertTrue(all(
+            not (8 <= point["x"] <= 14 and 8 <= point["y"] <= 12)
+            for route in result["selected"]["routing"]["routes"] for point in route["path"]
+        ))
+
     def test_observed_ir_and_explicit_envelopes_derive_simple_surface_pads(self):
         board, rules = ir_board_and_rules()
         rules["pad_kinds_by_id"].clear()
@@ -284,6 +336,7 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(problem["placement"]["board"], {
             "board_id": "board-1", "frame_id": "board-frame", "unit": "mm",
             "x": "0", "y": "0", "width": "10", "height": "6",
+            "outline_points_mm": [["0", "0"], ["10", "0"], ["10", "6"], ["0", "6"]],
         })
         self.assertEqual([pad["id"] for pad in problem["pads"]], ["pad-1", "pad-2"])
         self.assertTrue(all(pad["shape"] == "circle" and pad["kind"] == "smd" for pad in problem["pads"]))
