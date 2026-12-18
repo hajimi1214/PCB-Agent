@@ -44,6 +44,19 @@ def failed_result(route_status: str, *, candidate_id: str = "candidate-a",
 
 
 class DesignRepairTests(unittest.TestCase):
+    def test_obstacle_clearance_feedback_preserves_blocking_obstacle_identity(self):
+        source = problem()
+        result = failed_result("routed")
+        result["candidates"][0]["routing"]["independent_verification"]["diagnostics"] = [{
+            "code": "route_obstacle_clearance_violation",
+            "net_id": "signal", "obstacle_id": "physical-region:keepout-7",
+        }]
+        repairs = generate_design_repair_candidates(source, result)
+        self.assertEqual(repairs["problem_classification"]["obstacle_ids"],
+                         ["physical-region:keepout-7"])
+        self.assertEqual(repairs["source_candidates"][0]["obstacle_ids"],
+                         ["physical-region:keepout-7"])
+
     def test_unrouted_feedback_only_groups_unlocked_candidate_components(self):
         source = problem()
         result = failed_result("unrouted")

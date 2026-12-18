@@ -206,6 +206,9 @@ class RouteVerifierTests(unittest.TestCase):
         self.assertEqual(verification["status"], "fail")
         self.assertIn("route_obstacle_clearance_violation",
                       {item["code"] for item in verification["diagnostics"]})
+        violation = next(item for item in verification["diagnostics"]
+                         if item["code"] == "route_obstacle_clearance_violation")
+        self.assertEqual(violation["obstacle_id"], "later-obstacle")
 
 
 if __name__ == "__main__":

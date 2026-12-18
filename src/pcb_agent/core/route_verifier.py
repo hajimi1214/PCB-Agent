@@ -102,8 +102,8 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
         return {"status": "unknown", "diagnostics": [{"code": "route_branch_owners_invalid"}],
                 "native_drc": "not_performed", "electrical_connectivity": "not_performed"}
 
-    obstacles: list[tuple[int, int, int, int, set[str]]] = []
-    for row in raw_obstacles:
+    obstacles: list[tuple[int, int, int, int, set[str], str]] = []
+    for obstacle_index, row in enumerate(raw_obstacles):
         if not isinstance(row, dict):
             diagnostics.append({"code": "obstacle_invalid"})
             continue
@@ -116,7 +116,10 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
         if any(type(item) is not int for item in (x0, y0, x1, y1)) or not occupied <= set(layers):
             diagnostics.append({"code": "obstacle_invalid"})
             continue
-        obstacles.append((x0, y0, x1, y1, occupied))
+        obstacle_id = row.get("id")
+        if not isinstance(obstacle_id, str) or not obstacle_id:
+            obstacle_id = f"obstacle-{obstacle_index}"
+        obstacles.append((x0, y0, x1, y1, occupied, obstacle_id))
 
     route_by_net: dict[str, dict] = {}
     features: list[tuple[str, str, str, tuple[int, int], tuple[int, int], Fraction]] = []
@@ -191,10 +194,13 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
         trace_radius_mm = Fraction(trace_width) / 2 + Fraction(clearance)
         radius = _radius_cells(trace_radius_mm, pitch)
         for x, y, layer in points:
-            if any(layer in obstacle_layers and
-                   min_x - radius <= x <= max_x + radius and min_y - radius <= y <= max_y + radius
-                   for min_x, min_y, max_x, max_y, obstacle_layers in obstacles):
-                diagnostics.append({"code": "route_obstacle_clearance_violation", "net_id": row["net_id"]})
+            obstacle = next((obstacle_id for min_x, min_y, max_x, max_y, obstacle_layers, obstacle_id in obstacles
+                             if layer in obstacle_layers and
+                             min_x - radius <= x <= max_x + radius and
+                             min_y - radius <= y <= max_y + radius), None)
+            if obstacle is not None:
+                diagnostics.append({"code": "route_obstacle_clearance_violation",
+                                    "net_id": row["net_id"], "obstacle_id": obstacle})
                 break
         covered_points = set()
         for previous, current in zip(points, points[1:]):
@@ -204,10 +210,13 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
                 covered_points.update((previous, current))
             if previous[2] == current[2] and previous[0] != current[0] and previous[1] != current[1]:
                 for cx, cy in ((previous[0], current[1]), (current[0], previous[1])):
-                    if any(previous[2] in obstacle_layers and
-                           min_x - radius <= cx <= max_x + radius and min_y - radius <= cy <= max_y + radius
-                           for min_x, min_y, max_x, max_y, obstacle_layers in obstacles):
-                        diagnostics.append({"code": "route_diagonal_corner_cut", "net_id": row["net_id"]})
+                    obstacle = next((obstacle_id for min_x, min_y, max_x, max_y, obstacle_layers, obstacle_id in obstacles
+                                     if previous[2] in obstacle_layers and
+                                     min_x - radius <= cx <= max_x + radius and
+                                     min_y - radius <= cy <= max_y + radius), None)
+                    if obstacle is not None:
+                        diagnostics.append({"code": "route_diagonal_corner_cut",
+                                            "net_id": row["net_id"], "obstacle_id": obstacle})
                         break
         for point in points:
             if point not in covered_points:
@@ -219,11 +228,13 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
             center = (via["x"], via["y"])
             for layer in layers:
                 features.append((row["net_id"], logical_id, layer, center, center, via_radius_mm))
-                if any(layer in obstacle_layers and
-                       min_x - via_radius_cells <= center[0] <= max_x + via_radius_cells and
-                       min_y - via_radius_cells <= center[1] <= max_y + via_radius_cells
-                       for min_x, min_y, max_x, max_y, obstacle_layers in obstacles):
-                    diagnostics.append({"code": "route_obstacle_clearance_violation", "net_id": row["net_id"]})
+                obstacle = next((obstacle_id for min_x, min_y, max_x, max_y, obstacle_layers, obstacle_id in obstacles
+                                 if layer in obstacle_layers and
+                                 min_x - via_radius_cells <= center[0] <= max_x + via_radius_cells and
+                                 min_y - via_radius_cells <= center[1] <= max_y + via_radius_cells), None)
+                if obstacle is not None:
+                    diagnostics.append({"code": "route_obstacle_clearance_violation",
+                                        "net_id": row["net_id"], "obstacle_id": obstacle})
 
     if set(route_by_net) != set(source_nets):
         diagnostics.append({"code": "route_coverage_incomplete"})

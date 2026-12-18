@@ -117,6 +117,7 @@ def _analyze_candidate(candidate: dict, net_ids: list[str]) -> dict:
     route_ids: set[str] = set()
     routed_count = 0
     evidence_codes: set[str] = set()
+    obstacle_ids: set[str] = set()
     classified_net_ids = {category: set() for category in _CATEGORY_ORDER}
 
     if isinstance(routing, dict):
@@ -151,6 +152,9 @@ def _analyze_candidate(candidate: dict, net_ids: list[str]) -> dict:
             identifier = row.get("net_id")
             identifier = identifier if isinstance(identifier, str) and identifier in known_net_ids else None
             category = _DIAGNOSTIC_CATEGORIES.get(code)
+            obstacle_id = row.get("obstacle_id")
+            if category == "obstacle_clearance" and isinstance(obstacle_id, str) and obstacle_id:
+                obstacle_ids.add(obstacle_id)
             if category is not None:
                 if identifier is None:
                     classified_net_ids[category].update(known_net_ids)
@@ -193,6 +197,7 @@ def _analyze_candidate(candidate: dict, net_ids: list[str]) -> dict:
         "via_constraint_net_ids": sorted(classified_net_ids["via_constraint"]),
         "route_integrity_net_ids": sorted(classified_net_ids["route_integrity"]),
         "affected_net_ids": affected,
+        "obstacle_ids": sorted(obstacle_ids),
         "evidence_codes": sorted(evidence_codes),
     }
 
@@ -348,6 +353,7 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
             "via_constraint_net_ids": [],
             "route_integrity_net_ids": [],
             "affected_net_ids": list(net_ids),
+            "obstacle_ids": [],
             "evidence_codes": [],
         })
 
@@ -374,6 +380,7 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
             "affected_net_ids": list(source["affected_net_ids"]),
             "movable_components": movable,
             "locked_components": locked,
+            "obstacle_ids": list(source["obstacle_ids"]),
             "evidence_codes": list(source["evidence_codes"]),
         }
         if not movable:
@@ -421,6 +428,7 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
             "candidate_id": row["candidate_id"],
             "categories": list(row["categories"]),
             "affected_net_ids": list(row["affected_net_ids"]),
+            "obstacle_ids": list(row["obstacle_ids"]),
             "evidence_codes": list(row["evidence_codes"]),
         }
         for row in analyses
@@ -439,6 +447,7 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
             "via_constraint_net_ids": via_constraint,
             "route_integrity_net_ids": route_integrity,
             "affected_net_ids": affected,
+            "obstacle_ids": sorted({identifier for row in analyses for identifier in row["obstacle_ids"]}),
         },
         "source_candidate_ids": [row["candidate_id"] for row in source_candidates],
         "source_candidates": source_candidates,

@@ -6,6 +6,8 @@
 
 2026-12-18：PCB-IR 路由适配新增已观测 `KEEPOUT` 的层作用域保守 AABB 障碍，自动布局与试布线共同使用同一障碍范围；未知层/几何/洞区仍 fail-closed。既有 Track、Arc、Via、Copper region 仍明确拒绝，不被当作不存在，也不把该软件障碍验证写成原生 DRC。
 
+2026-12-18：独立网格验证发现走线/过孔与障碍冲突时，诊断附带对应 `obstacle_id`；自动修复分类继续保留这些障碍身份及受影响 Net，便于后续针对性布局重算。验证器仍只做显式网格模型检查，不等同 EDA DRC/物理铜连通。
+
 2026-12-18：面板新增脱敏候选审核包导出：保留候选计数、八项目标、选中候选、独立复核状态和 native DRC/电气/制造/保存重开/写回未完成门槛，明确不含任务身份、工程身份、网络名或几何；模块已加入官方扩展包白名单。
 
 2026-12-18：按固定官方 SDK 1.6.31（提交 `53b8e442452a064418e84ed0abf91f789e3160e2`）重新生成可交付 `.eext`：`local/continuation/g2-0.1.11-review-eext-20261218/pcb-agent_v0.1.11.eext`，46 个 ZIP 成员（含 `iframe/autodesign-review.js` 与 `dist/`、`iframe/` 目录），235,680 bytes，SHA-256 `50d2eff30f7119389ef37685a28117e60b9460b60e08768b3463729cdb288143`，官方构建器重复归一化构建一致。旧 `0.1.11` 包保留。合成审核包离线重开 smoke 为 `analysis=autodesign_review`、`status=observed`、`report_reopened=true`、`eda_access=false`、`design_writes=0`；不代表真实安装、菜单/回调、宿主通信或工程验收。
