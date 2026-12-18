@@ -692,6 +692,7 @@ function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, k
   const shapeFacts = nativePadShapeFacts(pad.shape, pad.hole, shapeEvidence, holeEvidence);
   const nativePose = nativePadPoseJson(pad, fieldEvidence);
   const netName = pad.net?.status === 'observed' && typeof pad.net.value === 'string' ? pad.net.value : null;
+  const noNetDeclared = pad.net?.status === 'observed' && pad.net.value === '';
   const resolvedNet = netName && knownNetGroups.has(netName) && !duplicateNetNames.has(netName)
     ? `net:${netName}` : null;
   return {
@@ -706,7 +707,9 @@ function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, k
       ...shapeFacts,
       opaque_payload: rawPadShapePayload(pad.shape, shapeEvidence, pad.hole, holeEvidence),
     },
-    net_id: resolvedNet
+    net_id: noNetDeclared
+      ? factObserved({ net_id: null }, fieldEvidence('net'))
+      : resolvedNet
       ? factObserved({ net_id: resolvedNet }, fieldEvidence('net'))
       : factUnknown('pad_net_not_resolved_to_one_unique_observed_net_name', fieldEvidence('net')),
     layer_ids: layerIds,

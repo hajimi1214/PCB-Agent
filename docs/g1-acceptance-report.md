@@ -52,6 +52,8 @@
 
 同日后续：Pad-kind 缺失或 unknown 可在路由桥已严格生成对应 NPTH 物理孔障碍时归类为 npth，或由 observed plated+drill Facts 推导为 tht；显式矛盾标签拒绝。自动分类、THT 保持、SMD 基线与孔事实拒绝共 4 项窄回归通过；不改变原生验收门槛。
 
+同日插件 PCB-IR 接线：仅当原生 Pad 网络 getter 返回已观测空字符串时，捕获适配器记录 NetReference(net_id=None) 并保留字段证据；getter 缺失、undefined 或未解析网络仍为 unknown，不推断为空网。参考当前 Pro API 类型包的 getter 签名和“空字符串表示无网”的创建示例；这是 adapter/合同软件证据，非真实宿主运行验证。2 项定向 Node 合同回归通过。
+
 2026-12-09 新增 PCB 物理叠层只读捕获：面板尝试调用 Pro 4.1.126 Beta `pcb_Layer.getStackup()`，展示 API 原始层序、材料、厚度和介电字段；缺字段/异常保持 unknown。现已将捕获值映射到独立的 PCB-IR V1 `physical_stackup` 字段，保留总厚度、原始单位/厚度表示、层 kind、保持孤岛字段、API 数组行序及逐字段证据，并记录独立 coverage。Python PCB-IR 定向测试 47/47、扩展合同测试 17/17 通过；当前项目 `.eext` 构建包含 15 项资源。该功能仍没有真实宿主 API 调用，因此不能视为当前工程实测；物理叠层字段的 software coverage 不会被解读为工程读取完整。原生层 ID 不映射到普通板层，因为 ID 命名空间尚未通过真实 API 实测确认。提交 `c28aa4ca0bf4d48542cda79bfd29933c07fb9f88` 的扩展源已由官方 EasyEDA SDK 1.6.31（固定提交 `53b8e442452a064418e84ed0abf91f789e3160e2`）重建为 15 文件成员 `.eext`，67,981 字节，SHA-256 `ac19deff2e32ee25050d014d99061f31635c62782dc558c1f7bd994a72d13c19`；已打包资源与构建输入哈希一致，编译入口与 SDK 输出一致。构建产物保留在本地忽略目录；它证明的是 SDK 构建与包成员完整性，不是 Pro 导入、插件启动或真实 API 调用。此前提交 `585bd559ba184221ee688283edbffb865a8d0e18` 的同版本 SDK 包为 66,858 字节，SHA-256 `af233f5cff8324a27922e980b55022f41a2ecfc2e3b1b81c146bdeab33bbdedb`。安装/菜单/真实读取仍未验证。
 
 近期新增面板 Origin 展示切片已通过 `panel.test.js` 定向测试 12/12，并确认新 `.eext` 包含 `iframe/index.html` 和 Origin 读取逻辑；包 SHA-256 为 `55cf695fc362b06b5a6ae72da838a62c89c604a53583fd75a989897cf2788fb7`。该值来自本次软件构建，不表示真实 Pro IFrame Origin 或宿主 IPC 已验证。两个许可明确的 EAGLE 开发样本也已在被 Git 忽略的 `local/g1-samples/` 固定提交并完成 XML 静态解析；样本细节只在本机清单，待进入隔离 Pro 工程后再做真实捕获。门槛 10 仍未完成。

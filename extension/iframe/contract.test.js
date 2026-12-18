@@ -818,6 +818,7 @@ test('PCB-IR retains a captured pad with unresolved owner without inventing a co
     parentComponentPrimitiveId: observed('component-missing'),
     componentPrimitiveId: unknown('parent_component_not_present_in_component_inventory'),
     number: observed('2'),
+    net: observed(''),
   });
   snapshot.statistics.physicalPads = observed({ count: 2, scope: 'current_pcb_document' });
 
@@ -830,6 +831,7 @@ test('PCB-IR retains a captured pad with unresolved owner without inventing a co
   assert.equal(board.components[0].pads[0].pad_id, 'pad-1');
   assert.equal(unassigned.pad.pad_id, 'pad-unassigned');
   assert.equal(unassigned.pad.pad_number.value, '2');
+  assert.deepEqual(unassigned.pad.net_id.value, { net_id: null });
   assert.deepEqual(unassigned.reported_parent_component_primitive_id.value, 'component-missing');
   assert.equal(unassigned.owner_resolution.status, 'unknown');
   assert.equal(unassigned.pad.shape.opaque_payload.value.native_json,
@@ -847,6 +849,22 @@ test('PCB-IR retains a captured pad with unresolved owner without inventing a co
   assert.ifError(validation.error);
   assert.equal(validation.status, 0, validation.stderr);
   assert.deepEqual(JSON.parse(validation.stdout), []);
+});
+
+test('PCB-IR preserves an explicitly empty native Pad net as known unconnected', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.details.pads[0].net = observed('');
+
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const board = ir.project.boards[0];
+  const pad = board.components[0].pads[0];
+
+  assert.equal(pad.net_id.status, 'observed');
+  assert.deepEqual(pad.net_id.value, { net_id: null });
+  assert.deepEqual(pad.net_id.evidence_refs.map(item => item.field_path), [
+    '/details/pads/0/net',
+  ]);
+  assert.equal(board.nets.some(net => net.members.some(member => member.terminal_id === pad.pad_id)), false);
 });
 
 test('PCB-IR maps documented pad outline kinds and preserves an observed hole when shape is unknown', async () => {
