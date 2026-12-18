@@ -17,7 +17,22 @@ from typing import Any
 SCHEMA = "pcb-agent-design-repair/1"
 MAX_REPAIR_CANDIDATES = 2
 _SOFT_PLACEMENT_KEYS = frozenset({"functional_groups", "objectives"})
-_CATEGORY_ORDER = ("unrouted_nets", "congestion", "no_feasible_route")
+_CATEGORY_ORDER = ("unrouted_nets", "obstacle_clearance", "net_clearance",
+                   "via_constraint", "congestion", "route_integrity", "no_feasible_route")
+_DIAGNOSTIC_CATEGORIES = {
+    "route_obstacle_clearance_violation": "obstacle_clearance",
+    "route_diagonal_corner_cut": "obstacle_clearance",
+    "route_net_clearance_violation": "net_clearance",
+    "route_diagonal_crossing": "net_clearance",
+    "route_via_budget_or_inventory_invalid": "via_constraint",
+    "route_layer_transition_invalid": "via_constraint",
+    "route_coverage_incomplete": "route_integrity",
+    "route_identity_invalid": "route_integrity",
+    "route_point_invalid": "route_integrity",
+    "route_step_invalid": "route_integrity",
+    "route_endpoint_mismatch": "route_integrity",
+    "route_path_or_endpoint_missing": "route_integrity",
+}
 
 
 class DesignRepairError(ValueError):
@@ -102,6 +117,7 @@ def _analyze_candidate(candidate: dict, net_ids: list[str]) -> dict:
     route_ids: set[str] = set()
     routed_count = 0
     evidence_codes: set[str] = set()
+    classified_net_ids = {category: set() for category in _CATEGORY_ORDER}
 
     if isinstance(routing, dict):
         routes = routing.get("routes", [])
@@ -134,6 +150,12 @@ def _analyze_candidate(candidate: dict, net_ids: list[str]) -> dict:
                 evidence_codes.add(code)
             identifier = row.get("net_id")
             identifier = identifier if isinstance(identifier, str) and identifier in known_net_ids else None
+            category = _DIAGNOSTIC_CATEGORIES.get(code)
+            if category is not None:
+                if identifier is None:
+                    classified_net_ids[category].update(known_net_ids)
+                else:
+                    classified_net_ids[category].add(identifier)
             if ("congest" in code or "negotiation" in code) and identifier is not None:
                 congested.add(identifier)
             elif ("unrouted" in code or "terminal_tree_incomplete" in code or
@@ -150,19 +172,26 @@ def _analyze_candidate(candidate: dict, net_ids: list[str]) -> dict:
     categories: list[str] = []
     if unrouted:
         categories.append("unrouted_nets")
+    categories.extend(category for category in _CATEGORY_ORDER
+                      if category in _DIAGNOSTIC_CATEGORIES.values() and classified_net_ids[category])
     if congested:
         categories.append("congestion")
     if not categories and (routing is None or (eligible is False and routed_count == 0) or
                            verification_status in {"fail", "unknown"}):
         categories.append("no_feasible_route")
 
-    affected = sorted(unrouted | congested)
+    classified_affected = set().union(*classified_net_ids.values()) if classified_net_ids else set()
+    affected = sorted(unrouted | congested | classified_affected)
     if not affected and categories == ["no_feasible_route"]:
         affected = list(net_ids)
     return {
         "categories": categories,
         "unrouted_net_ids": sorted(unrouted),
         "congested_net_ids": sorted(congested),
+        "obstacle_clearance_net_ids": sorted(classified_net_ids["obstacle_clearance"]),
+        "net_clearance_net_ids": sorted(classified_net_ids["net_clearance"]),
+        "via_constraint_net_ids": sorted(classified_net_ids["via_constraint"]),
+        "route_integrity_net_ids": sorted(classified_net_ids["route_integrity"]),
         "affected_net_ids": affected,
         "evidence_codes": sorted(evidence_codes),
     }
@@ -314,6 +343,10 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
             "categories": ["no_feasible_route"],
             "unrouted_net_ids": [],
             "congested_net_ids": [],
+            "obstacle_clearance_net_ids": [],
+            "net_clearance_net_ids": [],
+            "via_constraint_net_ids": [],
+            "route_integrity_net_ids": [],
             "affected_net_ids": list(net_ids),
             "evidence_codes": [],
         })
@@ -322,6 +355,10 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
                         key=_CATEGORY_ORDER.index)
     unrouted = sorted({identifier for row in analyses for identifier in row["unrouted_net_ids"]})
     congested = sorted({identifier for row in analyses for identifier in row["congested_net_ids"]})
+    obstacle_clearance = sorted({identifier for row in analyses for identifier in row["obstacle_clearance_net_ids"]})
+    net_clearance = sorted({identifier for row in analyses for identifier in row["net_clearance_net_ids"]})
+    via_constraint = sorted({identifier for row in analyses for identifier in row["via_constraint_net_ids"]})
+    route_integrity = sorted({identifier for row in analyses for identifier in row["route_integrity_net_ids"]})
     affected = sorted({identifier for row in analyses for identifier in row["affected_net_ids"]})
     primary = categories[0] if categories else "none"
     repairs: list[dict] = []
@@ -397,6 +434,10 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
             "categories": categories,
             "unrouted_net_ids": unrouted,
             "congested_net_ids": congested,
+            "obstacle_clearance_net_ids": obstacle_clearance,
+            "net_clearance_net_ids": net_clearance,
+            "via_constraint_net_ids": via_constraint,
+            "route_integrity_net_ids": route_integrity,
             "affected_net_ids": affected,
         },
         "source_candidate_ids": [row["candidate_id"] for row in source_candidates],
