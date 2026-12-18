@@ -16,6 +16,7 @@ from typing import Mapping
 
 from pcb_agent.core.geometry import Frame, FrameGraph, GeometryError, Point, Transform, UNITS, convert, number
 from pcb_agent.core.design_constraints import extract_design_constraints
+from pcb_agent.core.ir_geometry import ir_geometry_to_polygon
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
     Board, CoordinateFrame, Fact, FrameKind, Geometry, LengthUnit, Net, NetMemberKind, NetReference,
@@ -417,6 +418,53 @@ def _board_outline(board: Board, framegraph: FrameGraph, board_frame: Coordinate
     return min_x, min_y, max_x, max_y
 
 
+def _routing_board_outline(board: Board, framegraph: FrameGraph, board_frame: CoordinateFrame):
+    outlines = [row for row in board.primitives if row.kind == PrimitiveKind.BOARD_OUTLINE]
+    if len(outlines) != 1:
+        raise RoutingIrError("routing_ir_outline_identity_ambiguous")
+    outline = outlines[0]
+    if outline.geometry.status not in _VALUE_STATUSES or outline.geometry.value is None:
+        raise RoutingIrError("routing_ir_outline_geometry_unknown")
+    geometry = outline.geometry.value
+    if geometry.kind != ShapeKind.POLYGON or geometry.frame_id != board_frame.frame_id:
+        raise RoutingIrError("routing_ir_polygon_outline_required")
+    if geometry.holes is None or _known(geometry.holes, "routing_ir_outline_holes_unknown_or_present") != ():
+        raise RoutingIrError("routing_ir_outline_holes_unknown_or_present")
+    if len(geometry.points) > 1025:
+        raise RoutingIrError("routing_ir_outline_vertex_limit_exceeded")
+    try:
+        ir_geometry_to_polygon(geometry, board.board_id)
+    except GeometryError:
+        raise RoutingIrError("routing_ir_polygon_outline_invalid") from None
+    transformed = []
+    error_margin = Fraction(0)
+    for point in geometry.points:
+        if point.frame_id != geometry.frame_id:
+            raise RoutingIrError("routing_ir_outline_frame_mismatch")
+        x, y, error = _point_to_board(point, framegraph, board, board_frame, include_error=True)
+        transformed.append((Fraction(x), Fraction(y)))
+        error_margin = max(error_margin, Fraction(error))
+    if len(transformed) > 3 and transformed[-1] == transformed[0]:
+        transformed.pop()
+    ring = tuple(transformed)
+    if len(ring) < 3 or len(set(ring)) != len(ring):
+        raise RoutingIrError("routing_ir_polygon_outline_invalid")
+    area_twice = sum(
+        ring[index][0] * ring[(index + 1) % len(ring)][1] -
+        ring[(index + 1) % len(ring)][0] * ring[index][1]
+        for index in range(len(ring))
+    )
+    if area_twice == 0:
+        raise RoutingIrError("routing_ir_polygon_outline_invalid")
+    min_x, max_x = min(point[0] for point in ring), max(point[0] for point in ring)
+    min_y, max_y = min(point[1] for point in ring), max(point[1] for point in ring)
+    if min_x >= max_x or min_y >= max_y:
+        raise RoutingIrError("routing_ir_polygon_outline_invalid")
+    corners = {(min_x, min_y), (min_x, max_y), (max_x, min_y), (max_x, max_y)}
+    rectangular = len(ring) == 4 and set(ring) == corners
+    return ring, (min_x, min_y, max_x, max_y), rectangular, error_margin
+
+
 def _rule_values(rules: Mapping[str, Fact], board: Board) -> tuple[dict, dict]:
     if not isinstance(rules, Mapping) or any(key not in rules for key in _ROUTE_RULES):
         raise RoutingIrError("routing_ir_global_rules_incomplete")
@@ -456,9 +504,10 @@ def _rule_values(rules: Mapping[str, Fact], board: Board) -> tuple[dict, dict]:
             raise RoutingIrError("routing_ir_edge_clearance_unit_unsupported") from None
         if edge_clearance < 0:
             raise RoutingIrError("routing_ir_edge_clearance_invalid")
-        # The current grid router uses one clearance radius for obstacles and
-        # board edges. Applying the larger edge rule globally is conservative.
+        # The grid router has separate track and via radii; both must include
+        # the applicable board-edge rule.
         values["clearance_mm"] = str(max(Decimal(values["clearance_mm"]), edge_clearance))
+        values["via_clearance_mm"] = str(max(Decimal(values["via_clearance_mm"]), edge_clearance))
         evidence["edge_clearance_mm"] = [ref.field_path for ref in edge_fact.evidence_refs]
     return values, evidence
 
@@ -562,7 +611,7 @@ def _polygon_cells(outer_ring, hole_rings, *, origin_x: Decimal, origin_y: Decim
     if min_cell_x > max_cell_x or min_cell_y > max_cell_y:
         return ()
     candidate_count = (max_cell_x - min_cell_x + 1) * (max_cell_y - min_cell_y + 1)
-    if candidate_count * sum(len(ring) for ring in rings) > 20_000_000:
+    if candidate_count * sum(len(ring) for ring in rings) > 2_000_000:
         raise RoutingIrError("routing_ir_polygon_raster_complexity_exceeded")
 
     blocked = []
@@ -581,6 +630,58 @@ def _polygon_cells(outer_ring, hole_rings, *, origin_x: Decimal, origin_y: Decim
             if intersects:
                 blocked.append((cell_x, cell_y))
     return tuple(blocked)
+
+
+def _strictly_inside_ring(point, ring) -> bool:
+    return (not any(_point_on_segment(point, start, ring[(index + 1) % len(ring)])
+                    for index, start in enumerate(ring)) and _inside_ring(point, ring))
+
+
+def _polygon_interior_cells(ring, *, origin_x: Decimal, origin_y: Decimal, pitch: Decimal,
+                            width_cells: int, height_cells: int,
+                            error_margin: Fraction = Fraction(0)) -> tuple[tuple[int, int], ...]:
+    if (len(ring) < 3 or any(not isinstance(value, Fraction) for point in ring for value in point) or
+            pitch <= 0 or error_margin < 0 or width_cells < 1 or height_cells < 1 or
+            width_cells * height_cells > 250_000):
+        raise RoutingIrError("routing_ir_outline_grid_invalid")
+    if len(ring) > 8192:
+        raise RoutingIrError("routing_ir_outline_vertex_limit_exceeded")
+    min_x, max_x = min(point[0] for point in ring), max(point[0] for point in ring)
+    min_y, max_y = min(point[1] for point in ring), max(point[1] for point in ring)
+    pitch_fraction = Fraction(pitch)
+    half_cell = pitch_fraction / 2 + error_margin
+    origin_x_fraction, origin_y_fraction = Fraction(origin_x), Fraction(origin_y)
+
+    def ceil_fraction(value: Fraction) -> int:
+        return -((-value.numerator) // value.denominator)
+
+    min_cell_x = max(0, ceil_fraction((min_x + half_cell - origin_x_fraction) / pitch_fraction))
+    max_x_cell = (max_x - half_cell - origin_x_fraction) / pitch_fraction
+    max_cell_x = min(width_cells - 1, max_x_cell.numerator // max_x_cell.denominator)
+    min_cell_y = max(0, ceil_fraction((min_y + half_cell - origin_y_fraction) / pitch_fraction))
+    max_y_cell = (max_y - half_cell - origin_y_fraction) / pitch_fraction
+    max_cell_y = min(height_cells - 1, max_y_cell.numerator // max_y_cell.denominator)
+    if min_cell_x > max_cell_x or min_cell_y > max_cell_y:
+        return ()
+    candidate_count = (max_cell_x - min_cell_x + 1) * (max_cell_y - min_cell_y + 1)
+    if candidate_count * len(ring) > 2_000_000:
+        raise RoutingIrError("routing_ir_outline_raster_complexity_exceeded")
+
+    interior = []
+    for cell_y in range(min_cell_y, max_cell_y + 1):
+        center_y = origin_y_fraction + cell_y * pitch_fraction
+        for cell_x in range(min_cell_x, max_cell_x + 1):
+            center_x = origin_x_fraction + cell_x * pitch_fraction
+            box = (center_x - half_cell, center_y - half_cell,
+                   center_x + half_cell, center_y + half_cell)
+            corners = ((box[0], box[1]), (box[0], box[3]), (box[2], box[1]), (box[2], box[3]))
+            if not all(_strictly_inside_ring(corner, ring) for corner in corners):
+                continue
+            if any(_segment_intersects_box(start, ring[(index + 1) % len(ring)], box)
+                   for index, start in enumerate(ring)):
+                continue
+            interior.append((cell_x, cell_y))
+    return tuple(interior)
 
 
 def _cell_rectangles(cells: tuple[tuple[int, int], ...]) -> list[tuple[int, int, int, int]]:
@@ -968,7 +1069,10 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             raise RoutingIrError("routing_ir_physical_region_geometry_unsupported")
         region_geometries[primitive.primitive_id] = geometry
     graph, frames = _graph_for_pad_frames(board, pad_rows, board_frame, extra_points)
-    min_x, min_y, max_x, max_y = _board_outline(board, graph, board_frame)
+    outline_ring, outline_bounds, outline_rectangular, outline_error = _routing_board_outline(
+        board, graph, board_frame,
+    )
+    min_x, min_y, max_x, max_y = outline_bounds
     try:
         pitch = number(grid_pitch_mm)
     except GeometryError:
@@ -984,6 +1088,32 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
 
     region_obstacles = []
     physical_obstacles = []
+    outline_obstacle_count = 0
+    if not outline_rectangular:
+        if width_cells * height_cells > 250_000:
+            raise RoutingIrError("routing_ir_board_grid_too_large")
+        outline_interior = set(_polygon_interior_cells(
+            outline_ring, origin_x=min_x, origin_y=min_y, pitch=pitch,
+            width_cells=width_cells, height_cells=height_cells,
+            error_margin=outline_error,
+        ))
+        if not outline_interior:
+            raise RoutingIrError("routing_ir_board_grid_too_coarse")
+        outside_cells = tuple(
+            (x, y) for y in range(height_cells) for x in range(width_cells)
+            if (x, y) not in outline_interior
+        )
+        outline_rectangles = _cell_rectangles(outside_cells)
+        if len(outline_rectangles) > 20_000:
+            raise RoutingIrError("routing_ir_outline_obstacle_limit_exceeded")
+        for index, (low_x, low_y, high_x, high_y) in enumerate(outline_rectangles):
+            obstacle_id = ("board-outline:outside" if len(outline_rectangles) == 1 else
+                           f"board-outline:outside-{index + 1}")
+            region_obstacles.append({
+                "id": obstacle_id, "min_x": low_x, "min_y": low_y,
+                "max_x": high_x, "max_y": high_y, "layers": layers,
+            })
+        outline_obstacle_count = len(outline_rectangles)
     for primitive in board.primitives:
         geometry = region_geometries.get(primitive.primitive_id)
         if geometry is None:
@@ -1350,6 +1480,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     limitations = []
     if omitted_nets:
         limitations.append("multi_terminal_nets_omitted")
+    if not outline_rectangular:
+        limitations.append("nonrectangular_board_outline_conservatively_grid_constrained")
     if any("aabb" in row.get("source_geometry", "") for row in physical_obstacles):
         limitations.append("physical_regions_blocked_by_conservative_aabb")
     if any(row["kind"] == PrimitiveKind.KEEPOUT.value and
@@ -1367,6 +1499,13 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if unresolved_track_nets:
         limitations.append("existing_track_net_owner_unroutable_blocks_all_nets")
     return problem, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
+        "board_outline": {
+            "source_geometry": ("rectangular_outline_bounds" if outline_rectangular else
+                                "polygon_interior_grid_cells_conservative"),
+            "grid_obstacle_count": outline_obstacle_count,
+            "bounds_mm": {"min_x": str(min_x), "min_y": str(min_y),
+                          "max_x": str(max_x), "max_y": str(max_y)},
+        },
         "rule_evidence": rule_evidence, "grid_pitch_is_solver_resolution": True,
         "pad_obstacles": pad_obstacles,
         "physical_obstacles": physical_obstacles,

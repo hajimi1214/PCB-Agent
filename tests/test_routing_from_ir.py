@@ -441,6 +441,54 @@ class RoutingFromIrTests(unittest.TestCase):
 
         self.assertEqual(problem["board"]["width_cells"], 22)
 
+    def test_nonrectangular_board_outline_blocks_outside_cells_and_routes_inside(self):
+        board = board_fixture()
+        outline = board.primitives[0]
+        geometry = outline.geometry.value
+        points = (
+            Point2D(q("0"), q("0"), "board-frame"),
+            Point2D(q("10"), q("0"), "board-frame"),
+            Point2D(q("10"), q("6"), "board-frame"),
+            Point2D(q("7"), q("6"), "board-frame"),
+            Point2D(q("7"), q("4"), "board-frame"),
+            Point2D(q("4"), q("4"), "board-frame"),
+            Point2D(q("4"), q("6"), "board-frame"),
+            Point2D(q("0"), q("6"), "board-frame"),
+        )
+        board = replace(board, primitives=(replace(
+            outline, geometry=observed(replace(geometry, points=points)),
+        ),))
+
+        problem, provenance = build_routing_problem(
+            board, grid_pitch_mm="0.5", rules=global_rules(),
+        )
+        outline_obstacles = [row for row in problem["obstacles"]
+                             if row["id"].startswith("board-outline:outside")]
+        blocked = {(x, y) for row in outline_obstacles
+                   for y in range(row["min_y"], row["max_y"] + 1)
+                   for x in range(row["min_x"], row["max_x"] + 1)}
+        result = route_board_ir(board, grid_pitch_mm="0.5", rules=global_rules())
+
+        self.assertTrue(outline_obstacles)
+        self.assertIn((10, 10), blocked)
+        self.assertNotIn((10, 6), blocked)
+        self.assertEqual(provenance["board_outline"]["source_geometry"],
+                         "polygon_interior_grid_cells_conservative")
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertTrue(all(route["status"] == "routed" for route in result["routes"]))
+        self.assertTrue(all((point["x"], point["y"]) not in blocked
+                            for route in result["routes"] for point in route["path"]))
+
+    def test_edge_clearance_is_applied_to_track_and_via_radii(self):
+        board = board_fixture()
+        rules = global_rules()
+        rules["edge_clearance_mm"] = observed(q("0.6"), "/rules/edge_clearance")
+
+        problem, _ = build_routing_problem(board, grid_pitch_mm="0.5", rules=rules)
+
+        self.assertEqual(problem["rules"]["clearance_mm"], "0.6")
+        self.assertEqual(problem["rules"]["via_clearance_mm"], "0.6")
+
     def test_off_grid_pad_is_not_rounded_onto_an_integer_grid(self):
         board = board_fixture(pad_positions=("4.000000000000000000000000000001", "8"))
 
