@@ -22,13 +22,13 @@ from pcb_agent.core.routing_from_ir import RoutingIrError, build_routing_problem
 from tests.test_pcb_ir_v1 import project_fixture
 
 
-def evidence(path="/synthetic"):
+def evidence(path="/synthetic", native_object_id=None):
     return EvidenceRef("a" * 64, "lceda", "4.1.126", "capture-1",
-                       NativeIdentity("lceda", "pcb", "board-1"), path)
+                       NativeIdentity("lceda", "pcb", "board-1"), path, native_object_id)
 
 
-def observed(value, path="/synthetic"):
-    return Fact(EvidenceStatus.OBSERVED, value, (evidence(path),), ())
+def observed(value, path="/synthetic", native_object_id=None):
+    return Fact(EvidenceStatus.OBSERVED, value, (evidence(path, native_object_id),), ())
 
 
 def unknown(reason):
@@ -42,15 +42,18 @@ def q(value):
 def board_fixture(pad_positions=("2", "8")):
     board_identity = NativeIdentity("lceda", "board", "board-1")
     root = CoordinateFrame("board-frame", FrameKind.BOARD, LengthUnit.MM,
-                           observed(Handedness.RIGHT), None, None, (evidence("/frames/board"),))
+                           observed(Handedness.RIGHT, "/frames/board/handedness"), None, None,
+                           (evidence("/frames/board"),))
     components = []
     frames = [root]
     pads = []
     members = []
     for index, x in enumerate(pad_positions, start=1):
         component_id, frame_id, pad_id = f"component-{index}", f"footprint-{index}", f"pad-{index}"
+        pad_path = f"/pads/{pad_id}"
         frames.append(CoordinateFrame(
-            frame_id, FrameKind.FOOTPRINT_LOCAL, LengthUnit.MM, observed(Handedness.RIGHT),
+            frame_id, FrameKind.FOOTPRINT_LOCAL, LengthUnit.MM,
+            observed(Handedness.RIGHT, f"/frames/{frame_id}/handedness"),
             root.frame_id,
             observed(AffineTransform2D((Decimal(1), Decimal(0), Decimal(0), Decimal(1)), q(x), q("3")),
                      f"/frames/{frame_id}/transform"),
@@ -59,14 +62,20 @@ def board_fixture(pad_positions=("2", "8")):
         pose = Pose2D(Point2D(q(x), q("3"), root.frame_id), Decimal(0), "counterclockwise_from_x",
                       observed(Side.TOP), observed(False))
         pad = PhysicalPad(
-            pad_id=pad_id, pad_number=observed("1"),
-            local_position=observed(Point2D(q("0"), q("0"), frame_id)),
-            local_angle_degrees=observed(Decimal(0)), mirrored_x=observed(False),
-            shape=PadShape(observed(ShapeKind.RECTANGLE), observed(q("0.8")), observed(q("0.8")),
+            pad_id=pad_id, pad_number=observed("1", f"{pad_path}/number", pad_id),
+            local_position=observed(Point2D(q("0"), q("0"), frame_id), f"{pad_path}/position", pad_id),
+            local_angle_degrees=observed(Decimal(0), f"{pad_path}/angle", pad_id),
+            mirrored_x=observed(False, f"{pad_path}/mirror", pad_id),
+            shape=PadShape(observed(ShapeKind.RECTANGLE, f"{pad_path}/shape", pad_id),
+                           observed(q("0.8"), f"{pad_path}/width", pad_id),
+                           observed(q("0.8"), f"{pad_path}/height", pad_id),
                            unknown("corner_radius_not_needed_for_conservative_bound"),
-                           unknown("no_hole"), unknown("no_opaque_shape")),
-            net_id=observed(NetReference("net-1")), layer_ids=observed(("layer-fcu",)),
-            plated=observed(False), evidence_refs=(evidence(f"/pads/{pad_id}"),),
+                           unknown("native_pad_hole_not_applicable"),
+                           observed({"native_hole_json": "null"}, f"{pad_path}/shape", pad_id)),
+            net_id=observed(NetReference("net-1"), f"{pad_path}/net", pad_id),
+            layer_ids=observed(("layer-fcu",), f"{pad_path}/layers", pad_id),
+            plated=observed(False, f"{pad_path}/plated", pad_id),
+            evidence_refs=(evidence(pad_path, pad_id),),
         )
         pads.append(pad)
         components.append(Component(
@@ -147,6 +156,144 @@ def constrained_board():
 
 
 class RoutingFromIrTests(unittest.TestCase):
+    def test_pad_attachment_requires_one_common_exact_source(self):
+        board = board_fixture()
+        components = list(board.components)
+        component = components[0]
+        pad = component.pads[0]
+        board_source = evidence(f"/pads/{pad.pad_id}")
+        foreign_source = replace(
+            evidence(f"/pads/{pad.pad_id}/other-board"),
+            native_document=NativeIdentity("lceda", "pcb", "board-2"),
+        )
+        shape = replace(
+            pad.shape, kind=observed(ShapeKind.CIRCLE), width=observed(q("0.4")),
+            height=observed(q("0.4")),
+            hole_diameter=Fact(EvidenceStatus.OBSERVED, q("0.2"), (foreign_source,), ()),
+            opaque_payload=Fact(EvidenceStatus.OBSERVED,
+                                {"native_hole_json": '["ROUND",7.874015748031496]'},
+                                (foreign_source,), ()),
+        )
+        pad = replace(
+            pad, shape=shape, plated=Fact(EvidenceStatus.OBSERVED, True, (board_source,), ()),
+            evidence_refs=(board_source, foreign_source),
+        )
+        components[0] = replace(component, pads=(pad,))
+        board = replace(board, components=tuple(components))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules(),
+                                  allow_annular_pad_terminals=True)
+
+        self.assertEqual(error.exception.code, "routing_ir_pad_evidence_target_mismatch")
+
+    def test_pad_facts_with_pairwise_identity_matches_but_no_common_source_fail(self):
+        board = board_fixture()
+        components = list(board.components)
+        component = components[0]
+        pad = component.pads[0]
+        source_a = evidence(f"/pads/{pad.pad_id}/source-a")
+        source_b = replace(source_a, capture_id="capture-2")
+        source_c = replace(source_a, capture_id="capture-3")
+        shape = replace(
+            pad.shape, kind=observed(ShapeKind.CIRCLE), width=observed(q("0.4")),
+            height=observed(q("0.4")),
+            hole_diameter=Fact(EvidenceStatus.OBSERVED, q("0.2"), (source_c,), ()),
+            opaque_payload=Fact(EvidenceStatus.OBSERVED,
+                                {"native_hole_json": '["ROUND",7.874015748031496]'},
+                                (source_b,), ()),
+        )
+        pad = replace(
+            pad, shape=shape, plated=Fact(EvidenceStatus.OBSERVED, True, (source_a,), ()),
+            evidence_refs=(source_a, source_b, source_c),
+        )
+        components[0] = replace(component, pads=(pad,))
+        board = replace(board, components=tuple(components))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules(),
+                                  allow_annular_pad_terminals=True)
+
+        self.assertEqual(error.exception.code, "routing_ir_pad_evidence_target_mismatch")
+
+    def test_pad_fact_from_another_pad_in_same_capture_fails_closed(self):
+        board = board_fixture()
+        components = list(board.components)
+        pad = components[0].pads[0]
+        shape = replace(pad.shape, width=observed(q("0.9"), "/pads/pad-2/width"))
+        components[0] = replace(components[0], pads=(replace(pad, shape=shape),))
+        board = replace(board, components=tuple(components))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules())
+
+        self.assertEqual(error.exception.code, "routing_ir_pad_evidence_target_mismatch")
+
+    def test_internal_annular_pad_mode_rejects_hole_and_plating_fact_conflicts(self):
+        cases = (
+            ("unplated_drilled_pad", False, "[\"ROUND\",100]", "2.54",
+             "routing_ir_pad_plating_hole_conflict"),
+            ("plated_without_hole", True, "null", None,
+             "routing_ir_plated_pad_without_hole"),
+            ("typed_raw_diameter_mismatch", True, "[\"ROUND\",100]", "1.27",
+             "routing_ir_pad_hole_facts_conflict"),
+        )
+        for name, plated, raw_hole_json, typed_diameter, expected in cases:
+            with self.subTest(name=name):
+                board = board_fixture()
+                components = list(board.components)
+                pad = components[0].pads[0]
+                hole_fact = (unknown("native_pad_hole_not_applicable") if typed_diameter is None else
+                             observed(q(typed_diameter), "/pads/pad-1/hole_diameter"))
+                shape = replace(
+                    pad.shape, kind=observed(ShapeKind.CIRCLE), width=observed(q("3")),
+                    height=observed(q("3")), hole_diameter=hole_fact,
+                    opaque_payload=observed({"native_hole_json": raw_hole_json}, "/pads/pad-1/shape"),
+                )
+                components[0] = replace(components[0], pads=(replace(
+                    pad, shape=shape, plated=observed(plated, "/pads/pad-1/plated"),
+                ),))
+                board = replace(board, components=tuple(components))
+
+                with self.assertRaises(RoutingIrError) as error:
+                    build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules(),
+                                          allow_annular_pad_terminals=True)
+
+                self.assertEqual(error.exception.code, expected)
+
+    def test_router_rejects_plated_pads_and_unknown_or_present_drills(self):
+        cases = (
+            ("plated", observed(True),
+             observed({"native_hole_json": '["ROUND",0.2]'}, "/pads/pad-1/shape"),
+             "routing_ir_plated_pad_attachment_unsupported"),
+            ("present_unplated_hole", observed(False),
+             observed({"native_hole_json": '["ROUND",0.2]'}, "/pads/pad-1/shape"),
+             "routing_ir_pad_hole_geometry_unsupported"),
+            ("conflicting_hole_facts", observed(False),
+             observed({"native_hole_json": "null"}, "/pads/pad-1/shape"),
+             "routing_ir_pad_hole_facts_conflict"),
+            ("unknown_hole", observed(False), unknown("hole_capture_missing"),
+             "routing_ir_pad_hole_state_unknown"),
+        )
+        for name, plated, opaque_payload, expected in cases:
+            with self.subTest(name=name):
+                board = board_fixture()
+                components = list(board.components)
+                pad = components[0].pads[0]
+                shape = replace(pad.shape, opaque_payload=opaque_payload)
+                if name == "conflicting_hole_facts":
+                    shape = replace(shape, hole_diameter=observed(
+                        q("0.2"), "/pads/pad-1/hole_diameter"))
+                components[0] = replace(components[0], pads=(replace(
+                    pad, plated=plated, shape=shape,
+                ),))
+                board = replace(board, components=tuple(components))
+
+                with self.assertRaises(RoutingIrError) as error:
+                    build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules())
+
+                self.assertEqual(error.exception.code, expected)
+
     def test_board_grid_extent_uses_exact_fractional_cell_count(self):
         board = board_fixture()
         outline = board.primitives[0]

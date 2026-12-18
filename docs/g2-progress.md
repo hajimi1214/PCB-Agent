@@ -2,7 +2,7 @@
 
 最新状态（2026-12-18）：standalone PCB-IR 路由已保守建模直线 Track、Via、Arc 和 Copper region 障碍；下方较早的“Arc/Copper region 仍拒绝”描述已被后续切片取代。Copper region 使用外环 AABB，不重建洞区；Arc 用全圆加线宽 AABB。完整 `design.autoplan` 对已有铜仍拒绝。
 
-2026-12-18：`design.autoplan` 核心可处理明确圆形镀通孔（THT/PTH）端点：Pad 类型事实须绑定同一次捕获和同一 PCB 文档，且需 `plated=true`、有效孔径及与完整活动铜层清单完全一致的 Pad 层身份。孔区与 Pad 外形按保守圆形包络阻挡异网，端点可落到层栈内层。SMD 既有路径保持兼容；unknown 和层跨度不全均 fail closed。**当前 live PCB 捕获适配器仍只把单个原生 Pad layer ID 映射到 PCB-IR，`MULTI` 尚未映射为完整层跨度，因此插件真实捕获暂不能满足此 THT 前置条件**；面板现在区分层跨度未知与不完整，并明确不猜叠层。此仅是软件候选能力，不证明原生几何连接或 DRC。
+2026-12-18：`design.autoplan` 核心可处理明确圆形镀通孔（THT/PTH）端点：Pad 类型事实须绑定同一次捕获和同一 PCB 文档，且需镀层、原生 ROUND drill 与 typed 孔径一致、零孔偏移、正面积环形接触点及与完整活动铜层清单完全一致的 Pad 层身份。附着格点不可用时拒绝候选；钻孔 AABB 按全层并含 track clearance 膨胀，禁止穿孔，独立复核重查端点仍位于环形铜上。SMD 既有路径保持兼容；插槽、偏心孔和分辨率不足均 fail closed。**当前 live PCB 捕获适配器仍只把单个原生 Pad layer ID 映射到 PCB-IR，`MULTI` 尚未映射为完整层跨度，因此插件真实捕获暂不能满足此 THT 前置条件**；面板会显示未知/冲突原因且不猜叠层。此仅是软件候选能力，不证明原生几何连接或 DRC。
 
 2026-12-18：自动设计候选间的通孔障碍现覆盖整板所有铜层，避免后续不同网络在通孔中间层穿越；独立网格 verifier 同样按全层检查。既有铜板完整自动设计仍因增量连通/拆线重布未建模而拒绝。11 项定向回归及 Python 编译、差异空白检查通过；没有操作真实 EDA。
 

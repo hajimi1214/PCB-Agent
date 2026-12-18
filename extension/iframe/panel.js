@@ -5633,6 +5633,14 @@ function taskFailureSummary(active) {
       '自动设计已停止：当前 PCB 捕获没有提供通孔 Pad 的完整铜层跨度。请使用能核对完整活动铜层身份的捕获后重试；不会按默认叠层猜测，也没有生成候选。',
     autodesign_ir_tht_pad_layer_span_incomplete:
       '自动设计已停止：通孔 Pad 的层身份与完整活动铜层清单不一致。请重新捕获并核对各铜层映射；不会忽略缺失层继续布线。',
+    autodesign_ir_pad_hole_offset_x_unknown:
+      '自动设计已停止：通孔 Pad 的 X 钻孔偏移未知，不能安全定位环形铜接线点。',
+    autodesign_ir_pad_hole_offset_y_unknown:
+      '自动设计已停止：通孔 Pad 的 Y 钻孔偏移未知，不能安全定位环形铜接线点。',
+    autodesign_ir_pad_hole_offset_unsupported:
+      '自动设计已停止：当前路由模型不支持偏心通孔，未生成候选。',
+    autodesign_ir_pad_plating_hole_conflict:
+      '自动设计已停止：焊盘声明为非镀层但原生孔数据不为空。请复核 Pad 钻孔/镀层事实后重读；本次没有生成候选。',
   };
   const unsupportedPrimitive = /^autodesign_ir_primitive_([a-z0-9_]+)_unsupported$/.exec(active.error.code);
   const message = messages[active.error.code] || (unsupportedPrimitive

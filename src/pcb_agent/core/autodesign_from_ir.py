@@ -11,7 +11,8 @@ from pcb_agent.core.pcb_ir_v1 import (
 )
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.routing_from_ir import (
-    RoutingIrError, _board_outline, _graph_for_pad_frames, _point_to_board,
+    RoutingIrError, _board_outline, _entity_field_path, _graph_for_pad_frames,
+    _identity_scope, _point_to_board, _require_sources_bound_to_pad,
     build_routing_problem,
 )
 from pcb_agent.core.design_constraints import extract_design_constraints
@@ -102,6 +103,62 @@ def _mm(quantity, code):
     if not value.is_finite():
         raise AutodesignIrError(code)
     return value
+
+
+def _source_set(refs):
+    return {(ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,
+             ref.native_document.document_type, ref.native_document.native_id) for ref in refs}
+
+
+def _require_board_sources(board, facts, reference_groups, code, *, component=None, scoped_facts=()):
+    board_sources = _source_set(board.evidence_refs)
+    if len(board_sources) != 1 or any(source[2] != board.identity.adapter_id for source in board_sources):
+        raise AutodesignIrError(code)
+    component_scope = None
+    if component is not None:
+        if component.identity.adapter_id != board.identity.adapter_id or \
+                component.identity.native_id != component.component_id:
+            raise AutodesignIrError(code)
+        component_sources = _source_set(component.evidence_refs)
+        if component_sources != board_sources:
+            raise AutodesignIrError(code)
+        component_scope = _identity_scope(component.evidence_refs, "component", component.component_id, code)[0]
+    for refs in reference_groups:
+        if not refs or not _source_set(refs).issubset(board_sources):
+            raise AutodesignIrError(code)
+    for fact in facts:
+        if not isinstance(fact, Fact):
+            raise AutodesignIrError(code)
+        if fact.status not in _USABLE or fact.value is None:
+            continue
+        if not fact.evidence_refs or not _source_set(fact.evidence_refs).issubset(board_sources):
+            raise AutodesignIrError(code)
+        for ref in fact.evidence_refs:
+            if component is not None:
+                if ref.native_object_id is not None and ref.native_object_id != component.component_id:
+                    raise AutodesignIrError(code)
+                structured = isinstance(ref.field_path, str) and ref.field_path.startswith((
+                    "/details/", "/kicad_pcb/", "/components/"))
+                if structured and not _entity_field_path(ref.field_path, "component", component.component_id):
+                    raise AutodesignIrError(code)
+                if _entity_field_path(ref.field_path, "component", component.component_id):
+                    path = ref.field_path
+                    if path.startswith("/details/components/"):
+                        path = "/".join(path.split("/")[:4])
+                    elif path.startswith("/components/"):
+                        path = "/".join(path.split("/")[:3])
+                    if path != component_scope:
+                        raise AutodesignIrError(code)
+    for fact in scoped_facts:
+        if not isinstance(fact, Fact) or fact.status not in _USABLE or fact.value is None:
+            continue
+        if not fact.evidence_refs or any(
+                (isinstance(ref.field_path, str) and
+                 ref.field_path.startswith(("/details/", "/kicad_pcb/", "/components/")) and
+                 not _entity_field_path(ref.field_path, "component", component.component_id)) or
+                (ref.native_object_id is not None and ref.native_object_id != component.component_id)
+                for ref in fact.evidence_refs):
+            raise AutodesignIrError(code)
 
 
 def _rules_for_board(board: Board, rules: Mapping) -> dict:
@@ -212,6 +269,10 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     for component in board.components:
         reference = _known(component.reference, "autodesign_ir_component_reference_unknown")
         footprint = _known(component.footprint_identity, "autodesign_ir_footprint_identity_unknown")
+        if (component.identity.adapter_id != board.identity.adapter_id or
+                component.identity.native_id != component.component_id or
+                footprint.adapter_id != board.identity.adapter_id):
+            raise AutodesignIrError("autodesign_ir_component_identity_invalid")
         envelope = envelopes.get(footprint.native_id)
         if not isinstance(envelope, FootprintEnvelope) or envelope.footprint_id != footprint.native_id:
             raise AutodesignIrError("autodesign_ir_component_envelope_unknown")
@@ -225,6 +286,12 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         lock_known = (component.locked.status in _USABLE and component.fixed.status in _USABLE and
                       component.locked.value is not None and component.fixed.value is not None)
         locked = (component.locked.value is True or component.fixed.value is True) if lock_known else True
+        _require_board_sources(
+            board, (component.reference, component.footprint_identity, component.pose, pose.side,
+                    pose.mirrored_x, component.locked, component.fixed),
+            (component.evidence_refs,), "autodesign_ir_component_evidence_target_mismatch",
+            component=component, scoped_facts=(component.reference, component.pose, pose.side,
+                                               pose.mirrored_x, component.locked, component.fixed))
         allowed = [int(angle)] if locked else rotations.get(reference)
         if (not isinstance(allowed, Sequence) or isinstance(allowed, (str, bytes)) or not allowed or
                 any(type(item) is not int or item not in (0, 90, 180, 270) for item in allowed)):
@@ -256,6 +323,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     try:
         route_problem, provenance = build_routing_problem(
             board, grid_pitch_mm=pitch, rules=supplied_rules, include_multi_terminal_nets=True,
+            allow_annular_pad_terminals=True,
         )
     except RoutingIrError as error:
         raise AutodesignIrError("autodesign_ir_" + error.code.removeprefix("routing_ir_")) from None
@@ -272,6 +340,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             layer_name[layer.layer_id] = _known(layer.name, "autodesign_ir_layer_name_unknown")
 
     pad_facts = {}
+    component_by_id = {component.component_id: component for component in board.components}
     for component in board.components:
         owner = components[component.component_id]
         for pad in component.pads:
@@ -300,15 +369,15 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             pad_kind = _known(pad_kind_fact, "autodesign_ir_pad_kind_unknown")
             if not isinstance(pad_kind, str):
                 raise AutodesignIrError("autodesign_ir_pad_kind_unknown")
-            pad_sources = {(ref.artifact_sha256, ref.capture_id,
-                            ref.native_document.adapter_id, ref.native_document.document_type,
-                            ref.native_document.native_id) for ref in pad.evidence_refs}
-            kind_sources = {(ref.artifact_sha256, ref.capture_id,
-                             ref.native_document.adapter_id, ref.native_document.document_type,
-                             ref.native_document.native_id)
-                            for ref in pad_kind_fact.evidence_refs}
-            if not pad_sources or not pad_sources.intersection(kind_sources):
+            try:
+                _require_sources_bound_to_pad(
+                    pad, (pad_kind_fact,), "autodesign_ir_pad_kind_evidence_target_mismatch")
+            except RoutingIrError:
                 raise AutodesignIrError("autodesign_ir_pad_kind_evidence_target_mismatch")
+            owner_component = component_by_id[component.component_id]
+            footprint_identity = _known(owner_component.footprint_identity,
+                                        "autodesign_ir_footprint_identity_unknown")
+            pad_sources = _source_set(pad.evidence_refs)
             is_tht_pad = pad_kind in {"tht", "pth"}
             if (kind not in {ShapeKind.CIRCLE, ShapeKind.RECTANGLE, ShapeKind.OVAL, ShapeKind.ELLIPSE} or
                     width <= 0 or height <= 0 or
@@ -335,15 +404,31 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                 if _known(pad.plated, "autodesign_ir_pad_plating_unknown") is not True:
                     raise AutodesignIrError("autodesign_ir_tht_pad_must_be_plated")
                 hole_fact = pad.shape.hole_diameter
+                try:
+                    _require_sources_bound_to_pad(
+                        pad, (hole_fact, pad.raw_hole_offset_x, pad.raw_hole_offset_y),
+                        "autodesign_ir_pad_hole_evidence_target_mismatch")
+                except RoutingIrError as error:
+                    raise AutodesignIrError(error.code.replace("routing_ir_", "autodesign_ir_", 1)) from None
                 hole_diameter = _mm(_known(hole_fact, "autodesign_ir_pad_hole_diameter_unknown"),
                                     "autodesign_ir_pad_hole_diameter_invalid")
-                if not pad_sources or not any(
-                    (ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,
-                     ref.native_document.document_type, ref.native_document.native_id) in pad_sources
-                        for ref in hole_fact.evidence_refs):
+                if not _source_set(hole_fact.evidence_refs).issubset(pad_sources):
                     raise AutodesignIrError("autodesign_ir_pad_hole_evidence_target_mismatch")
                 if hole_diameter <= 0 or hole_diameter >= width or hole_diameter >= height:
                     raise AutodesignIrError("autodesign_ir_pad_hole_diameter_invalid")
+                hole_offsets = []
+                for offset_fact, field_name in (
+                    (pad.raw_hole_offset_x, "autodesign_ir_pad_hole_offset_x_unknown"),
+                    (pad.raw_hole_offset_y, "autodesign_ir_pad_hole_offset_y_unknown"),
+                ):
+                    offset = _known(offset_fact, field_name)
+                    if not _source_set(offset_fact.evidence_refs).issubset(pad_sources):
+                        raise AutodesignIrError("autodesign_ir_pad_hole_offset_evidence_target_mismatch")
+                    if not isinstance(offset, Decimal) or not offset.is_finite():
+                        raise AutodesignIrError("autodesign_ir_pad_hole_offset_invalid")
+                    if offset != 0:
+                        raise AutodesignIrError("autodesign_ir_pad_hole_offset_unsupported")
+                    hole_offsets.append(offset)
                 if set(layer_ids) != set(layer_name):
                     raise AutodesignIrError("autodesign_ir_tht_pad_layer_span_incomplete")
                 pad_layer_names = [layer_name[layer_id] for layer_id in layer_ids]
@@ -381,6 +466,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                     "layer_span_basis": "observed_complete_copper_layer_inventory",
                     "plated": True,
                     "hole_diameter_mm": str(hole_diameter),
+                    "hole_offset_x_mm": str(hole_offsets[0]),
+                    "hole_offset_y_mm": str(hole_offsets[1]),
                 })
             pad_facts[pad.pad_id] = pad_fact
 

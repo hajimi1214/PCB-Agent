@@ -28,6 +28,10 @@ class KicadCaptureIrTests(unittest.TestCase):
         self.assertEqual(len(board.nets), 1)
         self.assertEqual(board.nets[0].net_id, "kicad-net:name:GND")
         self.assertEqual(board.components[0].pads[0].net_id.value.net_id, board.nets[0].net_id)
+        self.assertEqual(board.components[0].pads[0].plated.value, False)
+        self.assertEqual(board.components[0].pads[0].shape.hole_diameter.limitation_codes,
+                         ("native_pad_hole_not_applicable",))
+        self.assertEqual(board.components[0].pads[0].shape.opaque_payload.value["native_hole_json"], "null")
         self.assertEqual(board.primitives[0].net_id.value.net_id, board.nets[0].net_id)
         self.assertFalse([item for item in validate_ir(model) if item.level == DiagnosticLevel.ERROR])
 

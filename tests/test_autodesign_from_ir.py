@@ -32,7 +32,8 @@ def ir_board_and_rules(pad_positions=("2", "8")):
         pad = component.pads[0]
         pad = replace(pad, shape=PadShape(
             observed(ShapeKind.CIRCLE), observed(q("0.4")), observed(q("0.4")),
-            pad.shape.corner_radius, pad.shape.hole_diameter, pad.shape.opaque_payload,
+            pad.shape.corner_radius, pad.shape.hole_diameter,
+            observed({"native_hole_json": "null"}, f"/pads/{pad.pad_id}/shape"),
         ))
         component = replace(
             component,
@@ -60,6 +61,79 @@ def ir_board_and_rules(pad_positions=("2", "8")):
 
 
 class AutodesignFromIrTests(unittest.TestCase):
+    def test_pad_position_shape_and_layers_must_share_identity_capture(self):
+        cases = (
+            ("position", lambda pad, foreign: replace(
+                pad, local_position=replace(pad.local_position, evidence_refs=(foreign,)))),
+            ("shape", lambda pad, foreign: replace(
+                pad, shape=replace(pad.shape, width=replace(pad.shape.width, evidence_refs=(foreign,))))),
+            ("layers", lambda pad, foreign: replace(
+                pad, layer_ids=replace(pad.layer_ids, evidence_refs=(foreign,)))),
+            ("net", lambda pad, foreign: replace(
+                pad, net_id=replace(pad.net_id, evidence_refs=(foreign,)))),
+        )
+        for name, mutate_pad in cases:
+            with self.subTest(name=name):
+                board, rules = ir_board_and_rules()
+                component = board.components[0]
+                pad = component.pads[0]
+                foreign = replace(evidence(f"/pads/{pad.pad_id}/{name}"), capture_id="capture-2")
+                pad = mutate_pad(pad, foreign)
+                board = replace(board, components=(replace(component, pads=(pad,)), *board.components[1:]))
+
+                with self.assertRaises(AutodesignIrError) as error:
+                    build_autodesign_problem(board, rules, "0.5")
+
+                self.assertEqual(error.exception.code,
+                                 "autodesign_ir_component_evidence_target_mismatch"
+                                 if name == "owner_pose" else
+                                 "autodesign_ir_pad_evidence_target_mismatch")
+
+    def test_pad_coordinates_require_same_source_for_frame_transform_and_owner_pose(self):
+        for name in ("frame_transform", "owner_pose"):
+            with self.subTest(name=name):
+                board, rules = ir_board_and_rules()
+                component = board.components[0]
+                pad = component.pads[0]
+                foreign = replace(evidence(f"/pads/{pad.pad_id}/{name}"), capture_id="capture-2")
+                if name == "frame_transform":
+                    local_frame = board.frames[1]
+                    transform = replace(local_frame.to_parent, evidence_refs=(foreign,))
+                    frames = (*board.frames[:1], replace(local_frame, to_parent=transform), *board.frames[2:])
+                    board = replace(board, frames=frames)
+                else:
+                    pose = replace(component.pose, evidence_refs=(foreign,))
+                    board = replace(board, components=(replace(component, pose=pose), *board.components[1:]))
+
+                with self.assertRaises(AutodesignIrError) as error:
+                    build_autodesign_problem(board, rules, "0.5")
+
+                self.assertEqual(error.exception.code,
+                                 "autodesign_ir_component_evidence_target_mismatch"
+                                 if name == "owner_pose" else
+                                 "autodesign_ir_pad_evidence_target_mismatch")
+
+    def test_owner_identity_and_mobility_facts_require_pad_source(self):
+        for field_name in ("reference", "footprint_identity", "locked", "fixed", "component_refs"):
+            with self.subTest(field_name=field_name):
+                board, rules = ir_board_and_rules()
+                component = board.components[0]
+                pad = component.pads[0]
+                foreign = replace(evidence(f"/components/{component.component_id}/{field_name}"),
+                                  capture_id="capture-2")
+                if field_name == "component_refs":
+                    component = replace(component, evidence_refs=(foreign,))
+                else:
+                    fact = getattr(component, field_name)
+                    component = replace(component, **{field_name: replace(fact, evidence_refs=(foreign,))})
+                board = replace(board, components=(component, *board.components[1:]))
+
+                with self.assertRaises(AutodesignIrError) as error:
+                    build_autodesign_problem(board, rules, "0.5")
+
+                self.assertEqual(error.exception.code,
+                                 "autodesign_ir_component_evidence_target_mismatch")
+
     def test_subprecision_board_extent_survives_ir_to_autodesign_input(self):
         origin_x = "0.123456789012345678901234567890"
         upper_x = "11.123456789012345678901234567889"
@@ -232,26 +306,39 @@ class AutodesignFromIrTests(unittest.TestCase):
             pad = component.pads[0]
             pad = replace(
                 pad,
-                shape=replace(pad.shape, hole_diameter=observed(
-                    q("0.2"), f"/pads/{pad.pad_id}/hole_diameter")),
+                shape=replace(pad.shape, width=observed(q("1.4")),
+                              height=observed(q("1.4")),
+                              hole_diameter=observed(q("0.2"),
+                                                     f"/pads/{pad.pad_id}/hole_diameter"),
+                              opaque_payload=observed({"native_hole_json": '["ROUND",7.874015748031496]'},
+                                                     f"/pads/{pad.pad_id}/shape")),
                 layer_ids=observed(("layer-fcu", "layer-inner", "layer-bcu"),
                                    f"/pads/{pad.pad_id}/layers"),
                 plated=observed(True, f"/pads/{pad.pad_id}/plated"),
+                raw_hole_offset_x=observed(Decimal(0), f"/pads/{pad.pad_id}/hole_offset_x"),
+                raw_hole_offset_y=observed(Decimal(0), f"/pads/{pad.pad_id}/hole_offset_y"),
             )
             components.append(replace(component, pads=(pad,)))
             rules["pad_kinds_by_id"][pad.pad_id] = observed(
                 "tht", f"/pads/{pad.pad_id}/kind")
+            footprint_id = component.footprint_identity.value.native_id
+            rules["footprint_envelopes"][footprint_id] = FootprintEnvelope(
+                footprint_id, observed(q("2"), f"/footprints/{footprint_id}/width"),
+                observed(q("2"), f"/footprints/{footprint_id}/height"),
+            )
         board = replace(board, components=tuple(components), layers=(base_layer, inner_layer, back_layer),
                         coverage={**board.coverage,
                                   "layers": replace(board.coverage["layers"], expected=3, observed=3)})
         rules["allowed_layers_by_net"] = {"net-1": ["In1.Cu"]}
 
-        problem = build_autodesign_problem(board, rules, "0.5")
+        problem = build_autodesign_problem(board, rules, "0.1")
         result = run_autodesign(problem)
 
         self.assertEqual(problem["pads"][0]["layers"], ["F.Cu", "In1.Cu", "B.Cu"])
         self.assertEqual(problem["pads"][0]["layer_span_basis"],
                          "observed_complete_copper_layer_inventory")
+        self.assertEqual(result["selected"]["routing"]["pad_contact_verification"]["status"],
+                         "pass")
         self.assertEqual(result["selected"]["routing"]["summary"]["via_count"], 0)
         self.assertTrue(all(point["layer"] == "In1.Cu"
                             for route in result["selected"]["routing"]["routes"]
@@ -263,13 +350,22 @@ class AutodesignFromIrTests(unittest.TestCase):
             ("hole_unknown", {"hole_diameter": unknown("not_captured")}, None),
             ("unplated", {}, False),
             ("layer_span_unknown", {"layer_ids": unknown("multi_layer_selector_not_mapped")}, None),
+            ("hole_offset_unknown", {"raw_hole_offset_x": unknown("offset_not_captured")}, None),
+            ("hole_offset_nonzero", {"raw_hole_offset_x": observed(Decimal("0.1"),
+                                                                          "/pads/pad-1/offset_x")}, None),
+            ("typed_native_hole_mismatch", {"native_hole_json": '["ROUND",80]'}, None),
+            ("native_hole_missing", {"native_hole_json": "null"}, None),
             ("partial_layer_span", {"layer_ids": observed(("layer-fcu", "layer-bcu"),
-                                                                    "/pads/layers")}, True),
+                                                                    "/pads/pad-1/layers")}, True),
         )
         expected_codes = {
             "hole_unknown": "autodesign_ir_pad_hole_diameter_unknown",
-            "unplated": "autodesign_ir_tht_pad_must_be_plated",
+            "unplated": "autodesign_ir_pad_plating_hole_conflict",
             "layer_span_unknown": "autodesign_ir_tht_pad_layer_span_unknown",
+            "hole_offset_unknown": "autodesign_ir_pad_hole_offset_x_unknown",
+            "hole_offset_nonzero": "autodesign_ir_pad_hole_offset_unsupported",
+            "typed_native_hole_mismatch": "autodesign_ir_pad_hole_facts_conflict",
+            "native_hole_missing": "autodesign_ir_plated_pad_without_hole",
             "partial_layer_span": "autodesign_ir_tht_pad_layer_span_incomplete",
         }
         for name, pad_changes, plated in mutations:
@@ -295,15 +391,29 @@ class AutodesignFromIrTests(unittest.TestCase):
                     shape = replace(pad.shape, kind=observed(ShapeKind.CIRCLE),
                                     width=observed(q("0.4")), height=observed(q("0.4")),
                                     hole_diameter=observed(q("0.2"),
-                                                           f"/pads/{pad.pad_id}/hole_diameter"))
+                                                           f"/pads/{pad.pad_id}/hole_diameter"),
+                                    opaque_payload=observed({"native_hole_json": '["ROUND",7.874015748031496]'},
+                                                           f"/pads/{pad.pad_id}/shape"))
                     pad = replace(pad, shape=shape, plated=observed(True),
-                                  layer_ids=observed(layer_ids, f"/pads/{pad.pad_id}/layers"))
+                                  layer_ids=observed(layer_ids, f"/pads/{pad.pad_id}/layers"),
+                                  raw_hole_offset_x=observed(Decimal(0),
+                                                             f"/pads/{pad.pad_id}/hole_offset_x"),
+                                  raw_hole_offset_y=observed(Decimal(0),
+                                                             f"/pads/{pad.pad_id}/hole_offset_y"))
                     if pad.pad_id == "pad-1":
                         if "hole_diameter" in pad_changes:
                             pad = replace(pad, shape=replace(pad.shape,
                                 hole_diameter=pad_changes["hole_diameter"]))
                         if "layer_ids" in pad_changes:
                             pad = replace(pad, layer_ids=pad_changes["layer_ids"])
+                        if "native_hole_json" in pad_changes:
+                            pad = replace(pad, shape=replace(
+                                pad.shape, opaque_payload=observed(
+                                    {"native_hole_json": pad_changes["native_hole_json"]},
+                                    f"/pads/{pad.pad_id}/shape")))
+                        for field_name in ("raw_hole_offset_x", "raw_hole_offset_y"):
+                            if field_name in pad_changes:
+                                pad = replace(pad, **{field_name: pad_changes[field_name]})
                         if plated is not None:
                             pad = replace(pad, plated=observed(plated))
                     components.append(replace(component, pads=(pad,)))

@@ -4,7 +4,9 @@
 ``routing`` (``grid_pitch_mm``, ``layers``, ``rules``, and physical rectangular
 ``obstacles``), ``pads`` and two-or-more-terminal ``nets``. Pads declare ``id``,
 ``reference``, local ``x``/``y`` offsets from the unrotated component center,
-``diameter_mm``, one copper ``layer`` and ``net_id`` (null means explicit NC).
+``diameter_mm``, and ``net_id`` (null means explicit NC). SMD pads declare one
+copper ``layer``; THT pads declare their full copper ``layers``, plating, known
+circular-hole diameter and known zero hole offsets.
 Nets declare ``id``, two or more ``pad_ids``, ``allowed_layers`` and ``max_vias``.
 Coordinates are millimeters, rotations are counterclockwise quarter turns.
 
@@ -84,6 +86,59 @@ def _fraction_floor(value: Fraction) -> int:
 
 def _fraction_ceil(value: Fraction) -> int:
     return -((-value.numerator) // value.denominator)
+
+
+def _tht_attach_cell(center, diameter, hole_diameter, trace_width, clearance,
+                     drill_obstacle, origin, pitch, board):
+    """Choose the nearest annulus-contact cell outside the dilated drill AABB.
+
+    The obstacle dilation matches the router's trace-radius plus clearance rule;
+    its square expansion is intentionally conservative around a round drill.
+    """
+    center_x, center_y = map(Fraction, center)
+    outer_radius = Fraction(diameter) / 2
+    hole_radius = Fraction(hole_diameter) / 2
+    trace_radius = Fraction(trace_width) / 2
+    pitch_fraction = Fraction(pitch)
+    origin_x, origin_y = map(Fraction, origin)
+    if trace_radius <= 0 or Fraction(clearance) < 0:
+        raise AutodesignError("autodesign_tht_attach_rules_invalid")
+
+    reach = outer_radius + trace_radius
+    min_x = max(0, _fraction_ceil((center_x - reach - origin_x) / pitch_fraction))
+    max_x = min(board["width_cells"] - 1,
+                _fraction_floor((center_x + reach - origin_x) / pitch_fraction))
+    min_y = max(0, _fraction_ceil((center_y - reach - origin_y) / pitch_fraction))
+    max_y = min(board["height_cells"] - 1,
+                _fraction_floor((center_y + reach - origin_y) / pitch_fraction))
+    clearance_cells = _fraction_ceil((trace_radius + Fraction(clearance)) / pitch_fraction)
+    blocked_min_x = drill_obstacle["min_x"] - clearance_cells
+    blocked_max_x = drill_obstacle["max_x"] + clearance_cells
+    blocked_min_y = drill_obstacle["min_y"] - clearance_cells
+    blocked_max_y = drill_obstacle["max_y"] + clearance_cells
+    min_distance_squared = (hole_radius + trace_radius) ** 2
+    max_distance_squared = reach ** 2
+    best = None
+
+    for cell_y in range(min_y, max_y + 1):
+        point_y = origin_y + cell_y * pitch_fraction
+        delta_y = point_y - center_y
+        for cell_x in range(min_x, max_x + 1):
+            if blocked_min_x <= cell_x <= blocked_max_x and \
+                    blocked_min_y <= cell_y <= blocked_max_y:
+                continue
+            point_x = origin_x + cell_x * pitch_fraction
+            delta_x = point_x - center_x
+            distance_squared = delta_x * delta_x + delta_y * delta_y
+            if not min_distance_squared < distance_squared < max_distance_squared:
+                continue
+            candidate = (distance_squared, cell_y, cell_x)
+            if best is None or candidate < best:
+                best = candidate
+
+    if best is None:
+        raise AutodesignError("autodesign_tht_attach_cell_unavailable")
+    return best[2], best[1]
 
 
 def _prepare(problem: dict):
@@ -168,6 +223,12 @@ def _prepare(problem: dict):
         if pad_kind == "tht":
             hole_diameter = _number(row.get("hole_diameter_mm"),
                                     "autodesign_tht_hole_diameter_invalid")
+            hole_offset_x = _number(row.get("hole_offset_x_mm"),
+                                    "autodesign_tht_hole_offset_invalid")
+            hole_offset_y = _number(row.get("hole_offset_y_mm"),
+                                    "autodesign_tht_hole_offset_invalid")
+            if hole_offset_x != 0 or hole_offset_y != 0:
+                raise AutodesignError("autodesign_tht_hole_offset_invalid")
             if hole_diameter <= 0 or hole_diameter >= diameter:
                 raise AutodesignError("autodesign_tht_hole_diameter_invalid")
         owner = components[reference]
@@ -240,36 +301,65 @@ def _prepare(problem: dict):
         obstacles.append(_rectangle(f"board-edge:{index}", bounds, layers, origin, pitch, width, height))
     request = {"board": {"width_cells": width, "height_cells": height,
                          "grid_pitch_mm": str(pitch), "layers": list(layers)},
-               "rules": deepcopy(routing["rules"]), "obstacles": obstacles}
+               "rules": deepcopy(routing["rules"]), "obstacles": obstacles,
+               "_autodesign_grid_origin_mm": [str(origin[0]), str(origin[1])]}
     return placement, pads, nets, origin, pitch, request
 
 
 def _transformed_pads(pads, placement, origin, pitch, request):
     poses = {row["reference"]: row for row in placement["placements"]}
-    transformed, obstacles = {}, {}
-    for identity, pad in pads.items():
+    transformed, pad_obstacles, drill_obstacles = {}, {}, []
+    board = request["board"]
+    for index, (identity, pad) in enumerate(pads.items()):
         pose = poses[pad["reference"]]
         x, y = _number(pad["x"]), _number(pad["y"])
         rotation = pose["rotation_degrees"]
         x, y = {0: (x, y), 90: (-y, x), 180: (-x, -y), 270: (y, -x)}[rotation]
         x += _number(pose["center"]["x"])
         y += _number(pose["center"]["y"])
-        radius = _number(pad["diameter_mm"]) / 2
-        board = request["board"]
+        diameter = _number(pad["diameter_mm"])
+        radius = diameter / 2
+        if pad["kind"] == "tht":
+            hole_diameter = _number(pad["hole_diameter_mm"],
+                                    "autodesign_tht_hole_diameter_invalid")
+            hole_radius = hole_diameter / 2
+            drill_obstacle = _rectangle(
+                f"tht-drill:{index}", (x - hole_radius, y - hole_radius,
+                                         x + hole_radius, y + hole_radius),
+                pad["_routing_layers"], origin, pitch,
+                board["width_cells"], board["height_cells"],
+            )
+            attach_x, attach_y = _tht_attach_cell(
+                (x, y), diameter, hole_diameter,
+                _number(request["rules"].get("trace_width_mm"),
+                        "autodesign_tht_attach_rules_invalid"),
+                _number(request["rules"].get("clearance_mm"),
+                        "autodesign_tht_attach_rules_invalid"),
+                drill_obstacle, origin, pitch, board,
+            )
+            drill_obstacles.append(drill_obstacle)
+        else:
+            attach_x, attach_y = _grid(x, origin[0], pitch), _grid(y, origin[1], pitch)
         transformed[identity] = {
             "id": identity, "reference": pad["reference"],
             "x_mm": str(x), "y_mm": str(y),
-            "net_id": pad["net_id"], "diameter_mm": pad["diameter_mm"],
-            "x": _grid(x, origin[0], pitch), "y": _grid(y, origin[1], pitch),
+            "net_id": pad["net_id"], "kind": pad["kind"],
+            "shape": pad["shape"],
+            "diameter_mm": pad["diameter_mm"],
+            "x": attach_x, "y": attach_y,
             **({"layer": pad["layer"]} if pad["kind"] == "smd" else {
                 "kind": "tht", "layers": list(pad["_routing_layers"]),
                 "plated": True, "hole_diameter_mm": pad["hole_diameter_mm"],
+                "hole_offset_x_mm": pad["hole_offset_x_mm"],
+                "hole_offset_y_mm": pad["hole_offset_y_mm"],
             }),
         }
-        obstacles[identity] = _rectangle(f"pad:{identity}", (x - radius, y - radius, x + radius, y + radius),
-                                          pad["_routing_layers"], origin, pitch,
-                                          board["width_cells"], board["height_cells"])
-    return transformed, obstacles
+        pad_obstacles[identity] = _rectangle(
+            f"pad:{identity}", (x - radius, y - radius, x + radius, y + radius),
+            pad["_routing_layers"], origin, pitch,
+            board["width_cells"], board["height_cells"],
+        )
+    return transformed, pad_obstacles, drill_obstacles
 
 
 def _endpoint_layers(pad):
@@ -371,6 +461,151 @@ def _verify_terminal_trees(nets, routes):
                        "terminal_count": len(pad_ids), "routed_branch_count": branch_count,
                        "required_branch_count": len(pad_ids) - 1})
     return checks
+
+
+def _verify_pad_contacts(pads, nets, routes, request):
+    """Recheck routed terminal cells against the physical pad and drill geometry."""
+    physical_pads = {identity: pad for identity, pad in pads.items()
+                     if pad.get("kind") in {"smd", "tht"}}
+    if not physical_pads:
+        return {"status": "pass", "checked_terminal_count": 0, "diagnostics": []}
+    if len(physical_pads) != len(pads):
+        return {"status": "fail", "checked_terminal_count": 0,
+                "diagnostics": [{"code": "autodesign_terminal_pad_model_incomplete"}]}
+
+    diagnostics = []
+    net_by_id = {net["id"]: net for net in nets}
+    reached = set()
+    board_layers = request["board"]["layers"]
+    pitch = Fraction(_number(request["board"].get("grid_pitch_mm"),
+                             "autodesign_tht_attach_rules_invalid"))
+    raw_origin = request.get("_autodesign_grid_origin_mm")
+    if not isinstance(raw_origin, list) or len(raw_origin) != 2:
+        return {"status": "fail", "checked_terminal_count": 0,
+                "diagnostics": [{"code": "autodesign_terminal_grid_origin_missing"}]}
+    origin_x, origin_y = tuple(
+        Fraction(_number(value, "autodesign_tht_attach_rules_invalid"))
+        for value in raw_origin
+    )
+    trace_radius = Fraction(_number(request["rules"].get("trace_width_mm"),
+                                    "autodesign_tht_attach_rules_invalid")) / 2
+    drill_clearance = Fraction(_number(request["rules"].get("clearance_mm"),
+                                       "autodesign_tht_attach_rules_invalid"))
+    drill_clearance_cells = _fraction_ceil((trace_radius + drill_clearance) / pitch)
+    obstacles = request["obstacles"]
+    pad_indexes = {identity: index for index, identity in enumerate(physical_pads)}
+
+    for route in routes:
+        if route.get("status") != "routed":
+            continue
+        net_id = route.get("net_id")
+        net = net_by_id.get(net_id)
+        path = route.get("path")
+        if net is None or not isinstance(path, list) or not path:
+            diagnostics.append({"code": "autodesign_terminal_route_mapping_invalid"})
+            continue
+        terminal_ids = route.get("branch_pad_ids")
+        if terminal_ids is None:
+            terminal_ids = net.get("pad_ids") if len(net.get("pad_ids", [])) == 2 else None
+        if (not isinstance(terminal_ids, list) or len(terminal_ids) != 2 or
+                any(identity not in physical_pads or identity not in net.get("pad_ids", [])
+                    for identity in terminal_ids)):
+            diagnostics.append({"code": "autodesign_terminal_route_mapping_invalid",
+                                "net_id": net_id})
+            continue
+        for identity, endpoint in zip((terminal_ids[0], terminal_ids[1]), (path[0], path[-1])):
+            pad = physical_pads[identity]
+            reached.add(identity)
+            if pad.get("net_id") != net_id or pad.get("shape") != "circle":
+                diagnostics.append({"code": "autodesign_terminal_pad_model_invalid",
+                                    "pad_id": identity, "net_id": net_id})
+                continue
+            if (not isinstance(endpoint, dict) or type(endpoint.get("x")) is not int or
+                    type(endpoint.get("y")) is not int or
+                    endpoint["x"] != pad.get("x") or endpoint["y"] != pad.get("y")):
+                diagnostics.append({"code": "autodesign_terminal_pad_endpoint_mismatch",
+                                    "pad_id": identity, "net_id": net_id})
+                continue
+            if pad["kind"] == "smd":
+                if endpoint.get("layer") != pad.get("layer"):
+                    diagnostics.append({"code": "autodesign_terminal_pad_layer_invalid",
+                                        "pad_id": identity, "net_id": net_id})
+                continue
+
+            try:
+                diameter = Fraction(_number(pad.get("diameter_mm")))
+                hole_diameter = Fraction(_number(pad.get("hole_diameter_mm")))
+                offset_x = _number(pad.get("hole_offset_x_mm"))
+                offset_y = _number(pad.get("hole_offset_y_mm"))
+                contact_layers = pad.get("layers")
+                center_x = Fraction(_number(pad.get("x_mm")))
+                center_y = Fraction(_number(pad.get("y_mm")))
+                actual_x = origin_x + endpoint["x"] * pitch
+                actual_y = origin_y + endpoint["y"] * pitch
+            except (AutodesignError, TypeError, ValueError):
+                diagnostics.append({"code": "autodesign_tht_attach_geometry_invalid",
+                                    "pad_id": identity, "net_id": net_id})
+                continue
+
+            contact_layers_valid = (
+                isinstance(contact_layers, list) and
+                all(isinstance(layer, str) for layer in contact_layers) and
+                len(contact_layers) == len(set(contact_layers))
+            )
+            if (pad.get("plated") is not True or offset_x != 0 or offset_y != 0 or
+                    diameter <= hole_diameter or hole_diameter <= 0 or
+                    not contact_layers_valid or
+                    set(contact_layers) != set(board_layers) or
+                    endpoint.get("layer") not in contact_layers):
+                diagnostics.append({"code": "autodesign_tht_attach_geometry_invalid",
+                                    "pad_id": identity, "net_id": net_id})
+                continue
+
+            hole_radius = hole_diameter / 2
+            outer_radius = diameter / 2
+            delta_x, delta_y = actual_x - center_x, actual_y - center_y
+            distance_squared = delta_x * delta_x + delta_y * delta_y
+            if (distance_squared <= (hole_radius + trace_radius) ** 2 or
+                    distance_squared >= (outer_radius + trace_radius) ** 2):
+                diagnostics.append({"code": "autodesign_tht_terminal_not_on_annulus",
+                                    "pad_id": identity, "net_id": net_id})
+                continue
+
+            expected = (
+                max(0, _fraction_floor((center_x - hole_radius - origin_x) / pitch)),
+                max(0, _fraction_floor((center_y - hole_radius - origin_y) / pitch)),
+                min(request["board"]["width_cells"] - 1,
+                    _fraction_ceil((center_x + hole_radius - origin_x) / pitch)),
+                min(request["board"]["height_cells"] - 1,
+                    _fraction_ceil((center_y + hole_radius - origin_y) / pitch)),
+            )
+            pad_index = pad_indexes[identity]
+            expected_id = f"tht-drill:{pad_index}"
+            drill_obstacle = next((obstacle for obstacle in obstacles
+                                   if obstacle.get("id") == expected_id and
+                                   (obstacle.get("min_x"), obstacle.get("min_y"),
+                                    obstacle.get("max_x"), obstacle.get("max_y")) == expected and
+                                   isinstance(obstacle.get("layers"), list) and
+                                   all(isinstance(layer, str) for layer in obstacle["layers"]) and
+                                   set(obstacle["layers"]) == set(contact_layers)), None)
+            if drill_obstacle is None:
+                diagnostics.append({"code": "autodesign_tht_drill_obstacle_missing",
+                                    "pad_id": identity, "net_id": net_id})
+                continue
+            if (drill_obstacle["min_x"] - drill_clearance_cells <= endpoint["x"] <=
+                    drill_obstacle["max_x"] + drill_clearance_cells and
+                    drill_obstacle["min_y"] - drill_clearance_cells <= endpoint["y"] <=
+                    drill_obstacle["max_y"] + drill_clearance_cells):
+                diagnostics.append({"code": "autodesign_tht_endpoint_in_drill_clearance",
+                                    "pad_id": identity, "net_id": net_id})
+
+    for identity, pad in physical_pads.items():
+        if pad.get("net_id") is not None and identity not in reached:
+            diagnostics.append({"code": "autodesign_terminal_pad_not_routed",
+                                "pad_id": identity, "net_id": pad.get("net_id")})
+
+    return {"status": "pass" if not diagnostics else "fail",
+            "checked_terminal_count": len(reached), "diagnostics": diagnostics}
 
 
 def _route_layout(pads, nets, request, pad_obstacles):
@@ -482,9 +717,17 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
         }
     else:
         verification = verify_route_candidate({**request, "nets": source_nets}, combined)
-    eligible = verification["status"] == "pass" and all(check["status"] == "pass" for check in checks)
+    contact_verification = _verify_pad_contacts(pads, nets, routes, request)
+    verification["pad_contact_status"] = contact_verification["status"]
+    verification["diagnostics"].extend(contact_verification["diagnostics"])
+    if contact_verification["status"] != "pass":
+        verification["status"] = "fail"
+    eligible = (verification["status"] == "pass" and
+                all(check["status"] == "pass" for check in checks) and
+                contact_verification["status"] == "pass")
     return {"routes": routes, "independent_verification": verification,
             "pad_obstacle_verification": checks, "eligible": eligible,
+            "pad_contact_verification": contact_verification,
             "summary": {"total_nets": len(routes), "routed_nets": sum(row["status"] == "routed" for row in routes),
                         "via_count": sum(len(row["vias"]) for row in routes),
                         "length_mm_estimate": str(sum((Decimal(row["cost"]["length_mm_estimate"])
@@ -593,6 +836,10 @@ def _route_terminal_tree_attempt(pads, nets_by_id, branch_specs, order_indices, 
         diagnostics.append(diagnostic)
     diagnostics.extend({"code": "logical_net_terminal_tree_incomplete", "net_id": row["net_id"]}
                        for row in terminal_trees if row["status"] != "pass")
+    contact_verification = _verify_pad_contacts(
+        pads, list(nets_by_id.values()), routes, request)
+    verification_statuses.append(contact_verification["status"])
+    diagnostics.extend(contact_verification["diagnostics"])
     if "fail" in verification_statuses:
         verification_status = "fail"
     elif "unknown" in verification_statuses:
@@ -614,6 +861,7 @@ def _route_terminal_tree_attempt(pads, nets_by_id, branch_specs, order_indices, 
         "unrouted_count": sum(row["status"] == "unrouted" for row in routes),
         "congested_count": sum(row["status"] == "congested" for row in routes),
         "logical_terminal_tree": "pass" if all(row["status"] == "pass" for row in terminal_trees) else "partial",
+        "pad_contact_status": contact_verification["status"],
         "native_drc": "not_performed",
         "electrical_connectivity": "not_performed",
         "manufacturing_validation": "not_performed",
@@ -622,6 +870,7 @@ def _route_terminal_tree_attempt(pads, nets_by_id, branch_specs, order_indices, 
         "routes": routes,
         "independent_verification": verification,
         "pad_obstacle_verification": checks,
+        "pad_contact_verification": contact_verification,
         "terminal_tree_verification": terminal_trees,
         "eligible": verification_status == "pass",
         "branch_indices": list(order_indices),
@@ -832,14 +1081,17 @@ def run_autodesign(problem: dict) -> dict:
     candidates = []
     for row in placements["candidates"]:
         try:
-            transformed, obstacles = _transformed_pads(pads, row["candidate"], origin, pitch, request)
+            transformed, obstacles, drill_obstacles = _transformed_pads(
+                pads, row["candidate"], origin, pitch, request)
         except AutodesignError as error:
-            if str(error) != "autodesign_pad_off_grid":
+            if str(error) not in {"autodesign_pad_off_grid",
+                                  "autodesign_tht_attach_cell_unavailable"}:
                 raise
             candidates.append({"placement_candidate_id": row["candidate_id"], "eligible": False,
-                               "reason": "autodesign_pad_off_grid", "pareto_optimal": False})
+                               "reason": str(error), "pareto_optimal": False})
             continue
-        routed = _route_layout(transformed, nets, request, obstacles)
+        candidate_request = {**request, "obstacles": [*request["obstacles"], *drill_obstacles]}
+        routed = _route_layout(transformed, nets, candidate_request, obstacles)
         candidates.append({"placement_candidate_id": row["candidate_id"], "eligible": routed["eligible"],
                            "placement": row["candidate"], "placement_objectives": row["raw_objectives"],
                            "pads": list(transformed.values()), "routing": routed, "pareto_optimal": False})
@@ -893,7 +1145,7 @@ def run_autodesign(problem: dict) -> dict:
             "selection": selection,
             "eda_access": False, "design_writes": 0,
             "eda_written": False, "drc_verified": False, "manufacturing_verified": False,
-            "limitations": ["Explicit empty rectangular mm board and circular single-layer SMD pads only.",
+            "limitations": ["Empty rectangular mm board with one-layer SMD or zero-offset round plated THT pads whose drill/annulus contact is known and grid-resolvable.",
                             "Multi-terminal nets use deterministic Manhattan spanning-tree branches; this is a grid candidate, not a native connection proof.",
                             "Quarter-turns are counterclockwise around component centers; mirrored components are unsupported.",
                             "Routing uses conservative pad rectangles and bounded order trials; it may reject routable boards.",

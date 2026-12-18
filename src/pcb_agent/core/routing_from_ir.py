@@ -8,7 +8,9 @@ from defaults.
 """
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, localcontext
+import json
+import re
+from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR, localcontext
 from fractions import Fraction
 from typing import Mapping
 
@@ -41,6 +43,201 @@ def _known(fact: Fact, code: str):
     if not fact.evidence_refs:
         raise RoutingIrError("routing_ir_evidence_missing")
     return fact.value
+
+
+def _evidence_sources(refs):
+    return {(ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,
+             ref.native_document.document_type, ref.native_document.native_id) for ref in refs}
+
+
+def _entity_field_path(path: str, entity_type: str, entity_id: str) -> bool:
+    if not isinstance(path, str):
+        return False
+    if entity_type == "pad":
+        patterns = (rf"^/details/pads/(\d+)(?:/.*)?$",
+                    rf"^/kicad_pcb/forms/(\d+)/pad\[(\d+)\](?:/.*)?$",
+                    rf"^/pads/{re.escape(entity_id)}(?:/.*)?$")
+        if path.startswith("/details/pads/"):
+            return re.fullmatch(patterns[0], path) is not None
+        if path.startswith("/kicad_pcb/forms/"):
+            return re.fullmatch(patterns[1], path) is not None
+        return re.fullmatch(patterns[2], path) is not None
+    if entity_type == "component":
+        if path.startswith("/details/components/"):
+            return re.fullmatch(r"^/details/components/(\d+)(?:/.*)?$", path) is not None
+        return re.fullmatch(rf"^/components/{re.escape(entity_id)}(?:/.*)?$", path) is not None
+    return False
+
+
+def _identity_scope(refs, entity_type: str, entity_id: str, code: str) -> tuple[str, ...]:
+    if not refs:
+        raise RoutingIrError(code)
+    scopes = set()
+    for ref in refs:
+        path = ref.field_path
+        if entity_type == "pad" and isinstance(path, str) and path.endswith("/primitiveId"):
+            path = path.removesuffix("/primitiveId")
+        if not _entity_field_path(path, entity_type, entity_id):
+            raise RoutingIrError(code)
+        if ref.native_object_id is not None and ref.native_object_id != entity_id:
+            raise RoutingIrError(code)
+        if entity_type == "pad" and path.startswith("/details/pads/"):
+            path = "/".join(path.split("/")[:4])
+        elif entity_type == "component" and path.startswith("/details/components/"):
+            path = "/".join(path.split("/")[:4])
+        scopes.add(path)
+    if len(scopes) != 1:
+        raise RoutingIrError(code)
+    return tuple(scopes)
+
+
+def _require_sources_bound_to_pad(pad: PhysicalPad, facts, code: str) -> None:
+    identity_sources = _evidence_sources(pad.evidence_refs)
+    if len(identity_sources) != 1:
+        raise RoutingIrError(code)
+    scope = _identity_scope(pad.evidence_refs, "pad", pad.pad_id, code)[0]
+    for fact in facts:
+        if not isinstance(fact, Fact):
+            raise RoutingIrError(code)
+        if fact.status not in _VALUE_STATUSES or fact.value is None:
+            continue
+        if not fact.evidence_refs:
+            raise RoutingIrError(code)
+        sources = _evidence_sources(fact.evidence_refs)
+        if not sources or not sources.issubset(identity_sources):
+            raise RoutingIrError(code)
+        structured_refs = [ref for ref in fact.evidence_refs
+                           if isinstance(ref.field_path, str) and
+                           ref.field_path.startswith(("/details/", "/kicad_pcb/", "/pads/"))]
+        direct_refs = [ref for ref in structured_refs
+                       if _entity_field_path(ref.field_path, "pad", pad.pad_id)]
+        if structured_refs and not direct_refs:
+            raise RoutingIrError(code)
+        for ref in fact.evidence_refs:
+            if ref.native_object_id is not None and ref.native_object_id != pad.pad_id:
+                raise RoutingIrError(code)
+            if _entity_field_path(ref.field_path, "pad", pad.pad_id):
+                path = ref.field_path
+                if path.startswith("/details/pads/"):
+                    path = "/".join(path.split("/")[:4])
+                elif path.startswith("/kicad_pcb/forms/"):
+                    match = re.match(r"^(/kicad_pcb/forms/\d+/pad\[\d+\])", path)
+                    path = match.group(1) if match else ""
+                elif path.startswith("/pads/"):
+                    path = "/".join(path.split("/")[:3])
+                if path != scope:
+                    raise RoutingIrError(code)
+            elif structured_refs:
+                raise RoutingIrError(code)
+
+
+def _require_pad_candidate_provenance(board: Board, pad: PhysicalPad, frames, board_frame: CoordinateFrame) -> None:
+    identity_sources = _evidence_sources(pad.evidence_refs)
+    board_sources = _evidence_sources(board.evidence_refs)
+    if (len(identity_sources) != 1 or len(board_sources) != 1 or
+            identity_sources != board_sources or
+            any(source[2] != board.identity.adapter_id for source in identity_sources)):
+        raise RoutingIrError("routing_ir_pad_evidence_target_mismatch")
+    consumed_facts = [pad.local_position, pad.layer_ids, pad.shape.kind, pad.shape.width,
+                      pad.shape.height, pad.plated, pad.shape.opaque_payload]
+    if pad.net_id.status in _VALUE_STATUSES and pad.net_id.value is not None:
+        consumed_facts.append(pad.net_id)
+    if (pad.shape.hole_diameter is not None and
+            pad.shape.hole_diameter.status in _VALUE_STATUSES and
+            pad.shape.hole_diameter.value is not None):
+        consumed_facts.append(pad.shape.hole_diameter)
+    position = _known(pad.local_position, "routing_ir_pad_position_unknown")
+    if not board_frame.evidence_refs:
+        raise RoutingIrError("routing_ir_pad_evidence_target_mismatch")
+    board_frame_sources = _evidence_sources(board_frame.evidence_refs)
+    if not board_frame_sources or not board_frame_sources.issubset(identity_sources):
+        raise RoutingIrError("routing_ir_pad_evidence_target_mismatch")
+    frame_facts = [board_frame.handedness]
+    for frame in _frame_chain(position.frame_id, frames, board_frame.frame_id):
+        if not frame.evidence_refs:
+            raise RoutingIrError("routing_ir_pad_evidence_target_mismatch")
+        frame_sources = _evidence_sources(frame.evidence_refs)
+        if not frame_sources or not frame_sources.issubset(identity_sources):
+            raise RoutingIrError("routing_ir_pad_evidence_target_mismatch")
+        frame_facts.extend((frame.handedness, frame.to_parent))
+    for fact in frame_facts:
+        if fact is None or fact.status not in _VALUE_STATUSES or fact.value is None:
+            continue
+        fact_sources = _evidence_sources(fact.evidence_refs)
+        if not fact_sources or not fact_sources.issubset(board_sources):
+            raise RoutingIrError("routing_ir_pad_evidence_target_mismatch")
+    _require_sources_bound_to_pad(pad, consumed_facts, "routing_ir_pad_evidence_target_mismatch")
+
+
+def _require_supported_pad_attachment(pad: PhysicalPad, *, allow_annular_terminal: bool) -> None:
+    plated = _known(pad.plated, "routing_ir_pad_plating_unknown")
+    if plated is not False:
+        if not allow_annular_terminal or plated is not True:
+            raise RoutingIrError("routing_ir_plated_pad_attachment_unsupported")
+    payload = pad.shape.opaque_payload
+    if not isinstance(payload, Fact) or payload.status not in _VALUE_STATUSES or \
+            not isinstance(payload.value, Mapping):
+        raise RoutingIrError("routing_ir_pad_hole_state_unknown")
+    native_hole_json = payload.value.get("native_hole_json")
+    if not isinstance(native_hole_json, str) or len(native_hole_json) > 8192:
+        raise RoutingIrError("routing_ir_pad_hole_state_unknown")
+    pad_targets = _evidence_sources(pad.evidence_refs)
+    plated_targets = {(ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,
+                       ref.native_document.document_type, ref.native_document.native_id)
+                      for ref in pad.plated.evidence_refs}
+    payload_targets = {(ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,
+                        ref.native_document.document_type, ref.native_document.native_id)
+                       for ref in payload.evidence_refs}
+    if not pad_targets or not pad_targets.intersection(plated_targets):
+        raise RoutingIrError("routing_ir_pad_plating_evidence_target_mismatch")
+    if not pad_targets.intersection(payload_targets):
+        raise RoutingIrError("routing_ir_pad_hole_evidence_target_mismatch")
+    try:
+        native_hole = json.loads(native_hole_json)
+    except (TypeError, ValueError, RecursionError):
+        raise RoutingIrError("routing_ir_pad_hole_state_unknown") from None
+    hole_diameter = pad.shape.hole_diameter
+    typed_hole_present = (hole_diameter is not None and
+                          hole_diameter.status in _VALUE_STATUSES and
+                          hole_diameter.value is not None)
+    typed_non_round = (hole_diameter is not None and
+                       "native_pad_hole_is_not_a_round_drill" in hole_diameter.limitation_codes)
+    if native_hole is None:
+        if plated is True:
+            raise RoutingIrError("routing_ir_plated_pad_without_hole")
+        if (plated is False and not typed_hole_present and hole_diameter is not None and
+                "native_pad_hole_not_applicable" in hole_diameter.limitation_codes):
+            return
+        if typed_hole_present or typed_non_round:
+            raise RoutingIrError("routing_ir_pad_hole_facts_conflict")
+        return
+    if (not isinstance(native_hole, list) or len(native_hole) != 2 or
+            native_hole[0] != "ROUND" or pad.shape.kind.status not in _VALUE_STATUSES or
+            pad.shape.kind.value is not ShapeKind.CIRCLE):
+        raise RoutingIrError("routing_ir_pad_hole_geometry_unsupported")
+    if not allow_annular_terminal:
+        raise RoutingIrError("routing_ir_pad_hole_geometry_unsupported")
+    if plated is not True:
+        raise RoutingIrError("routing_ir_pad_plating_hole_conflict")
+    if not typed_hole_present:
+        raise RoutingIrError("routing_ir_pad_hole_diameter_unknown")
+    hole_targets = {(ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,
+                     ref.native_document.document_type, ref.native_document.native_id)
+                    for ref in hole_diameter.evidence_refs}
+    if not pad_targets.intersection(hole_targets):
+        raise RoutingIrError("routing_ir_pad_hole_evidence_target_mismatch")
+    raw_diameter = native_hole[1]
+    try:
+        raw_diameter_mil = Decimal(str(raw_diameter))
+        typed_diameter_mm = _quantity_mm(hole_diameter, "routing_ir_pad_hole_diameter_unknown")
+    except (ArithmeticError, InvalidOperation, ValueError):
+        raise RoutingIrError("routing_ir_pad_hole_diameter_invalid") from None
+    if (isinstance(raw_diameter, bool) or not raw_diameter_mil.is_finite() or
+            raw_diameter_mil <= 0 or typed_diameter_mm <= 0):
+        raise RoutingIrError("routing_ir_pad_hole_diameter_invalid")
+    expected_diameter_mm = raw_diameter_mil * Decimal("0.0254")
+    if abs(expected_diameter_mm - typed_diameter_mm) > Decimal("1e-12"):
+        raise RoutingIrError("routing_ir_pad_hole_facts_conflict")
 
 
 def _frame_chain(frame_id: str, frames: Mapping[str, CoordinateFrame], board_frame_id: str):
@@ -244,7 +441,8 @@ def _quantity_fraction_in_unit(fact: Fact, target_unit: str, code: str) -> Fract
 
 def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                           rules: Mapping[str, Fact] | None,
-                          include_multi_terminal_nets: bool = False) -> tuple[dict, dict]:
+                          include_multi_terminal_nets: bool = False,
+                          allow_annular_pad_terminals: bool = False) -> tuple[dict, dict]:
     """Return `(problem, provenance)` for the strict, supported PCB-IR subset.
 
     `include_multi_terminal_nets` exposes complete physical-pad membership as
@@ -259,6 +457,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         raise RoutingIrError("routing_ir_board_required")
     if type(include_multi_terminal_nets) is not bool:
         raise RoutingIrError("routing_ir_multi_terminal_option_invalid")
+    if type(allow_annular_pad_terminals) is not bool:
+        raise RoutingIrError("routing_ir_annular_pad_terminal_option_invalid")
     primitive_ids = [row.primitive_id for row in board.primitives]
     if len(primitive_ids) != len(set(primitive_ids)):
         raise RoutingIrError("routing_ir_primitive_identity_ambiguous")
@@ -516,7 +716,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         else:
             raise RoutingIrError("routing_ir_physical_region_geometry_unsupported")
         region_geometries[primitive.primitive_id] = geometry
-    graph, _ = _graph_for_pad_frames(board, pad_rows, board_frame, extra_points)
+    graph, frames = _graph_for_pad_frames(board, pad_rows, board_frame, extra_points)
     min_x, min_y, max_x, max_y = _board_outline(board, graph, board_frame)
     try:
         pitch = number(grid_pitch_mm)
@@ -716,6 +916,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     for component_id, pad in pad_rows:
         if pad.pad_id in pad_by_key:
             raise RoutingIrError("routing_ir_pad_identity_ambiguous")
+        _require_pad_candidate_provenance(board, pad, frames, board_frame)
+        _require_supported_pad_attachment(pad, allow_annular_terminal=allow_annular_pad_terminals)
         position = _known(pad.local_position, "routing_ir_pad_position_unknown")
         x, y = _point_to_board(position, graph, board, board_frame)
         cell_x = _grid_index(x, min_x, pitch, exact=True)

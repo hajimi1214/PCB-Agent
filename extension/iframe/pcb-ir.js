@@ -5,6 +5,7 @@ const ADAPTER = 'lceda';
 const UNKNOWN_EDITOR_VERSION = 'unknown';
 const CANONICAL_DECIMAL = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/;
 const LENGTH_UNITS = new Set(['mm', 'mil', 'um', 'inch']);
+const MULTI_COPPER_LAYER_ID = 12;
 
 function factUnknown(reason, evidence = null) {
   const evidenceRefs = Array.isArray(evidence) ? evidence : evidence ? [evidence] : [];
@@ -648,7 +649,7 @@ function capturedNetReference(fact, evidence) {
 }
 
 function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, knownNetGroups, duplicateNetNames,
-  nativeLayerRows) {
+  nativeLayerRows, layerInventoryComplete, activeCopperLayers) {
   const fieldEvidence = field => evidence(documentType, documentInfo.uuid, apiFieldPath('pads', padIndex, field));
   const padEvidence = fieldEvidence('primitiveId');
   const shapeEvidence = fieldEvidence('shape');
@@ -658,12 +659,27 @@ function buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence, k
   const holeOffsetY = rawDecimalFact(pad.holeOffsetY, fieldEvidence('holeOffsetY'));
   const holeRotation = rawDecimalFact(pad.holeRotation, fieldEvidence('holeRotation'));
   const locked = observedBoolean(pad.primitiveLock, fieldEvidence('primitiveLock'));
+  const isMultiLayerPad = pad.layer?.status === 'observed' && pad.layer.value === MULTI_COPPER_LAYER_ID;
   const nativeLayerId = pad.layer?.status === 'observed' && Number.isSafeInteger(pad.layer.value)
     ? String(pad.layer.value) : null;
   const matchingLayerIndices = nativeLayerId === null ? [] : nativeLayerRows.flatMap((row, index) =>
     row?.id?.status === 'observed' && Number.isSafeInteger(row.id.value) && String(row.id.value) === nativeLayerId
       ? [index] : []);
-  const layerIds = matchingLayerIndices.length === 1
+  const layerIds = isMultiLayerPad && layerInventoryComplete && activeCopperLayers.length > 0
+    ? { status: 'observed', value: activeCopperLayers.map(layer => layer.id), evidence_refs: [
+      fieldEvidence('layer'),
+      evidence(documentType, documentInfo.uuid, '/statistics/copperLayers'),
+      ...nativeLayerRows.flatMap((_layer, index) => [
+        evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'id')),
+        evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'type')),
+        evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'layerStatus')),
+      ]),
+    ], limitation_codes: [] }
+    : isMultiLayerPad
+      ? factUnknown(layerInventoryComplete
+        ? 'native_pad_multi_layer_inventory_empty'
+        : 'native_pad_multi_layer_inventory_incomplete', fieldEvidence('layer'))
+      : matchingLayerIndices.length === 1
     ? { status: 'observed', value: [nativeLayerId], evidence_refs: [
       fieldEvidence('layer'), evidence(documentType, documentInfo.uuid,
         apiFieldPath('layers', matchingLayerIndices[0], 'id')),
@@ -1101,6 +1117,55 @@ export async function buildCapturePcbIrV1(snapshot, target) {
   const footprintDefinitions = new Map();
   const observedFootprintsByDevice = new Map();
   const footprintGeometryByIdentity = new Map();
+  const mappedLayers = [];
+  const layerIds = new Set();
+  const reportedCopperLayerCount = snapshot.statistics.copperLayers?.status === 'observed'
+    ? snapshot.statistics.copperLayers.value?.count : null;
+  let layerInventoryComplete = Number.isInteger(reportedCopperLayerCount) && reportedCopperLayerCount >= 0;
+  if (isPcb) {
+    for (const [index, row] of layerRows(snapshot).entries()) {
+      const rawLayerId = row.id?.status === 'observed' ? row.id.value : null;
+      const validLayerId = typeof rawLayerId === 'string'
+        ? rawLayerId.length > 0
+        : typeof rawLayerId === 'number' && Number.isSafeInteger(rawLayerId);
+      const id = validLayerId ? String(rawLayerId) : '';
+      if (!id || layerIds.has(id)) {
+        layerInventoryComplete = false;
+        continue;
+      }
+      layerIds.add(id);
+      const type = row.type?.status === 'observed' && typeof row.type.value === 'string' ? row.type.value : null;
+      const layerStatus = row.layerStatus?.status === 'observed' ? row.layerStatus.value : null;
+      mappedLayers.push({
+        layer_id: id,
+        name: observedString(row.name, evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'name'))),
+        kind: type ? factObserved(type, evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'type'))) : factUnknown('layer_type_not_observed'),
+        copper: type
+          ? factObserved(type === 'SIGNAL' || type === 'PLANE', evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'type')))
+          : factUnknown('layer_type_not_observed'),
+        enabled: [0, 1, 2].includes(layerStatus)
+          ? factObserved(layerStatus !== 0, evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'layerStatus')))
+          : factUnknown('layer_status_not_observed'),
+        frame_id: factUnknown('layer_coordinate_frame_not_read'),
+        evidence_refs: [evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'id'))],
+      });
+      if (!type || !['SIGNAL', 'PLANE', 'SILKSCREEN', 'SOLDER_MASK', 'PASTE_MASK', 'ASSEMBLY', 'OTHER', 'CUSTOM'].includes(type) ||
+        ![0, 1, 2].includes(layerStatus)) layerInventoryComplete = false;
+    }
+    if (mappedLayers.length !== layerRows(snapshot).length) layerInventoryComplete = false;
+    const observedCopperLayerCount = mappedLayers.filter(layer =>
+      layer.copper.status === 'observed' && layer.copper.value === true &&
+      layer.enabled.status === 'observed' && layer.enabled.value === true).length;
+    if (observedCopperLayerCount !== reportedCopperLayerCount) layerInventoryComplete = false;
+  }
+  const activeCopperLayers = layerInventoryComplete
+    ? layerRows(snapshot).flatMap((row, index) => {
+      const type = row.type?.status === 'observed' ? row.type.value : null;
+      const layerStatus = row.layerStatus?.status === 'observed' ? row.layerStatus.value : null;
+      return (type === 'SIGNAL' || type === 'PLANE') && [1, 2].includes(layerStatus)
+        ? [{ id: String(row.id.value), index }] : [];
+    })
+    : [];
   for (const [index, row] of footprintRows(snapshot).entries()) {
     const libraryUuid = usableNativeId(row?.libraryUuid);
     const uuid = usableNativeId(row?.uuid);
@@ -1158,7 +1223,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         if (!padId || mappedPadIds.has(padId)) continue;
         mappedPadIds.add(padId);
         const physicalPad = buildPhysicalPad(pad, padIndex, documentType, documentInfo, evidence,
-          knownNetGroups, duplicateNetNames, layerRows(snapshot));
+          knownNetGroups, duplicateNetNames, layerRows(snapshot), layerInventoryComplete, activeCopperLayers);
         pads.push(physicalPad);
         const netName = pad.net?.status === 'observed' && typeof pad.net.value === 'string' && pad.net.value
           ? pad.net.value : null;
@@ -1321,44 +1386,6 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         ? 'physical_pad_identity_or_inventory_count_incomplete'
         : 'physical_pad_inventory_not_observed')
     : unknownCoverage('pcb_physical_pads_not_read_without_switching_focus');
-  const mappedLayers = [];
-  const layerIds = new Set();
-  const reportedCopperLayerCount = snapshot.statistics.copperLayers?.status === 'observed'
-    ? snapshot.statistics.copperLayers.value?.count : null;
-  let layerInventoryComplete = Number.isInteger(reportedCopperLayerCount) && reportedCopperLayerCount >= 0;
-  if (isPcb) {
-    for (const [index, row] of layerRows(snapshot).entries()) {
-      const id = row.id?.status === 'observed' && ['string', 'number'].includes(typeof row.id.value)
-        ? String(row.id.value) : '';
-      if (!id || layerIds.has(id)) {
-        layerInventoryComplete = false;
-        continue;
-      }
-      layerIds.add(id);
-      const type = row.type?.status === 'observed' && typeof row.type.value === 'string' ? row.type.value : null;
-      const layerStatus = row.layerStatus?.status === 'observed' ? row.layerStatus.value : null;
-      mappedLayers.push({
-        layer_id: id,
-        name: observedString(row.name, evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'name'))),
-        kind: type ? factObserved(type, evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'type'))) : factUnknown('layer_type_not_observed'),
-        copper: type
-          ? factObserved(type === 'SIGNAL' || type === 'PLANE', evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'type')))
-          : factUnknown('layer_type_not_observed'),
-        enabled: [0, 1, 2].includes(layerStatus)
-          ? factObserved(layerStatus !== 0, evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'layerStatus')))
-          : factUnknown('layer_status_not_observed'),
-        frame_id: factUnknown('layer_coordinate_frame_not_read'),
-        evidence_refs: [evidence(documentType, documentInfo.uuid, apiFieldPath('layers', index, 'id'))],
-      });
-      if (!type || !['SIGNAL', 'PLANE', 'SILKSCREEN', 'SOLDER_MASK', 'PASTE_MASK', 'ASSEMBLY', 'OTHER', 'CUSTOM'].includes(type) ||
-        ![0, 1, 2].includes(layerStatus)) layerInventoryComplete = false;
-    }
-    if (mappedLayers.length !== layerRows(snapshot).length) layerInventoryComplete = false;
-    const observedCopperLayerCount = mappedLayers.filter(layer =>
-      layer.copper.status === 'observed' && layer.copper.value === true &&
-      layer.enabled.status === 'observed' && layer.enabled.value === true).length;
-    if (observedCopperLayerCount !== reportedCopperLayerCount) layerInventoryComplete = false;
-  }
   const layerCoverage = !isPcb
     ? unknownCoverage('layer_inventory_not_read_without_pcb_focus')
     : layerInventoryComplete

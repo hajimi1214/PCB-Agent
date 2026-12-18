@@ -4693,6 +4693,13 @@ test('task execution status is separate from PCB-IR result and clears stale diag
       error: { code: 'autodesign_ir_tht_pad_layer_span_unknown' } });
     assert.match(nodes.get('task-message').textContent, /通孔 Pad 的完整铜层跨度/);
     assert.match(nodes.get('task-message').textContent, /不会按默认叠层猜测/);
+    render({ ...task('task-8', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_pad_hole_offset_unsupported' } });
+    assert.match(nodes.get('task-message').textContent, /不支持偏心通孔/);
+    assert.match(nodes.get('task-message').textContent, /未生成候选/);
+    render({ ...task('task-9', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_pad_plating_hole_conflict' } });
+    assert.match(nodes.get('task-message').textContent, /非镀层但原生孔数据不为空/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

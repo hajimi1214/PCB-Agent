@@ -574,6 +574,50 @@ test('PCB-IR keeps unavailable native component type explicitly unknown', async 
   ]);
 });
 
+test('PCB-IR maps MULTI Pads only from a complete active copper layer inventory', async () => {
+  const makeMultiPadIr = async mutate => {
+    const snapshot = captureSnapshot('pcb');
+    snapshot.details.pads[0].layer = observed(12);
+    mutate?.(snapshot);
+    const target = await targetForSnapshot(snapshot);
+    const ir = await buildCapturePcbIrV1(snapshot, target);
+    return { fact: ir.project.boards[0].components[0].pads[0].layer_ids, target };
+  };
+
+  const complete = await makeMultiPadIr();
+  assert.deepEqual(complete.fact, {
+    status: 'observed', value: ['1', '3', '2'], evidence_refs: [
+      expectedEvidenceReference(complete.target, '/details/pads/0/layer'),
+      expectedEvidenceReference(complete.target, '/statistics/copperLayers'),
+      ...[0, 1, 2, 3].flatMap(index => [
+        expectedEvidenceReference(complete.target, `/details/layers/${index}/id`),
+        expectedEvidenceReference(complete.target, `/details/layers/${index}/type`),
+        expectedEvidenceReference(complete.target, `/details/layers/${index}/layerStatus`),
+      ]),
+    ], limitation_codes: [],
+  });
+
+  const incompleteInventories = [
+    ['IDs duplicate after canonicalization', snapshot => { snapshot.details.layers[1].id = observed('1'); }],
+    ['empty string layer identity', snapshot => { snapshot.details.layers[1].id = observed(''); }],
+    ['unsafe integer layer identity', snapshot => { snapshot.details.layers[1].id = observed(Number.MAX_SAFE_INTEGER + 1); }],
+    ['missing layer state', snapshot => { snapshot.details.layers[1].layerStatus = unknown('layer_status_not_captured'); }],
+    ['copper layer count mismatch', snapshot => { snapshot.statistics.copperLayers.value.count += 1; }],
+    ['zero copper layers', snapshot => {
+      snapshot.details.layers = [];
+      snapshot.statistics.copperLayers.value.count = 0;
+    }],
+  ];
+  for (const [label, mutate] of incompleteInventories) {
+    const { fact } = await makeMultiPadIr(mutate);
+    assert.equal(fact.status, 'unknown', label);
+    assert.equal(fact.limitation_codes[0], label === 'zero copper layers'
+      ? 'native_pad_multi_layer_inventory_empty'
+      : 'native_pad_multi_layer_inventory_incomplete', label);
+    assert.deepEqual(fact.value, undefined, label);
+  }
+});
+
 test('PCB-IR keeps unavailable AddIntoBom explicitly unknown with field evidence', async () => {
   const snapshot = captureSnapshot('schematic');
   snapshot.details.components[0].addIntoBom = unknown('api_missing:getState_AddIntoBom');

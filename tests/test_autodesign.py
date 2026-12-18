@@ -1,6 +1,7 @@
 """One integrated design flow and hard input boundary checks."""
 import copy
 from decimal import Decimal
+from fractions import Fraction
 from itertools import permutations
 import json
 from pathlib import Path
@@ -8,12 +9,13 @@ import unittest
 
 from pcb_agent.core.autodesign import (
     AutodesignError, _branch_obstacles, _compress_track_operations, _minimum_spanning_branches,
-    _prepare, _rectangle,
+    _prepare, _rectangle, _tht_attach_cell, _transformed_pads, _verify_pad_contacts,
     _route_layout, _route_layout_terminal_trees, _route_terminal_tree_attempt,
     _terminal_tree_route_orders, run_autodesign,
 )
 from unittest.mock import patch
 from pcb_agent.core.routing import route_board
+from pcb_agent.core.route_verifier import verify_route_candidate
 
 
 def problem():
@@ -61,40 +63,158 @@ def tree_candidate(eligible, status, via_count, length, diagnostics=None):
 class AutodesignTests(unittest.TestCase):
     def test_plated_tht_pad_routes_on_explicit_inner_layer_without_added_vias(self):
         source = problem()
+        components = {row["reference"]: copy.deepcopy(row)
+                      for row in source["placement"]["components"]}
+        source["placement"]["components"] = []
+        for reference in ("J1", "U1"):
+            component = components[reference]
+            component.update(width="1", height="1")
+            source["placement"]["components"].append(component)
+        source["pads"] = [copy.deepcopy(row) for row in source["pads"]
+                             if row["id"] in {"J1.1", "U1.1"}]
+        source["routing"]["grid_pitch_mm"] = "0.1"
+        source["routing"]["rules"]["trace_width_mm"] = "0.1"
+        source["routing"]["rules"]["clearance_mm"] = "0.1"
         for pad in source["pads"]:
             pad.pop("layer")
+            pad.update(x="0", y="0")
             pad.update({
                 "kind": "tht", "layers": ["F.Cu", "B.Cu"],
                 "plated": True, "hole_diameter_mm": "0.2",
+                "hole_offset_x_mm": "0", "hole_offset_y_mm": "0",
+                "diameter_mm": "0.8",
             })
-        for net in source["nets"]:
-            net.update({"allowed_layers": ["B.Cu"], "max_vias": 0})
+        source["nets"] = [{"id": "signal", "pad_ids": ["J1.1", "U1.1"],
+                              "allowed_layers": ["B.Cu"], "max_vias": 0}]
 
-        result = run_autodesign(source)
+        with patch("pcb_agent.core.autodesign._tht_attach_cell",
+                   wraps=_tht_attach_cell) as attach_picker:
+            result = run_autodesign(source)
 
         self.assertIsNotNone(result["selected"])
         self.assertTrue(result["selected"]["eligible"])
         self.assertEqual(result["selected"]["routing"]["summary"]["via_count"], 0)
-        self.assertTrue(all(
-            point["layer"] == "B.Cu"
-            for route in result["selected"]["routing"]["routes"]
-            for point in route["path"]
-        ))
+        selected = result["selected"]
+        self.assertEqual(attach_picker.call_count, len(source["pads"]) * len(result["candidates"]))
+        self.assertEqual(selected["routing"]["pad_contact_verification"]["status"], "pass")
+        pads = {pad["id"]: pad for pad in selected["pads"]}
+        nets = {net["id"]: net for net in source["nets"]}
+        for route in selected["routing"]["routes"]:
+            self.assertTrue(all(point["layer"] == "B.Cu" for point in route["path"]))
+            terminal_ids = nets[route["net_id"]]["pad_ids"]
+            for identity, endpoint in ((terminal_ids[0], route["path"][0]),
+                                       (terminal_ids[1], route["path"][-1])):
+                pad = pads[identity]
+                delta_x = Fraction(endpoint["x"]) * Fraction("0.1") - Fraction(pad["x_mm"])
+                delta_y = Fraction(endpoint["y"]) * Fraction("0.1") - Fraction(pad["y_mm"])
+                distance_squared = delta_x * delta_x + delta_y * delta_y
+                self.assertGreater(distance_squared, Fraction("0.15") ** 2)
+                self.assertLess(distance_squared, Fraction("0.45") ** 2)
+
+        prepared = _prepare(source)
+        raw_pads, raw_nets, origin, pitch, request = prepared[1:]
+        transformed, _, drill_obstacles = _transformed_pads(
+            raw_pads, selected["placement"], origin, pitch, request)
+        request["obstacles"] = [*request["obstacles"], *drill_obstacles]
+        unsafe_routes = copy.deepcopy(selected["routing"]["routes"])
+        first_pad_id = raw_nets[0]["pad_ids"][0]
+        first_pad = transformed[first_pad_id]
+        unsafe_x = int(Fraction(first_pad["x_mm"]) / Fraction(pitch)) + 2
+        unsafe_y = int(Fraction(first_pad["y_mm"]) / Fraction(pitch))
+        first_pad.update(x=unsafe_x, y=unsafe_y)
+        unsafe_routes[0]["path"][0].update(x=unsafe_x, y=unsafe_y)
+        unsafe_check = _verify_pad_contacts(transformed, raw_nets, unsafe_routes, request)
+        self.assertEqual(unsafe_check["status"], "fail")
+        self.assertIn("autodesign_tht_endpoint_in_drill_clearance",
+                      {item["code"] for item in unsafe_check["diagnostics"]})
 
     def test_tht_requires_complete_plated_stack_and_known_hole(self):
         mutations = (
             ("partial_stack", {"layers": ["F.Cu"], "plated": True, "hole_diameter_mm": "0.2"}),
             ("unplated", {"layers": ["F.Cu", "B.Cu"], "plated": False, "hole_diameter_mm": "0.2"}),
             ("unknown_hole", {"layers": ["F.Cu", "B.Cu"], "plated": True}),
+            ("hole_not_smaller_than_pad", {"layers": ["F.Cu", "B.Cu"],
+                                              "plated": True, "hole_diameter_mm": "0.4"}),
         )
         for name, facts in mutations:
             with self.subTest(name=name):
                 source = problem()
                 pad = source["pads"][0]
                 pad.pop("layer")
-                pad.update({"kind": "tht", **facts})
+                pad.update({"kind": "tht", "hole_offset_x_mm": "0",
+                            "hole_offset_y_mm": "0", **facts})
                 with self.assertRaises(AutodesignError):
                     _prepare(source)
+
+    def test_tht_requires_known_zero_hole_offsets(self):
+        for offset_facts in ({}, {"hole_offset_x_mm": "0"},
+                             {"hole_offset_x_mm": "0.01", "hole_offset_y_mm": "0"},
+                             {"hole_offset_x_mm": "0", "hole_offset_y_mm": "-0.01"}):
+            with self.subTest(offset_facts=offset_facts):
+                source = problem()
+                pad = source["pads"][0]
+                pad.pop("layer")
+                pad.update(kind="tht", layers=["F.Cu", "B.Cu"], plated=True,
+                           hole_diameter_mm="0.2", **offset_facts)
+                with self.assertRaises(AutodesignError) as error:
+                    _prepare(source)
+                self.assertEqual(str(error.exception), "autodesign_tht_hole_offset_invalid")
+
+    def test_tht_without_a_supported_annulus_grid_cell_fails_closed(self):
+        source = problem()
+        source["routing"]["grid_pitch_mm"] = "0.5"
+        for pad in source["pads"]:
+            pad.pop("layer")
+            pad.update(kind="tht", layers=["F.Cu", "B.Cu"], plated=True,
+                       hole_diameter_mm="0.3", hole_offset_x_mm="0",
+                       hole_offset_y_mm="0", diameter_mm="0.4")
+        result = run_autodesign(source)
+        self.assertIsNone(result["selected"])
+        self.assertEqual(result["eligible_candidate_count"], 0)
+        self.assertTrue(all(candidate["reason"] == "autodesign_tht_attach_cell_unavailable"
+                            for candidate in result["candidates"]))
+
+    def test_generated_tht_drill_obstacle_blocks_crossing(self):
+        pads = {"P1": {"id": "P1", "reference": "J1", "kind": "tht",
+                         "shape": "circle",
+                         "x": "0", "y": "0", "diameter_mm": "6",
+                         "hole_diameter_mm": "2", "hole_offset_x_mm": "0",
+                         "hole_offset_y_mm": "0", "plated": True,
+                         "net_id": "P", "_routing_layers": ["F.Cu", "B.Cu"]}}
+        placement = {"placements": [{"reference": "J1", "rotation_degrees": 0,
+                                       "center": {"x": "5", "y": "5"}}]}
+        request = {"board": {"width_cells": 11, "height_cells": 11,
+                                "grid_pitch_mm": "1", "layers": ["F.Cu", "B.Cu"]},
+                   "rules": {"trace_width_mm": "1", "clearance_mm": "0"}}
+        transformed, pad_obstacles, drill_obstacles = _transformed_pads(
+            pads, placement, (Decimal(0), Decimal(0)), Decimal(1), request)
+        self.assertEqual((transformed["P1"]["x"], transformed["P1"]["y"]), (5, 2))
+        self.assertEqual(drill_obstacles[0]["layers"], ["F.Cu", "B.Cu"])
+        self.assertEqual(set(pad_obstacles["P1"]["layers"]), {"F.Cu", "B.Cu"})
+        request.update(obstacles=drill_obstacles, nets=[{
+            "id": "crossing", "start": {"x": 0, "y": 5, "layers": ["F.Cu"]},
+            "end": {"x": 10, "y": 5, "layers": ["F.Cu"]},
+            "allowed_layers": ["F.Cu"], "max_vias": 0,
+        }])
+        request["rules"].update(via_diameter_mm="1", via_clearance_mm="0", via_cost=10)
+        crossing = route_board(request)["routes"][0]
+        self.assertEqual(crossing["status"], "routed")
+        self.assertTrue(any(point["y"] != 5 for point in crossing["path"]))
+        self.assertFalse(any(3 <= point["x"] <= 7 and 3 <= point["y"] <= 7
+                             for point in crossing["path"]))
+        crossing_request = {**request, "nets": [{
+            "id": "crossing", "start": {"x": 0, "y": 5, "layers": ["F.Cu"]},
+            "end": {"x": 10, "y": 5, "layers": ["F.Cu"]},
+            "allowed_layers": ["F.Cu"], "max_vias": 0,
+        }]}
+        forged = {"routes": [{
+            "net_id": "crossing", "status": "routed", "vias": [],
+            "path": [{"x": x, "y": 5, "layer": "F.Cu"} for x in range(11)],
+        }]}
+        verification = verify_route_candidate(crossing_request, forged)
+        self.assertEqual(verification["status"], "fail")
+        self.assertIn("route_obstacle_clearance_violation",
+                      {item["code"] for item in verification["diagnostics"]})
 
     def test_pad_kind_with_invalid_type_returns_stable_autodesign_error(self):
         source = problem()

@@ -212,6 +212,8 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
         height = _decimal(size.get("y")) if size else None
         shape_name = row.get("shape") if isinstance(row.get("shape"), str) else None
         shape_kind = _SHAPES.get(shape_name) if shape_name else None
+        pad_type = row.get("type")
+        is_smd = pad_type == "smd"
         shape = PadShape(
             observed(shape_kind, f"{source_path}/shape") if shape_kind is not None
             else observed(ShapeKind.UNKNOWN, f"{source_path}/shape"),
@@ -219,8 +221,10 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
             if width is not None else _unknown("pad_width_not_observed"),
             observed(Quantity(height, LengthUnit.MM), f"{source_path}/size/y")
             if height is not None else _unknown("pad_height_not_observed"),
-            _unknown("pad_corner_radius_not_captured"), _unknown("pad_hole_diameter_not_captured"),
-            observed({"source_shape": shape_name, "source_pad_type": row.get("type")},
+            _unknown("pad_corner_radius_not_captured"),
+            _unknown("native_pad_hole_not_applicable" if is_smd else "pad_hole_diameter_not_captured"),
+            observed({"native_hole_json": "null", "source_shape": shape_name,
+                      "source_pad_type": row.get("type")},
                      source_path),
         )
 
@@ -244,10 +248,11 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
         else:
             layer_fact = _unknown("pad_layer_selector_missing_or_not_crosswalked")
 
-        pad_type = row.get("type")
         if pad_type == "thru_hole":
             plated = observed(True, f"{source_path}/type")
         elif pad_type == "np_thru_hole":
+            plated = observed(False, f"{source_path}/type")
+        elif pad_type == "smd":
             plated = observed(False, f"{source_path}/type")
         else:
             plated = _unknown("pad_plating_not_explicit_for_type")
