@@ -1163,6 +1163,7 @@ def run_autodesign(problem: dict) -> dict:
     placement_problem, pads, nets, origin, pitch, request = _prepare(problem)
     placements = generate_placement_candidates(placement_problem)
     candidates = []
+    candidate_drill_obstacles = {}
     for row in placements["candidates"]:
         try:
             transformed, obstacles, drill_obstacles = _transformed_pads(
@@ -1175,6 +1176,7 @@ def run_autodesign(problem: dict) -> dict:
                                "reason": str(error), "pareto_optimal": False})
             continue
         candidate_request = {**request, "obstacles": [*request["obstacles"], *drill_obstacles]}
+        candidate_drill_obstacles[row["candidate_id"]] = drill_obstacles
         routed = _route_layout(transformed, nets, candidate_request, obstacles)
         candidates.append({"placement_candidate_id": row["candidate_id"], "eligible": routed["eligible"],
                            "placement": row["candidate"], "placement_objectives": row["raw_objectives"],
@@ -1203,9 +1205,7 @@ def run_autodesign(problem: dict) -> dict:
     selected_row = next((row for row in eligible if row["placement_candidate_id"] == selected_id), None)
     selected = deepcopy(selected_row) if selected_row is not None else None
     if selected is not None:
-        _, _, selected_drill_obstacles = _transformed_pads(
-            pads, selected["placement"], origin, pitch, request,
-        )
+        selected_drill_obstacles = candidate_drill_obstacles.get(selected_id, [])
         selected_request = {**request, "obstacles": [*request["obstacles"], *selected_drill_obstacles]}
         selected["preview_geometry"] = _preview_geometry(
             placement_problem, selected_request, origin, pitch,
