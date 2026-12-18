@@ -51,6 +51,18 @@ class KicadCaptureIrTests(unittest.TestCase):
         self.assertEqual(pad.shape.hole_diameter.evidence_refs[0].field_path.endswith("/drill"), True)
         self.assertEqual(pad.shape.opaque_payload.value["native_hole_unit"], "mm")
 
+    def test_maps_round_non_plated_hole_without_treating_it_as_tht(self):
+        source = b'''(kicad_pcb
+          (footprint "Demo:Mount" (at 0 0) (layer "F.Cu")
+            (property "Reference" "H1")
+            (pad "1" np_thru_hole circle (at 0 0) (size 3.0 3.0)
+              (drill 2.0) (layers "*.Cu" "*.Mask")))'''
+        pad = parse_kicad_pcb_to_ir(source).project.boards[0].components[0].pads[0]
+        self.assertFalse(pad.plated.value)
+        self.assertEqual(pad.shape.hole_diameter.value.value, Decimal("2.0"))
+        self.assertEqual(pad.shape.hole_diameter.value.unit.value, "mm")
+        self.assertEqual(pad.shape.opaque_payload.value["native_hole_unit"], "mm")
+
     def test_keeps_non_round_drill_unknown(self):
         source = b'''(kicad_pcb
           (footprint "Demo:J" (at 0 0) (layer "F.Cu")
