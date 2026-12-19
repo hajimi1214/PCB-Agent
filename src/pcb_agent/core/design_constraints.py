@@ -214,9 +214,7 @@ def _rules_for_board(board: Board) -> dict[str, ConstraintFact]:
         if parsed is None:
             # An unresolved rule of a known kind can constrain these fields; do
             # not leave a separately observed value looking uniquely effective.
-            if possible and (constraint.applicability.status is not EvidenceStatus.OBSERVED or
-                             (isinstance(constraint.applicability.value, str) and
-                              constraint.applicability.value in {"board", "all_nets"})):
+            if possible:
                 raw_value = constraint.value.value
                 parameter = raw_value.get("parameter") if isinstance(raw_value, Mapping) else None
                 explicit_target = _PARAMETERS.get(parameter, (None, None))[1] if isinstance(parameter, str) else None

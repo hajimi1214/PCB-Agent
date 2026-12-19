@@ -39,12 +39,13 @@ def unknown() -> Fact:
 
 
 def rule(constraint_id: str, kind: ConstraintKind, parameter: str, value: str,
-         unit: str = "mm", *, status: EvidenceStatus = EvidenceStatus.OBSERVED) -> Constraint:
+         unit: str = "mm", *, status: EvidenceStatus = EvidenceStatus.OBSERVED,
+         applicability: str = "board") -> Constraint:
     return Constraint(
         constraint_id,
         Fact(EvidenceStatus.OBSERVED, kind, (E,)),
         Fact(status, {"parameter": parameter, "value": value, "unit": unit}, (E,)),
-        observed("board", f"constraints.{constraint_id}.applicability"),
+        observed(applicability, f"constraints.{constraint_id}.applicability"),
         (E,),
     )
 
@@ -120,6 +121,18 @@ class DesignConstraintExtractionTests(unittest.TestCase):
         self.assertEqual(report.unresolved_constraints[0]["reason_code"],
                          "constraint_parameter_unsupported")
         self.assertEqual(report.unresolved_constraints[0]["constraint_id"], "width-min")
+
+    def test_net_scoped_hard_rule_blocks_board_wide_router_fallback(self):
+        report = extract_design_constraints(board((
+            rule("net-width", ConstraintKind.WIDTH, "trace_width_mm", "0.18",
+                 applicability="net:USB_DP"),
+        )))
+
+        self.assertEqual(report.routing["trace_width_mm"].status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(report.routing["trace_width_mm"].reason_code, "applicable_constraint_unresolved")
+        self.assertEqual(report.routing["trace_width_mm"].source_ids, ("net-width",))
+        self.assertFalse(report.routing_ready)
+        self.assertEqual(report.unresolved_constraints[0]["reason_code"], "constraint_applicability_unsupported")
 
 
 if __name__ == "__main__":
