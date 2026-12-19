@@ -77,12 +77,37 @@ def decode_routing_retry_request(
     return board, rules, pitches
 
 
+def _candidate_quality(trial: dict) -> tuple[int, Decimal, int] | None:
+    result = trial.get("result")
+    via_count = 0
+    length = Decimal(0)
+    if not isinstance(result, dict) or not isinstance(result.get("routes"), list):
+        return None
+    for route in result["routes"]:
+        cost = route.get("cost") if isinstance(route, dict) else None
+        if not isinstance(cost, dict):
+            return None
+        raw_vias = cost.get("via_count")
+        raw_length = cost.get("length_mm_estimate")
+        if isinstance(raw_vias, bool) or not isinstance(raw_vias, int) or raw_vias < 0:
+            return None
+        try:
+            parsed_length = Decimal(str(raw_length))
+        except (InvalidOperation, ValueError, TypeError):
+            return None
+        if not parsed_length.is_finite() or parsed_length < 0:
+            return None
+        via_count += raw_vias
+        length += parsed_length
+    return via_count, length, int(trial["trial_index"])
+
+
 def _complete_candidate(result: Any) -> bool:
     if not isinstance(result, dict):
         return False
     routes = result.get("routes")
     omitted_nets = result.get("omitted_nets")
-    return (
+    complete = (
         result.get("status") == "candidate" and
         result.get("candidate_only") is True and
         result.get("eda_written") is False and
@@ -93,37 +118,15 @@ def _complete_candidate(result: Any) -> bool:
             for route in routes) and
         isinstance(omitted_nets, list) and not omitted_nets
     )
+    if not complete:
+        return False
+    return _candidate_quality({"result": result, "trial_index": 0}) is not None
 
 
 def _trial_error_code(error: Exception) -> str:
     if isinstance(error, RoutingIrError) and isinstance(error.code, str):
         return error.code
     return "routing_ir_grid_trial_failed"
-
-
-def _candidate_quality(trial: dict) -> tuple[int, Decimal, int]:
-    result = trial.get("result")
-    via_count = 0
-    length = Decimal(0)
-    if not isinstance(result, dict) or not isinstance(result.get("routes"), list):
-        return (2**31 - 1, Decimal("Infinity"), int(trial["trial_index"]))
-    for route in result["routes"]:
-        cost = route.get("cost") if isinstance(route, dict) else None
-        if not isinstance(cost, dict):
-            return (2**31 - 1, Decimal("Infinity"), int(trial["trial_index"]))
-        raw_vias = cost.get("via_count")
-        raw_length = cost.get("length_mm_estimate")
-        if isinstance(raw_vias, bool) or not isinstance(raw_vias, int) or raw_vias < 0:
-            return (2**31 - 1, Decimal("Infinity"), int(trial["trial_index"]))
-        try:
-            parsed_length = Decimal(str(raw_length))
-        except (InvalidOperation, ValueError, TypeError):
-            return (2**31 - 1, Decimal("Infinity"), int(trial["trial_index"]))
-        if not parsed_length.is_finite() or parsed_length < 0:
-            return (2**31 - 1, Decimal("Infinity"), int(trial["trial_index"]))
-        via_count += raw_vias
-        length += parsed_length
-    return via_count, length, int(trial["trial_index"])
 
 
 def _empty_baseline(board: Board) -> dict:
@@ -202,7 +205,7 @@ def route_board_ir_with_grid_retries(
 
     eligible_trials = sorted(
         (trial for trial in trials if trial["eligible"]),
-        key=_candidate_quality,
+        key=lambda trial: _candidate_quality(trial),
     )
     selected_trial = eligible_trials[0] if eligible_trials else None
 

@@ -81,6 +81,16 @@ class RoutingRetryTests(unittest.TestCase):
         self.assertEqual(result["selected_trial_index"], 2)
         self.assertEqual(result["selected_grid_pitch_mm"], "0.3")
 
+    def test_rejects_complete_candidate_without_comparable_quality_metrics(self):
+        invalid = _result("candidate", "pass", "routed")
+        invalid["routes"][0]["cost"].pop("length_mm_estimate")
+        with patch("pcb_agent.core.routing_retry.route_board_ir", return_value=invalid):
+            result = route_board_ir_with_grid_retries(
+                board_fixture(), grid_pitch_mm_candidates=["0.25"], rules=global_rules(),
+            )
+        self.assertIsNone(result["selected_grid_pitch_mm"])
+        self.assertFalse(result["grid_retry"]["trials"][0]["eligible"])
+
     def test_cli_writes_bounded_retry_receipt_without_eda_access(self):
         project = replace(project_fixture(), boards=(constrained_board(),))
         model = build_ir(
