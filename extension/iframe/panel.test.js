@@ -5026,6 +5026,11 @@ test('PCB-IR route task displays partial software results without implying DRC',
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
+  const previousCreateObjectURL = URL.createObjectURL;
+  const previousRevokeObjectURL = URL.revokeObjectURL;
+  let exportedRoutingReview;
+  URL.createObjectURL = blob => { exportedRoutingReview = blob.text(); return 'blob:routing-review'; };
+  URL.revokeObjectURL = () => {};
   globalThis.document = panelDocument(nodes);
   globalThis.eda = undefined;
   try {
@@ -5122,6 +5127,15 @@ test('PCB-IR route task displays partial software results without implying DRC',
     assert.match(nodes.get('routing-ir-result').textContent, /重试 2 个网格 · 选择 0.5/);
     assert.match(nodes.get('routing-ir-result').textContent, /整板网络未统计/);
     assert.match(nodes.get('task-conclusion').textContent, /受限原生飞线对候选已通过.*不是整板完成/);
+    assert.equal(nodes.get('export-routing-ir-report').disabled, false);
+    await nodes.get('export-routing-ir-report').click();
+    const report = JSON.parse(await exportedRoutingReview);
+    assert.equal(report.schema, 'pcb-agent-routing-review/1');
+    assert.equal(report.source, 'routing.ir.retry');
+    assert.equal(report.task.task_id, 'routing-ratline-retry-task');
+    assert.equal(report.evidence.design_writes, 0);
+    assert.equal(report.evidence.native_drc, 'not_performed');
+    assert.match(report.limitations.join(' '), /整网铜导通/);
 
     renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
       taskId: 'routing-ratline-retry-none', taskType: 'routing.ir.retry', status: 'succeeded',
@@ -5139,6 +5153,8 @@ test('PCB-IR route task displays partial software results without implying DRC',
     assert.match(nodes.get('task-conclusion').textContent, /部分完成或未通过复核/);
     assert.doesNotMatch(nodes.get('task-conclusion').textContent, /候选已通过/);
   } finally {
+    URL.createObjectURL = previousCreateObjectURL;
+    URL.revokeObjectURL = previousRevokeObjectURL;
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
   }

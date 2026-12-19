@@ -7226,7 +7226,6 @@ function exportCurrentTaskResult() {
 
 function exportRoutingIrReport() {
   if (!currentRoutingIrResult) return;
-  const active = modelTasks?.active;
   const task = currentRoutingIrResultTaskId && currentTaskReceipt?.task_id === currentRoutingIrResultTaskId
     ? {
       task_id: currentTaskReceipt.task_id, task_type: currentTaskReceipt.task_type,
@@ -7236,7 +7235,7 @@ function exportRoutingIrReport() {
   const report = {
     schema: 'pcb-agent-routing-review/1',
     generated_at: new Date().toISOString(),
-    source: active?.taskType === 'routing.ir.retry' ? 'routing.ir.retry' : 'routing.ir.plan',
+    source: task?.task_type || 'unknown',
     task,
     candidate_result: currentRoutingIrResult,
     evidence: {
