@@ -797,6 +797,72 @@ def _autodesign_review_receipt(value: object) -> dict | None:
     }
 
 
+def _design_report_receipt(value: object) -> dict | None:
+    if not isinstance(value, dict) or value.get("schema") != "pcb-agent-design-report/1":
+        return None
+    expected = {
+        "schema", "generated_at", "source", "task", "candidate_result",
+        "manufacturing_cost_comparison", "evidence", "limitations",
+    }
+    if set(value) != expected or value.get("source") not in {"task_result", "imported_result", "unknown"}:
+        return None
+    generated_at = value.get("generated_at")
+    if not isinstance(generated_at, str) or not generated_at or len(generated_at) > 128:
+        return None
+    task = value.get("task")
+    if task is not None:
+        task_keys = {"task_id", "task_type", "status", "input_sha256", "target_sha256", "result_sha256"}
+        if not isinstance(task, dict) or set(task) != task_keys:
+            return None
+        if (not isinstance(task["task_id"], str) or not task["task_id"] or len(task["task_id"]) > 128 or
+                task["task_type"] != "design.autoplan" or
+                task["status"] not in {"accepted", "running", "succeeded", "failed", "cancelled", "outcome_unknown"}):
+            return None
+        for key in ("input_sha256", "target_sha256", "result_sha256"):
+            digest = task[key]
+            if digest is not None and (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
+                return None
+    candidate = value.get("candidate_result")
+    if (not isinstance(candidate, dict) or candidate.get("schema") != "pcb-agent-autodesign/1" or
+            candidate.get("status") not in {"candidate", "infeasible"}):
+        return None
+    for key in ("candidate_count", "eligible_candidate_count"):
+        count = candidate.get(key)
+        if type(count) is not int or count < 0 or count > 10000:
+            return None
+    pareto_ids = candidate.get("pareto_candidate_ids")
+    if (not isinstance(pareto_ids, list) or len(pareto_ids) > 10000 or
+            any(not isinstance(item, str) or not item or len(item) > 128 for item in pareto_ids)):
+        return None
+    evidence = value.get("evidence")
+    evidence_keys = {
+        "software_independent_verification", "eda_access", "design_writes", "native_drc",
+        "electrical_connectivity", "manufacturing_validation", "save_reopen",
+    }
+    if (not isinstance(evidence, dict) or set(evidence) != evidence_keys or
+            evidence.get("software_independent_verification") not in {"pass", "fail", "partial", "unknown"} or
+            evidence.get("eda_access") is not False or evidence.get("design_writes") != 0 or
+            any(evidence.get(key) != "not_performed" for key in (
+                "native_drc", "electrical_connectivity", "manufacturing_validation", "save_reopen"))):
+        return None
+    limitations = value.get("limitations")
+    if (not isinstance(limitations, list) or not limitations or len(limitations) > 32 or
+            any(not isinstance(item, str) or not item or len(item) > 512 for item in limitations)):
+        return None
+    manufacturing = value.get("manufacturing_cost_comparison")
+    if manufacturing is not None:
+        if (not isinstance(manufacturing, dict) or set(manufacturing) != {"task_id", "result"} or
+                not isinstance(manufacturing["task_id"], str) or not manufacturing["task_id"] or
+                len(manufacturing["task_id"]) > 128 or not isinstance(manufacturing["result"], dict)):
+            return None
+    return {
+        "schema": value["schema"], "generated_at": generated_at, "source": value["source"],
+        "task": task, "candidate_result": candidate,
+        "manufacturing_cost_comparison": manufacturing, "evidence": dict(evidence),
+        "limitations": list(limitations),
+    }
+
+
 def analyze_offline_file(path: Path) -> dict:
     """Run the deterministic core on a user-selected, bounded offline input file."""
     if path.suffix.lower() == ".csv":
@@ -887,6 +953,18 @@ def analyze_offline_file(path: Path) -> dict:
         if isinstance(payload, dict) and payload.get("schema") == "pcb-agent-autodesign-review/1":
             report.update(analysis="autodesign_review", status="invalid",
                           reason_code="autodesign_review_receipt_invalid", report_reopened=False)
+            return report
+        design_report = _design_report_receipt(payload)
+        if design_report is not None:
+            report.update(
+                schema_version="pcb-agent-design-report/1", analysis="design_report",
+                status="observed", design_report=design_report, report_reopened=True,
+                input_project_identity_authenticated=False,
+            )
+            return report
+        if isinstance(payload, dict) and payload.get("schema") == "pcb-agent-design-report/1":
+            report.update(analysis="design_report", status="invalid",
+                          reason_code="design_report_receipt_invalid", report_reopened=False)
             return report
         if (isinstance(payload, dict) and
                 payload.get("schema_version") == "pcb-agent-design-plan-receipt/1" and
@@ -2593,6 +2671,16 @@ class KernelLauncher:
                 f"可行 {review['eligible_candidate_count']} 个 · Pareto {review['pareto_candidate_count']} 个 · "
                 f"选中独立复核 {selected.get('independent_verification_status', 'unknown')}。"
                 "这是软件候选审核，不是原生 DRC、电气、制造、保存重开或工程写回验收；写入 0。"
+            )
+        elif report.get("analysis") == "design_report" and report.get("status") == "observed":
+            design_report = report["design_report"]
+            candidate = design_report["candidate_result"]
+            evidence = design_report["evidence"]
+            self.analysis_status.set(
+                f"已重新打开候选设计报告：候选 {candidate['candidate_count']} 个 · "
+                f"可行 {candidate['eligible_candidate_count']} 个 · "
+                f"软件独立复核 {evidence['software_independent_verification']}。"
+                "这是软件候选报告，不是原生 DRC、电气、制造、保存重开或工程写回验收；写入 0。"
             )
         elif report.get("analysis") == "routing_ir_retry" and report.get("status") in {
                 "observed", "complete", "infeasible"}:

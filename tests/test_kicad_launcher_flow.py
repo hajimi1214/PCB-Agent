@@ -35,6 +35,44 @@ SYNTHETIC_BOARD = b'''(kicad_pcb
 
 
 class KicadLauncherFlowTests(unittest.TestCase):
+    def test_design_report_reopens_with_software_gate_and_no_eda_claim(self):
+        receipt = {
+            "schema": "pcb-agent-design-report/1", "generated_at": "2026-12-19T11:00:00Z",
+            "source": "imported_result", "task": None,
+            "candidate_result": {
+                "schema": "pcb-agent-autodesign/1", "status": "candidate",
+                "candidate_count": 1, "eligible_candidate_count": 1,
+                "pareto_candidate_ids": ["candidate-a"], "selected": None,
+            },
+            "manufacturing_cost_comparison": None,
+            "evidence": {
+                "software_independent_verification": "pass", "eda_access": False,
+                "design_writes": 0, "native_drc": "not_performed",
+                "electrical_connectivity": "not_performed",
+                "manufacturing_validation": "not_performed", "save_reopen": "not_performed",
+            },
+            "limitations": ["software candidate only"],
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "design-report.json"
+            source.write_text(json.dumps(receipt), encoding="utf-8")
+            report = analyze_offline_file(source)
+        self.assertEqual(report["analysis"], "design_report")
+        self.assertEqual(report["status"], "observed")
+        self.assertTrue(report["report_reopened"])
+        self.assertFalse(report["eda_access"])
+        self.assertEqual(report["design_writes"], 0)
+        self.assertEqual(report["design_report"]["evidence"]["native_drc"], "not_performed")
+
+        receipt["evidence"]["design_writes"] = 1
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "invalid-design-report.json"
+            source.write_text(json.dumps(receipt), encoding="utf-8")
+            invalid = analyze_offline_file(source)
+        self.assertEqual(invalid["analysis"], "design_report")
+        self.assertEqual(invalid["status"], "invalid")
+        self.assertEqual(invalid["reason_code"], "design_report_receipt_invalid")
+
     def test_autodesign_review_reopens_as_bounded_offline_report(self):
         receipt = {
             "schema": "pcb-agent-autodesign-review/1", "status": "candidate",
