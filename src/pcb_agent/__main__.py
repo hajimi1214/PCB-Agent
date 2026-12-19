@@ -1090,11 +1090,10 @@ def main(argv=None) -> int:
                 problem = build_autodesign_problem(board, rules, grid_pitch)
                 result = run_autodesign(problem)
             except (AutodesignIrError, AutodesignError, TypeError, ValueError, ArithmeticError) as exc:
-                code = (exc.code if isinstance(exc, AutodesignIrError) else
-                        exc.code if isinstance(exc, AutodesignError) else str(exc))
-                if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
-                    code = "input_invalid"
-                raise CaptureError(f"autodesign_ir_{code}") from None
+                code = getattr(exc, "code", None)
+                if not isinstance(code, str) or not re.fullmatch(r"autodesign_[a-z0-9_]{1,64}", code):
+                    code = "autodesign_ir_input_invalid"
+                raise CaptureError(code) from None
             receipt = {
                 "schema_version": "pcb-agent-autodesign-receipt/1",
                 "status": result.get("status", "candidate"),

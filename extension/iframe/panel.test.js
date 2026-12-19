@@ -4708,6 +4708,10 @@ test('task execution status is separate from PCB-IR result and clears stale diag
       error: { code: 'autodesign_ir_unassigned_pad_net_unsupported' } });
     assert.match(nodes.get('task-message').textContent, /仍绑定网络/);
     assert.match(nodes.get('task-message').textContent, /没有生成候选/);
+    render({ ...task('task-12', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_empty_copper_required' } });
+    assert.match(nodes.get('task-message').textContent, /已有铜/);
+    assert.match(nodes.get('task-message').textContent, /不证明旧铜或新铜连通/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

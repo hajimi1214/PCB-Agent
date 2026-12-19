@@ -5619,6 +5619,8 @@ function taskFailureSummary(active) {
   if (active?.taskType !== 'design.autoplan' || active.status !== 'failed' ||
     typeof active.error?.code !== 'string') return null;
   const messages = {
+    autodesign_empty_copper_required:
+      '自动设计已停止：当前 PCB 已有铜，但完整自动布局/布线尚未建模现有铜的网络连续性与拆线重布；本次没有生成候选。请保留现有板设计。若只需规划缺失线路，可运行独立 PCB-IR 路由候选，但它不证明旧铜或新铜连通，也不代表 DRC 通过。',
     autodesign_ir_primitive_inventory_api_unavailable:
       '自动设计已停止：当前 EDA API 未提供完整 PCB 图元目录查询。请更新至支持该只读目录接口的版本、重读 PCB 后重试；本次没有生成设计候选。',
     autodesign_ir_primitive_inventory_unreadable:

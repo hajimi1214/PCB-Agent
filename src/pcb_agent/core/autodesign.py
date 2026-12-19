@@ -39,6 +39,10 @@ def _preview_decimal(value: Fraction) -> str:
 class AutodesignError(ValueError):
     """Stable input diagnostic without copying private design values."""
 
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__(code)
+
 
 def _number(value, code="autodesign_number_invalid") -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):

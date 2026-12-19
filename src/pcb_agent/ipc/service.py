@@ -65,6 +65,19 @@ class KernelTaskError(Exception):
         self.retryable = retryable
 
 
+def _safe_autodesign_error_code(value: Any) -> str:
+    if not isinstance(value, str) or not value.startswith("autodesign_"):
+        return "autodesign_input_invalid"
+    suffix = value[len("autodesign_"):]
+    if not suffix or any(
+        not character.isascii() or
+        not (character.islower() or character.isdigit() or character == "_")
+        for character in suffix
+    ):
+        return "autodesign_input_invalid"
+    return value
+
+
 class TaskRegistry:
     """Closed set of pure calculation handlers.
 
@@ -198,7 +211,7 @@ def default_task_registry() -> TaskRegistry:
             raise KernelTaskError("target_mismatch")
 
         def plan() -> dict[str, Any]:
-            from pcb_agent.core.autodesign import run_autodesign
+            from pcb_agent.core.autodesign import AutodesignError, run_autodesign
             from pcb_agent.core.autodesign_from_ir import (
                 AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
             )
@@ -236,7 +249,11 @@ def default_task_registry() -> TaskRegistry:
                 return result
             except KernelTaskError:
                 raise
-            except (AutodesignIrError, ValueError, TypeError, ArithmeticError):
+            except AutodesignIrError as error:
+                raise KernelTaskError(_safe_autodesign_error_code(error.code)) from None
+            except AutodesignError as error:
+                raise KernelTaskError(_safe_autodesign_error_code(error.code)) from None
+            except (ValueError, TypeError, ArithmeticError):
                 raise KernelTaskError("autodesign_input_invalid") from None
 
         return await asyncio.to_thread(plan)

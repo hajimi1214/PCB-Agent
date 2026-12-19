@@ -6,6 +6,8 @@
 
 2026-12-19：相同聚类器现接入 PCB-IR `design.autoplan`：只从完整、经既有 Pad/Net 身份和成员覆盖校验的网络成员投影到器件引用，并作为低权重软目标；自动设计候选比较显示组跨度与不推断语义的说明。13 项 Python 定向回归及 7 项预览 UI 用例通过。候选仍不证明铜连通、原生 DRC、真实宿主或工程写回。
 
+2026-12-19：插件 IPC 与 CLI/脱敏启动器现保留稳定 `autodesign_*` / `autodesign_ir_*` 诊断码；面板对 `autodesign_empty_copper_required` 说明当前已有铜不支持完整增量设计、没有生成候选，并提示独立路由候选的证据边界。服务端失败码及面板提示窄用例通过；没有执行真实 EDA 写入。
+
 2026-12-19：Board outline 的完整、校验通过且与 Board 同源的 hole rings 现按内孔缺板区域叠加到路由与布局掩码；插件预览通过 SVG even-odd fill 显示板框内部孔。holes unknown、跨捕获、不闭合/自交或超复杂输入继续 fail closed。没有原生 DRC、板级制造或宿主写回证据。
 
 2026-12-18：PCB-IR standalone 路由现将已观测多边形 CUTOUT/HOLE/KEEPOUT 转换到 Board frame，并按有理数栅格 supercover 阻挡与外环相交的网格单元；已知内洞保留为可走区域，未知洞事实仍拒绝。圆孔、轨迹、过孔、Arc 与 Copper region 继续采用保守 AABB。该切片改善离线候选通行性，不证明铜连通、DRC、真实宿主或写回。

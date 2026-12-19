@@ -810,6 +810,20 @@ class AutodesignFromIrTests(unittest.TestCase):
             run_autodesign(problem)
         self.assertEqual(str(error.exception), "autodesign_empty_copper_required")
 
+        from pcb_agent.ipc.service import KernelTaskError, default_task_registry
+
+        target = {
+            "board": {"native_id": problem["placement"]["board"]["board_id"]},
+            "documents": [{"kind": "pcb", "native_id": "pcb-document-1"}],
+        }
+
+        async def invoke():
+            return await default_task_registry().run("design.autoplan", problem, target)
+
+        with self.assertRaises(KernelTaskError) as task_error:
+            asyncio.run(invoke())
+        self.assertEqual(task_error.exception.code, "autodesign_empty_copper_required")
+
     def test_json_pcb_ir_request_runs_the_closed_layout_to_route_ipc_task(self):
         from dataclasses import replace as dc_replace
         from pcb_agent.ipc.service import default_task_registry

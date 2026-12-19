@@ -1097,7 +1097,8 @@ def _analyze_autodesign_ir_request(
         result = run_autodesign(build_autodesign_problem(board, rules, grid_pitch))
     except (AutodesignIrError, AutodesignError, TypeError, ValueError, ArithmeticError, RecursionError) as error:
         code = getattr(error, "code", None)
-        report["reason_code"] = f"autodesign_ir_{code}" if isinstance(code, str) else "autodesign_ir_input_invalid"
+        report["reason_code"] = (code if isinstance(code, str) and code.startswith("autodesign_")
+                                     else "autodesign_ir_input_invalid")
         return report
     selected = result.get("selected")
     chosen = result.get("chosen")
