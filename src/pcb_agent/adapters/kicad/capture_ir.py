@@ -215,7 +215,7 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
         pad_type = row.get("type")
         is_smd = pad_type == "smd"
         drill = row.get("drill") if isinstance(row.get("drill"), dict) else None
-        round_drill = (drill is not None and drill.get("kind") == "ROUND" and
+        round_drill = (pad_type in {"thru_hole", "np_thru_hole"} and drill is not None and drill.get("kind") == "ROUND" and
                        isinstance(drill.get("diameter"), str) and drill.get("unit") == "mm")
         if pad_type in {"thru_hole", "np_thru_hole"} and round_drill:
             hole_diameter = observed(
