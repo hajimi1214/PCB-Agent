@@ -116,6 +116,8 @@ def _preview_geometry(placement, routing_request, origin, pitch):
     truncated = False
     for row in routing_request["obstacles"]:
         identity = row.get("id")
+        if row.get("preview_hidden") is True:
+            continue
         if isinstance(identity, str) and identity.startswith("board-outline:"):
             continue
         if isinstance(identity, str) and identity.startswith(("board-edge:", "tht-drill:")):
@@ -142,6 +144,29 @@ def _preview_geometry(placement, routing_request, origin, pitch):
                 "max_y": _preview_decimal(Fraction(origin[1]) + pitch_fraction * (max_y + 1)),
             },
             "layers": list(layers),
+        })
+    for row in placement.get("keepouts", []):
+        if not isinstance(row, dict) or row.get("placement_only") is not True or row.get("preview_hidden") is True:
+            continue
+        bounds = row.get("bounds_mm")
+        layers = row.get("layers")
+        if (not isinstance(bounds, dict) or not isinstance(layers, list) or not layers or
+                any(not isinstance(layer, str) or not layer for layer in layers)):
+            continue
+        values = {key: _number(bounds.get(key)) for key in ("min_x", "min_y", "max_x", "max_y")}
+        if (any(not value.is_finite() for value in values.values()) or
+                values["min_x"] >= values["max_x"] or values["min_y"] >= values["max_y"]):
+            continue
+        if len(obstacles) >= _MAX_PREVIEW_OBSTACLES:
+            truncated = True
+            break
+        kind = row.get("preview_kind")
+        if kind not in supported_kinds:
+            kind = "keepout"
+        obstacles.append({
+            "kind": kind,
+            "bounds_mm": {key: str(value) for key, value in values.items()},
+            "layers": list(dict.fromkeys(layers)),
         })
     return {"board_bounds_mm": board_bounds,
             **({"board_outline_points_mm": outline_points} if outline_points else {}),
@@ -409,6 +434,11 @@ def _prepare(problem: dict):
         preview_kind = row.get("preview_kind")
         if isinstance(preview_kind, str):
             obstacle["preview_kind"] = preview_kind
+        preview_hidden = row.get("preview_hidden", False)
+        if type(preview_hidden) is not bool:
+            raise AutodesignError("autodesign_grid_obstacle_invalid")
+        if preview_hidden:
+            obstacle["preview_hidden"] = True
         obstacles.append(obstacle)
     # Boundary strips retain an explicit copper-to-edge margin. Router dilation
     # adds trace/via radii and their own clearances conservatively.

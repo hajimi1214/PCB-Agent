@@ -206,11 +206,17 @@ class AutodesignFromIrTests(unittest.TestCase):
         problem = build_autodesign_problem(board, rules, "0.5")
         result = run_autodesign(problem)
 
-        self.assertEqual(len(problem["placement"]["keepouts"]), 2)
-        keepout = problem["placement"]["keepouts"][0]
-        self.assertEqual(tuple(Decimal(keepout["bounds_mm"][key])
-                               for key in ("min_x", "min_y", "max_x", "max_y")),
-                         (Decimal("3"), Decimal("2"), Decimal("4"), Decimal("4")))
+        cutout_keepouts = [row for row in problem["placement"]["keepouts"]
+                           if row.get("preview_kind") == "cutout"]
+        self.assertTrue(cutout_keepouts)
+        self.assertTrue(any(
+            Decimal(row["bounds_mm"]["min_x"]) <= Decimal("3") and
+            Decimal(row["bounds_mm"]["min_y"]) <= Decimal("2") and
+            Decimal(row["bounds_mm"]["max_x"]) >= Decimal("4") and
+            Decimal(row["bounds_mm"]["max_y"]) >= Decimal("4")
+            for row in cutout_keepouts
+        ))
+        keepout = cutout_keepouts[0]
         self.assertEqual(keepout["layers"], ["F.Cu"])
         self.assertIsNotNone(result["selected"])
         preview = result["selected"]["preview_geometry"]
@@ -326,6 +332,54 @@ class AutodesignFromIrTests(unittest.TestCase):
             not (8 <= point["x"] <= 14 and 8 <= point["y"] <= 12)
             for route in result["selected"]["routing"]["routes"] for point in route["path"]
         ))
+
+    def test_full_autodesign_routes_against_polygon_cutout_grid_not_its_bounding_box(self):
+        board, rules = ir_board_and_rules()
+        points = (
+            Point2D(q("4"), q("1"), "board-frame"),
+            Point2D(q("8"), q("1"), "board-frame"),
+            Point2D(q("8"), q("2"), "board-frame"),
+            Point2D(q("5"), q("2"), "board-frame"),
+            Point2D(q("5"), q("4"), "board-frame"),
+            Point2D(q("4"), q("4"), "board-frame"),
+        )
+        cutout_geometry = Geometry(
+            ShapeKind.POLYGON, "board-frame", points,
+            holes=observed((), "/cutouts/cutout-L/holes"),
+        )
+        cutout = BoardPrimitive(
+            "cutout-L", PrimitiveKind.CUTOUT, observed(cutout_geometry),
+            observed(("layer-fcu",), "/cutouts/cutout-L/layers"),
+            unknown("cutout_has_no_net"), (evidence("/cutouts/cutout-L"),),
+        )
+        board = replace(board, primitives=(*board.primitives, cutout), coverage={
+            **board.coverage,
+            "primitives": replace(board.coverage["primitives"], expected=2, observed=2),
+        })
+
+        problem = build_autodesign_problem(board, rules, "0.5")
+        result = run_autodesign(problem)
+
+        prefix = "physical-region:cutout-L"
+        routing_mask = [row for row in problem["routing"]["grid_obstacles"]
+                        if row["id"] == prefix or row["id"].startswith(prefix + ":region-")]
+        placement_mask = [row for row in problem["placement"]["keepouts"]
+                          if row.get("placement_only") is True and row.get("preview_kind") == "cutout"]
+        self.assertGreater(len(routing_mask), 1)
+        self.assertEqual(len(placement_mask), len(routing_mask))
+        self.assertIsNotNone(result["selected"])
+        self.assertEqual(result["selected"]["routing"]["independent_verification"]["status"], "pass")
+        self.assertEqual(len(result["selected"]["preview_geometry"]["obstacles"]), len(placement_mask))
+        blocked_cells = {(x, y) for row in routing_mask
+                         for y in range(row["min_y"], row["max_y"] + 1)
+                         for x in range(row["min_x"], row["max_x"] + 1)}
+        self.assertTrue(any(
+            8 <= x <= 16 and 2 <= y <= 8 and (x, y) not in blocked_cells
+            for x in range(8, 17) for y in range(2, 9)
+        ))
+        route_points = [point for route in result["selected"]["routing"]["routes"]
+                        for point in route["path"]]
+        self.assertTrue(all((point["x"], point["y"]) not in blocked_cells for point in route_points))
 
     def test_observed_ir_and_explicit_envelopes_derive_simple_surface_pads(self):
         board, rules = ir_board_and_rules()

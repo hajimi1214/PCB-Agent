@@ -354,6 +354,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                          "autodesign_ir_placement_rules_invalid")
     board_outline_keepouts = []
     board_outline_grid_obstacles = []
+    physical_polygon_keepouts = []
+    physical_polygon_grid_obstacles = []
     if not _outline_rectangular:
         outline_rows = [row for row in route_problem["obstacles"]
                         if isinstance(row.get("id"), str) and
@@ -363,7 +365,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         board_outline_grid_obstacles = [{
             "id": row["id"], "min_x": row["min_x"], "min_y": row["min_y"],
             "max_x": row["max_x"], "max_y": row["max_y"],
-            "layers": list(active_layers), "preview_kind": "keepout",
+            "layers": list(active_layers), "preview_kind": "keepout", "preview_hidden": True,
         } for row in outline_rows]
         with localcontext() as context:
             context.prec = 192
@@ -383,7 +385,43 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                     "layers": list(active_layers),
                     "preview_kind": "keepout",
                     "placement_only": True,
+                    "preview_hidden": True,
                 })
+
+    for physical in provenance["physical_obstacles"]:
+        if physical.get("source_geometry") != "polygon_supercover_grid_cells":
+            continue
+        base_id = f"physical-region:{physical['id']}"
+        grid_rows = [row for row in route_problem["obstacles"]
+                     if row.get("id") == base_id or
+                     isinstance(row.get("id"), str) and row["id"].startswith(base_id + ":region-")]
+        if not grid_rows or len(grid_rows) > 20_000:
+            raise AutodesignIrError("autodesign_ir_polygon_obstacle_inventory_invalid")
+        obstacle_kind = physical.get("kind")
+        preview_kind = obstacle_kind if obstacle_kind in {"cutout", "hole", "keepout"} else "keepout"
+        for row in grid_rows:
+            bounds = tuple(row.get(key) for key in ("min_x", "min_y", "max_x", "max_y"))
+            layers = row.get("layers")
+            if (any(type(value) is not int for value in bounds) or
+                    not isinstance(layers, list) or not layers or
+                    any(layer not in active_layers for layer in layers)):
+                raise AutodesignIrError("autodesign_ir_polygon_obstacle_invalid")
+            min_x, min_y, max_x, max_y = bounds
+            physical_polygon_grid_obstacles.append({
+                "id": row["id"], "min_x": min_x, "min_y": min_y,
+                "max_x": max_x, "max_y": max_y, "layers": list(layers),
+                "preview_kind": preview_kind, "preview_hidden": True,
+            })
+            physical_polygon_keepouts.append({
+                "bounds_mm": {
+                    "min_x": str(x0 + pitch * min_x),
+                    "min_y": str(y0 + pitch * min_y),
+                    "max_x": str(x0 + pitch * (max_x + 1)),
+                    "max_y": str(y0 + pitch * (max_y + 1)),
+                },
+                "layers": list(layers), "preview_kind": preview_kind,
+                "placement_only": True,
+            })
 
     npth_obstacle_ids = {row["id"] for row in provenance["physical_obstacles"]
                          if row.get("kind") == "physical_pad_hole"}
@@ -641,9 +679,15 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         "preview_kind": "physical_pad_hole" if row.get("kind") == "physical_pad_hole"
         else row.get("kind") if row.get("kind") in {"cutout", "hole", "keepout"} else "keepout",
     } for row in provenance["physical_obstacles"]
-        if not (row.get("kind") == "physical_pad_hole" and row["id"] in moving_npth_ids)]
+        if (not (row.get("kind") == "physical_pad_hole" and row["id"] in moving_npth_ids) and
+            row.get("source_geometry") != "polygon_supercover_grid_cells")]
     keepouts.extend(board_outline_keepouts)
+    keepouts.extend(physical_polygon_keepouts)
     keepouts.extend(unassigned_pad_keepouts)
+    if len(keepouts) > 10_000:
+        raise AutodesignIrError("autodesign_ir_placement_obstacle_limit_exceeded")
+    if len(board_outline_grid_obstacles) + len(physical_polygon_grid_obstacles) > 20_000:
+        raise AutodesignIrError("autodesign_ir_routing_obstacle_limit_exceeded")
     with localcontext() as context:
         context.prec = 96
         outline_points_mm = [[
@@ -663,6 +707,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                         primitive.kind.value in {"track", "arc", "via", "copper_region"}
                         for primitive in board.primitives) else "empty",
                     "rules": {**route_problem["rules"], "edge_clearance_mm": str(edge_clearance)},
-                    "obstacles": [], "grid_obstacles": board_outline_grid_obstacles},
+                    "obstacles": [],
+                    "grid_obstacles": [*board_outline_grid_obstacles, *physical_polygon_grid_obstacles]},
         "pads": list(pad_facts.values()), "nets": nets,
     }
