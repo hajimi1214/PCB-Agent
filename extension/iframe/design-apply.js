@@ -75,15 +75,21 @@ function routingRetryMetadata(result) {
     text(value, 'design_apply_retry_pitch_invalid'));
   const trials = retry.trials.map((trial, index) => {
     if (!record(trial) || trial.trial_index !== index ||
+      typeof trial.attempt_id !== 'string' ||
+      trial.grid_pitch_mm !== pitches[index] ||
       typeof trial.status !== 'string' || typeof trial.complete !== 'boolean' ||
       typeof trial.eligible !== 'boolean' || typeof trial.independent_grid_verification !== 'string' ||
+      trial.fresh_problem !== true || trial.fresh_router_state !== true ||
       trial.eligible !== trial.complete ||
       (trial.eligible && trial.independent_grid_verification !== 'pass')) {
       throw fail('design_apply_retry_trial_invalid');
     }
     const summary = {
       trial_index: index,
+      attempt_id: text(trial.attempt_id, 'design_apply_retry_attempt_id_invalid'),
       grid_pitch_mm: pitches[index],
+      fresh_problem: trial.fresh_problem,
+      fresh_router_state: trial.fresh_router_state,
       status: text(trial.status, 'design_apply_retry_trial_status_invalid'),
       complete: trial.complete,
       eligible: trial.eligible,
@@ -99,6 +105,24 @@ function routingRetryMetadata(result) {
   const selected = trials[retry.selected_trial_index];
   if (!selected.eligible || !selected.complete || selected.independent_grid_verification !== 'pass') {
     throw fail('design_apply_retry_selected_trial_invalid');
+  }
+  const selectedResult = retry.trials[retry.selected_trial_index].result;
+  if (result.selected_trial_index !== retry.selected_trial_index ||
+    result.selected_grid_pitch_mm !== retry.selected_grid_pitch_mm ||
+    canonicalJson(result.grid_pitch_mm_candidates) !== canonicalJson(pitches) ||
+    !record(selectedResult) || selectedResult.schema !== result.schema ||
+    selectedResult.status !== 'candidate' || selectedResult.candidate_only !== true ||
+    selectedResult.eda_written !== false || selectedResult.drc_verified !== false ||
+    selectedResult.independent_grid_verification !== 'pass' ||
+    result.board?.grid_pitch_mm !== pitches[retry.selected_trial_index] ||
+    selectedResult.board?.grid_pitch_mm !== pitches[retry.selected_trial_index] ||
+    result.grid_transform?.pitch_mm !== pitches[retry.selected_trial_index] ||
+    selectedResult.grid_transform?.pitch_mm !== pitches[retry.selected_trial_index] ||
+    !Array.isArray(selectedResult.candidate_operations) || !Array.isArray(selectedResult.routes) ||
+    !Array.isArray(result.routes) ||
+    canonicalJson(selectedResult.candidate_operations) !== canonicalJson(result.candidate_operations) ||
+    canonicalJson(selectedResult.routes) !== canonicalJson(result.routes)) {
+    throw fail('design_apply_retry_selected_result_mismatch');
   }
   return {
     candidate_grid_pitch_mm: pitches,
