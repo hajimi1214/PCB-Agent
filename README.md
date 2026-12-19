@@ -78,7 +78,7 @@ python -m pcb_agent autodesign-ir --input examples/autodesign-ir.multiterminal.s
 
 `autodesign` 将布局候选、Pad 局部坐标姿态变换、多层路由和独立网格复核串成一次计算，并返回可审阅的 typed 操作候选。当前样例要求明确矩形空板、器件包络/位姿、圆形单层 SMD Pad、网络和布线规则；PCB-IR 多端网络会保留完整物理 Pad 成员，并由确定性曼哈顿生成树生成分支候选。有限的稳定、约束优先和最长优先顺序从独立预算与障碍状态开始试算，完整候选须通过逐分支网格、跨网间距和端点树连通复核后才可入选。样例运行标记 `eda_access=false`、`design_writes=0`，不代表真实 EDA 板结果、原生 DRC 或电气连通。
 
-PCB-IR 自动设计也接受带完整证据的 Polygon cutout 和圆形 `CUTOUT`/`HOLE`，并将其变换到 Board frame 后用保守 AABB 阻挡器件布局和所有可用铜层路由；多边形洞区与原生轮廓不会被重建或声称精确。边界越板、未知几何/洞列表/圆心/半径或 frame 变换不明确时拒绝。Track、arc、via、铜区、keepout 和其他未支持图元仍保持 fail-closed，已有铜板仍不能增量布线。
+PCB-IR 自动设计接受完整且同一 Board 捕获来源的多边形板框（可含已验证内孔）、cutout、hole 与 keepout，并把同一保守网格掩码用于器件布局和所有活动铜层路由；候选预览会画真实板框及已知内部孔。Board-frame、mm 单位的圆形 CUTOUT/HOLE/KEEPOUT 与 Via 按圆盘—网格方格相交栅格化，Board-frame/mm 直线 Track 按线宽胶囊栅格化；其他 Frame 或单位的圆、Via、Track，Arc（扫角未知）和铜区继续使用保守 AABB。未知几何/孔环、来源错配、越板或复杂度超限均 fail closed；完整 autodesign 对任何已有铜仍拒绝，不能增量布线。上述只产生软件布局/路由候选，不代表物理铜连通、原生 DRC、制造、真实 EDA 宿主或写回通过。
 
 多端网络固定当前 Manhattan MST，只试稳定分支顺序和约束优先顺序；分支数不超过 8 时最多再试最长优先顺序。每种顺序从新的过孔预算和障碍状态开始，完整比较树布线；相同分支排列只计算一次。只有全部分支通过独立网格、树连通、跨网络间距和总过孔预算检查时才可入选，再按过孔数、估算线长和稳定策略顺序择优。无完整可行候选时保留稳定顺序的诊断且不选择路线。网格验证仍不是原生 DRC、真实铜连通或制造验收。
 
