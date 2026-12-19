@@ -24,10 +24,10 @@ function unlockedSnapshot() {
   return snapshot;
 }
 
-async function applyHarness({ failure, failTargetCheck } = {}) {
+async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan } = {}) {
   const snapshot = unlockedSnapshot();
   const target = await targetForSnapshot(snapshot);
-  const plan = await buildDesignApplyPlan({
+  const plan = suppliedPlan || await buildDesignApplyPlan({
     snapshot, target, netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
     result: result([{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
       start_mm: { x: 1, y: 2 }, end_mm: { x: 3, y: 4 }, width_mm: 0.254 }]),
@@ -171,6 +171,39 @@ test('binds a verified routing retry selection into the writeback plan digest', 
     result: { ...result, grid_retry: { ...result.grid_retry, selected_trial_index: 0,
       selected_grid_pitch_mm: '0.125' } },
   }), error => error.code === 'design_apply_retry_selected_trial_invalid');
+});
+
+test('accepts the retry provenance digest and carries its plan into the write transaction', async () => {
+  const snapshot = unlockedSnapshot();
+  const target = await targetForSnapshot(snapshot);
+  const plan = await buildRoutingApplyPlan({
+    snapshot, target, netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    result: {
+      schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
+      eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+      candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+        start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }],
+      grid_retry: {
+        candidate_grid_pitch_mm: ['0.125'], selected_trial_index: 0,
+        selected_grid_pitch_mm: '0.125', selection_status: 'verified_candidate_selected',
+        trials: [{ trial_index: 0, status: 'candidate', complete: true, eligible: true,
+          independent_grid_verification: 'pass' }],
+      },
+    },
+  });
+  const harness = await applyHarness({ plan });
+  const result = await harness.controller.apply(plan);
+  assert.equal(result.status, 'save_requested');
+  assert.equal(result.plan_sha256, plan.plan_sha256);
+  assert.ok(harness.calls.some(([name]) => name === 'commit'));
+  assert.ok(harness.calls.some(([name]) => name === 'save'));
+
+  const tamperedPlan = { ...plan, routing_retry: { ...plan.routing_retry,
+    selected_grid_pitch_mm: '0.25' } };
+  const tamperedHarness = await applyHarness({ plan: tamperedPlan });
+  await assert.rejects(tamperedHarness.controller.apply(tamperedPlan),
+    error => error.code === 'design_apply_plan_digest_invalid');
+  assert.deepEqual(tamperedHarness.calls, []);
 });
 
 test('does not execute a plan when trusted native host binding is absent', async () => {

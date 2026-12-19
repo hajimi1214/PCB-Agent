@@ -4,6 +4,8 @@
 
 2026-12-19：原生扩展入口对 `openDashboard` 注册增加有界启动重试（立即尝试后最多 3 次退避重试），重复 activate 幂等，deactivate 取消待执行计时器。TypeScript 检查、扩展构建和受控 mock 时序验证通过；官方候选包合同通过。此为软件级启动恢复能力，真实 Pro 注册、菜单显示、IFrame 运行与内核通信仍 NOT VERIFIED。
 
+2026-12-19：routing.ir.retry 写回计划的哈希验证端现把 trial provenance 纳入同一摘要；合法候选可进入受控写回事务门禁，若重试摘要被改动则在宿主操作前拒绝。10 项定向写回控制器回归及扩展构建通过；宿主绑定仍缺失，测试夹具不是 EDA 写入证据。
+
 2026-12-19：PCB-IR 重试候选进入写回计划时，计划现在保留并纳入哈希的择优摘要（候选网格、每个 trial 的完成/资格/独立复核状态、选中 trial）；索引、网格或 trial 状态不一致会在 Net/层映射前拒绝。面板状态同步显示选中的重试网格。该计划仍只是受控写回前的审查材料，可信隔离目标、用户授权、原生执行、保存重开和 DRC 继续 NOT VERIFIED。
 
 2026-12-19：基于当前源代码重新生成官方 SDK 1.6.31 候选包 `local/ci/official-eext/pcb-agent_v0.1.11.eext`，46 个 ZIP 成员、247,258 bytes，SHA-256 `35c4826a4c9fee3e91bc87182d02103550d897d0fa90b379cc902ce58d04de7c`；候选成员合同通过并包含更新后的 `iframe/panel.js` 与 `iframe/design-apply.js`。该 artifact 仍未在真实嘉立创 EDA 中安装或运行。

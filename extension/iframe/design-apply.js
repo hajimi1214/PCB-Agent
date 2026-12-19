@@ -363,7 +363,9 @@ export function createDesignApplyController({ host, authorize = async () => fals
       abortIfRequested(signal);
       const currentTarget = await targetForSnapshot(await getSnapshot());
       if (!sameTarget(plan.target, currentTarget)) throw fail('design_apply_target_changed');
-      const digest = await sha256Hex(canonicalJson(digestValue({ target: plan.target, candidate_id: plan.candidate_id, operations: plan.operations })));
+      const digestInput = { target: plan.target, candidate_id: plan.candidate_id, operations: plan.operations,
+        ...(plan.routing_retry ? { routing_retry: plan.routing_retry } : {}) };
+      const digest = await sha256Hex(canonicalJson(digestValue(digestInput)));
       if (digest !== plan.plan_sha256) throw fail('design_apply_plan_digest_invalid');
       const binding = await nativeHost.getBinding();
       if (!record(binding) || binding.status !== 'bound' || binding.isolated !== true || binding.original_read_only !== true || !sameTarget(plan.target, binding.target)) throw fail('design_apply_binding_untrusted');
