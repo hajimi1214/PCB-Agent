@@ -4959,6 +4959,13 @@ test('PCB-IR route task displays partial software results without implying DRC',
     assert.match(nodes.get('routing-ir-result').textContent, /孔径事实冲突.*routing_ir_pad_hole_facts_conflict/);
     assert.match(nodes.get('routing-ir-result').textContent, /未生成候选，也未写入 EDA/);
     assert.equal(nodes.get('routing-ir-preview').children.length, 0);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-rule-invalid', taskType: 'routing.ir.plan', status: 'failed',
+      error: { code: 'routing_ir_rules_invalid' },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /规则 Fact JSON 结构或单位无效/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

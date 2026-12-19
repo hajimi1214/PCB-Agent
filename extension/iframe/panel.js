@@ -6854,7 +6854,12 @@ export function renderTaskState(state) {
       routing_ir_pad_plating_unknown: 'Pad 镀层状态未知，无法判断孔的连接语义',
       routing_ir_plated_pad_attachment_unsupported: '只读 PCB-IR 路由不支持镀通孔端点；可用完整自动设计路径评估带完整层跨度的 THT',
       routing_ir_global_rules_incomplete: '当前捕获缺少完整路由规则；不会猜测线宽、间距或过孔规则',
+      routing_ir_rules_invalid: '路由规则 Fact JSON 结构或单位无效；请使用同一 PCB-IR 捕获中的 Quantity Fact',
+      routing_ir_request_invalid: '路由请求结构无效；请重新读取当前 PCB 后再提交',
+      routing_ir_document_invalid: 'PCB-IR 文档无法解码；请重新捕获，不要继续使用旧 JSON',
+      routing_ir_board_identity_ambiguous: 'Board 身份不唯一或已漂移；请刷新当前 PCB 捕获',
       routing_ir_net_membership_incomplete: '网络物理焊盘映射不完整；请刷新捕获并核对网络与 Pad 归属',
+      routing_ir_pad_inventory_incomplete: 'Pad 清单覆盖不完整；请刷新捕获并确认分页读取完成',
     })[routeErrorCode] || '当前 PCB-IR、规则或图元不满足只读路由范围';
     byId('routing-ir-result').textContent = result
       ? 'PCB-IR 软件候选：' + (complete ? '支持范围内完整' : '部分或失败') +
