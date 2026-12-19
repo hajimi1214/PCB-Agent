@@ -6,6 +6,10 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 本仓库 `hajimi1214/PCB-Agent` 按项目负责人于 2026-12-07 提供的最新要求保持 **公开**。远端曾由 public 改为 private，随后于北京时间 2026-12-07 20:29 按最新指令恢复 public 并回读确认；完整状态变化和公开前扫描记录见[迁移报告](docs/migration-report.md)。每个实质研发里程碑均须提交、推送并核对远端提交，私有工程和运行证据继续留在 Git 忽略目录。
 
+## 获取当前插件候选包
+
+当前 `v0.1.12` `.eext` 官方 SDK 候选包可从[通过的软件与包构建 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50503202065)下载：打开 Artifacts，选择名称前缀为 `pcb-agent-official-eext-` 的官方 SDK 包。artifact 保留 30 天；后续分支推送也会生成对应版本候选。导入安装、菜单/面板启动、真实工程捕获、写回、原生 DRC 及保存重开仍未完成验收；artifact 通过不等于宿主验证通过。
+
 ## 5 分钟：安装并运行一个比较案例
 
 需要 Python 3.11 或更新版本。基础比较器不需要 EDA 客户端或账号；安装完整项目时会安装 IPC 服务使用的 `websockets` 依赖。以下命令在 PowerShell 中从仓库根目录运行：
