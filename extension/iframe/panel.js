@@ -174,6 +174,7 @@ const submitGeometryButton = byId('submit-geometry');
 const submitAutodesignButton = byId('submit-autodesign');
 const submitRoutingIrButton = byId('submit-routing-ir');
 const routingIrGridPitch = byId('routing-ir-grid-pitch');
+const routingIrRules = byId('routing-ir-rules');
 const autodesignInput = byId('autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
 const exportAutodesignReviewButton = byId('export-autodesign-review');
@@ -6995,6 +6996,7 @@ export function renderTaskState(state) {
   submitRoutingIrButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 ||
+    !routingIrRules.value.trim() ||
     !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(routingIrGridPitch.value.trim()) ||
     Number(routingIrGridPitch.value) <= 0 || Boolean(active && !isFinishedTask(active.status));
   submitBomCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
@@ -7331,6 +7333,17 @@ async function submitRoutingIrTask() {
     byId('routing-ir-result').textContent = '请输入正数网格间距（mm）；未提交路由任务。';
     return;
   }
+  let rules;
+  try {
+    rules = JSON.parse(routingIrRules.value || '{}');
+  } catch {
+    byId('routing-ir-result').textContent = '路由规则 JSON 格式错误；未提交路由任务。';
+    return;
+  }
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
+    byId('routing-ir-result').textContent = '路由规则必须是 JSON 对象；未提交路由任务。';
+    return;
+  }
   byId('routing-ir-result').textContent = '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并提交只读路由候选…';
   byId('routing-ir-result-json').textContent = '正在等待 PCB-IR 路由候选。';
   try {
@@ -7338,7 +7351,7 @@ async function submitRoutingIrTask() {
       pcb_ir: await buildCapturePcbIrV1(fresh, target),
       board_id: target.board.native_id,
       grid_pitch_mm: pitch,
-      rules: {},
+      rules,
     }));
     byId('routing-ir-result').textContent = 'PCB-IR 路由任务 ' + task.taskId + ' 已' +
       (task.status === 'succeeded' ? '完成' : '接受') + '；正在自动读取结果。';
@@ -8936,6 +8949,9 @@ submitGeometryButton.addEventListener('click', submitGeometryTask);
 submitAutodesignButton.addEventListener('click', () => runTaskAction(submitAutodesignTask));
 submitRoutingIrButton.addEventListener('click', () => runTaskAction(submitRoutingIrTask));
 routingIrGridPitch.addEventListener('input', () => renderTaskState({
+  busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
+}));
+routingIrRules.addEventListener('input', () => renderTaskState({
   busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
 }));
 retryDesignRepairButton.addEventListener('click', selectBestDesignRepairCandidate);
