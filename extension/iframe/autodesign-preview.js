@@ -94,6 +94,18 @@ function obstacleGeometry(value) {
     : null;
   const validBoardOutline = boardOutline && boardOutline.every(point =>
     Number.isFinite(point.x) && Number.isFinite(point.y)) ? boardOutline : null;
+  const rawOutlineHoles = value.board_outline_holes_mm;
+  const parsedOutlineHoles = Array.isArray(rawOutlineHoles) && rawOutlineHoles.length <= 1024 &&
+    rawOutlineHoles.reduce((total, ring) => total + (Array.isArray(ring) ? ring.length : 4097), 0) <= 4096
+    ? rawOutlineHoles.map(ring => Array.isArray(ring) && ring.length >= 3
+      ? ring.map(point => ({ x: numberMm(point?.x), y: numberMm(point?.y) })) : null)
+    : null;
+  const hasOutlineHoles = Object.hasOwn(value, 'board_outline_holes_mm');
+  const validBoardOutlineHoles = hasOutlineHoles && validBoardOutline && parsedOutlineHoles &&
+    parsedOutlineHoles.every(ring => Array.isArray(ring) && ring.every(point =>
+      Number.isFinite(point.x) && Number.isFinite(point.y))) ? parsedOutlineHoles : [];
+  const outlineHolesInvalid = hasOutlineHoles &&
+    (!validBoardOutline || !parsedOutlineHoles || validBoardOutlineHoles.length !== parsedOutlineHoles.length);
   const supportedKinds = new Set(['cutout', 'hole', 'keepout', 'physical_pad_hole', 'unassigned_pad']);
   const obstacles = [];
   for (const row of Array.isArray(value.obstacles) ? value.obstacles.slice(0, 4096) : []) {
@@ -111,7 +123,9 @@ function obstacleGeometry(value) {
       bounds, layers: [...new Set(layers)],
     });
   }
-  return { board: validBoard, boardOutline: validBoardOutline,
+  return { board: outlineHolesInvalid ? null : validBoard,
+    boardOutline: outlineHolesInvalid ? null : validBoardOutline,
+    boardOutlineHoles: validBoardOutlineHoles,
     obstacles, obstaclesTruncated: value.obstacles_truncated === true };
 }
 
@@ -280,6 +294,9 @@ export function renderAutodesignPreview(container, result) {
     bounds.maxY = Math.max(bounds.maxY, board.max_y);
   }
   for (const point of previewGeometry.boardOutline || []) addBounds(bounds, point.x, point.y);
+  for (const ring of previewGeometry.boardOutlineHoles || []) {
+    for (const point of ring) addBounds(bounds, point.x, point.y);
+  }
   for (const obstacle of previewGeometry.obstacles) {
     bounds.minX = Math.min(bounds.minX, obstacle.bounds.min_x);
     bounds.minY = Math.min(bounds.minY, obstacle.bounds.min_y);
@@ -328,12 +345,23 @@ export function renderAutodesignPreview(container, result) {
   if (previewGeometry.board) {
     const board = previewGeometry.board;
     if (previewGeometry.boardOutline) {
-      svg.append(element(documentRef, 'polygon', {
-        points: previewGeometry.boardOutline.map(point =>
-          String(projectX(point.x)) + ',' + String(projectY(point.y))).join(' '),
-        fill: '#f1f5f9', 'fill-opacity': 0.22, stroke: '#334155', 'stroke-width': 2,
-        'data-board-outline': 'true', 'aria-label': '毫米多边形板框轮廓',
-      }));
+      if (previewGeometry.boardOutlineHoles.length) {
+        const rings = [previewGeometry.boardOutline, ...previewGeometry.boardOutlineHoles];
+        const pathData = rings.map(ring => 'M ' + ring.map(point =>
+          String(projectX(point.x)) + ' ' + String(projectY(point.y))).join(' L ') + ' Z').join(' ');
+        svg.append(element(documentRef, 'path', {
+          d: pathData, fill: '#f1f5f9', 'fill-opacity': 0.22, 'fill-rule': 'evenodd',
+          'clip-rule': 'evenodd', stroke: '#334155', 'stroke-width': 2,
+          'data-board-outline': 'true', 'aria-label': '毫米含孔多边形板框轮廓',
+        }));
+      } else {
+        svg.append(element(documentRef, 'polygon', {
+          points: previewGeometry.boardOutline.map(point =>
+            String(projectX(point.x)) + ',' + String(projectY(point.y))).join(' '),
+          fill: '#f1f5f9', 'fill-opacity': 0.22, stroke: '#334155', 'stroke-width': 2,
+          'data-board-outline': 'true', 'aria-label': '毫米多边形板框轮廓',
+        }));
+      }
     } else {
       svg.append(element(documentRef, 'rect', {
         x: projectX(board.min_x), y: projectY(board.max_y),

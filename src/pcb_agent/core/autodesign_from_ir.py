@@ -305,7 +305,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     pad_rows = tuple((component.component_id, pad) for component in board.components for pad in component.pads)
     try:
         graph, _ = _graph_for_pad_frames(board, pad_rows, frame)
-        _outline_ring, outline_bounds, _outline_rectangular, _outline_error = _routing_board_outline(
+        _outline_ring, _outline_holes, outline_bounds, _outline_rectangular, _outline_error = _routing_board_outline(
             board, graph, frame,
         )
         with localcontext() as context:
@@ -692,15 +692,20 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         raise AutodesignIrError("autodesign_ir_routing_obstacle_limit_exceeded")
     with localcontext() as context:
         context.prec = 96
-        outline_points_mm = [[
-            str(Decimal(point[0].numerator) / Decimal(point[0].denominator)),
-            str(Decimal(point[1].numerator) / Decimal(point[1].denominator)),
-        ] for point in _outline_ring]
+        def outline_coordinates(ring):
+            return [[
+                str(Decimal(point[0].numerator) / Decimal(point[0].denominator)),
+                str(Decimal(point[1].numerator) / Decimal(point[1].denominator)),
+            ] for point in ring]
+
+        outline_points_mm = outline_coordinates(_outline_ring)
+        outline_holes_mm = [outline_coordinates(ring) for ring in _outline_holes]
     return {
         "placement": {"board": {"board_id": board.identity.native_id, "frame_id": frame.frame_id,
                                   "unit": "mm", "x": str(x0), "y": str(y0),
                                   "width": str(board_width), "height": str(board_height),
-                                  "outline_points_mm": outline_points_mm},
+                                  "outline_points_mm": outline_points_mm,
+                                  "outline_holes_mm": outline_holes_mm},
                       "grid_pitch": str(pitch), "clearance": str(placement_clearance),
                       "edge_clearance": str(edge_clearance), "components": placements,
                       "nets": [], "keepouts": keepouts},

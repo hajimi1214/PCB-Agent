@@ -479,6 +479,39 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertTrue(all((point["x"], point["y"]) not in blocked
                             for route in result["routes"] for point in route["path"]))
 
+    def test_board_outline_hole_is_rasterized_as_no_board_region(self):
+        board = board_fixture()
+        outline = board.primitives[0]
+        geometry = outline.geometry.value
+        hole = (
+            Point2D(q("4"), q("2"), "board-frame"),
+            Point2D(q("6"), q("2"), "board-frame"),
+            Point2D(q("6"), q("4"), "board-frame"),
+            Point2D(q("4"), q("4"), "board-frame"),
+        )
+        outline = replace(outline, geometry=observed(replace(
+            geometry, holes=observed((hole,), "/outline/holes"),
+        )))
+        board = replace(board, primitives=(outline,))
+
+        problem, provenance = build_routing_problem(
+            board, grid_pitch_mm="0.5", rules=global_rules(),
+        )
+
+        outside_rows = [row for row in problem["obstacles"]
+                        if row["id"].startswith("board-outline:outside")]
+        blocked_cells = {(x, y) for row in outside_rows
+                         for y in range(row["min_y"], row["max_y"] + 1)
+                         for x in range(row["min_x"], row["max_x"] + 1)}
+        self.assertIn((10, 6), blocked_cells)
+        self.assertNotIn((2, 6), blocked_cells)
+        self.assertEqual(provenance["board_outline"]["source_geometry"],
+                         "polygon_interior_grid_cells_with_holes_conservative")
+        result = route_board_ir(board, grid_pitch_mm="0.5", rules=global_rules())
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertTrue(all((point["x"], point["y"]) not in blocked_cells
+                            for route in result["routes"] for point in route["path"]))
+
     def test_edge_clearance_is_applied_to_track_and_via_radii(self):
         board = board_fixture()
         rules = global_rules()

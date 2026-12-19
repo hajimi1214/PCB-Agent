@@ -334,6 +334,39 @@ class AutodesignFromIrTests(unittest.TestCase):
             for route in result["selected"]["routing"]["routes"] for point in route["path"]
         ))
 
+    def test_board_outline_hole_flows_into_autodesign_and_candidate_preview(self):
+        board, rules = ir_board_and_rules()
+        outline = board.primitives[0]
+        geometry = outline.geometry.value
+        hole = (
+            Point2D(q("4"), q("2"), "board-frame"),
+            Point2D(q("6"), q("2"), "board-frame"),
+            Point2D(q("6"), q("4"), "board-frame"),
+            Point2D(q("4"), q("4"), "board-frame"),
+        )
+        board = replace(board, primitives=(replace(
+            outline, geometry=observed(replace(
+                geometry, holes=observed((hole,), "/outline/holes"),
+            )),
+        ),))
+
+        problem = build_autodesign_problem(board, rules, "0.5")
+        result = run_autodesign(problem)
+
+        self.assertEqual(len(problem["placement"]["board"]["outline_holes_mm"]), 1)
+        outline_mask = [row for row in problem["routing"]["grid_obstacles"]
+                        if row["id"].startswith("board-outline:outside")]
+        blocked_cells = {(x, y) for row in outline_mask
+                         for y in range(row["min_y"], row["max_y"] + 1)
+                         for x in range(row["min_x"], row["max_x"] + 1)}
+        self.assertIn((10, 6), blocked_cells)
+        self.assertIsNotNone(result["selected"])
+        self.assertEqual(result["selected"]["routing"]["independent_verification"]["status"], "pass")
+        self.assertEqual(len(result["selected"]["preview_geometry"]["board_outline_holes_mm"]), 1)
+        self.assertTrue(all((point["x"], point["y"]) not in blocked_cells
+                            for route in result["selected"]["routing"]["routes"]
+                            for point in route["path"]))
+
     def test_full_autodesign_routes_against_polygon_cutout_grid_not_its_bounding_box(self):
         board, rules = ir_board_and_rules()
         points = (
@@ -411,6 +444,7 @@ class AutodesignFromIrTests(unittest.TestCase):
             "board_id": "board-1", "frame_id": "board-frame", "unit": "mm",
             "x": "0", "y": "0", "width": "10", "height": "6",
             "outline_points_mm": [["0", "0"], ["10", "0"], ["10", "6"], ["0", "6"]],
+            "outline_holes_mm": [],
         })
         self.assertEqual([pad["id"] for pad in problem["pads"]], ["pad-1", "pad-2"])
         self.assertTrue(all(pad["shape"] == "circle" and pad["kind"] == "smd" for pad in problem["pads"]))

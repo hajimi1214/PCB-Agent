@@ -2,6 +2,8 @@
 
 最新状态（2026-12-19）：PCB-IR standalone 路由和 design.autoplan 都可消费已验证的多边形 board outline/cutout/keepout 栅格掩码；Board-frame mm 圆孔与过孔按圆—方格相交生成障碍，其他变换圆孔、Track、Arc 与 Copper region 保持保守 AABB。板框预览绘制真实多边形。完整 design.autoplan 对已有铜仍拒绝，真实 EDA 工程/DRC/写回未验证。
 
+2026-12-19：Board outline 的完整、校验通过 hole rings 现按内孔缺板区域叠加到路由与布局掩码；插件预览通过 SVG even-odd fill 显示板框内部孔。holes unknown、不闭合/自交或超复杂输入继续拒绝。没有原生 DRC、板级制造或宿主写回证据。
+
 2026-12-18：PCB-IR standalone 路由现将已观测多边形 CUTOUT/HOLE/KEEPOUT 转换到 Board frame，并按有理数栅格 supercover 阻挡与外环相交的网格单元；已知内洞保留为可走区域，未知洞事实仍拒绝。圆孔、轨迹、过孔、Arc 与 Copper region 继续采用保守 AABB。该切片改善离线候选通行性，不证明铜连通、DRC、真实宿主或写回。
 
 2026-12-19：PCB-IR standalone 路由与 design.autoplan 现支持经验证的无孔简单非矩形板框：组件放置用保守外侧网格 keepout，布线用同一板框内域栅格障碍；轨迹/过孔边缘净空一并执行，复杂度/障碍数量超限即拒绝。候选预览携带并绘制真实轮廓，不把凹形外接框误画为矩形。仅为离线软件候选与独立网格复核，不是板级 DRC、真实 EDA 导入或制造验收。

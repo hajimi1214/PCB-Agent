@@ -111,6 +111,26 @@ def _preview_geometry(placement, routing_request, origin, pitch):
             if not (board_x <= x <= board_x + board_width and board_y <= y <= board_y + board_height):
                 raise AutodesignError("autodesign_board_outline_invalid")
             outline_points.append({"x": str(x), "y": str(y)})
+    raw_holes = board.get("outline_holes_mm", [])
+    if not isinstance(raw_holes, list) or len(raw_holes) > 1024:
+        raise AutodesignError("autodesign_board_outline_holes_invalid")
+    outline_holes = []
+    if sum(len(ring) if isinstance(ring, list) else 0 for ring in raw_holes) > 4096:
+        raise AutodesignError("autodesign_board_outline_holes_invalid")
+    for ring in raw_holes:
+        if not isinstance(ring, list) or len(ring) < 3:
+            raise AutodesignError("autodesign_board_outline_holes_invalid")
+        points = []
+        for point in ring:
+            if not isinstance(point, list) or len(point) != 2:
+                raise AutodesignError("autodesign_board_outline_holes_invalid")
+            x, y = (_number(value, "autodesign_board_outline_holes_invalid") for value in point)
+            if not (board_x <= x <= board_x + board_width and board_y <= y <= board_y + board_height):
+                raise AutodesignError("autodesign_board_outline_holes_invalid")
+            points.append({"x": str(x), "y": str(y)})
+        outline_holes.append(points)
+    if outline_holes and not outline_points:
+        raise AutodesignError("autodesign_board_outline_holes_invalid")
     supported_kinds = {"cutout", "hole", "keepout", "physical_pad_hole", "unassigned_pad"}
     obstacles = []
     truncated = False
@@ -170,6 +190,7 @@ def _preview_geometry(placement, routing_request, origin, pitch):
         })
     return {"board_bounds_mm": board_bounds,
             **({"board_outline_points_mm": outline_points} if outline_points else {}),
+            **({"board_outline_holes_mm": outline_holes} if outline_holes else {}),
             "obstacles": obstacles,
             "obstacles_truncated": truncated}
 

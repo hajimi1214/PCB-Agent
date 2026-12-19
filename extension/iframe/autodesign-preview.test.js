@@ -178,6 +178,36 @@ test('renders an observed nonrectangular board outline as its actual polygon', (
   }
 });
 
+test('renders observed board outline holes with even-odd fill semantics', () => {
+  const priorDocument = globalThis.document;
+  globalThis.document = documentRef;
+  try {
+    const current = result();
+    current.selected.preview_geometry = {
+      board_bounds_mm: { min_x: '0', min_y: '0', max_x: '10', max_y: '6' },
+      board_outline_points_mm: [
+        { x: '0', y: '0' }, { x: '10', y: '0' }, { x: '10', y: '6' }, { x: '0', y: '6' },
+      ],
+      board_outline_holes_mm: [[
+        { x: '4', y: '2' }, { x: '6', y: '2' }, { x: '6', y: '4' }, { x: '4', y: '4' },
+      ]],
+      obstacles: [],
+    };
+    const container = new Element('container');
+
+    renderAutodesignPreview(container, current);
+
+    const [svg] = container.children;
+    const outline = svg.children.find(node => node.getAttribute('data-board-outline') === 'true');
+    assert.equal(outline.name, 'path');
+    assert.equal(outline.getAttribute('fill-rule'), 'evenodd');
+    assert.equal((outline.getAttribute('d').match(/Z/g) || []).length, 2);
+  } finally {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  }
+});
+
 test('compares only candidate metrics present in the result and marks missing values unknown', () => {
   const priorDocument = globalThis.document;
   globalThis.document = documentRef;
