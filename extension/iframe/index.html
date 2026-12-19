@@ -557,6 +557,15 @@
           <div id="autodesign-preview" class="preview-canvas"></div>
           <pre id="autodesign-result-json" class="task-result" aria-live="polite">尚无自动设计结果。</pre>
         </details>
+        <details id="manufacturing-cost-input-details" class="task-details">
+          <summary>PCB 与 SMT 制造报价比较（Beta）</summary>
+          <p class="message">只比较你提供的 BoardSpec 与报价事实，不从当前 EDA 自动补尺寸、层叠、板面积或报价，也不联网认证供应商。报价缺失、过期、币种不一致或不适用时结果保持 unknown；不会修改 EDA 或设计候选。</p>
+          <label for="manufacturing-cost-input">制造报价场景 JSON</label>
+          <textarea id="manufacturing-cost-input" class="task-result" spellcheck="false" placeholder="输入 order_quantity、带时区的 as_of 和至少两个 scenarios；每个场景需明确 board 规格与 fabrication_quote，可选 smt_quote。未确认的报价使用 status=unknown。"></textarea>
+          <div class="task-controls"><button id="submit-manufacturing-cost" type="button" class="secondary" disabled>比较制造报价场景</button></div>
+          <p id="manufacturing-cost-message" class="message" role="status" aria-live="polite">需要先读取当前 PCB 并连接认证的本地内核；BoardSpec 与报价仍由用户输入，未自动从工程推断。</p>
+          <pre id="manufacturing-cost-result" class="task-result" aria-live="polite">尚无制造报价比较结果。</pre>
+        </details>
         <div class="status-row"><span>任务状态</span><span id="task-state" class="pill neutral">尚无任务</span></div>
         <p id="task-message" class="message" role="status">需要先读取工程身份并连接本地计算内核。</p>
         <p id="task-auto-refresh-status" class="message" role="status" aria-live="polite">提交任务后自动读取状态；保留手动刷新入口。</p>

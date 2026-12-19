@@ -4779,6 +4779,40 @@ test('model validation inventory reflects the submitted model and clears stale r
   }
 });
 
+test('manufacturing cost comparison keeps unknown quotes and caller provenance visible', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    const { renderTaskState } = await import('./panel.js?manufacturing-cost-display');
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'manufacturing-cost-task', taskType: 'manufacturing.cost.compare', status: 'succeeded',
+      inputSha256: 'a'.repeat(64), resultSha256: 'b'.repeat(64), lastSequence: 1, events: [],
+      target: { target_sha256: 'c'.repeat(64) }, result: {
+        order_quantity: 10, as_of: '2026-12-14T12:00:00Z',
+        scenarios: [
+          { name: 'baseline', total: '100.00', per_board: '10.00', currency: 'CNY', status: 'observed' },
+          { name: 'compact', total: null, per_board: null, currency: null, status: 'unknown', reason: 'quote_expired' },
+        ],
+        differences_vs_baseline: { compact: { amount: null, currency: null, status: 'unknown', reason: 'scenario_cost_unknown' } },
+      },
+    } });
+    assert.match(nodes.get('manufacturing-cost-message').textContent, /已比较 2 个方案/);
+    assert.match(nodes.get('manufacturing-cost-message').textContent, /baseline：100\.00 CNY · 已观测报价/);
+    assert.match(nodes.get('manufacturing-cost-message').textContent, /compact：UNKNOWN（quote_expired）/);
+    assert.match(nodes.get('manufacturing-cost-message').textContent, /负数表示较基准节省/);
+    assert.match(nodes.get('manufacturing-cost-message').textContent, /未认证供应商.*没有读取 EDA 尺寸.*没有修改候选或写入 EDA/);
+    assert.equal(JSON.parse(nodes.get('task-result').textContent).task_type, 'manufacturing.cost.compare');
+    assert.equal(nodes.get('task-conclusion').textContent, '制造报价方案已比较');
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('autodesign receipt import previews millimeter geometry without an EDA session', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));

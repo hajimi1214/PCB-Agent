@@ -131,7 +131,7 @@ test('JavaScript IPC client authenticates against the running Python kernel over
     });
     assert.equal(health.ready, true);
     assert.equal(health.protocol, 'pcb-agent-ipc/1');
-    assert.deepEqual(health.capabilities, ['bom.cost.optimize', 'design.autoplan', 'geometry.evaluate', 'model.validate', 'routing.ir.plan', 'routing.ir.retry']);
+    assert.deepEqual(health.capabilities, ['bom.cost.optimize', 'design.autoplan', 'geometry.evaluate', 'manufacturing.cost.compare', 'model.validate', 'routing.ir.plan', 'routing.ir.retry']);
     assert.equal(client.connected, true);
     const fixture = captureSnapshot('pcb');
     fixture.details.boardInventory = {
@@ -224,6 +224,46 @@ test('JavaScript IPC client authenticates against the running Python kernel over
     assert.equal(costTask.result.economic.items[0].selected_part_number, 'R-ECONOMIC');
     assert.equal(costTask.result.economic.items[0].cost.source, 'https://parts.example/economic');
     assert.equal(costTask.result.economic.items[0].requires_user_confirmation, true);
+
+    const quote = {
+      status: 'observed', currency: 'CNY', source: 'user-entered quote',
+      updated_at: '2026-12-01T00:00:00Z', valid_until: '2026-12-31T23:59:59Z',
+      applicability: { layer_count: 4, thickness_mm: '1.6', surface_finish: 'ENIG',
+        max_width_mm: '80', max_height_mm: '60', max_area_mm2: '4000' },
+      tiers: [{ quantity_break: 1, unit_price: '10.00' }],
+    };
+    const manufacturingInput = {
+      order_quantity: 6, as_of: '2026-12-14T12:00:00Z',
+      scenarios: [
+        { name: 'baseline', board: { width_mm: '50', height_mm: '30', area_mm2: '1500',
+          layer_count: 4, thickness_mm: '1.6', surface_finish: 'ENIG' }, fabrication_quote: quote },
+        { name: 'quote-pending', board: { width_mm: '40', height_mm: '30', area_mm2: '1200',
+          layer_count: 4, thickness_mm: '1.6', surface_finish: 'ENIG' },
+        fabrication_quote: { status: 'unknown', reason: 'quote_pending' } },
+      ],
+    };
+    const manufacturingTasks = new ModelValidationTasks({
+      capture: async () => fixture, getKernel: () => client,
+      store: { load: async () => null, save: async () => {} },
+    });
+    const manufacturingTask = await manufacturingTasks.submitInput(fixture, 'manufacturing.cost.compare',
+      async (fresh, target) => {
+        assert.equal(fresh.currentDocument.value.documentType, 3);
+        assert.equal(target.documents[0].kind, 'pcb');
+        return manufacturingInput;
+      });
+    const manufacturingDeadline = Date.now() + 5000;
+    do {
+      await manufacturingTasks.refresh();
+      if (isFinishedTask(manufacturingTask.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    } while (Date.now() < manufacturingDeadline);
+    assert.equal(manufacturingTask.status, 'succeeded', manufacturingTask.error?.code);
+    assert.equal(manufacturingTask.result.scenarios[0].total, '60.00');
+    assert.equal(manufacturingTask.result.scenarios[1].status, 'unknown');
+    assert.equal(manufacturingTask.result.scenarios[1].reason, 'quote_pending');
+    assert.equal(manufacturingTask.result.differences_vs_baseline['quote-pending'].status, 'unknown');
+    assert.equal(manufacturingTask.target.documents[0].kind, 'pcb');
 
     const designTasks = new ModelValidationTasks({
       capture: async () => fixture, getKernel: () => client,

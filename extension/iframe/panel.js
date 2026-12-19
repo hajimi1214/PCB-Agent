@@ -115,6 +115,8 @@ const schematicBomFormat = byId('schematic-bom-format');
 const exportBomCaptureCoverageButton = byId('export-bom-capture-coverage');
 const captureBomCostInputButton = byId('capture-bom-cost-input');
 const submitBomCostButton = byId('submit-bom-cost');
+const submitManufacturingCostButton = byId('submit-manufacturing-cost');
+const manufacturingCostInput = byId('manufacturing-cost-input');
 const exportBomCostInputCsvButton = byId('export-bom-cost-input-csv');
 const importBomCostInputCsvButton = byId('import-bom-cost-input-csv');
 const bomCostInputCsvFile = byId('bom-cost-input-csv-file');
@@ -6646,6 +6648,84 @@ async function submitBomCostTask() {
   }
 }
 
+async function submitManufacturingCostTask() {
+  if (refreshButton.getAttribute('aria-busy') === 'true' ||
+    lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
+    byId('manufacturing-cost-message').textContent = '请先读取当前 PCB 文档；报价比较不会从工程自动推断制造事实。';
+    return;
+  }
+  let input;
+  try { input = JSON.parse(manufacturingCostInput.value); }
+  catch {
+    byId('manufacturing-cost-message').textContent = 'JSON 格式错误；未提交制造报价比较任务。';
+    return;
+  }
+  const asOf = typeof input?.as_of === 'string' ? input.as_of.trim() : '';
+  const hasExplicitTimeZone = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(asOf) &&
+    Number.isFinite(Date.parse(asOf));
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+    !Number.isSafeInteger(input.order_quantity) || input.order_quantity < 1 || input.order_quantity > 1_000_000 ||
+    !hasExplicitTimeZone || !Array.isArray(input.scenarios) ||
+    input.scenarios.length < 2 || input.scenarios.length > 32 ||
+    (input.smt_required !== undefined && typeof input.smt_required !== 'boolean')) {
+    byId('manufacturing-cost-message').textContent = '输入需包含 1 至 1,000,000 的 order_quantity、ISO 8601 带时区的 as_of 和 2 至 32 个 scenarios；smt_required 必须为布尔值。';
+    return;
+  }
+  byId('manufacturing-cost-message').textContent = '正在重新捕获当前 PCB 身份并提交纯计算报价比较…';
+  byId('manufacturing-cost-result').textContent = '正在等待报价比较结果。';
+  try {
+    const task = await modelTasks.submitInput(lastSnapshot, 'manufacturing.cost.compare', async (fresh, target) => {
+      if (fresh?.currentDocument?.status !== 'observed' || fresh.currentDocument.value.documentType !== 3 ||
+        target?.documents?.length !== 1 || target.documents[0]?.kind !== 'pcb') {
+        throw new Error('目标已不再是当前 PCB；没有提交制造报价比较任务。');
+      }
+      return input;
+    });
+    byId('manufacturing-cost-message').textContent = `制造报价比较任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；只计算用户提供的 BoardSpec 与报价，不认证供应商，也没有修改 EDA。`
+  } catch (error) {
+    byId('manufacturing-cost-message').textContent = error instanceof Error ? error.message : '制造报价比较任务提交失败。';
+  }
+}
+
+function manufacturingCostStatusText(status) {
+  return status === 'observed' ? '已观测报价' : status === 'estimated' ? '用户估价' : 'unknown';
+}
+
+function renderManufacturingCostTask(active, result) {
+  const message = byId('manufacturing-cost-message');
+  const output = byId('manufacturing-cost-result');
+  if (!result || typeof result !== 'object' || !Array.isArray(result.scenarios)) {
+    message.textContent = active?.error?.code
+      ? `制造报价比较失败（${active.error.code}）；没有生成结果，也没有修改 EDA。`
+      : `制造报价比较状态：${taskStatusText[active?.status] || '等待操作'}；任务仅进行纯软件计算。`
+    output.textContent = active?.error?.code
+      ? JSON.stringify({ status: active.status, error: active.error }, null, 2)
+      : '当前制造报价比较任务尚无成功结果。';
+    return;
+  }
+  const scenarioLines = result.scenarios.map((scenario, index) => {
+    const total = scenario?.total === null || scenario?.total === undefined
+      ? `UNKNOWN（${scenario?.reason || '报价不完整或不适用'}）`
+      : `${scenario.total} ${scenario.currency || '币种未知'}`;
+    const perBoard = scenario?.per_board === null || scenario?.per_board === undefined
+      ? '单板成本 UNKNOWN' : `单板 ${scenario.per_board} ${scenario.currency || '币种未知'}`;
+    return `${index === 0 ? '基准' : '方案'} ${scenario?.name || '名称未知'}：${total} · ${manufacturingCostStatusText(scenario?.status)} · ${perBoard}`;
+  });
+  const differenceLines = Object.entries(result.differences_vs_baseline || {}).map(([name, difference]) => {
+    const amount = difference?.amount === null || difference?.amount === undefined
+      ? `UNKNOWN（${difference?.reason || '成本差额未知'}）`
+      : `${difference.amount} ${difference.currency || '币种未知'}（负数表示较基准节省）`;
+    return `${name} 相对基准：${amount} · ${manufacturingCostStatusText(difference?.status)}`;
+  });
+  message.textContent = [
+    `已比较 ${result.scenarios.length} 个方案 · 数量 ${result.order_quantity ?? '未知'} · 截止 ${result.as_of || '时间未知'}`,
+    ...scenarioLines, ...differenceLines,
+    '成本差额约定：负数表示较基准节省；unknown 不作价格排序或制造承诺。',
+    '报价和板规均来自用户输入，未认证供应商；没有读取 EDA 尺寸、没有修改候选或写入 EDA。',
+  ].join('\n');
+  output.textContent = JSON.stringify(result, null, 2);
+}
+
 function scheduleTaskAutoRefresh(state) {
   if (taskAutoRefreshTimer !== null) clearTimeout(taskAutoRefreshTimer);
   taskAutoRefreshTimer = null;
@@ -6806,6 +6886,11 @@ export function renderTaskState(state) {
   const capturedOutlineAreaResult = geometryAreaResult && currentGeometryRun?.task_id === active.taskId &&
     currentGeometryRun.input_origin?.kind === 'captured_outline_with_user_supplied_unit';
   const bomCostTask = active?.taskType === 'bom.cost.optimize';
+  const manufacturingCostTask = active?.taskType === 'manufacturing.cost.compare';
+  if (!manufacturingCostTask) {
+    byId('manufacturing-cost-message').textContent = '需要先读取当前 PCB 并连接认证的本地内核；BoardSpec 与报价仍由用户输入，未自动从工程推断。';
+    byId('manufacturing-cost-result').textContent = '尚无制造报价比较结果。';
+  }
   if (autodesignTask) {
     renderAutodesignPreview(byId('autodesign-preview'), result);
     byId('autodesign-preview-source').textContent = '来源：本次内核任务返回的候选；未写入 EDA。';
@@ -6924,6 +7009,11 @@ export function renderTaskState(state) {
     conclusion.textContent = result ? 'BOM 成本方案已生成' : '等待 BOM 成本方案';
     conclusion.className = result ? 'pill good' : 'pill neutral';
     renderBomCostTask(active, result);
+  } else if (manufacturingCostTask) {
+    const hasComparison = Array.isArray(result?.scenarios);
+    conclusion.textContent = hasComparison ? '制造报价方案已比较' : active?.error?.code ? '制造报价比较失败' : '等待制造报价比较';
+    conclusion.className = hasComparison ? 'pill neutral' : active?.error?.code ? 'pill bad' : 'pill neutral';
+    renderManufacturingCostTask(active, result);
   } else if (autodesignTask) {
     const selected = result?.selected;
     const routingStatus = result?.chosen?.routing_status ?? selected?.routing?.status ?? '未知';
@@ -6993,7 +7083,7 @@ export function renderTaskState(state) {
     schema: 'pcb-agent-task-receipt/1',
     task_id: typeof active.taskId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(active.taskId)
       ? active.taskId : null,
-    task_type: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan', 'routing.ir.plan', 'routing.ir.retry'].includes(active.taskType)
+    task_type: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'manufacturing.cost.compare', 'design.autoplan', 'routing.ir.plan', 'routing.ir.retry'].includes(active.taskType)
       ? active.taskType : null,
     status: ['accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown']
       .includes(active.status) ? active.status : 'unknown',
@@ -7032,6 +7122,23 @@ export function renderTaskState(state) {
   submitBomCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 1 || Boolean(active && !isFinishedTask(active.status));
+  let manufacturingCostInputValid = false;
+  try {
+    const input = JSON.parse(manufacturingCostInput.value);
+    const asOf = typeof input?.as_of === 'string' ? input.as_of.trim() : '';
+    manufacturingCostInputValid = input && typeof input === 'object' && !Array.isArray(input) &&
+      Number.isSafeInteger(input.order_quantity) && input.order_quantity >= 1 && input.order_quantity <= 1_000_000 &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(asOf) &&
+      Number.isFinite(Date.parse(asOf)) &&
+      Array.isArray(input.scenarios) && input.scenarios.length >= 2 && input.scenarios.length <= 32 &&
+      (input.smt_required === undefined || typeof input.smt_required === 'boolean');
+  } catch {
+    manufacturingCostInputValid = false;
+  }
+  submitManufacturingCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+    refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
+    lastSnapshot?.currentDocument?.value?.documentType !== 3 || !manufacturingCostInputValid ||
+    Boolean(active && !isFinishedTask(active.status));
   captureBomCostInputButton.disabled = state.busy || refreshButton.getAttribute('aria-busy') === 'true' ||
     !snapshotIdentityIsObserved(lastSnapshot) || lastSnapshot?.currentDocument?.value?.documentType !== 1;
   exportBomCostCsvButton.disabled = !currentBomCostResult;
@@ -9072,6 +9179,10 @@ submitGeometryButton.addEventListener('click', submitGeometryTask);
 submitAutodesignButton.addEventListener('click', () => runTaskAction(submitAutodesignTask));
 submitRoutingIrButton.addEventListener('click', () => runTaskAction(submitRoutingIrTask));
 submitRoutingIrRetryButton.addEventListener('click', () => runTaskAction(submitRoutingIrRetryTask));
+submitManufacturingCostButton.addEventListener('click', () => runTaskAction(submitManufacturingCostTask));
+manufacturingCostInput.addEventListener('input', () => renderTaskState({
+  busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
+}));
 routingIrGridPitch.addEventListener('input', () => renderTaskState({
   busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
 }));
