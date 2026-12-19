@@ -10,6 +10,8 @@
 
 ## 当前验证基线
 
+2026-12-19 用户流程增量：新增认证 IPC 任务 [96m[1mmanufacturing.cost.compare[0m，严格绑定单一 PCB target，只处理用户提供的 BoardSpec/报价事实，保留 [96m[1munknown/estimated/observed[0m，并明确 [96m[1mcaller_supplied_not_supplier_authenticated[0m、[96m[1meda_access=false[0m、[96m[1mdesign_writes=0[0m。面板提供报价比较和候选设计报告导出；报告可由离线启动器重新打开为 [96m[1mdesign_report[0m，继续显示软件独立复核与未完成的原生 DRC、电气连通、制造、保存重开和写回边界。相关提交为 [96m[1mbe3b636[0m、[96m[1m68b7574[0m、[96m[1m7d242b8[0m、[96m[1m1aa304e[0m、[96m[1me2f5286[0m；这些是软件/离线报告证据，不改变真实宿主安装、工程读取、写回、保存重开和原生 DRC 的 NOT VERIFIED 状态。最新官方候选包位于被忽略的 [96m[1mlocal/ci/official-eext/pcb-agent_v0.1.11.eext[0m，SHA-256 为 [96m[1m6921f589c3d478cae648673235cbfc464bc9ec8beeba02dad1b4d60297db50d6[0m；该包校验不等同真实 Pro 导入成功。
+
 - 冻结 G0 提交：`3bdd1a2c8aa445b3c98b0c797270206236ff2a06`。标签 `g0-frozen-2026-12-08` 与 G1 分支 `codex/g1-native-plugin` 均以该提交为基点。
 - G0 最终 GitHub Actions：[run 47910697464](https://github.com/hajimi1214/PCB-Agent/actions/runs/47910697464)，push / attempt 1 / head SHA 与冻结提交一致，Windows 和 Ubuntu 两个 job 均为 SUCCESS。
 - 原始 Windows 日志：`local/devops-preflight/ci-closing-3bdd1a2-20261207T202349Z/job-146947045577.log`；原始 Ubuntu 日志：同目录 `job-146947046532.log`。它们为忽略的本地证据，不进入公开仓库。
