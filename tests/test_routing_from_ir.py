@@ -1044,6 +1044,46 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertIn("existing_copper_regions_blocked_by_outer_aabb",
                       provenance["known_limitations"])
 
+    def test_copper_region_with_complete_holes_preserves_clear_hole_cells(self):
+        board = board_fixture()
+        outer = (Point2D(q("4"), q("1"), "board-frame"),
+                 Point2D(q("8"), q("1"), "board-frame"),
+                 Point2D(q("8"), q("3"), "board-frame"),
+                 Point2D(q("4"), q("3"), "board-frame"))
+        hole = (Point2D(q("5.25"), q("1.25"), "board-frame"),
+                Point2D(q("6.75"), q("1.25"), "board-frame"),
+                Point2D(q("6.75"), q("2.75"), "board-frame"),
+                Point2D(q("5.25"), q("2.75"), "board-frame"))
+        region = BoardPrimitive(
+            "copper-region-hole", PrimitiveKind.COPPER_REGION,
+            observed(Geometry(ShapeKind.COPPER_REGION, "board-frame", outer,
+                              holes=observed((hole,), "/copper-regions/copper-region-hole/holes"))),
+            observed(("layer-fcu",), "/copper-regions/copper-region-hole/layers"),
+            unknown("copper_region_net_not_observed"),
+            (evidence("/copper-regions/copper-region-hole"),),
+        )
+        problem, provenance = build_routing_problem(
+            replace(board, primitives=(*board.primitives, region), coverage={
+                **board.coverage,
+                "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
+            }),
+            grid_pitch_mm="1", rules=global_rules(),
+        )
+
+        obstacles = [row for row in problem["obstacles"]
+                     if row["id"].startswith("existing-copper-region:copper-region-hole")]
+        blocked = {(x, y) for row in obstacles
+                   for y in range(row["min_y"], row["max_y"] + 1)
+                   for x in range(row["min_x"], row["max_x"] + 1)}
+        physical = next(row for row in provenance["physical_obstacles"]
+                        if row["id"] == "copper-region-hole")
+        self.assertTrue(obstacles)
+        self.assertIn((7, 2), blocked)
+        self.assertNotIn((6, 2), blocked)
+        self.assertEqual(physical["source_geometry"], "copper_region_polygon_supercover")
+        self.assertNotIn("existing_copper_regions_blocked_by_outer_aabb",
+                         provenance["known_limitations"])
+
     def test_cutout_unknown_or_unsupported_geometry_fails_closed(self):
         board = board_fixture()
         unknown_cutout = BoardPrimitive(

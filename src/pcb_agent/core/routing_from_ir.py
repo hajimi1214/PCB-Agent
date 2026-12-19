@@ -1215,7 +1215,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             existing_tracks[primitive.primitive_id] = {
                 "geometry": geometry,
                 "layers": [layer_name_by_id[layer_id] for layer_id in raw_layers],
-                "net_id": copper_net, "is_copper_region": True,
+                "net_id": copper_net,
             }
             extra_points.extend(geometry.points)
             region_geometries[primitive.primitive_id] = geometry
@@ -1429,13 +1429,27 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             obstacle_net_id = arc["net_id"]
         elif primitive.kind == PrimitiveKind.COPPER_REGION:
             copper = existing_tracks[primitive.primitive_id]
-            board_points = [_point_to_board(point, graph, board, board_frame, include_error=True)
-                            for point in geometry.points]
-            region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_points)
-            region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_points)
-            region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_points)
-            region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_points)
-            source_geometry = "copper_region_outer_aabb_conservative"
+            holes_fact = geometry.holes
+            if holes_fact is not None and not isinstance(holes_fact, Fact):
+                raise RoutingIrError("routing_ir_copper_region_holes_unknown")
+            if isinstance(holes_fact, Fact) and holes_fact.status in _VALUE_STATUSES:
+                polygon_cells, polygon_bounds = _transformed_polygon_cells(
+                    geometry, graph=graph, board=board, board_frame=board_frame,
+                    origin_x=min_x, origin_y=min_y, pitch=pitch,
+                    width_cells=width_cells, height_cells=height_cells,
+                    holes_error_code="routing_ir_copper_region_holes_unknown",
+                )
+                grid_rectangles = _cell_rectangles(polygon_cells)
+                region_min_x, region_min_y, region_max_x, region_max_y = polygon_bounds
+                source_geometry = "copper_region_polygon_supercover"
+            else:
+                board_points = [_point_to_board(point, graph, board, board_frame, include_error=True)
+                                for point in geometry.points]
+                region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_points)
+                region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_points)
+                region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_points)
+                region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_points)
+                source_geometry = "copper_region_outer_aabb_conservative"
             region_layers = copper["layers"]
             obstacle_net_id = copper["net_id"]
         else:
@@ -1752,7 +1766,9 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             limitations.append("existing_vias_blocked_by_conservative_all_layer_aabb")
         if any(row.get("is_arc") for row in existing_tracks.values()):
             limitations.append("existing_arcs_blocked_by_full_circle_width_aabb")
-        if any(row.get("is_copper_region") for row in existing_tracks.values()):
+        if any(row["kind"] == PrimitiveKind.COPPER_REGION.value and
+               row["source_geometry"] == "copper_region_outer_aabb_conservative"
+               for row in physical_obstacles):
             limitations.append("existing_copper_regions_blocked_by_outer_aabb")
     if unresolved_track_nets:
         limitations.append("existing_track_net_owner_unroutable_blocks_all_nets")

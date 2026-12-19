@@ -1,6 +1,6 @@
 # G2 真实 PCB 自主设计进度
 
-最新状态（2026-12-19）：PCB-IR standalone 路由和 design.autoplan 都可消费已验证的多边形 board outline/cutout/keepout 栅格掩码；Board-frame mm 圆孔、过孔按圆—方格相交，直线 track 按宽度胶囊相交生成障碍，其他变换圆孔、Track、Arc 与 Copper region 保持保守 AABB。原理图布局和 PCB-IR `design.autoplan` 均从已观察网络派生确定性拓扑聚类，仅作为弱放置偏好，不推断器件功能。板框预览绘制真实多边形。完整 design.autoplan 对已有铜仍拒绝，真实 EDA 工程/DRC/写回未验证。
+最新状态（2026-12-19）：PCB-IR standalone 路由和 design.autoplan 都可消费已验证的多边形 board outline/cutout/keepout 栅格掩码；Board-frame mm 圆孔、过孔按圆—方格相交，直线 track 按宽度胶囊相交生成障碍，已知 Polygon Copper region 使用含洞 supercover，未知洞保持保守外环 AABB。其他变换圆孔、Track 与 Arc 仍为保守 AABB。原理图布局和 PCB-IR `design.autoplan` 均从已观察网络派生确定性拓扑聚类，仅作为弱放置偏好，不推断器件功能。板框预览绘制真实多边形。完整 design.autoplan 对已有铜仍拒绝，真实 EDA 工程/DRC/写回未验证。
 
 2026-12-19：原理图布局与多候选布局入口现在以确定性贪心模块度从已观测网络生成拓扑簇，并作为低权重软放置目标；未知/冲突网络不进入聚类，规模超限时跳过该软目标，不影响硬约束。簇只表示连通社群，不能解释为已识别的电路功能块。窄集成回归验证两个稠密子图与未知桥接网保持分簇；无电气、EDA 或制造验收。
 
@@ -9,6 +9,8 @@
 2026-12-19：插件 IPC 与 CLI/脱敏启动器现保留稳定 `autodesign_*` / `autodesign_ir_*` 诊断码；面板对 `autodesign_empty_copper_required` 说明当前已有铜不支持完整增量设计、没有生成候选，并提示独立路由候选的证据边界。服务端失败码及面板提示窄用例通过；没有执行真实 EDA 写入。
 
 2026-12-19：PCB-IR routing/autodesign 现能将混合 Net member 中的逻辑 Pin，仅经 Board 同源、完整且同网的 `PinPadBinding` 展开到明确物理 Pad；binding 覆盖缺失、NC/Net 冲突、Pad 归属错误或跨捕获证据仍 fail closed。两项集成用例通过。这只验证 IR 内部绑定链，不是独立原理图/PCB 网表比对，也不证明铜几何连通。
+
+2026-12-19：standalone PCB-IR 路由现对具有完整 `Copper region` 内洞事实的多边形铜区应用变换感知 supercover，内洞继续作为可走区域；holes unknown 时仍以外环 AABB 保守阻挡。该优化仅细化已存在铜的障碍边界，不证明同网铺铜连通，也不启用完整 autodesign 的增量重布。
 
 2026-12-19：Board outline 的完整、校验通过且与 Board 同源的 hole rings 现按内孔缺板区域叠加到路由与布局掩码；插件预览通过 SVG even-odd fill 显示板框内部孔。holes unknown、跨捕获、不闭合/自交或超复杂输入继续 fail closed。没有原生 DRC、板级制造或宿主写回证据。
 
