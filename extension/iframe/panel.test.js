@@ -4952,6 +4952,22 @@ test('PCB-IR route task displays partial software results without implying DRC',
     assert.equal(receipt.result.eda_written, false);
 
     renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-retry-task', taskType: 'routing.ir.retry', status: 'succeeded',
+      result: {
+        schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
+        drc_verified: false, eda_written: false, independent_grid_verification: 'pass',
+        routes: [{ status: 'routed', path: [{ x: 1, y: 1, layer: 'F.Cu' }, { x: 2, y: 1, layer: 'F.Cu' }] }],
+        omitted_nets: [], candidate_operations: [],
+        grid_retry: { candidate_grid_pitch_mm: ['0.125', '0.25'], selected_grid_pitch_mm: '0.25', trials: [{}, {}] },
+      },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /重试 2 个网格 · 选择 0\.25/);
+    assert.match(nodes.get('routing-ir-result').textContent, /未写入 EDA，未运行原生 DRC/);
+    const retryReceipt = JSON.parse(nodes.get('task-result').textContent);
+    assert.equal(retryReceipt.task_type, 'routing.ir.retry');
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
       taskId: 'routing-hole-conflict', taskType: 'routing.ir.plan', status: 'failed',
       error: { code: 'routing_ir_pad_hole_facts_conflict' },
       target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
