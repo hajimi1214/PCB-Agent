@@ -4841,8 +4841,10 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
     };
     const exportButton = nodes.get('export-autodesign-result');
     const reviewButton = nodes.get('export-autodesign-review');
+    const reportButton = nodes.get('export-design-report');
     assert.equal(exportButton.disabled, true);
     assert.equal(reviewButton.disabled, true);
+    assert.equal(reportButton.disabled, true);
     const file = nodes.get('autodesign-result-file');
     file.files = [{ size: 1024, text: async () => JSON.stringify({
       schema_version: 'pcb-agent-autodesign-receipt/1', task_id: 'private-task',
@@ -4851,6 +4853,7 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
     await file.listeners.get('change')();
     assert.equal(exportButton.disabled, false);
     assert.equal(reviewButton.disabled, false);
+    assert.equal(reportButton.disabled, false);
     assert.match(nodes.get('autodesign-preview-source').textContent, /本地导入文件（未经认证）.*1 个器件包络、1 条已布分支/);
     assert.match(nodes.get('autodesign-preview-source').textContent, /未提交任务、未读取或修改当前工程/);
     assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
@@ -4870,16 +4873,27 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
     assert.doesNotMatch(JSON.stringify(exportedReview), /private-task|private-engineering-target|task_id|target_sha256/);
     assert.equal(globalThis.document.createdElements.find(element =>
       element.download === 'pcb-agent-autodesign-review.json').clickCount, 1);
+    await reportButton.click();
+    const designReport = JSON.parse(await exportedAutodesignJson);
+    assert.equal(designReport.schema, 'pcb-agent-design-report/1');
+    assert.equal(designReport.evidence.eda_access, false);
+    assert.equal(designReport.evidence.design_writes, 0);
+    assert.equal(designReport.evidence.native_drc, 'not_performed');
+    assert.equal(designReport.candidate_result.schema, 'pcb-agent-autodesign/1');
+    assert.equal(globalThis.document.createdElements.find(element =>
+      element.download === 'pcb-agent-design-report.json').clickCount, 1);
     file.files = [{ size: exportedText.length, text: async () => exportedText }];
     await file.listeners.get('change')();
     assert.equal(exportButton.disabled, false);
     assert.equal(reviewButton.disabled, false);
+    assert.equal(reportButton.disabled, false);
     assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
 
     file.files = [{ size: 8, text: async () => '{invalid' }];
     await file.listeners.get('change')();
     assert.equal(exportButton.disabled, true);
     assert.equal(reviewButton.disabled, true);
+    assert.equal(reportButton.disabled, true);
     assert.match(nodes.get('autodesign-preview-source').textContent, /JSON 格式错误，旧预览已清除/);
     assert.doesNotMatch(deepText(nodes.get('autodesign-preview')), /U1/);
 

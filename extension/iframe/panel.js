@@ -182,6 +182,7 @@ const routingIrRules = byId('routing-ir-rules');
 const autodesignInput = byId('autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
 const exportAutodesignReviewButton = byId('export-autodesign-review');
+const exportDesignReportButton = byId('export-design-report');
 const buildDesignApplyPlanButton = byId('build-design-apply-plan');
 const exportDesignApplyPlanButton = byId('export-design-apply-plan');
 const applyDesignCandidateButton = byId('apply-design-candidate');
@@ -244,6 +245,8 @@ let currentRoutingIrResultTaskId = null;
 let currentDesignRepairResult = null;
 let trustedAutodesignTaskId = null;
 let currentBomCostResult = null;
+let currentManufacturingCostResult = null;
+let currentManufacturingCostTaskId = null;
 let selectedRatlineNet = null;
 let drcRunning = false;
 let drcBulkSelectionRunning = false;
@@ -6921,6 +6924,7 @@ export function renderTaskState(state) {
     updateDesignApplyControls();
     byId('export-autodesign-result').disabled = !currentAutodesignResult;
     exportAutodesignReviewButton.disabled = !currentAutodesignResult;
+    exportDesignReportButton.disabled = !currentAutodesignResult;
     byId('autodesign-result-export-status').textContent = currentAutodesignResult
       ? '当前有内核自动设计结果，可保存原结果 JSON；不含任务回执或工程身份。'
       : '尚无可保存的自动设计结果。';
@@ -6988,6 +6992,10 @@ export function renderTaskState(state) {
   byId('export-geometry-result').disabled = state.busy ||
     !(currentGeometryRun?.result || currentGeometryRun?.error);
   currentBomCostResult = bomCostTask ? result : null;
+  if (manufacturingCostTask) {
+    currentManufacturingCostResult = result;
+    currentManufacturingCostTaskId = result ? active.taskId : null;
+  }
   if (geometryAreaResult) {
     conclusion.textContent = `区域几何面积：${result.area} ${result.area_unit}`;
     conclusion.className = 'pill neutral';
@@ -7811,6 +7819,7 @@ async function importAutodesignResult() {
   byId('design-apply-plan-json').textContent = '导入文件仅供预览，不能生成写回计划。';
   byId('export-autodesign-result').disabled = true;
   exportAutodesignReviewButton.disabled = true;
+  exportDesignReportButton.disabled = true;
   byId('autodesign-result-export-status').textContent = '正在读取自动设计结果…';
   renderAutodesignPreview(byId('autodesign-preview'), null);
   try {
@@ -7825,6 +7834,7 @@ async function importAutodesignResult() {
     currentAutodesignResultSource = 'imported_result';
     byId('export-autodesign-result').disabled = false;
     exportAutodesignReviewButton.disabled = false;
+    exportDesignReportButton.disabled = false;
     byId('autodesign-result-export-status').textContent =
       '已载入自动设计结果原文；可保存为本页可重新打开的 JSON，不含外层任务回执或工程身份。';
     source.textContent = preview.status === 'rendered'
@@ -7835,6 +7845,7 @@ async function importAutodesignResult() {
     currentAutodesignResultSource = null;
     byId('export-autodesign-result').disabled = true;
     exportAutodesignReviewButton.disabled = true;
+    exportDesignReportButton.disabled = true;
     byId('autodesign-result-export-status').textContent = '文件无法作为自动设计结果使用；当前没有可保存结果。';
     source.textContent = error instanceof SyntaxError ? 'JSON 格式错误，旧预览已清除。'
       : error instanceof Error ? error.message : '候选文件读取失败，旧预览已清除。';
@@ -7883,8 +7894,59 @@ function exportAutodesignReview() {
   }
 }
 
+function exportDesignReport() {
+  if (!currentAutodesignResult) return;
+  const active = modelTasks?.active;
+  const receipt = currentTaskReceipt && active?.taskType === 'design.autoplan'
+    ? {
+      task_id: currentTaskReceipt.task_id, task_type: currentTaskReceipt.task_type,
+      status: currentTaskReceipt.status, input_sha256: currentTaskReceipt.input_sha256,
+      target_sha256: currentTaskReceipt.target_sha256, result_sha256: currentTaskReceipt.result_sha256,
+    } : null;
+  const selected = currentAutodesignResult.selected;
+  const verification = selected?.routing?.independent_verification?.status ||
+    selected?.independent_verification?.status || currentAutodesignResult.chosen?.independent_verification_status || 'unknown';
+  const report = {
+    schema: 'pcb-agent-design-report/1',
+    generated_at: new Date().toISOString(),
+    source: currentAutodesignResultSource || 'unknown',
+    task: receipt,
+    candidate_result: currentAutodesignResult,
+    manufacturing_cost_comparison: currentManufacturingCostResult && currentManufacturingCostTaskId
+      ? { task_id: currentManufacturingCostTaskId, result: currentManufacturingCostResult } : null,
+    evidence: {
+      software_independent_verification: verification,
+      eda_access: false, design_writes: 0, native_drc: 'not_performed',
+      electrical_connectivity: 'not_performed', manufacturing_validation: 'not_performed',
+      save_reopen: 'not_performed',
+    },
+    limitations: [
+      '这是 PCB-Agent 软件候选报告，不是嘉立创 EDA 原生验收报告。',
+      '候选没有写入 EDA；未执行原生 DRC、电气连通、制造验证、保存或独立会话重开。',
+      '制造报价比较只使用用户提供的 BoardSpec/报价，未认证供应商；unknown 不参与价格承诺。',
+      '真实工程身份绑定、隔离副本授权和宿主回调仍需独立验证。',
+    ],
+  };
+  try {
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-design-report.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    byId('autodesign-result-export-status').textContent =
+      '已导出候选设计报告；包含任务摘要、候选、制造报价比较和未完成的原生验收边界。';
+  } catch {
+    byId('autodesign-result-export-status').textContent = '候选设计报告导出失败；当前自动设计结果仍保留。';
+  }
+}
+
 autodesignResultFile.addEventListener('change', importAutodesignResult);
 exportAutodesignReviewButton.addEventListener('click', exportAutodesignReview);
+exportDesignReportButton.addEventListener('click', exportDesignReport);
 
 submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostTask));
 captureBomCostInputButton.addEventListener('click', captureBomCostDraft);
