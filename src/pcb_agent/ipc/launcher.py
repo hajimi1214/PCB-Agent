@@ -881,6 +881,22 @@ def analyze_offline_file(path: Path) -> dict:
             report.update(analysis="autodesign_review", status="invalid",
                           reason_code="autodesign_review_receipt_invalid", report_reopened=False)
             return report
+        if (isinstance(payload, dict) and
+                payload.get("schema_version") == "pcb-agent-design-plan-receipt/1" and
+                payload.get("plan_kind") == "routing_from_pcb_ir_grid_retry"):
+            result = payload.get("result")
+            retry = result.get("grid_retry") if isinstance(result, dict) else None
+            trials = retry.get("trials") if isinstance(retry, dict) else None
+            if (not isinstance(result, dict) or result.get("schema") != "pcb-agent-routing-ir/1" or
+                    not isinstance(retry, dict) or not isinstance(trials, list) or len(trials) > 3):
+                report.update(analysis="routing_ir_retry", status="invalid",
+                              reason_code="routing_ir_retry_receipt_invalid", report_reopened=False)
+            else:
+                report.update(schema_version="pcb-agent-routing-retry-preview/1",
+                              analysis="routing_ir_retry", status="observed",
+                              result=result, retry=retry, report_reopened=True,
+                              input_project_identity_authenticated=False)
+            return report
         source_report = None
         panel_check = _panel_check_receipt(payload)
         if panel_check is not None:
@@ -2520,6 +2536,14 @@ class KernelLauncher:
                 f"可行 {review['eligible_candidate_count']} 个 · Pareto {review['pareto_candidate_count']} 个 · "
                 f"选中独立复核 {selected.get('independent_verification_status', 'unknown')}。"
                 "这是软件候选审核，不是原生 DRC、电气、制造、保存重开或工程写回验收；写入 0。"
+            )
+        elif report.get("analysis") == "routing_ir_retry" and report.get("status") == "observed":
+            retry = report.get("retry") or {}
+            trials = retry.get("trials") if isinstance(retry, dict) else ()
+            selected = retry.get("selected_grid_pitch_mm") if isinstance(retry, dict) else None
+            self.analysis_status.set(
+                f"已重新打开 PCB-IR 路由重试回执：trial {len(trials) if isinstance(trials, list) else '未知'} 个 · "
+                f"择优网格 {selected or '无'}。这是软件候选和独立网格复核结果，未执行原生 DRC、制造验证或 EDA 写入。"
             )
         elif report["status"] == "complete":
             result = report["result"]

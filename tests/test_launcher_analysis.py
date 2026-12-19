@@ -46,6 +46,30 @@ class LauncherAnalysisTests(unittest.TestCase):
         self.assertNotIn("独立网格未通过", invalid)
         self.assertIn("没有通过独立网格复核的可行候选", infeasible)
 
+    def test_routing_retry_receipt_reopens_with_trial_summary(self):
+        receipt = {
+            "schema_version": "pcb-agent-design-plan-receipt/1",
+            "plan_kind": "routing_from_pcb_ir_grid_retry",
+            "status": "candidate",
+            "result": {
+                "schema": "pcb-agent-routing-ir/1",
+                "status": "candidate",
+                "grid_retry": {
+                    "trials": [{"trial_index": 0}, {"trial_index": 1}],
+                    "selected_grid_pitch_mm": "0.25",
+                },
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "routing-ir-retry.json"
+            path.write_text(json.dumps(receipt), encoding="utf-8")
+            report = analyze_offline_file(path)
+
+        self.assertEqual(report["analysis"], "routing_ir_retry")
+        self.assertEqual(report["status"], "observed")
+        self.assertTrue(report["report_reopened"])
+        self.assertEqual(report["retry"]["selected_grid_pitch_mm"], "0.25")
+
     def test_autodesign_candidate_view_shows_feasibility_frontier_and_quality_metrics(self):
         instance = KernelLauncher.__new__(KernelLauncher)
         instance.autodesign_candidate_tree = Mock()
