@@ -862,13 +862,48 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual(obstacle["layers"], ["F.Cu"])
         physical = next(row for row in provenance["physical_obstacles"]
                         if row["id"] == "track-existing-1")
-        self.assertEqual(physical["source_geometry"], "segment_width_aabb")
+        self.assertEqual(physical["source_geometry"], "segment_capsule_grid_supercover")
         self.assertLessEqual(Decimal(physical["x"]), Decimal("3.9"))
         self.assertGreaterEqual(Decimal(physical["x_max"]), Decimal("6.1"))
 
         result = route_board_ir(board, grid_pitch_mm="1", rules=global_rules())
         self.assertEqual(result["routes"][0]["status"], "routed")
-        self.assertIn("existing_tracks_blocked_by_conservative_width_aabb", result["limitations"])
+        self.assertNotIn("existing_tracks_blocked_by_conservative_width_aabb", result["limitations"])
+
+    def test_board_frame_diagonal_track_uses_width_capsule_supercover(self):
+        board = board_fixture()
+        track = BoardPrimitive(
+            "diagonal-track-1", PrimitiveKind.TRACK,
+            observed(Geometry(
+                ShapeKind.SEGMENT, "board-frame",
+                (Point2D(q("4"), q("2"), "board-frame"),
+                 Point2D(q("6"), q("4"), "board-frame")),
+                width=observed(q("0.2"), "/tracks/diagonal-track-1/width"),
+            )),
+            observed(("layer-fcu",), "/tracks/diagonal-track-1/layers"),
+            observed(NetReference("net-1"), "/tracks/diagonal-track-1/net"),
+            (evidence("/tracks/diagonal-track-1"),),
+        )
+        board = replace(board, primitives=(*board.primitives, track), coverage={
+            **board.coverage,
+            "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
+        })
+
+        problem, provenance = build_routing_problem(
+            board, grid_pitch_mm="0.5", rules=global_rules(),
+        )
+
+        track_rows = [row for row in problem["obstacles"]
+                      if row["id"] == "existing-track:diagonal-track-1" or
+                      row["id"].startswith("existing-track:diagonal-track-1:region-")]
+        blocked_cells = {(x, y) for row in track_rows
+                         for y in range(row["min_y"], row["max_y"] + 1)
+                         for x in range(row["min_x"], row["max_x"] + 1)}
+        physical = next(row for row in provenance["physical_obstacles"]
+                        if row["id"] == "diagonal-track-1")
+        self.assertEqual(physical["source_geometry"], "segment_capsule_grid_supercover")
+        self.assertIn((10, 6), blocked_cells)
+        self.assertNotIn((8, 8), blocked_cells)
 
     def test_observed_via_blocks_all_nets_when_net_ownership_is_unknown(self):
         board = board_fixture()

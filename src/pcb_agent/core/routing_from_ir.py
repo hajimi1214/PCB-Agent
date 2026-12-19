@@ -653,6 +653,79 @@ def _circle_cells(center_x: Decimal, center_y: Decimal, radius: Fraction, *,
     return tuple(blocked)
 
 
+def _point_segment_distance_squared(point, start, end) -> Fraction:
+    px, py = point
+    x0, y0 = start
+    x1, y1 = end
+    dx, dy = x1 - x0, y1 - y0
+    length_squared = dx * dx + dy * dy
+    if length_squared == 0:
+        return (px - x0) ** 2 + (py - y0) ** 2
+    ratio = ((px - x0) * dx + (py - y0) * dy) / length_squared
+    ratio = min(Fraction(1), max(Fraction(0), ratio))
+    closest_x, closest_y = x0 + ratio * dx, y0 + ratio * dy
+    return (px - closest_x) ** 2 + (py - closest_y) ** 2
+
+
+def _capsule_cells(start, end, radius: Fraction, *, origin_x: Decimal, origin_y: Decimal,
+                   pitch: Decimal, width_cells: int, height_cells: int,
+                   error_margin: Fraction = Fraction(0)) -> tuple[tuple[int, int], ...]:
+    if (any(not isinstance(value, Fraction) for point in (start, end) for value in point) or
+            radius <= 0 or error_margin < 0 or pitch <= 0 or width_cells < 1 or height_cells < 1 or
+            width_cells * height_cells > 250_000):
+        raise RoutingIrError("routing_ir_track_grid_invalid")
+    radius += error_margin
+    pitch_fraction = Fraction(pitch)
+    half_cell = pitch_fraction / 2
+    origin_x_fraction, origin_y_fraction = Fraction(origin_x), Fraction(origin_y)
+    min_x = min(start[0], end[0]) - radius
+    max_x = max(start[0], end[0]) + radius
+    min_y = min(start[1], end[1]) - radius
+    max_y = max(start[1], end[1]) + radius
+
+    def ceil_fraction(value: Fraction) -> int:
+        return -((-value.numerator) // value.denominator)
+
+    min_cell_x = max(0, ceil_fraction((min_x - half_cell - origin_x_fraction) / pitch_fraction))
+    max_x_cell = (max_x + half_cell - origin_x_fraction) / pitch_fraction
+    max_cell_x = min(width_cells - 1, max_x_cell.numerator // max_x_cell.denominator)
+    min_cell_y = max(0, ceil_fraction((min_y - half_cell - origin_y_fraction) / pitch_fraction))
+    max_y_cell = (max_y + half_cell - origin_y_fraction) / pitch_fraction
+    max_cell_y = min(height_cells - 1, max_y_cell.numerator // max_y_cell.denominator)
+    if min_cell_x > max_cell_x or min_cell_y > max_cell_y:
+        return ()
+    candidate_count = (max_cell_x - min_cell_x + 1) * (max_cell_y - min_cell_y + 1)
+    if candidate_count > 250_000:
+        raise RoutingIrError("routing_ir_track_raster_complexity_exceeded")
+
+    radius_squared = radius * radius
+    blocked = []
+    for cell_y in range(min_cell_y, max_cell_y + 1):
+        center_y = origin_y_fraction + cell_y * pitch_fraction
+        for cell_x in range(min_cell_x, max_cell_x + 1):
+            center_x = origin_x_fraction + cell_x * pitch_fraction
+            box = (center_x - half_cell, center_y - half_cell,
+                   center_x + half_cell, center_y + half_cell)
+            if _segment_intersects_box(start, end, box):
+                blocked.append((cell_x, cell_y))
+                continue
+            min_box_x, min_box_y, max_box_x, max_box_y = box
+            endpoint_distance = min(
+                max(min_box_x - px, Fraction(0), px - max_box_x) ** 2 +
+                max(min_box_y - py, Fraction(0), py - max_box_y) ** 2
+                for px, py in (start, end)
+            )
+            if endpoint_distance <= radius_squared:
+                blocked.append((cell_x, cell_y))
+                continue
+            corners = ((min_box_x, min_box_y), (min_box_x, max_box_y),
+                       (max_box_x, min_box_y), (max_box_x, max_box_y))
+            if any(_point_segment_distance_squared(corner, start, end) <= radius_squared
+                   for corner in corners):
+                blocked.append((cell_x, cell_y))
+    return tuple(blocked)
+
+
 def _strictly_inside_ring(point, ring) -> bool:
     return (not any(_point_on_segment(point, start, ring[(index + 1) % len(ring)])
                     for index, start in enumerate(ring)) and _inside_ring(point, ring))
@@ -1149,24 +1222,44 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         grid_rectangles = None
         if primitive.kind == PrimitiveKind.TRACK:
             track = existing_tracks[primitive.primitive_id]
-            geometry_points = []
-            for point in geometry.points:
-                for offset_x in (-track["half_width"], track["half_width"]):
-                    for offset_y in (-track["half_width"], track["half_width"]):
-                        x, error_x = _decimal_with_error(Fraction(point.x.value) + offset_x)
-                        y, error_y = _decimal_with_error(Fraction(point.y.value) + offset_y)
-                        corner = Point2D(Quantity(x, point.x.unit), Quantity(y, point.y.unit), point.frame_id)
-                        geometry_points.append(_point_to_board(
-                            corner, graph, board, board_frame, include_error=True,
-                            input_error=max(error_x, error_y),
-                        ))
-            region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in geometry_points)
-            region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in geometry_points)
-            region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in geometry_points)
-            region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in geometry_points)
-            source_geometry = "segment_width_aabb"
             region_layers = track["layers"]
             obstacle_net_id = track["net_id"]
+            if (geometry.frame_id == board_frame.frame_id and track["unit"] == LengthUnit.MM and
+                    all(point.x.unit == LengthUnit.MM and point.y.unit == LengthUnit.MM
+                        for point in geometry.points)):
+                endpoints = [_point_to_board(point, graph, board, board_frame, include_error=True)
+                             for point in geometry.points]
+                start = (Fraction(endpoints[0][0]), Fraction(endpoints[0][1]))
+                end = (Fraction(endpoints[1][0]), Fraction(endpoints[1][1]))
+                track_error = max(Fraction(point[2]) for point in endpoints)
+                track_radius = track["half_width"]
+                grid_rectangles = _cell_rectangles(_capsule_cells(
+                    start, end, track_radius, origin_x=min_x, origin_y=min_y,
+                    pitch=pitch, width_cells=width_cells, height_cells=height_cells,
+                    error_margin=track_error,
+                ))
+                region_min_x = min(start[0], end[0]) - track_radius - track_error
+                region_min_y = min(start[1], end[1]) - track_radius - track_error
+                region_max_x = max(start[0], end[0]) + track_radius + track_error
+                region_max_y = max(start[1], end[1]) + track_radius + track_error
+                source_geometry = "segment_capsule_grid_supercover"
+            else:
+                geometry_points = []
+                for point in geometry.points:
+                    for offset_x in (-track["half_width"], track["half_width"]):
+                        for offset_y in (-track["half_width"], track["half_width"]):
+                            x, error_x = _decimal_with_error(Fraction(point.x.value) + offset_x)
+                            y, error_y = _decimal_with_error(Fraction(point.y.value) + offset_y)
+                            corner = Point2D(Quantity(x, point.x.unit), Quantity(y, point.y.unit), point.frame_id)
+                            geometry_points.append(_point_to_board(
+                                corner, graph, board, board_frame, include_error=True,
+                                input_error=max(error_x, error_y),
+                            ))
+                region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in geometry_points)
+                region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in geometry_points)
+                region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in geometry_points)
+                region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in geometry_points)
+                source_geometry = "segment_width_aabb"
         elif primitive.kind == PrimitiveKind.VIA:
             via = existing_tracks[primitive.primitive_id]
             center = _known(geometry.center, "routing_ir_via_center_unknown")
@@ -1560,7 +1653,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
            "aabb" in row.get("source_geometry", "") for row in physical_obstacles):
         limitations.append("keepouts_blocked_by_conservative_aabb")
     if existing_tracks:
-        if any(not row.get("is_via") for row in existing_tracks.values()):
+        if any(row.get("source_geometry") == "segment_width_aabb" for row in physical_obstacles):
             limitations.append("existing_tracks_blocked_by_conservative_width_aabb")
         if any(row.get("source_geometry") == "via_disk_grid_supercover_all_copper_layers"
                for row in physical_obstacles):

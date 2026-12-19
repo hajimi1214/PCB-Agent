@@ -1,6 +1,6 @@
 # G2 真实 PCB 自主设计进度
 
-最新状态（2026-12-19）：PCB-IR standalone 路由和 design.autoplan 都可消费已验证的多边形 board outline/cutout/keepout 栅格掩码；Board-frame mm 圆孔与过孔按圆—方格相交生成障碍，其他变换圆孔、Track、Arc 与 Copper region 保持保守 AABB。板框预览绘制真实多边形。完整 design.autoplan 对已有铜仍拒绝，真实 EDA 工程/DRC/写回未验证。
+最新状态（2026-12-19）：PCB-IR standalone 路由和 design.autoplan 都可消费已验证的多边形 board outline/cutout/keepout 栅格掩码；Board-frame mm 圆孔、过孔按圆—方格相交，直线 track 按宽度胶囊相交生成障碍，其他变换圆孔、Track、Arc 与 Copper region 保持保守 AABB。板框预览绘制真实多边形。完整 design.autoplan 对已有铜仍拒绝，真实 EDA 工程/DRC/写回未验证。
 
 2026-12-19：Board outline 的完整、校验通过 hole rings 现按内孔缺板区域叠加到路由与布局掩码；插件预览通过 SVG even-odd fill 显示板框内部孔。holes unknown、不闭合/自交或超复杂输入继续拒绝。没有原生 DRC、板级制造或宿主写回证据。
 
@@ -13,6 +13,8 @@
 2026-12-19：已观测且与 Board frame 同为 mm 的 HOLE/CUTOUT/KEEPOUT 圆形几何现在按圆盘与网格方格精确相交生成保守 supercover；其他坐标单位/Frame 继续用外接 AABB，完整 design.autoplan 复用该障碍集合。窄路由与候选回归仍只证明软件网格行为，不表示制造净空或原生 DRC 通过。
 
 2026-12-19：同一受限圆盘栅格化也用于 Board-frame mm 既有 Via；层跨度未知时依然覆盖所有活动铜层，网络未知时所有网络均避让。其他 Frame/单位下继续保守 AABB，且此能力只用于 standalone 路由；完整自动设计仍拒绝已有铜。
+
+2026-12-19：Board-frame mm 已观测 Track 现在以线宽胶囊和网格方格的连续相交构造障碍，不再整段宽度 AABB；网格膨胀仍保守执行路由净空，网络所有权未知仍拦所有网络。其他 Frame/单位下保留宽度 AABB。定向验证 90 项 Python、7 项预览 UI 测试均通过；均为软件证据，不认证电气连通或原生 DRC。
 
 2026-12-18：`7eb5cec` 收紧 Pad/组件/坐标框架的来源绑定，拒绝同一捕获中跨 Pad 字段混用；保留逻辑 Board ID 与原生文档 ID 的区别，并让明确 SMD 非镀孔事实不被 THT 孔门禁误伤。官方 SDK 1.6.31 重建候选 `local/` 包为 46 成员、SHA-256 `808f279dce4803828a863c850d5bf6d33825d7217d7f810270fb7afc8ad5d1d7`，审核清单通过；软件与离线包证据不代表真实扩展安装、宿主回调、原生 DRC 或工程写回。
 
