@@ -856,16 +856,25 @@ class RoutingFromIrTests(unittest.TestCase):
             "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
         })
         problem, provenance = build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
-        obstacle = next(row for row in problem["obstacles"]
-                        if row["id"] == "existing-via:via-existing-1")
-        self.assertNotIn("net_id", obstacle)
+        obstacle_rows = [row for row in problem["obstacles"]
+                         if row["id"] == "existing-via:via-existing-1" or
+                         row["id"].startswith("existing-via:via-existing-1:region-")]
+        self.assertTrue(obstacle_rows)
+        self.assertTrue(all("net_id" not in row for row in obstacle_rows))
+        self.assertTrue(all(row["layers"] == ["F.Cu"] for row in obstacle_rows))
+        blocked_cells = {(x, y) for row in obstacle_rows
+                         for y in range(row["min_y"], row["max_y"] + 1)
+                         for x in range(row["min_x"], row["max_x"] + 1)}
+        self.assertIn((5, 3), blocked_cells)
+        self.assertNotIn((3, 1), blocked_cells)
         physical = next(row for row in provenance["physical_obstacles"]
                         if row["id"] == "via-existing-1")
-        self.assertEqual(physical["source_geometry"], "via_circle_aabb_all_copper_layers")
+        self.assertEqual(physical["source_geometry"], "via_disk_grid_supercover_all_copper_layers")
 
         result = route_board_ir(board, grid_pitch_mm="1", rules=global_rules())
         self.assertEqual(result["routes"][0]["status"], "unrouted")
-        self.assertIn("existing_vias_blocked_by_conservative_all_layer_aabb", result["limitations"])
+        self.assertIn("existing_vias_blocked_by_disk_grid_supercover_all_copper_layers",
+                      result["limitations"])
 
     def test_observed_arc_uses_full_circle_width_expanded_obstacle(self):
         board = board_fixture()

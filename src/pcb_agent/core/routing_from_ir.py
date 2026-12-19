@@ -2,10 +2,10 @@
 
 The bridge is deliberately fail-closed: polygonal cutouts, holes and keepouts
 are conservatively rasterized on the routing grid; Board-frame millimeter
-circles use a disk-grid supercover. Other circles, tracks, arcs, vias and copper
-regions use bounding-box obstacles. Arcs use a full-circle envelope because
-sweep direction is unavailable. It never derives manufacturing rules from
-defaults.
+circles and vias use a disk-grid supercover. Other circles, tracks, arcs and
+copper regions use bounding-box obstacles. Arcs use a full-circle envelope
+because sweep direction is unavailable. It never derives manufacturing rules
+from defaults.
 """
 from __future__ import annotations
 
@@ -1159,30 +1159,52 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         elif primitive.kind == PrimitiveKind.VIA:
             via = existing_tracks[primitive.primitive_id]
             center = _known(geometry.center, "routing_ir_via_center_unknown")
-            radius = via["radius"]
-            local_bounds = (
-                (Fraction(center.x.value) - radius, Fraction(center.y.value) - radius),
-                (Fraction(center.x.value) - radius, Fraction(center.y.value) + radius),
-                (Fraction(center.x.value) + radius, Fraction(center.y.value) - radius),
-                (Fraction(center.x.value) + radius, Fraction(center.y.value) + radius),
-            )
-            board_bounds = []
-            for x, y in local_bounds:
-                local_x, error_x = _decimal_with_error(x)
-                local_y, error_y = _decimal_with_error(y)
-                corner = Point2D(Quantity(local_x, center.x.unit), Quantity(local_y, center.y.unit),
-                                 center.frame_id)
-                board_bounds.append(_point_to_board(
-                    corner, graph, board, board_frame, include_error=True,
-                    input_error=max(error_x, error_y),
-                ))
-            region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_bounds)
-            region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_bounds)
-            region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_bounds)
-            region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_bounds)
-            source_geometry = "via_circle_aabb_all_copper_layers"
             region_layers = via["layers"]
             obstacle_net_id = via["net_id"]
+            if (geometry.frame_id == board_frame.frame_id and
+                    center.x.unit == LengthUnit.MM and center.y.unit == LengthUnit.MM and
+                    geometry.radius.value.unit == LengthUnit.MM):
+                center_x, center_y, center_error = _point_to_board(
+                    center, graph, board, board_frame, include_error=True,
+                )
+                circle_error = Fraction(center_error)
+                radius = _quantity_fraction_in_unit(
+                    geometry.radius, LengthUnit.MM.value, "routing_ir_via_radius_unknown",
+                )
+                circle_cells = _circle_cells(
+                    center_x, center_y, radius, origin_x=min_x, origin_y=min_y,
+                    pitch=pitch, width_cells=width_cells, height_cells=height_cells,
+                    error_margin=circle_error,
+                )
+                grid_rectangles = _cell_rectangles(circle_cells)
+                region_min_x = Fraction(center_x) - radius - circle_error
+                region_min_y = Fraction(center_y) - radius - circle_error
+                region_max_x = Fraction(center_x) + radius + circle_error
+                region_max_y = Fraction(center_y) + radius + circle_error
+                source_geometry = "via_disk_grid_supercover_all_copper_layers"
+            else:
+                radius = via["radius"]
+                local_bounds = (
+                    (Fraction(center.x.value) - radius, Fraction(center.y.value) - radius),
+                    (Fraction(center.x.value) - radius, Fraction(center.y.value) + radius),
+                    (Fraction(center.x.value) + radius, Fraction(center.y.value) - radius),
+                    (Fraction(center.x.value) + radius, Fraction(center.y.value) + radius),
+                )
+                board_bounds = []
+                for x, y in local_bounds:
+                    local_x, error_x = _decimal_with_error(x)
+                    local_y, error_y = _decimal_with_error(y)
+                    corner = Point2D(Quantity(local_x, center.x.unit), Quantity(local_y, center.y.unit),
+                                     center.frame_id)
+                    board_bounds.append(_point_to_board(
+                        corner, graph, board, board_frame, include_error=True,
+                        input_error=max(error_x, error_y),
+                    ))
+                region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_bounds)
+                region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_bounds)
+                region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_bounds)
+                region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_bounds)
+                source_geometry = "via_circle_aabb_all_copper_layers"
         elif primitive.kind == PrimitiveKind.ARC:
             arc = existing_tracks[primitive.primitive_id]
             center = _known(geometry.center, "routing_ir_arc_center_unknown")
@@ -1529,7 +1551,11 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if existing_tracks:
         if any(not row.get("is_via") for row in existing_tracks.values()):
             limitations.append("existing_tracks_blocked_by_conservative_width_aabb")
-        if any(row.get("is_via") for row in existing_tracks.values()):
+        if any(row.get("source_geometry") == "via_disk_grid_supercover_all_copper_layers"
+               for row in physical_obstacles):
+            limitations.append("existing_vias_blocked_by_disk_grid_supercover_all_copper_layers")
+        if any(row.get("source_geometry") == "via_circle_aabb_all_copper_layers"
+               for row in physical_obstacles):
             limitations.append("existing_vias_blocked_by_conservative_all_layer_aabb")
         if any(row.get("is_arc") for row in existing_tracks.values()):
             limitations.append("existing_arcs_blocked_by_full_circle_width_aabb")
