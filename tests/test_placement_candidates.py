@@ -24,11 +24,11 @@ def tradeoff_problem():
              "pose": {"x": "18", "y": "10", "rotation": 0}, "locked": True},
         ],
         "nets": [
-            {"name": "N1", "components": ["U1", "R1"]},
-            {"name": "N2", "components": ["U1", "C1"]},
+            {"name": "N1", "components": ["U1", "R1"], "weight": "7"},
+            {"name": "N2", "components": ["U1", "C1"], "weight": "1"},
         ],
         "functional_groups": [
-            {"name": "control", "components": ["U1", "R1", "C1"]},
+            {"name": "control", "components": ["U1", "R1", "C1"], "weight": "3"},
         ],
         "improvement_passes": 12,
     }
@@ -55,6 +55,9 @@ class PlacementCandidateSetTests(unittest.TestCase):
             self.assertTrue(row["profiles"])
             self.assertEqual(set(row["raw_objectives"]), {
                 "hpwl", "functional_group_spread", "movement_from_current", "placement_spread"})
+            self.assertEqual(candidate["unweighted_metrics"]["unit"], "mm")
+            self.assertEqual(row["raw_objectives"], {
+                key: candidate["unweighted_metrics"][key] for key in row["raw_objectives"]})
         self.assertEqual(result["candidate_count"], len(result["candidates"]))
         self.assertFalse(result["eda_written"])
         self.assertFalse(result["drc_verified"])

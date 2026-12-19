@@ -492,7 +492,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             pad_kind_fact = pad_kinds.get(pad.pad_id)
             missing_pad_kind = (pad_kind_fact is None or
                                 isinstance(pad_kind_fact, Fact) and
-                                (pad_kind_fact.status not in _USABLE or pad_kind_fact.value is None))
+                                pad_kind_fact.status is EvidenceStatus.UNKNOWN and
+                                pad_kind_fact.value is None)
             derived_npth = pad.pad_id in npth_obstacle_ids and missing_pad_kind
             derived_tht = pad.pad_id in plated_hole_ids and missing_pad_kind
             derived_smd = pad.pad_id in surface_pad_ids and missing_pad_kind

@@ -746,6 +746,7 @@ class AutodesignFromIrTests(unittest.TestCase):
             ("native_hole_missing", {"native_hole_json": "null"}, None),
             ("partial_layer_span", {"layer_ids": observed(("layer-fcu", "layer-bcu"),
                                                                     "/pads/pad-1/layers")}, True),
+            ("pad_kind_conflict", {}, None),
         )
         expected_codes = {
             "hole_unknown": "autodesign_ir_pad_hole_diameter_unknown",
@@ -756,6 +757,7 @@ class AutodesignFromIrTests(unittest.TestCase):
             "typed_native_hole_mismatch": "autodesign_ir_pad_hole_facts_conflict",
             "native_hole_missing": "autodesign_ir_plated_pad_without_hole",
             "partial_layer_span": "autodesign_ir_tht_pad_layer_span_incomplete",
+            "pad_kind_conflict": "autodesign_ir_pad_kind_unknown",
         }
         for name, pad_changes, plated in mutations:
             with self.subTest(name=name):
@@ -806,8 +808,10 @@ class AutodesignFromIrTests(unittest.TestCase):
                         if plated is not None:
                             pad = replace(pad, plated=observed(plated))
                     components.append(replace(component, pads=(pad,)))
-                    rules["pad_kinds_by_id"][pad.pad_id] = observed(
-                        "tht", f"/pads/{pad.pad_id}/kind")
+                    kind_fact = observed("tht", f"/pads/{pad.pad_id}/kind")
+                    if name == "pad_kind_conflict" and pad.pad_id == "pad-1":
+                        kind_fact = replace(kind_fact, status=EvidenceStatus.CONFLICT, value=None)
+                    rules["pad_kinds_by_id"][pad.pad_id] = kind_fact
                 board = replace(board, components=tuple(components))
 
                 with self.assertRaises(AutodesignIrError) as error:

@@ -104,3 +104,5 @@ CI 官方扩展 job 现额外上传 `pcb-agent-install-candidate-<commit-sha>` a
 | 插件安装恢复路径 | 脱敏诊断已观测，宿主未验证 | 当前 `panel-check` 结果为 CLI 已连接/版本匹配、扩展未识别、Dashboard 回调未注册、工程未读取、写入 0；产品现给出带当前包名的导入、启用、重启、复查及回调确认步骤。 |
 
 本文件记录实际进度，不降低 G1 十二项门槛，也不将 G2 预研标为通过。
+
+2026-12-19 离线纠错与布局指标增补：Pad-kind 只有缺项或明确 UNKNOWN/无值时才允许从完整 THT/NPTH/SMD 物理事实推导；CONFLICT、CANDIDATE、UNSUPPORTED 不再被吞并为缺失。THT facts 参数化回归涵盖冲突输入并通过。多目标布局将加权优化分数与带 board-unit 的无权指标拆开，Pareto 使用物理指标；Placement/候选定向回归 14/14 通过，THT 冲突回归 1 项通过。这里的 14 项包含 placement-candidate profile 回归；不代表真实 EDA 捕获、DRC、写回或保存重开验证。

@@ -17,12 +17,9 @@ from pcb_agent.core.placement import PlacementError, optimize_placement
 
 
 SCHEMA = "pcb-agent-placement-candidate-set/1"
-_METRICS = {
-    "weighted_hpwl": ("net_weight", "hpwl"),
-    "functional_group_spread": ("group_weight", "functional_group_spread"),
-    "movement_from_current": ("movement_weight", "movement_from_current"),
-    "placement_spread": ("spread_weight", "placement_spread"),
-}
+_RAW_METRICS = (
+    "hpwl", "functional_group_spread", "movement_from_current", "placement_spread",
+)
 _PROFILES: tuple[tuple[str, dict[str, str], str], ...] = (
     ("balanced", {"net_weight": "1", "group_weight": "1", "movement_weight": "0.05",
                    "spread_weight": "0.1"}, "连接、功能分组、位姿稳定与整体范围综合平衡"),
@@ -35,16 +32,19 @@ _PROFILES: tuple[tuple[str, dict[str, str], str], ...] = (
 )
 
 
-def _raw_metrics(candidate: dict, weights: dict[str, str]) -> dict[str, str]:
+def _raw_metrics(candidate: dict) -> dict[str, str]:
+    source = candidate.get("unweighted_metrics")
+    if not isinstance(source, dict):
+        raise PlacementError("placement_candidate_objective_invalid")
     result = {}
-    for metric, (weight_name, raw_name) in _METRICS.items():
+    for metric in _RAW_METRICS:
         try:
-            value = Decimal(candidate["objective"][metric]) / Decimal(weights[weight_name])
-        except (KeyError, InvalidOperation, ArithmeticError):
+            value = Decimal(source[metric])
+        except (KeyError, TypeError, InvalidOperation, ArithmeticError):
             raise PlacementError("placement_candidate_objective_invalid") from None
         if not value.is_finite():
             raise PlacementError("placement_candidate_objective_invalid")
-        result[raw_name] = format(value, "f")
+        result[metric] = format(value, "f")
     return result
 
 
@@ -80,7 +80,7 @@ def generate_placement_candidates(problem: dict[str, Any]) -> dict[str, Any]:
         candidate_id = candidate.get("candidate_id")
         if not isinstance(candidate_id, str) or len(candidate_id) != 64:
             raise PlacementError("placement_candidate_identity_invalid")
-        raw_metrics = _raw_metrics(candidate, weights)
+        raw_metrics = _raw_metrics(candidate)
         existing = candidates_by_id.get(candidate_id)
         if existing is None:
             candidates_by_id[candidate_id] = {

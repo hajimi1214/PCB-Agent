@@ -309,20 +309,26 @@ def _centroid(members: Iterable[str], placed: dict[str, _Placed]) -> tuple[Decim
 
 def _score(board: _Board, components: dict[str, _Component], placed: dict[str, _Placed],
            nets: list[tuple[str, tuple[str, ...], Decimal]], groups: list[tuple[str, tuple[str, ...], Decimal]],
-           weights: dict) -> dict[str, Decimal]:
+           weights: dict) -> tuple[dict[str, Decimal], dict[str, Decimal]]:
     wire = Decimal(0)
+    raw_wire = Decimal(0)
     for _name, members, weight in nets:
         points = [placed[ref] for ref in members]
         if len(points) > 1:
-            wire += weight * ((max(p.x for p in points) - min(p.x for p in points)) +
-                              (max(p.y for p in points) - min(p.y for p in points)))
+            hpwl = ((max(p.x for p in points) - min(p.x for p in points)) +
+                    (max(p.y for p in points) - min(p.y for p in points)))
+            wire += weight * hpwl
+            raw_wire += hpwl
     group_spread = Decimal(0)
+    raw_group_spread = Decimal(0)
     for _name, members, weight in groups:
         points = [placed[ref] for ref in members]
         if len(points) > 1:
             cx = sum((p.x for p in points), Decimal(0)) / len(points)
             cy = sum((p.y for p in points), Decimal(0)) / len(points)
-            group_spread += weight * sum((abs(p.x - cx) + abs(p.y - cy) for p in points), Decimal(0))
+            spread = sum((abs(p.x - cx) + abs(p.y - cy) for p in points), Decimal(0))
+            group_spread += weight * spread
+            raw_group_spread += spread
     movement = Decimal(0)
     for ref, item in components.items():
         if item.current_x is not None and item.current_y is not None:
@@ -331,12 +337,19 @@ def _score(board: _Board, components: dict[str, _Component], placed: dict[str, _
     ys = [placed[ref].y for ref in placed]
     spread = ((max(xs) - min(xs)) + (max(ys) - min(ys))) if xs else Decimal(0)
     configured = weights
-    return {
+    objectives = {
         "weighted_hpwl": _decimal(configured.get("net_weight", "1")) * wire,
         "functional_group_spread": _decimal(configured.get("group_weight", "1")) * group_spread,
         "movement_from_current": _decimal(configured.get("movement_weight", "0.05")) * movement,
         "placement_spread": _decimal(configured.get("spread_weight", "0.1")) * spread,
     }
+    unweighted_metrics = {
+        "hpwl": raw_wire,
+        "functional_group_spread": raw_group_spread,
+        "movement_from_current": movement,
+        "placement_spread": spread,
+    }
+    return objectives, unweighted_metrics
 
 
 def _total(score: dict[str, Decimal]) -> Decimal:
@@ -345,7 +358,7 @@ def _total(score: dict[str, Decimal]) -> Decimal:
 
 def _candidate_key(board: _Board, components: dict[str, _Component], placed: dict[str, _Placed],
                    nets, groups, weights) -> tuple[Decimal, tuple]:
-    score = _score(board, components, placed, nets, groups, weights)
+    score, _ = _score(board, components, placed, nets, groups, weights)
     signature = tuple((ref, placed[ref].x, placed[ref].y, placed[ref].rotation) for ref in sorted(placed))
     return _total(score), signature
 
@@ -476,7 +489,7 @@ def optimize_placement(problem: dict) -> dict:
         result = _improve(board, components, initial, nets, extras["groups"], weights, passes)
         if not _legal(board, by_ref, result):
             raise PlacementError("placement_internal_legality_failure")
-        score = _score(board, by_ref, result, nets, extras["groups"], weights)
+        score, unweighted_metrics = _score(board, by_ref, result, nets, extras["groups"], weights)
         placements = []
         for ref in sorted(result):
             item, pose = by_ref[ref], result[ref]
@@ -500,6 +513,8 @@ def optimize_placement(problem: dict) -> dict:
             "placements": placements,
             "objective": {key: str(value) for key, value in score.items()},
             "objective_total": str(_total(score)),
+            "unweighted_metrics": {"unit": board.unit,
+                                   **{key: str(value) for key, value in unweighted_metrics.items()}},
             "diagnostics": ["输入包络为调用方提供的矩形，不代表真实封装铜/阻焊/机械外形。",
                             "硬约束检查矩形板框边距、显式矩形 keepout 和器件包络间距；不检查焊盘、铜、钻孔、其他规则区域或制造规则。"],
             "eda_written": False,
