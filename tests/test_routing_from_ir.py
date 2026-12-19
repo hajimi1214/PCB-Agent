@@ -1710,6 +1710,26 @@ class RoutingFromIrTests(unittest.TestCase):
             route_board_ir(constrained_board(), grid_pitch_mm="1", rules=global_rules())
         self.assertEqual(error.exception.code, "routing_ir_captured_rules_override_rejected")
 
+    def test_unknown_minimum_width_constraint_blocks_global_route_candidate(self):
+        board = constrained_board()
+        minimum_width = Constraint(
+            "net-width-minimum",
+            observed(ConstraintKind.WIDTH, "/constraints/net-width-minimum/kind"),
+            observed({"parameter": "minimum_trace_width_mm", "value": "0.12", "unit": "mm"},
+                     "/constraints/net-width-minimum/value"),
+            observed("net:USB_DP", "/constraints/net-width-minimum/applicability"),
+            (evidence("/constraints/net-width-minimum"),),
+        )
+        constraints = (*board.constraints, minimum_width)
+        board = replace(board, constraints=constraints, coverage={
+            **board.coverage, "constraints": Coverage(CoverageStatus.COMPLETE, len(constraints), len(constraints)),
+        })
+
+        with self.assertRaises(RoutingIrError) as error:
+            route_board_ir(board, grid_pitch_mm="1")
+
+        self.assertEqual(error.exception.code, "routing_ir_global_rules_incomplete")
+
     def test_multi_terminal_inventory_is_separate_and_default_router_never_collapses_it(self):
         board = board_fixture(("2", "5", "8"))
 

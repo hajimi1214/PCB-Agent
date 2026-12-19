@@ -136,4 +136,4 @@ G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unk
 固定官方 SDK v0.1.15 重建包可复现（46 成员，254,560 bytes，SHA-256 `09aca1a3adf924871f6ad7c4112d0dcbf217c0616f34e2460e35aad28b4c05ad`）；仍待对应 CI artifact 及真实宿主验证。
 审核报告来源现绑定结果对应的任务回执，避免活动任务切换后错误标注来源；面板定向报告导出回归和 typecheck 通过。源码包更新为 v0.1.16，固定官方 SDK 重复构建可复现（46 成员，254,563 bytes，SHA-256 `8aa2ff403472d79c87fbb7f81d9ac67ae1a98fb9249064624f661b27e1d1d2dc`）；CI 与真实宿主仍未验证。
 
-2026-12-19 约束范围防降级：Net-专属或其他当前不支持 applicability 的硬约束现在使对应 Board 级路由字段变为 UNKNOWN，而非允许一个可观测全局值遮蔽未建模的更严格约束；路由候选继续 fail closed。4 项约束抽取用例通过；仍未实现按 Net class 分别路由。
+2026-12-19 约束范围防降级：Net-专属或其他当前不支持 applicability 的硬约束、以及已知规则类别中的未知参数，现在都会使相关 Board 级路由字段变为 UNKNOWN，而非允许可观测全局值遮蔽未建模的更严格约束；PCB-IR 候选层也有集成回归确认拒绝生成。约束抽取 5 项及 routing_from_ir 定向回归通过；仍未实现按 Net class 分别路由或最小线宽作为独立合法化下界。

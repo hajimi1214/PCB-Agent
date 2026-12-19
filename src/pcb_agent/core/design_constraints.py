@@ -225,7 +225,7 @@ def _rules_for_board(board: Board) -> dict[str, ConstraintFact]:
                     # is contradictory; neither interpretation is safe to use.
                     possible_targets = tuple(dict.fromkeys((*possible, explicit_target)))
                 else:
-                    possible_targets = possible if not isinstance(parameter, str) else ()
+                    possible_targets = possible
                 refs = tuple(dict.fromkeys((*constraint.kind.evidence_refs,
                                             *constraint.value.evidence_refs,
                                             *constraint.applicability.evidence_refs,
