@@ -116,3 +116,5 @@ Windows 启动器回归跟进：公开 Actions run 50496151235 与 50498099525 �
 同日审核导出补充：脱敏 auto-design review JSON 新增修复摘要字段，只含来源状态、最多两次尝试/通过计数、白名单问题类别和受影响网络数量，不导出 Net ID、repair ID 或工程目标。Python 离线重开器兼容旧版无摘要回执，并对非法数量/类别 fail-closed。审核摘要 2 项、离线重开 1 项及面板导出 1 项定向验证通过；均为软件报告，不是原生 EDA 验收。
 
 同日 v0.1.12 包更新：纳入脱敏修复摘要后，再以固定官方 SDK 1.6.31 双次构建并由候选验证器校验，46 成员、251,455 bytes、SHA-256 6327daa40ad8c41bebb72aead94521494ebb7eb86dda2db185a6331248d56298；忽略目录候选为 local/official-eext-0.1.12-repair-review/pcb-agent_v0.1.12.eext。包内确认带有最新修复摘要模块；仍未安装/运行于真实 EDA。
+
+提交 c1449fb 的公开 Actions run 50503202065 已在 Windows、Ubuntu、官方 SDK 三个 job 全部通过并上传 4 个安装/扩展包 artifact；该 CI 证明软件合同和候选包构建成功，不代表真实宿主安装、工程写入或原生 DRC。
