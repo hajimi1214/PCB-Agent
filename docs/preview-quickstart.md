@@ -280,6 +280,26 @@ BOM 成本优化也有一个公开合成案例：
 
 导入的报价和兼容性事实来自 CSV，程序不联网核实；unknown 不会通过替代器件的硬约束，计算不会改写原理图。成本优化输入也支持原有 JSON 格式。
 
+### PCB/SMT 制造报价比较与候选设计报告
+
+插件面板的“PCB 与 SMT 制造报价比较”只接受用户提供的 BoardSpec、带时区的 `as_of`、报价阶梯和可选 SMT 报价。它严格绑定当前 PCB 任务目标，但不会从 EDA 猜板尺寸/层叠，也不会联网认证供应商；过期、缺失、不适用或币种不一致的报价保留为 `unknown`。
+
+不打开插件面板时，也可使用确定性 CLI 计算：
+
+~~~powershell
+.\Start-PCB-Agent.cmd manufacturing-cost --input local\manufacturing-cost-input.json --receipt local\manufacturing-cost.json
+~~~
+
+回执会标明 `caller_supplied_not_supplier_authenticated`、`eda_access=false` 和 `design_writes=0`；这不是供应商报价认证或制造批准。
+
+自动设计候选生成后，面板的“导出候选设计报告 JSON”会保存候选、任务摘要、软件独立复核、最近制造报价比较和所有未完成的原生验收边界。导出的 `pcb-agent-design-report/1` 可在便携启动器“离线工程分析”中重新打开，也可执行：
+
+~~~powershell
+.\Start-PCB-Agent.cmd analyze --input local\pcb-agent-design-report.json --receipt local\design-report-reopened.json
+~~~
+
+重开只校验和显示保存的离线报告，不重新连接 EDA、不重新读取工程，也不把软件候选报告变成原生 DRC、写回、保存重开或制造验收证据。
+
 安装完成后可以直接运行离线命令，例如：
 
 ```powershell
