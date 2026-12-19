@@ -4,6 +4,8 @@
 
 2026-12-19：PCB-IR 重试候选进入写回计划时，计划现在保留并纳入哈希的择优摘要（候选网格、每个 trial 的完成/资格/独立复核状态、选中 trial）；索引、网格或 trial 状态不一致会在 Net/层映射前拒绝。面板状态同步显示选中的重试网格。该计划仍只是受控写回前的审查材料，可信隔离目标、用户授权、原生执行、保存重开和 DRC 继续 NOT VERIFIED。
 
+2026-12-19：基于当前源代码重新生成官方 SDK 1.6.31 候选包 `local/ci/official-eext/pcb-agent_v0.1.11.eext`，46 个 ZIP 成员、247,258 bytes，SHA-256 `35c4826a4c9fee3e91bc87182d02103550d897d0fa90b379cc902ce58d04de7c`；候选成员合同通过并包含更新后的 `iframe/panel.js` 与 `iframe/design-apply.js`。该 artifact 仍未在真实嘉立创 EDA 中安装或运行。
+
 2026-12-19：有界重试也可通过 CLI 和便携 GUI 的离线分析页提交 PCB-IR 请求；GUI 运行同一确定性核心、重开回执并显示 trial/择优网格，所有路径均明确 eda_access=false/design_writes=0。未增加真实 EDA 验收证据。
 
 2026-12-19：面板新增只读 routing.ir.plan 入口，要求用户提供与当前 PCB 捕获同源的四项路由规则 Fact，不猜默认线宽/间距；候选回执附带 Board-frame 原点、网格变换和数据型 Track/Via 操作。通过独立网格复核的路由候选可进入现有 Net/层交叉映射写回计划生成器，但可信隔离工程绑定、用户授权、原生执行、保存、重开和 DRC 仍未验证，执行按钮保持关闭。
