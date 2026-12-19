@@ -20,6 +20,7 @@ if /i "%~1"=="placement-candidates" goto portable_cli
 if /i "%~1"=="routing-plan" goto portable_cli
 if /i "%~1"=="routing-candidates" goto portable_cli
 if /i "%~1"=="routing-ir-plan" goto portable_cli
+if /i "%~1"=="routing-ir-retry" goto portable_cli
 if /i "%~1"=="autodesign" goto portable_cli
 if /i "%~1"=="autodesign-ir" goto portable_cli
 if /i "%~1"=="validate-ir" goto portable_cli

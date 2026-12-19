@@ -33,6 +33,10 @@ class StartEntryTests(unittest.TestCase):
                                "--receipt", "local/cost.json")
             self.assertEqual(missing_cost.returncode, 2, missing_cost.stdout + missing_cost.stderr)
             self.assertIn("py -3 -m venv .venv", missing_cost.stdout)
+            missing_retry = run("routing-ir-retry", "--input", "retry.json",
+                                "--receipt", "local/retry.json")
+            self.assertEqual(missing_retry.returncode, 2, missing_retry.stdout + missing_retry.stderr)
+            self.assertIn("py -3 -m venv .venv", missing_retry.stdout)
             unknown = run("not-a-command")
             self.assertEqual(unknown.returncode, 2)
             self.assertIn("Unsupported command", unknown.stdout)
@@ -46,7 +50,7 @@ class StartEntryTests(unittest.TestCase):
                 encoding="utf-8",
             )
             env["PYTHONPATH"] = str(package.parent)
-            args = ["manufacturing-cost", "--input", "quotes.json", "--receipt", "local/result file.json"]
+            args = ["routing-ir-retry", "--input", "retry.json", "--receipt", "local/result file.json"]
             routed = run(*args)
             self.assertEqual(routed.returncode, 7, routed.stdout + routed.stderr)
             self.assertEqual(json.loads(routed.stdout), args)
