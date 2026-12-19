@@ -61,6 +61,30 @@ def tree_candidate(eligible, status, via_count, length, diagnostics=None):
 
 
 class AutodesignTests(unittest.TestCase):
+    def test_prepare_preserves_matching_per_net_repair_weights(self):
+        source = problem()
+        source["placement"]["nets"] = [
+            {"name": "signal", "components": ["J1", "U1"], "weight": "4"},
+            {"name": "bias", "components": ["R1", "U1"], "weight": "2"},
+        ]
+
+        placement, *_ = _prepare(source)
+
+        weights = {row["name"]: row["weight"] for row in placement["nets"]}
+        self.assertEqual(weights, {"signal": "4", "bias": "2"})
+
+    def test_prepare_rejects_per_net_weight_with_mismatched_membership(self):
+        source = problem()
+        source["placement"]["nets"] = [
+            {"name": "signal", "components": ["J1", "R1"], "weight": "4"},
+        ]
+
+        with self.assertRaises(AutodesignError) as caught:
+            _prepare(source)
+
+        self.assertEqual(str(caught.exception),
+                         "autodesign_placement_net_weight_membership_mismatch")
+
     def test_preview_geometry_is_bounded_and_kept_only_on_selected_candidate(self):
         obstacles = [dict(id=f"keepout:{index}", min_x=1, min_y=1, max_x=2, max_y=2,
                           layers=["F.Cu"], preview_kind="cutout")

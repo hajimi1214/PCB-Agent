@@ -16,7 +16,7 @@ from typing import Any
 
 SCHEMA = "pcb-agent-design-repair/1"
 MAX_REPAIR_CANDIDATES = 2
-_SOFT_PLACEMENT_KEYS = frozenset({"functional_groups", "objectives"})
+_SOFT_PLACEMENT_KEYS = frozenset({"functional_groups", "objectives", "nets"})
 _CATEGORY_ORDER = ("unrouted_nets", "obstacle_clearance", "net_clearance",
                    "via_constraint", "congestion", "route_integrity", "no_feasible_route")
 _DIAGNOSTIC_CATEGORIES = {
@@ -305,11 +305,63 @@ def _objective_problem(problem: dict) -> tuple[dict, dict]:
     }
 
 
+def _derived_placement_nets(problem: dict) -> list[dict]:
+    _, _, _, nets = _require_problem(problem)
+    pad_rows = problem.get("pads")
+    if not isinstance(pad_rows, list):
+        return []
+    pads_by_id: dict[str, dict | None] = {}
+    for pad in pad_rows:
+        if not isinstance(pad, dict) or not isinstance(pad.get("id"), str):
+            continue
+        identity = pad["id"]
+        pads_by_id[identity] = None if identity in pads_by_id else pad
+    result = []
+    for net in nets:
+        if not isinstance(net, dict):
+            continue
+        identity = net.get("id", net.get("name"))
+        endpoints = net.get("pad_ids")
+        if not isinstance(identity, str) or not identity or not isinstance(endpoints, list) or not endpoints:
+            continue
+        if any(not isinstance(pad_id, str) for pad_id in endpoints):
+            continue
+        endpoint_pads = [pads_by_id.get(pad_id) for pad_id in endpoints]
+        if any(not isinstance(pad, dict) or pad.get("net_id") != identity for pad in endpoint_pads):
+            continue
+        references = sorted({pad["reference"] for pad in endpoint_pads
+                             if isinstance(pad.get("reference"), str) and pad["reference"]})
+        if len(references) >= 2:
+            result.append({"name": identity, "components": references})
+    return result
+
+
 def _affected_net_weight_problem(problem: dict, affected_net_ids: list[str]) -> tuple[dict, dict] | None:
     repaired = deepcopy(problem)
-    placement_nets = repaired["placement"].get("nets")
-    if not isinstance(placement_nets, list):
-        return None
+    placement = repaired["placement"]
+    configured_nets = placement.get("nets")
+    configured_nets = configured_nets if isinstance(configured_nets, list) else []
+    configured_weights = {}
+    derived_nets = _derived_placement_nets(repaired)
+    derived_by_name = {row["name"]: row for row in derived_nets}
+    for row in configured_nets:
+        if not isinstance(row, dict) or "weight" not in row:
+            continue
+        identity = row.get("name", row.get("id"))
+        if not isinstance(identity, str) or identity not in derived_by_name:
+            continue
+        members = row.get("components")
+        if (not isinstance(members, list) or any(not isinstance(member, str) for member in members) or
+                len(members) != len(set(members)) or
+                sorted(members) != derived_by_name[identity]["components"] or
+                identity in configured_weights):
+            return None
+        configured_weights[identity] = row["weight"]
+    for row in derived_nets:
+        if row["name"] in configured_weights:
+            row["weight"] = configured_weights[row["name"]]
+    placement["nets"] = derived_nets
+    placement_nets = derived_nets
     affected = set(affected_net_ids)
     changed = []
     for row in placement_nets:
@@ -320,9 +372,9 @@ def _affected_net_weight_problem(problem: dict, affected_net_ids: list[str]) -> 
             old_weight = _objective_value(previous)
         except (InvalidOperation, ValueError):
             old_weight = Decimal("1")
-        next_weight = min(old_weight * 2, Decimal("64"))
-        if next_weight == old_weight:
+        if old_weight >= Decimal("64"):
             continue
+        next_weight = old_weight * 2
         row["weight"] = format(next_weight, "f")
         changed.append({
             "name": row.get("name", row.get("id")),

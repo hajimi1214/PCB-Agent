@@ -5,6 +5,7 @@ from pathlib import Path
 import unittest
 
 from pcb_agent.core.design_repair import generate_design_repair_candidates
+from pcb_agent.core.autodesign import _prepare
 
 
 def problem() -> dict:
@@ -70,10 +71,11 @@ class DesignRepairTests(unittest.TestCase):
         self.assertLessEqual(repairs["repair_count"], 2)
         self.assertEqual(repairs["repair_count"], 1)
         objective_repair = repairs["repairs"][0]
-        self.assertEqual(objective_repair["strategy"], "objective_weights")
+        self.assertEqual(objective_repair["strategy"], "affected_net_weights")
         self.assertEqual(objective_repair["movable_components"], ["U1"])
         self.assertEqual(objective_repair["problem"]["nets"], source["nets"])
         self.assertEqual(objective_repair["problem"]["routing"], source["routing"])
+        self.assertEqual(objective_repair["problem"]["placement"]["nets"][0]["weight"], "2")
         self.assertEqual(source, original_source)
         self.assertEqual(result, original_result)
 
@@ -90,11 +92,13 @@ class DesignRepairTests(unittest.TestCase):
                             if row["strategy"] == "functional_groups")
         self.assertEqual(group_repair["movable_components"], ["R1", "U1"])
         objective_repair = next(row for row in first["repairs"]
-                                if row["strategy"] == "objective_weights")
+                                if row["strategy"] == "affected_net_weights")
         self.assertEqual(objective_repair["problem"]["routing"], source["routing"])
         self.assertEqual(objective_repair["problem"]["pads"], source["pads"])
         self.assertEqual(objective_repair["problem"]["nets"], source["nets"])
-        self.assertEqual(objective_repair["problem"]["placement"]["objectives"]["net_weight"], "2")
+        weighted_nets = {row["name"]: row["weight"]
+                         for row in objective_repair["problem"]["placement"]["nets"]}
+        self.assertEqual(weighted_nets, {"signal": "2", "bias": "2"})
         self.assertTrue(first["hard_constraints_preserved"])
         self.assertFalse(first["eda_access"])
         self.assertEqual(first["design_writes"], 0)
@@ -119,6 +123,37 @@ class DesignRepairTests(unittest.TestCase):
         self.assertEqual(repair["problem"]["routing"], source["routing"])
         self.assertEqual(repair["affected_net_ids"], ["signal"])
         self.assertTrue(repair["hard_constraints_preserved"])
+
+    def test_ir_style_empty_placement_net_list_derives_targeted_edges_from_pad_facts(self):
+        source = problem()
+        source["placement"]["nets"] = []
+        result = failed_result("unrouted", net_ids=("signal",))
+
+        repairs = generate_design_repair_candidates(source, result)
+
+        repair = repairs["repairs"][0]
+        self.assertEqual(repair["strategy"], "affected_net_weights")
+        placement_nets = {row["name"]: row for row in repair["problem"]["placement"]["nets"]}
+        self.assertEqual(placement_nets["signal"]["components"], ["J1", "U1"])
+        self.assertEqual(placement_nets["signal"]["weight"], "2")
+        self.assertEqual(placement_nets["bias"]["components"], ["R1", "U1"])
+        self.assertNotIn("weight", placement_nets["bias"])
+        self.assertEqual(repair["problem"]["nets"], source["nets"])
+        prepared_placement, *_ = _prepare(repair["problem"])
+        self.assertEqual({row["name"]: row.get("weight", "1")
+                          for row in prepared_placement["nets"]},
+                         {"signal": "2", "bias": "1"})
+
+    def test_per_net_weight_at_cap_is_not_reduced(self):
+        source = problem()
+        source["placement"]["nets"] = [
+            {"name": "signal", "components": ["J1", "U1"], "weight": "128"},
+        ]
+        repairs = generate_design_repair_candidates(source, failed_result("unrouted"))
+
+        repair = repairs["repairs"][0]
+        self.assertEqual(repair["strategy"], "objective_weights")
+        self.assertEqual(repair["problem"]["placement"]["nets"][0]["weight"], "128")
 
 
 if __name__ == "__main__":

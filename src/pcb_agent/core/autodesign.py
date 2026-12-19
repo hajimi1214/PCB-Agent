@@ -374,6 +374,7 @@ def _prepare(problem: dict):
         if "net_id" not in row or (row["net_id"] is not None and not isinstance(row["net_id"], str)):
             raise AutodesignError("autodesign_pad_net_unknown")
         pads[identity] = {**row, "kind": pad_kind, "_routing_layers": routing_layers}
+    configured_placement_nets = placement.get("nets", [])
     nets, net_ids, used_pads, placement_nets = [], set(), set(), []
     for row in raw_nets:
         if not isinstance(row, dict):
@@ -396,6 +397,29 @@ def _prepare(problem: dict):
         if len(references) >= 2:
             placement_nets.append({"name": identity, "components": references})
         nets.append(row)
+    if isinstance(configured_placement_nets, list):
+        placement_nets_by_id = {row["name"]: row for row in placement_nets}
+        configured_ids = set()
+        for configured in configured_placement_nets:
+            if not isinstance(configured, dict) or "weight" not in configured:
+                continue
+            identity = configured.get("name", configured.get("id"))
+            if not isinstance(identity, str) or not identity or identity in configured_ids:
+                raise AutodesignError("autodesign_placement_net_weight_mapping_invalid")
+            configured_ids.add(identity)
+            target = placement_nets_by_id.get(identity)
+            if target is None:
+                continue
+            references = configured.get("components")
+            if (not isinstance(references, list) or
+                    any(not isinstance(reference, str) for reference in references) or
+                    len(references) != len(set(references)) or
+                    sorted(references) != target["components"]):
+                raise AutodesignError("autodesign_placement_net_weight_membership_mismatch")
+            weight = _number(configured["weight"], "autodesign_placement_net_weight_invalid")
+            if weight <= 0:
+                raise AutodesignError("autodesign_placement_net_weight_invalid")
+            target["weight"] = str(weight)
     if any(row["net_id"] is not None and identity not in used_pads for identity, row in pads.items()):
         raise AutodesignError("autodesign_net_inventory_incomplete")
     if {row["reference"] for row in pads.values()} != set(components):
