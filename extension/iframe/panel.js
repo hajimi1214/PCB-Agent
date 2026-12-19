@@ -7000,6 +7000,7 @@ export function renderTaskState(state) {
       routing_ir_ratline_pad_missing: '飞线端点 Pad 不在当前物理 Pad 清单；本批已拒绝',
       routing_ir_ratline_pad_identity_ambiguous: '飞线端点 Pad 身份不唯一；本批已拒绝',
       routing_ir_ratline_pad_net_mismatch: '飞线端点 Pad 的 observed Net 与网络成员冲突',
+      routing_ir_ratline_plated_pad_layer_span_incomplete: '镀通孔 Pad 未观测到完整有效铜层跨度；本批飞线路由已拒绝',
     })[routeErrorCode] || '当前 PCB-IR、规则或图元不满足只读路由范围';
     const retrySummary = routingIrRetryTask && retryMetadata
       ? ' · 重试 ' + (Array.isArray(retryMetadata.candidate_grid_pitch_mm)

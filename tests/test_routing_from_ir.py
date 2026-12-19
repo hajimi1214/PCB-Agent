@@ -180,6 +180,32 @@ def ratline_capture_for(pairs):
     }
 
 
+def ratline_tht_board():
+    board = board_fixture()
+    components = []
+    for component in board.components:
+        pad = component.pads[0]
+        pad_path = f"/pads/{pad.pad_id}"
+        shape = replace(
+            pad.shape,
+            kind=observed(ShapeKind.CIRCLE, f"{pad_path}/shape", pad.pad_id),
+            width=observed(q("1.5"), f"{pad_path}/width", pad.pad_id),
+            height=observed(q("1.5"), f"{pad_path}/height", pad.pad_id),
+            hole_diameter=observed(q("0.2"), f"{pad_path}/hole_diameter", pad.pad_id),
+            opaque_payload=observed({
+                "native_hole_json": '["ROUND","0.2"]', "native_hole_unit": "mm",
+            }, f"{pad_path}/shape", pad.pad_id),
+        )
+        tht_pad = replace(
+            pad, shape=shape,
+            plated=observed(True, f"{pad_path}/plated", pad.pad_id),
+            raw_hole_offset_x=observed(Decimal(0), f"{pad_path}/hole_offset_x", pad.pad_id),
+            raw_hole_offset_y=observed(Decimal(0), f"{pad_path}/hole_offset_y", pad.pad_id),
+        )
+        components.append(replace(component, pads=(tht_pad,)))
+    return ratline_ready_board(replace(board, components=tuple(components)))
+
+
 def global_rules():
     return {
         "trace_width_mm": observed(q("0.10"), "/rules/trace_width"),
@@ -1457,6 +1483,35 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual([(row["start_pad_id"], row["end_pad_id"]) for row in result["routes"]],
                          [("pad-1", "pad-2"), ("pad-2", "pad-3")])
         self.assertTrue(all(row["net_id"] == "net-1" for row in result["routes"]))
+
+    def test_ratline_pair_mode_accepts_only_verified_tht_layer_span_and_drill_facts(self):
+        pair = {"ratline_id": "pair-tht", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+        board = ratline_tht_board()
+
+        result = route_board_ir(
+            board, grid_pitch_mm="0.25", rules=global_rules(), ratline_pairs=[pair],
+            ratline_capture=ratline_capture_for([pair]), expected_capture_sha256="a" * 64,
+        )
+
+        self.assertEqual(result["status"], "partial_candidate")
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertTrue(any("complete_active_copper_layer_span" in item
+                            for item in result["limitations"]))
+
+        inner_layer = Layer(
+            "layer-icu", observed("In1.Cu"), observed("copper"), observed(True), observed(True),
+            observed("board-frame"), (evidence("/layers/inner"),),
+        )
+        incomplete_board = replace(board, layers=(*board.layers, inner_layer), coverage={
+            **board.coverage, "layers": Coverage(CoverageStatus.COMPLETE, 2, 2),
+        })
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(
+                incomplete_board, grid_pitch_mm="0.25", rules=global_rules(), ratline_pairs=[pair],
+                ratline_capture=ratline_capture_for([pair]), expected_capture_sha256="a" * 64,
+            )
+        self.assertEqual(error.exception.code, "routing_ir_ratline_plated_pad_layer_span_incomplete")
 
     def test_ratline_pairs_reject_unobserved_net_name(self):
         pair = {"ratline_id": "pair-1", "net_name": "N2",

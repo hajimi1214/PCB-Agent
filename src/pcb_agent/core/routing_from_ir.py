@@ -1788,7 +1788,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             raise RoutingIrError("routing_ir_pad_identity_ambiguous")
         _require_pad_candidate_provenance(board, pad, frames, board_frame)
         drill_diameter_mm = _require_supported_pad_attachment(
-            pad, allow_annular_terminal=allow_annular_pad_terminals,
+            pad, allow_annular_terminal=allow_annular_pad_terminals or ratline_specs is not None,
         )
         position = _known(pad.local_position, "routing_ir_pad_position_unknown")
         x, y = _point_to_board(position, graph, board, board_frame)
@@ -1798,6 +1798,10 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         pad_layers = [layer_name_by_id[layer_id] for layer_id in pad_layers_raw if layer_id in layer_name_by_id]
         if not pad_layers:
             raise RoutingIrError("routing_ir_pad_active_copper_layer_missing")
+        if (ratline_specs is not None and pad.plated.status in _VALUE_STATUSES and
+                pad.plated.value is True and
+                (len(pad_layers) != len(set(pad_layers)) or set(pad_layers) != set(layers))):
+            raise RoutingIrError("routing_ir_ratline_plated_pad_layer_span_incomplete")
         kind = _known(pad.shape.kind, "routing_ir_pad_shape_unknown")
         if kind not in (ShapeKind.RECTANGLE, ShapeKind.CIRCLE, ShapeKind.OVAL, ShapeKind.ELLIPSE):
             raise RoutingIrError("routing_ir_pad_shape_unsupported")
@@ -1968,6 +1972,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         limitations.append("multi_terminal_nets_omitted")
     if resolved_ratline_pairs is not None:
         limitations.append("ratline_pair_mode_routes_only_selected_observed_endpoints")
+        limitations.append("plated_ratline_endpoints_require_verified_round_drill_and_complete_active_copper_layer_span")
     if not outline_rectangular:
         limitations.append("nonrectangular_board_outline_conservatively_grid_constrained")
     if any("aabb" in row.get("source_geometry", "") for row in physical_obstacles):
