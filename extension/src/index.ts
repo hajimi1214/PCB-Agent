@@ -9,6 +9,7 @@ const DASHBOARD_REGISTRATION_RETRY_DELAYS_MS = [250, 500, 1000] as const;
 let dashboardApiRegistered = false;
 let dashboardRegistrationAttempt = 0;
 let dashboardRegistrationTimer: ReturnType<typeof setTimeout> | null = null;
+let dashboardRegistrationExhausted = false;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : '未知错误';
@@ -23,8 +24,11 @@ function log(level: 'info' | 'error', event: string): void {
 }
 
 function scheduleDashboardRegistrationRetry(): void {
-  if (dashboardApiRegistered || dashboardRegistrationTimer !== null ||
-      dashboardRegistrationAttempt >= DASHBOARD_REGISTRATION_RETRY_DELAYS_MS.length + 1) return;
+  if (dashboardApiRegistered || dashboardRegistrationTimer !== null || dashboardRegistrationExhausted) return;
+  if (dashboardRegistrationAttempt >= DASHBOARD_REGISTRATION_RETRY_DELAYS_MS.length + 1) {
+    dashboardRegistrationExhausted = true;
+    return;
+  }
   const delay = DASHBOARD_REGISTRATION_RETRY_DELAYS_MS[dashboardRegistrationAttempt - 1] ?? 1000;
   dashboardRegistrationTimer = setTimeout(() => {
     dashboardRegistrationTimer = null;
@@ -33,7 +37,7 @@ function scheduleDashboardRegistrationRetry(): void {
 }
 
 function registerDashboardApi(): void {
-  if (dashboardApiRegistered || dashboardRegistrationTimer !== null) return;
+  if (dashboardApiRegistered || dashboardRegistrationTimer !== null || dashboardRegistrationExhausted) return;
   dashboardRegistrationAttempt += 1;
   try {
     eda.sys_ExternalApi.register(
@@ -52,6 +56,7 @@ function registerDashboardApi(): void {
     );
     dashboardApiRegistered = true;
     dashboardRegistrationAttempt = 0;
+    dashboardRegistrationExhausted = false;
   } catch {
     log('error', 'dashboard.external_api.register.failed.attempt_' + dashboardRegistrationAttempt);
     scheduleDashboardRegistrationRetry();
@@ -69,6 +74,7 @@ export function deactivate(): void {
     dashboardRegistrationTimer = null;
   }
   dashboardRegistrationAttempt = 0;
+  dashboardRegistrationExhausted = false;
   dashboardApiRegistered = false;
 }
 
