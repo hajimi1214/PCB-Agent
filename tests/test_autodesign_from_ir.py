@@ -274,7 +274,8 @@ class AutodesignFromIrTests(unittest.TestCase):
                    "grid_pitch_mm": "0.5", "rules": raw_rules}
         decoded_board, decoded_rules, decoded_pitch = decode_autodesign_ir_request(request)
         decoded_problem = build_autodesign_problem(decoded_board, decoded_rules, decoded_pitch)
-        self.assertEqual(len(decoded_problem["placement"]["keepouts"]), 2)
+        self.assertEqual(len(decoded_problem["placement"]["keepouts"]),
+                         len(problem["placement"]["keepouts"]))
         target = {"board": {"native_id": "board-1"},
                   "documents": [{"kind": "pcb", "native_id": pcb_document.native_id}]}
         ipc_result = asyncio.run(default_task_registry().run("design.autoplan", request, target))
@@ -352,9 +353,19 @@ class AutodesignFromIrTests(unittest.TestCase):
             observed(("layer-fcu",), "/cutouts/cutout-L/layers"),
             unknown("cutout_has_no_net"), (evidence("/cutouts/cutout-L"),),
         )
-        board = replace(board, primitives=(*board.primitives, cutout), coverage={
+        round_hole = BoardPrimitive(
+            "round-hole-autodesign", PrimitiveKind.HOLE,
+            observed(Geometry(
+                ShapeKind.CIRCLE, "board-frame",
+                center=observed(Point2D(q("9.5"), q("5.5"), "board-frame")),
+                radius=observed(q("0.25")),
+            )),
+            unknown("hole_has_no_layer"), unknown("hole_has_no_net"),
+            (evidence("/holes/round-hole-autodesign"),),
+        )
+        board = replace(board, primitives=(*board.primitives, cutout, round_hole), coverage={
             **board.coverage,
-            "primitives": replace(board.coverage["primitives"], expected=2, observed=2),
+            "primitives": replace(board.coverage["primitives"], expected=3, observed=3),
         })
 
         problem = build_autodesign_problem(board, rules, "0.5")
@@ -363,13 +374,22 @@ class AutodesignFromIrTests(unittest.TestCase):
         prefix = "physical-region:cutout-L"
         routing_mask = [row for row in problem["routing"]["grid_obstacles"]
                         if row["id"] == prefix or row["id"].startswith(prefix + ":region-")]
+        circle_mask = [row for row in problem["routing"]["grid_obstacles"]
+                       if row["id"] == "physical-region:round-hole-autodesign" or
+                       row["id"].startswith("physical-region:round-hole-autodesign:region-")]
         placement_mask = [row for row in problem["placement"]["keepouts"]
                           if row.get("placement_only") is True and row.get("preview_kind") == "cutout"]
-        self.assertGreater(len(routing_mask), 1)
+        circle_placement_mask = [row for row in problem["placement"]["keepouts"]
+                                 if row.get("placement_only") is True and row.get("preview_kind") == "hole"]
+        self.assertGreater(len(routing_mask), 1, routing_mask)
         self.assertEqual(len(placement_mask), len(routing_mask))
+        self.assertTrue(circle_mask)
+        self.assertEqual(len(circle_placement_mask), len(circle_mask))
         self.assertIsNotNone(result["selected"])
         self.assertEqual(result["selected"]["routing"]["independent_verification"]["status"], "pass")
-        self.assertEqual(len(result["selected"]["preview_geometry"]["obstacles"]), len(placement_mask))
+        preview_kinds = [row["kind"] for row in result["selected"]["preview_geometry"]["obstacles"]]
+        self.assertEqual(preview_kinds.count("cutout"), len(placement_mask))
+        self.assertEqual(preview_kinds.count("hole"), len(circle_placement_mask))
         blocked_cells = {(x, y) for row in routing_mask
                          for y in range(row["min_y"], row["max_y"] + 1)
                          for x in range(row["min_x"], row["max_x"] + 1)}

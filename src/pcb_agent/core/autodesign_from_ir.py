@@ -389,7 +389,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                 })
 
     for physical in provenance["physical_obstacles"]:
-        if physical.get("source_geometry") != "polygon_supercover_grid_cells":
+        if physical.get("source_geometry") not in {
+                "polygon_supercover_grid_cells", "circle_supercover_grid_cells"}:
             continue
         base_id = f"physical-region:{physical['id']}"
         grid_rows = [row for row in route_problem["obstacles"]
@@ -680,7 +681,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         else row.get("kind") if row.get("kind") in {"cutout", "hole", "keepout"} else "keepout",
     } for row in provenance["physical_obstacles"]
         if (not (row.get("kind") == "physical_pad_hole" and row["id"] in moving_npth_ids) and
-            row.get("source_geometry") != "polygon_supercover_grid_cells")]
+            row.get("source_geometry") not in {
+                "polygon_supercover_grid_cells", "circle_supercover_grid_cells"})]
     keepouts.extend(board_outline_keepouts)
     keepouts.extend(physical_polygon_keepouts)
     keepouts.extend(unassigned_pad_keepouts)

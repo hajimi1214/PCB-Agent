@@ -1,10 +1,11 @@
 """Build deterministic routing candidates from sufficiently observed PCB-IR.
 
 The bridge is deliberately fail-closed: polygonal cutouts, holes and keepouts
-are conservatively rasterized on the routing grid, while tracks, arcs, vias
-and copper regions use bounding-box obstacles. Arcs use a full-circle envelope
-because sweep direction is unavailable. It never derives manufacturing rules
-from defaults.
+are conservatively rasterized on the routing grid; Board-frame millimeter
+circles use a disk-grid supercover. Other circles, tracks, arcs, vias and copper
+regions use bounding-box obstacles. Arcs use a full-circle envelope because
+sweep direction is unavailable. It never derives manufacturing rules from
+defaults.
 """
 from __future__ import annotations
 
@@ -603,6 +604,51 @@ def _polygon_cells(outer_ring, hole_rings, *, origin_x: Decimal, origin_y: Decim
     return tuple(blocked)
 
 
+def _circle_cells(center_x: Decimal, center_y: Decimal, radius: Fraction, *,
+                  origin_x: Decimal, origin_y: Decimal, pitch: Decimal,
+                  width_cells: int, height_cells: int,
+                  error_margin: Fraction = Fraction(0)) -> tuple[tuple[int, int], ...]:
+    if (not center_x.is_finite() or not center_y.is_finite() or radius <= 0 or
+            pitch <= 0 or error_margin < 0 or width_cells < 1 or height_cells < 1 or
+            width_cells * height_cells > 250_000):
+        raise RoutingIrError("routing_ir_circle_grid_invalid")
+    pitch_fraction = Fraction(pitch)
+    center_x_fraction, center_y_fraction = Fraction(center_x), Fraction(center_y)
+    expanded_radius = radius + error_margin
+    half_cell = pitch_fraction / 2
+    min_x, max_x = center_x_fraction - expanded_radius, center_x_fraction + expanded_radius
+    min_y, max_y = center_y_fraction - expanded_radius, center_y_fraction + expanded_radius
+    origin_x_fraction, origin_y_fraction = Fraction(origin_x), Fraction(origin_y)
+
+    def ceil_fraction(value: Fraction) -> int:
+        return -((-value.numerator) // value.denominator)
+
+    min_cell_x = max(0, ceil_fraction((min_x - half_cell - origin_x_fraction) / pitch_fraction))
+    max_x_cell = (max_x + half_cell - origin_x_fraction) / pitch_fraction
+    max_cell_x = min(width_cells - 1, max_x_cell.numerator // max_x_cell.denominator)
+    min_cell_y = max(0, ceil_fraction((min_y - half_cell - origin_y_fraction) / pitch_fraction))
+    max_y_cell = (max_y + half_cell - origin_y_fraction) / pitch_fraction
+    max_cell_y = min(height_cells - 1, max_y_cell.numerator // max_y_cell.denominator)
+    if min_cell_x > max_cell_x or min_cell_y > max_cell_y:
+        return ()
+    if (max_cell_x - min_cell_x + 1) * (max_cell_y - min_cell_y + 1) > 250_000:
+        raise RoutingIrError("routing_ir_circle_raster_complexity_exceeded")
+
+    blocked = []
+    radius_squared = expanded_radius * expanded_radius
+    for cell_y in range(min_cell_y, max_cell_y + 1):
+        center_y_cell = origin_y_fraction + cell_y * pitch_fraction
+        low_y, high_y = center_y_cell - half_cell, center_y_cell + half_cell
+        delta_y = max(low_y - center_y_fraction, Fraction(0), center_y_fraction - high_y)
+        for cell_x in range(min_cell_x, max_cell_x + 1):
+            center_x_cell = origin_x_fraction + cell_x * pitch_fraction
+            low_x, high_x = center_x_cell - half_cell, center_x_cell + half_cell
+            delta_x = max(low_x - center_x_fraction, Fraction(0), center_x_fraction - high_x)
+            if delta_x * delta_x + delta_y * delta_y <= radius_squared:
+                blocked.append((cell_x, cell_y))
+    return tuple(blocked)
+
+
 def _strictly_inside_ring(point, ring) -> bool:
     return (not any(_point_on_segment(point, start, ring[(index + 1) % len(ring)])
                     for index, start in enumerate(ring)) and _inside_ring(point, ring))
@@ -1089,7 +1135,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         geometry = region_geometries.get(primitive.primitive_id)
         if geometry is None:
             continue
-        polygon_rectangles = None
+        grid_rectangles = None
         if primitive.kind == PrimitiveKind.TRACK:
             track = existing_tracks[primitive.primitive_id]
             geometry_points = []
@@ -1198,27 +1244,49 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             )
             if radius_local <= 0:
                 raise RoutingIrError("routing_ir_physical_region_radius_invalid")
-            local_bounds = (
-                (Fraction(center.x.value) - radius_local, Fraction(center.y.value) - radius_local),
-                (Fraction(center.x.value) - radius_local, Fraction(center.y.value) + radius_local),
-                (Fraction(center.x.value) + radius_local, Fraction(center.y.value) - radius_local),
-                (Fraction(center.x.value) + radius_local, Fraction(center.y.value) + radius_local),
-            )
-            board_bounds = []
-            for x, y in local_bounds:
-                local_x, error_x = _decimal_with_error(x)
-                local_y, error_y = _decimal_with_error(y)
-                corner = Point2D(Quantity(local_x, center.x.unit), Quantity(local_y, center.y.unit),
-                                 center.frame_id)
-                board_bounds.append(_point_to_board(
-                    corner, graph, board, board_frame, include_error=True,
-                    input_error=max(error_x, error_y),
-                ))
-            region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_bounds)
-            region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_bounds)
-            region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_bounds)
-            region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_bounds)
-            source_geometry = "circle_aabb"
+            if (geometry.frame_id == board_frame.frame_id and
+                    center.x.unit == LengthUnit.MM and center.y.unit == LengthUnit.MM and
+                    geometry.radius.value.unit == LengthUnit.MM):
+                center_x, center_y, center_error = _point_to_board(
+                    center, graph, board, board_frame, include_error=True,
+                )
+                circle_error = Fraction(center_error)
+                circle_radius = _quantity_fraction_in_unit(
+                    geometry.radius, LengthUnit.MM.value, "routing_ir_physical_region_radius_unknown",
+                )
+                circle_cells = _circle_cells(
+                    center_x, center_y, circle_radius, origin_x=min_x, origin_y=min_y,
+                    pitch=pitch, width_cells=width_cells, height_cells=height_cells,
+                    error_margin=circle_error,
+                )
+                grid_rectangles = _cell_rectangles(circle_cells)
+                region_min_x = Fraction(center_x) - circle_radius - circle_error
+                region_min_y = Fraction(center_y) - circle_radius - circle_error
+                region_max_x = Fraction(center_x) + circle_radius + circle_error
+                region_max_y = Fraction(center_y) + circle_radius + circle_error
+                source_geometry = "circle_supercover_grid_cells"
+            else:
+                local_bounds = (
+                    (Fraction(center.x.value) - radius_local, Fraction(center.y.value) - radius_local),
+                    (Fraction(center.x.value) - radius_local, Fraction(center.y.value) + radius_local),
+                    (Fraction(center.x.value) + radius_local, Fraction(center.y.value) - radius_local),
+                    (Fraction(center.x.value) + radius_local, Fraction(center.y.value) + radius_local),
+                )
+                board_bounds = []
+                for x, y in local_bounds:
+                    local_x, error_x = _decimal_with_error(x)
+                    local_y, error_y = _decimal_with_error(y)
+                    corner = Point2D(Quantity(local_x, center.x.unit), Quantity(local_y, center.y.unit),
+                                     center.frame_id)
+                    board_bounds.append(_point_to_board(
+                        corner, graph, board, board_frame, include_error=True,
+                        input_error=max(error_x, error_y),
+                    ))
+                region_min_x = min(Fraction(x) - Fraction(error) for x, _, error in board_bounds)
+                region_min_y = min(Fraction(y) - Fraction(error) for _, y, error in board_bounds)
+                region_max_x = max(Fraction(x) + Fraction(error) for x, _, error in board_bounds)
+                region_max_y = max(Fraction(y) + Fraction(error) for _, y, error in board_bounds)
+                source_geometry = "circle_aabb"
         else:
             polygon_cells, polygon_bounds = _transformed_polygon_cells(
                 geometry, graph=graph, board=board, board_frame=board_frame,
@@ -1230,7 +1298,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                                   if primitive.kind == PrimitiveKind.HOLE else
                                   "routing_ir_cutout_holes_unknown"),
             )
-            polygon_rectangles = _cell_rectangles(polygon_cells)
+            grid_rectangles = _cell_rectangles(polygon_cells)
             region_min_x, region_min_y, region_max_x, region_max_y = polygon_bounds
             source_geometry = "polygon_supercover_grid_cells"
         if (region_min_x < Fraction(min_x) or region_min_y < Fraction(min_y) or
@@ -1247,14 +1315,14 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                             f"existing-copper-region:{primitive.primitive_id}"
                             if primitive.kind == PrimitiveKind.COPPER_REGION else
                             f"physical-region:{primitive.primitive_id}")
-        if polygon_rectangles is None:
+        if grid_rectangles is None:
             obstacle_rectangles = [(low_x, low_y, high_x, high_y)]
         else:
-            if not polygon_rectangles:
-                raise RoutingIrError("routing_ir_polygon_raster_empty")
-            if len(polygon_rectangles) > 20_000:
-                raise RoutingIrError("routing_ir_polygon_obstacle_limit_exceeded")
-            obstacle_rectangles = polygon_rectangles
+            if not grid_rectangles:
+                raise RoutingIrError("routing_ir_physical_region_raster_empty")
+            if len(grid_rectangles) > 20_000:
+                raise RoutingIrError("routing_ir_physical_region_obstacle_limit_exceeded")
+            obstacle_rectangles = grid_rectangles
         for index, (obstacle_min_x, obstacle_min_y, obstacle_max_x, obstacle_max_y) in enumerate(
                 obstacle_rectangles):
             obstacle_id = (base_obstacle_id if len(obstacle_rectangles) == 1 else

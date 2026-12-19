@@ -1,12 +1,14 @@
 # G2 真实 PCB 自主设计进度
 
-最新状态（2026-12-19）：PCB-IR standalone 路由和 design.autoplan 都可消费已验证的多边形 board outline/cutout/keepout 栅格掩码；板框预览画出真实多边形，圆形障碍、Track、Via、Arc 与 Copper region 保持保守 AABB。完整 design.autoplan 对已有铜仍拒绝，真实 EDA 工程/DRC/写回未验证。
+最新状态（2026-12-19）：PCB-IR standalone 路由和 design.autoplan 都可消费已验证的多边形 board outline/cutout/keepout 栅格掩码；同板坐标系、mm 单位的圆孔按圆—方格相交生成障碍，其他变换圆孔、Via、Track、Arc 与 Copper region 保持保守 AABB。板框预览绘制真实多边形。完整 design.autoplan 对已有铜仍拒绝，真实 EDA 工程/DRC/写回未验证。
 
 2026-12-18：PCB-IR standalone 路由现将已观测多边形 CUTOUT/HOLE/KEEPOUT 转换到 Board frame，并按有理数栅格 supercover 阻挡与外环相交的网格单元；已知内洞保留为可走区域，未知洞事实仍拒绝。圆孔、轨迹、过孔、Arc 与 Copper region 继续采用保守 AABB。该切片改善离线候选通行性，不证明铜连通、DRC、真实宿主或写回。
 
 2026-12-19：PCB-IR standalone 路由与 design.autoplan 现支持经验证的无孔简单非矩形板框：组件放置用保守外侧网格 keepout，布线用同一板框内域栅格障碍；轨迹/过孔边缘净空一并执行，复杂度/障碍数量超限即拒绝。候选预览携带并绘制真实轮廓，不把凹形外接框误画为矩形。仅为离线软件候选与独立网格复核，不是板级 DRC、真实 EDA 导入或制造验收。
 
-2026-12-19：已将 polygon CUTOUT/HOLE/KEEPOUT 的超覆盖单元栅格接入 design.autoplan 的布局与布线；布局继续用保守栅格区域作硬 keepout，路由不再把凹形多边形退化成整个 AABB。选中候选预览显示同一组栅格边界。相关组件/路由定向回归作为软件证据，不代表真实 EDA DRC、制造或写回。
+2026-12-19：已将 polygon CUTOUT/HOLE/KEEPOUT 的超覆盖单元栅格接入 design.autoplan 的布局与布线；布局继续用保守栅格区域作硬 keepout，路由不再把凹形多边形退化成整个 AABB。选中候选预览显示同一组栅格边界。定向组件/路由测试 86 项及预览测试 6 项通过。提交 `ede97b3` 的 [Actions run 50418977100](https://github.com/hajimi1214/PCB-Agent/actions/runs/50418977100) 三个 jobs 全成功并产出官方 `.eext` 候选（235 KB，SHA-256 `dfd326bc520c55309749246db60725eeeab822ad3b9ae810fdb5a651cd783a00`）。这些是软件和可下载包证据，不代表真实安装、宿主回调、EDA DRC、制造或写回。
+
+2026-12-19：已观测且与 Board frame 同为 mm 的 HOLE/CUTOUT/KEEPOUT 圆形几何现在按圆盘与网格方格精确相交生成保守 supercover；其他坐标单位/Frame 继续用外接 AABB，完整 design.autoplan 复用该障碍集合。窄路由与候选回归仍只证明软件网格行为，不表示制造净空或原生 DRC 通过。
 
 2026-12-18：`7eb5cec` 收紧 Pad/组件/坐标框架的来源绑定，拒绝同一捕获中跨 Pad 字段混用；保留逻辑 Board ID 与原生文档 ID 的区别，并让明确 SMD 非镀孔事实不被 THT 孔门禁误伤。官方 SDK 1.6.31 重建候选 `local/` 包为 46 成员、SHA-256 `808f279dce4803828a863c850d5bf6d33825d7217d7f810270fb7afc8ad5d1d7`，审核清单通过；软件与离线包证据不代表真实扩展安装、宿主回调、原生 DRC 或工程写回。
 

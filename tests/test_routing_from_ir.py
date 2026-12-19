@@ -697,6 +697,43 @@ class RoutingFromIrTests(unittest.TestCase):
                             for point in result["routes"][0]["path"]))
         self.assertFalse(result["eda_written"])
 
+    def test_board_frame_circular_hole_blocks_disk_supercover_not_square_bbox(self):
+        board = board_fixture()
+        hole = BoardPrimitive(
+            "round-hole-1", PrimitiveKind.HOLE,
+            observed(Geometry(
+                ShapeKind.CIRCLE, "board-frame",
+                center=observed(Point2D(q("5"), q("3"), "board-frame")),
+                radius=observed(q("1")),
+            )),
+            unknown("hole_has_no_layer"), unknown("hole_has_no_net"),
+            (evidence("/holes/round-hole-1"),),
+        )
+        board = replace(board, primitives=(*board.primitives, hole), coverage={
+            **board.coverage,
+            "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
+        })
+
+        problem, provenance = build_routing_problem(
+            board, grid_pitch_mm="0.5", rules=global_rules(),
+        )
+        result = route_board_ir(board, grid_pitch_mm="0.5", rules=global_rules())
+
+        obstacle_rows = [row for row in problem["obstacles"]
+                         if row["id"] == "physical-region:round-hole-1" or
+                         row["id"].startswith("physical-region:round-hole-1:region-")]
+        blocked_cells = {(x, y) for row in obstacle_rows
+                         for y in range(row["min_y"], row["max_y"] + 1)
+                         for x in range(row["min_x"], row["max_x"] + 1)}
+        physical = next(row for row in provenance["physical_obstacles"]
+                        if row["id"] == "round-hole-1")
+        self.assertEqual(physical["source_geometry"], "circle_supercover_grid_cells")
+        self.assertIn((10, 6), blocked_cells)
+        self.assertNotIn((8, 4), blocked_cells)
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertTrue(all((point["x"], point["y"]) not in blocked_cells
+                            for route in result["routes"] for point in route["path"]))
+
     def test_polygon_cutout_preserves_holes_and_concave_board_area(self):
         board = board_fixture()
         outer = (Point2D(q("4"), q("1"), "board-frame"),
