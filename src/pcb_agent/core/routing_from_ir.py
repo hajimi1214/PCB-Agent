@@ -89,6 +89,16 @@ def _validate_ratline_capture(pairs, capture, expected_capture_sha256):
     return {"pcb_capture_sha256": expected_capture_sha256, "pair_set_sha256": pair_set_sha256}
 
 
+def _reject_unsupported_differential_pairs(board: Board) -> None:
+    for component in board.components:
+        for pin in component.pins:
+            differential_class = pin.differential_pair_class
+            if (isinstance(differential_class, Fact) and
+                    differential_class.status in _VALUE_STATUSES and
+                    isinstance(differential_class.value, str) and differential_class.value.strip()):
+                raise RoutingIrError("routing_ir_differential_pair_unsupported")
+
+
 def decode_routing_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
     if (not isinstance(value, dict) or set(value) !=
             {"pcb_ir", "board_id", "grid_pitch_mm", "rules"} or
@@ -1167,6 +1177,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     """
     if not isinstance(board, Board):
         raise RoutingIrError("routing_ir_board_required")
+    _reject_unsupported_differential_pairs(board)
     ratline_specs = _validate_ratline_pair_specs(ratline_pairs)
     ratline_capture_provenance = _validate_ratline_capture(
         ratline_specs, ratline_capture, expected_capture_sha256,

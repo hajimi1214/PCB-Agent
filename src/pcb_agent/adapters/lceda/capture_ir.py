@@ -124,6 +124,12 @@ def capture_payload_to_ir(payload: dict, *, editor_version: str = "unknown") -> 
             pin_id = f"{component_id}:pin:{pin_key}"
             number = pin_row.get("number")
             logical_number = observed(number, pin_path + "/number") if isinstance(number, str) else _unknown("pin_number_not_returned")
+            differential_class = pin_row.get("pinDifferentialPairClass")
+            differential_pair_class = (
+                observed(differential_class, pin_path + "/pinDifferentialPairClass")
+                if isinstance(differential_class, str) and differential_class.strip()
+                else _unknown("differential_pair_class_not_observed")
+            )
             matches = live_pin_rows.get((reference, number), ())
             nc_rows = [(i, item) for i, item in matches if type(item.get("no_connected")) is bool]
             nc = _unknown("explicit_nc_not_observed")
@@ -133,7 +139,7 @@ def capture_payload_to_ir(payload: dict, *, editor_version: str = "unknown") -> 
             elif matches:
                 nc = _unknown("explicit_nc_pin_identity_ambiguous")
             pin = Pin(pin_id, logical_number, _unknown(), net_fact(pin_row, pin_path), nc,
-                      (evidence(pin_path),))
+                      (evidence(pin_path),), differential_pair_class)
             pins.append(pin)
             if nc.value is True:
                 markers.append(ExplicitNoConnect(f"nc:{pin_id}", schematic_id, component_id,
@@ -205,9 +211,15 @@ def capture_payload_to_ir(payload: dict, *, editor_version: str = "unknown") -> 
                 pin_path = f"/pcb_netlist/components/{pointer(key)}/pinInfoMap/{pointer(pin_key)}"
                 pin_id = f"pcb-component:{owner}:pin:{pin_key}"
                 number = pin_row.get("number")
+                differential_class = pin_row.get("pinDifferentialPairClass")
+                differential_pair_class = (
+                    observed(differential_class, pin_path + "/pinDifferentialPairClass")
+                    if isinstance(differential_class, str) and differential_class.strip()
+                    else _unknown("differential_pair_class_not_observed")
+                )
                 pin = Pin(pin_id, observed(number, pin_path + "/number") if isinstance(number, str) else _unknown(),
                           _unknown(), net_fact(pin_row, pin_path), _unknown("pcb_netlist_does_not_declare_explicit_nc"),
-                          (evidence(pin_path),))
+                          (evidence(pin_path),), differential_pair_class)
                 pins.append(pin)
                 if pin_row.get("net"):
                     member_rows[pin_row["net"]].append(NetMember(

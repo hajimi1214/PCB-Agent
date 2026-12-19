@@ -234,6 +234,7 @@ class Pin:
     net_id: Fact[NetReference]
     explicit_no_connect: Fact[bool]
     evidence_refs: tuple[EvidenceRef, ...]
+    differential_pair_class: Fact[str] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1273,6 +1274,9 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 for pin in row.pins:
                     for field_name in ("logical_number", "name", "net_id", "explicit_no_connect"):
                         _fact(out, getattr(pin, field_name), "symbol_pin", pin.pin_id, field_name)
+                    if pin.differential_pair_class is not None:
+                        _fact(out, pin.differential_pair_class, "symbol_pin", pin.pin_id,
+                              "differential_pair_class")
             elif collection_name == "devices":
                 footprint_count = len(row.footprints.value) if row.footprints.value is not None else None
                 _collection_coverage(out, row.coverage, "footprints", footprint_count, f"device[{entity_id}]",
@@ -1375,6 +1379,9 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
                 for pin in component.pins:
                     for field_name in ("logical_number", "name", "net_id", "explicit_no_connect"):
                         _fact(out, getattr(pin, field_name), "pin", pin.pin_id, field_name)
+                    if pin.differential_pair_class is not None:
+                        _fact(out, pin.differential_pair_class, "pin", pin.pin_id,
+                              "differential_pair_class")
                     if pin.explicit_no_connect.value is True and pin.net_id.value is not None and pin.net_id.value.net_id is not None:
                         _add(out, DiagnosticLevel.ERROR, "no_connect_net_conflict", "An explicitly NC pin cannot declare a connected net.", "pin", pin.pin_id)
     if len(all_native_ids) != len(set(all_native_ids)):
@@ -1657,6 +1664,9 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
             for pin in component.pins:
                 for field_name in ("logical_number", "name", "net_id", "explicit_no_connect"):
                     _fact(out, getattr(pin, field_name), "pin", pin.pin_id, field_name)
+                if pin.differential_pair_class is not None:
+                    _fact(out, pin.differential_pair_class, "pin", pin.pin_id,
+                          "differential_pair_class")
                 if pin.explicit_no_connect.value is True and pin.net_id.value is not None and pin.net_id.value.net_id is not None:
                     _add(out, DiagnosticLevel.ERROR, "no_connect_net_conflict", "An explicitly NC pin cannot declare a connected net.", "pin", pin.pin_id)
             for pad in component.pads:

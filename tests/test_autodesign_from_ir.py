@@ -992,6 +992,21 @@ class AutodesignFromIrTests(unittest.TestCase):
 
         self.assertEqual(error.exception.code, "autodesign_ir_component_envelope_unknown")
 
+    def test_autodesign_rejects_observed_differential_pair_until_pair_router_exists(self):
+        board, rules = ir_board_and_rules()
+        component = board.components[0]
+        pin = Pin(
+            "logical-pair-pin", observed("1"), unknown("pin_name_unknown"),
+            observed(NetReference("net-1")), unknown("pin_nc_unknown"),
+            (evidence("/pins/logical-pair-pin"),), observed("USB_FS", "/pins/logical-pair-pin/pair_class"),
+        )
+        board = replace(board, components=(replace(component, pins=(pin,)), *board.components[1:]))
+
+        with self.assertRaises(AutodesignIrError) as error:
+            build_autodesign_problem(board, rules, Decimal("0.5"))
+
+        self.assertEqual(error.exception.code, "autodesign_ir_differential_pair_unsupported")
+
     def test_footprint_envelope_dimensions_must_share_board_capture(self):
         board, rules = ir_board_and_rules()
         footprint_id = next(iter(rules["footprint_envelopes"]))

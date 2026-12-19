@@ -14,6 +14,39 @@ from tests.test_g0_runner import synthetic_fixture
 
 
 class CaptureIrTests(unittest.TestCase):
+    def test_differential_pair_class_retains_observed_values_and_exact_field_paths(self):
+        _, netlist, pcb, schematic, libraries = synthetic_fixture()
+        payload = {
+            "schematic_netlist": netlist, "pcb_netlist": copy.deepcopy(netlist),
+            "physical_components": pcb["snapshot"]["components"],
+            "physical_pads": pcb["snapshot"]["pads"],
+            "schematic_pins": schematic["pins"], "library_bindings": libraries,
+        }
+        schematic_pin = payload["schematic_netlist"]["components"]["native-key-0"]["pinInfoMap"]["1"]
+        pcb_pin = payload["pcb_netlist"]["components"]["native-key-0"]["pinInfoMap"]["1"]
+
+        missing_ir = capture_payload_to_ir(payload)
+        schematic_fact = missing_ir.project.schematics[0].pages[0].components[0].pins[0].differential_pair_class
+        pcb_fact = missing_ir.project.boards[0].components[0].pins[0].differential_pair_class
+        self.assertEqual(schematic_fact.status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(pcb_fact.status, EvidenceStatus.UNKNOWN)
+
+        schematic_pin["pinDifferentialPairClass"] = "SYNTHETIC_SCH_DIFF"
+        pcb_pin["pinDifferentialPairClass"] = "SYNTHETIC_PCB_DIFF"
+        observed_ir = capture_payload_to_ir(payload)
+        schematic_fact = observed_ir.project.schematics[0].pages[0].components[0].pins[0].differential_pair_class
+        pcb_fact = observed_ir.project.boards[0].components[0].pins[0].differential_pair_class
+        self.assertEqual((schematic_fact.status, schematic_fact.value), (EvidenceStatus.OBSERVED, "SYNTHETIC_SCH_DIFF"))
+        self.assertEqual((pcb_fact.status, pcb_fact.value), (EvidenceStatus.OBSERVED, "SYNTHETIC_PCB_DIFF"))
+        self.assertEqual(
+            schematic_fact.evidence_refs[0].field_path,
+            "/schematic_netlist/components/native-key-0/pinInfoMap/1/pinDifferentialPairClass",
+        )
+        self.assertEqual(
+            pcb_fact.evidence_refs[0].field_path,
+            "/pcb_netlist/components/native-key-0/pinInfoMap/1/pinDifferentialPairClass",
+        )
+
     def test_capture_preserves_counts_duplicate_pads_nc_unknowns_and_roundtrip(self):
         _, netlist, pcb, schematic, libraries = synthetic_fixture()
         payload = {

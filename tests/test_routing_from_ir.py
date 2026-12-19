@@ -16,7 +16,7 @@ from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, Board, BoardPrimitive, Component, Constraint, ConstraintKind, CoordinateFrame, Coverage,
     CoverageStatus, EvidenceRef, Fact, FrameKind, Geometry, Handedness, Layer,
-    LengthUnit, Net, NetMember, NetMemberKind, NativeIdentity, NetReference,
+    LengthUnit, Net, NetMember, NetMemberKind, NativeIdentity, NetReference, Pin,
     PadShape, PhysicalPad, Point2D, Pose2D, PrimitiveKind, Quantity, ShapeKind, Side, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import (
@@ -1729,6 +1729,22 @@ class RoutingFromIrTests(unittest.TestCase):
             route_board_ir(board, grid_pitch_mm="1")
 
         self.assertEqual(error.exception.code, "routing_ir_global_rules_incomplete")
+
+    def test_differential_pair_pins_are_not_routed_as_independent_nets(self):
+        board = board_fixture()
+        component = board.components[0]
+        pin = Pin(
+            "logical-pair-pin", observed("1"), unknown("pin_name_unknown"),
+            observed(NetReference("net-1")), unknown("pin_nc_unknown"),
+            (evidence("/pins/logical-pair-pin"),),
+            observed("USB_FS", "/details/pins/0/pinDifferentialPairClass"),
+        )
+        board = replace(board, components=(replace(component, pins=(pin,)), *board.components[1:]))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
+
+        self.assertEqual(error.exception.code, "routing_ir_differential_pair_unsupported")
 
     def test_multi_terminal_inventory_is_separate_and_default_router_never_collapses_it(self):
         board = board_fixture(("2", "5", "8"))

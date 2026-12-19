@@ -233,6 +233,31 @@ class PcbIrV1Tests(unittest.TestCase):
         self.assertNotEqual(decoded.project.boards[0].components[0].pads[0].pad_id,
                             decoded.project.boards[0].components[0].pads[1].pad_id)
 
+    def test_differential_pair_class_round_trips_and_remains_optional_for_legacy_ir(self):
+        board = self.project.boards[0]
+        component = board.components[0]
+        pair_evidence = evidence("PCB", "PCB-NATIVE-1",
+                                 "/native/pinInfoMap/1/pinDifferentialPairClass")
+        pin = replace(component.pins[0], differential_pair_class=observed("USB_FS", pair_evidence))
+        component = replace(component, pins=(pin, *component.pins[1:]))
+        board = replace(board, components=(component, *board.components[1:]))
+        model = build_ir(replace(self.project, boards=(board,)), self.ir.adapter)
+
+        decoded = decode_ir(json.dumps(to_dict(model)))
+        decoded_pin = decoded.project.boards[0].components[0].pins[0]
+        self.assertEqual(decoded_pin.differential_pair_class.value, "USB_FS")
+        self.assertIn("/native/pinInfoMap/1/pinDifferentialPairClass",
+                      [ref.field_path for ref in decoded_pin.differential_pair_class.evidence_refs])
+        self.assertFalse([item for item in validate_ir(decoded) if item.level == DiagnosticLevel.ERROR])
+
+        legacy = to_dict(self.ir)
+        for board_row in legacy["project"]["boards"]:
+            for component_row in board_row["components"]:
+                for pin_row in component_row["pins"]:
+                    pin_row.pop("differential_pair_class", None)
+        legacy_decoded = decode_ir(json.dumps(legacy))
+        self.assertIsNone(legacy_decoded.project.boards[0].components[0].pins[0].differential_pair_class)
+
     def test_board_relation_metadata_round_trips_without_a_synthetic_board_id(self):
         relation = BoardRelation(
             observed("Main board"), observed(self.project.identity),

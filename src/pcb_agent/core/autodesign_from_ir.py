@@ -250,6 +250,12 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     """
     if not isinstance(board, Board):
         raise AutodesignIrError("autodesign_ir_board_required")
+    for component in board.components:
+        for pin in component.pins:
+            pair_class = getattr(pin, "differential_pair_class", None)
+            if (isinstance(pair_class, Fact) and pair_class.status in _USABLE and
+                    isinstance(pair_class.value, str) and pair_class.value.strip()):
+                raise AutodesignIrError("autodesign_ir_differential_pair_unsupported")
     for key in ("frames", "components", "nets", "layers", "primitives", "pads", "constraints"):
         coverage = board.coverage.get(key)
         if coverage is None or coverage.status is not CoverageStatus.COMPLETE:
