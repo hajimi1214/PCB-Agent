@@ -1390,6 +1390,24 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertFalse(receipt["eda_access"])
         self.assertEqual(receipt["design_writes"], 0)
 
+    def test_routing_ir_plan_cli_accepts_explicit_evidence_bound_rules(self):
+        project = replace(project_fixture(), boards=(board_fixture(),))
+        ir = build_ir(project, AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
+        request = {"pcb_ir": to_dict(ir), "board_id": "board-1", "grid_pitch_mm": "1",
+                   "rules": to_dict(global_rules())}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            input_path = root / "request.json"
+            input_path.write_text(json.dumps(request), encoding="utf-8")
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["routing-ir-plan", "--input", str(input_path),
+                               "--receipt", "local/routing-ir-explicit-rules.json"])
+            summary = json.loads(output.getvalue())
+
+        self.assertEqual(status, 0)
+        self.assertEqual(summary["independent_grid_verification"], "pass")
+
     def test_unknown_frame_transform_blocks_candidate_generation(self):
         board = board_fixture()
         local = replace(board.frames[1], to_parent=unknown("transform_not_captured"))

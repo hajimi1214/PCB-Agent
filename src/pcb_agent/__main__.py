@@ -33,7 +33,7 @@ from pcb_agent.core.pcb_ir_v1 import DiagnosticLevel, decode_ir, to_dict, valida
 from pcb_agent.core.routing import RoutingError, route_board
 from pcb_agent.core.routing_candidates import RoutingCandidatesError, generate_routing_candidates
 from pcb_agent.core.route_verifier import verify_route_candidate
-from pcb_agent.core.routing_from_ir import RoutingIrError, route_board_ir
+from pcb_agent.core.routing_from_ir import RoutingIrError, decode_routing_ir_request, route_board_ir
 from pcb_agent.core.autodesign import AutodesignError, run_autodesign
 from pcb_agent.core.autodesign_from_ir import (
     AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
@@ -1233,18 +1233,20 @@ def main(argv=None) -> int:
             request = input_artifact.value
             if (not isinstance(request, dict) or not isinstance(request.get("pcb_ir"), dict) or
                     not isinstance(request.get("board_id"), str) or
-                    not isinstance(request.get("grid_pitch_mm"), str)):
+                    not isinstance(request.get("grid_pitch_mm"), str) or
+                    ("rules" in request and not isinstance(request.get("rules"), dict))):
                 raise CaptureError("routing_ir_request_invalid")
             try:
                 ir = decode_ir(json.dumps(request["pcb_ir"], ensure_ascii=False,
                                           separators=(",", ":"), allow_nan=False))
             except (TypeError, ValueError, RecursionError):
                 raise CaptureError("routing_ir_document_invalid") from None
-            boards = [board for board in ir.project.boards if board.board_id == request["board_id"]]
-            if len(boards) != 1:
-                raise CaptureError("routing_ir_board_identity_ambiguous")
             try:
-                result = route_board_ir(boards[0], grid_pitch_mm=request["grid_pitch_mm"])
+                board, rules, grid_pitch = decode_routing_ir_request({
+                    "pcb_ir": request["pcb_ir"], "board_id": request["board_id"],
+                    "grid_pitch_mm": request["grid_pitch_mm"], "rules": request.get("rules", {}),
+                })
+                result = route_board_ir(board, grid_pitch_mm=grid_pitch, rules=rules or None)
             except RoutingIrError as exc:
                 code = exc.code if re.fullmatch(r"[a-z][a-z0-9_]{0,63}", exc.code) else "routing_ir_candidate_invalid"
                 raise CaptureError(code) from None
