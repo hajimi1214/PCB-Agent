@@ -2,133 +2,20 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from fractions import Fraction
-from heapq import heappop, heappush
 
 from pcb_agent.core.circuit_graph import analyze_schematic_topology
 from pcb_agent.core.model import EvidenceStatus, Schematic
 from pcb_agent.core.placement import PlacementError, optimize_placement
 from pcb_agent.core.placement_candidates import generate_placement_candidates
+from pcb_agent.core.topology_groups import derive_topology_clusters
 
 
 _USABLE = {EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED}
-_MAX_TOPOLOGY_CLUSTER_COMPONENTS = 2048
-_MAX_TOPOLOGY_CLUSTER_EDGE_UPDATES = 100_000
-_TOPOLOGY_CLUSTER_WEIGHT = "0.25"
 
 
-def _derive_topology_clusters(nets: list[dict]) -> dict:
-    component_refs = sorted({reference for net in nets for reference in net["components"]})
-    if len(component_refs) > _MAX_TOPOLOGY_CLUSTER_COMPONENTS:
-        return {
-            "algorithm": "greedy_modularity_v1",
-            "status": "omitted",
-            "reason": "component_limit",
-            "basis": "observed_schematic_connectivity",
-            "semantic_function_inferred": False,
-            "groups": [],
-        }
-
-    pair_weights: dict[tuple[str, str], Fraction] = {}
-    edge_updates = 0
-    for net in nets:
-        members = sorted(set(net["components"]))
-        weight = Fraction(Decimal(net["weight"]))
-        for index, left in enumerate(members):
-            for right in members[index + 1:]:
-                edge_updates += 1
-                if edge_updates > _MAX_TOPOLOGY_CLUSTER_EDGE_UPDATES:
-                    return {
-                        "algorithm": "greedy_modularity_v1",
-                        "status": "omitted",
-                        "reason": "edge_limit",
-                        "basis": "observed_schematic_connectivity",
-                        "semantic_function_inferred": False,
-                        "groups": [],
-                    }
-                pair = (left, right)
-                pair_weights[pair] = pair_weights.get(pair, Fraction(0)) + weight
-
-    total_weight = sum(pair_weights.values(), Fraction(0))
-    if not pair_weights or total_weight <= 0:
-        return {
-            "algorithm": "greedy_modularity_v1",
-            "status": "no_clusters",
-            "basis": "observed_schematic_connectivity",
-            "semantic_function_inferred": False,
-            "groups": [],
-        }
-
-    node_index = {reference: index for index, reference in enumerate(component_refs)}
-    neighbors: dict[int, dict[int, Fraction]] = {index: {} for index in range(len(component_refs))}
-    degrees = [Fraction(0) for _ in component_refs]
-    for (left, right), weight in pair_weights.items():
-        left_index, right_index = node_index[left], node_index[right]
-        neighbors[left_index][right_index] = weight
-        neighbors[right_index][left_index] = weight
-        degrees[left_index] += weight
-        degrees[right_index] += weight
-
-    def modularity_gain(left: int, right: int, edge_weight: Fraction) -> Fraction:
-        return edge_weight / total_weight - degrees[left] * degrees[right] / (2 * total_weight * total_weight)
-
-    queue = []
-    for left, adjacent in neighbors.items():
-        for right, edge_weight in adjacent.items():
-            if left < right:
-                heappush(queue, (-modularity_gain(left, right, edge_weight), left, right))
-
-    members_by_cluster = {index: {reference} for index, reference in enumerate(component_refs)}
-    active = set(members_by_cluster)
-    while queue:
-        negative_gain, left, right = heappop(queue)
-        if left not in active or right not in active:
-            continue
-        edge_weight = neighbors[left].get(right)
-        if edge_weight is None:
-            continue
-        gain = modularity_gain(left, right, edge_weight)
-        if gain <= 0:
-            continue
-        if -negative_gain != gain:
-            heappush(queue, (-gain, left, right))
-            continue
-
-        degrees[left] += degrees[right]
-        for neighbor, adjacent_weight in tuple(neighbors[right].items()):
-            if neighbor == left or neighbor not in active:
-                continue
-            merged_weight = neighbors[left].get(neighbor, Fraction(0)) + adjacent_weight
-            neighbors[left][neighbor] = merged_weight
-            neighbors[neighbor][left] = merged_weight
-            neighbors[neighbor].pop(right, None)
-            first, second = sorted((left, neighbor))
-            heappush(queue, (-modularity_gain(first, second, merged_weight), first, second))
-        neighbors[left].pop(right, None)
-        neighbors[right].clear()
-        active.remove(right)
-        members_by_cluster[left].update(members_by_cluster.pop(right))
-
-    groups = []
-    clusters = [tuple(sorted(members_by_cluster[index])) for index in active
-                if 1 < len(members_by_cluster[index]) < len(component_refs)]
-    for index, members in enumerate(sorted(clusters), 1):
-        groups.append({
-            "name": f"topology-cluster-{index}",
-            "components": list(members),
-            "weight": _TOPOLOGY_CLUSTER_WEIGHT,
-            "source": "observed_schematic_connectivity",
-        })
-    return {
-        "algorithm": "greedy_modularity_v1",
-        "status": "derived" if groups else "no_clusters",
-        "basis": "observed_schematic_connectivity",
-        "semantic_function_inferred": False,
-        "groups": groups,
-    }
-
-
-def _placement_problem_from_schematic(schematic: Schematic, placement_problem: dict) -> tuple[dict, dict, list]:
+def _placement_problem_from_schematic(
+    schematic: Schematic, placement_problem: dict,
+) -> tuple[dict, dict, list, dict]:
     """Replace caller net guesses with connectivity supported by evidence."""
     topology = analyze_schematic_topology(schematic)
     if not isinstance(placement_problem, dict):
@@ -182,7 +69,7 @@ def _placement_problem_from_schematic(schematic: Schematic, placement_problem: d
             "weight": str(weight),
         })
 
-    topology_clusters = _derive_topology_clusters(derived_nets)
+    topology_clusters = derive_topology_clusters(derived_nets)
     supplied_groups = placement_problem.get("functional_groups", [])
     if not isinstance(supplied_groups, list):
         raise PlacementError("placement_groups_invalid")

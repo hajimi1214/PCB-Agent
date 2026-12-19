@@ -11,6 +11,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     LengthUnit, NetReference, Quantity, ShapeKind, Side, _decode, decode_ir,
 )
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
+from pcb_agent.core.topology_groups import derive_topology_clusters
 from pcb_agent.core.routing_from_ir import (
     RoutingIrError, _entity_field_path, _graph_for_pad_frames, _routing_board_outline,
     _identity_scope, _point_to_board, _require_sources_bound_to_pad,
@@ -638,8 +639,28 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     if provenance["omitted_nets"]:
         raise AutodesignIrError("autodesign_ir_net_topology_unsupported")
     used_pads = {pad_id for net in nets for pad_id in net["pad_ids"]}
-    if any(row["net_id"] is not None and row["id"] not in used_pads for row in pad_facts.values()):
+    if (any(row["net_id"] is not None and row["id"] not in used_pads for row in pad_facts.values()) or
+            any(pad_id not in pad_facts for pad_id in used_pads)):
         raise AutodesignIrError("autodesign_ir_net_inventory_incomplete")
+    pad_references = {row["id"]: row["reference"] for row in pad_facts.values()}
+    topology_nets = []
+    for net in nets:
+        member_references = sorted({pad_references[pad_id] for pad_id in net["pad_ids"]})
+        if len(member_references) > 1:
+            topology_nets.append({
+                "components": member_references,
+                "weight": str(Decimal(1) / Decimal(len(member_references) - 1)),
+            })
+    topology_clusters = derive_topology_clusters(
+        topology_nets, basis="observed_pcb_ir_net_membership",
+    )
+    topology_grouping = {
+        "algorithm": topology_clusters["algorithm"],
+        "status": topology_clusters["status"],
+        "basis": topology_clusters["basis"],
+        "cluster_count": len(topology_clusters["groups"]),
+        "semantic_function_inferred": False,
+    }
 
     with localcontext() as context:
         context.prec = 192
@@ -708,7 +729,9 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                                   "outline_holes_mm": outline_holes_mm},
                       "grid_pitch": str(pitch), "clearance": str(placement_clearance),
                       "edge_clearance": str(edge_clearance), "components": placements,
-                      "nets": [], "keepouts": keepouts},
+                      "nets": [], "keepouts": keepouts,
+                      "functional_groups": topology_clusters["groups"],
+                      "topology_grouping": topology_grouping},
         "routing": {"grid_pitch_mm": str(pitch), "layers": active_layers,
                     "existing_copper": "present" if any(
                         primitive.kind.value in {"track", "arc", "via", "copper_region"}

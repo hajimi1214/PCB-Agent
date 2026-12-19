@@ -54,7 +54,12 @@ test('renders selected millimeter envelopes, pads, layer-specific tracks and via
   globalThis.document = documentRef;
   try {
     const container = new Element('container');
-    const outcome = renderAutodesignPreview(container, result());
+    const current = result();
+    current.placement_grouping = {
+      algorithm: 'greedy_modularity_v1', status: 'derived', basis: 'observed_pcb_ir_net_membership',
+      cluster_count: 2, semantic_function_inferred: false,
+    };
+    const outcome = renderAutodesignPreview(container, current);
     assert.deepEqual(outcome, { status: 'rendered', componentCount: 2, branchCount: 1 });
 
     const [svg, note] = container.children;
@@ -69,6 +74,8 @@ test('renders selected millimeter envelopes, pads, layer-specific tracks and via
     assert.equal(svg.children.filter(child => child.name === 'circle' &&
       child.getAttribute('aria-label')?.startsWith('过孔候选')).length, 1);
     assert.match(note.textContent, /布局\/网格候选示意，单位 mm/);
+    assert.match(note.textContent, /2 个输入模型声明的 PCB-IR 连通簇/);
+    assert.doesNotMatch(note.textContent, /已完成器件功能分类/);
     assert.doesNotMatch(svg.textContent, /9999|8888/, 'Grid-coordinate route paths are never projected as millimeters.');
   } finally {
     if (priorDocument === undefined) delete globalThis.document;

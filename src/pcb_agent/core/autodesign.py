@@ -1266,6 +1266,30 @@ def run_autodesign(problem: dict) -> dict:
     """
     placement_problem, pads, nets, origin, pitch, request = _prepare(problem)
     placements = generate_placement_candidates(placement_problem)
+    raw_grouping = placement_problem.get("topology_grouping")
+    placement_grouping = None
+    functional_groups = placement_problem.get("functional_groups")
+    declared_group_count = sum(
+        isinstance(group, dict) and group.get("source") == raw_grouping.get("basis")
+        for group in functional_groups
+    ) if isinstance(functional_groups, list) and isinstance(raw_grouping, dict) else 0
+    if (isinstance(raw_grouping, dict) and
+            raw_grouping.get("algorithm") == "greedy_modularity_v1" and
+            raw_grouping.get("status") in {"derived", "no_clusters", "omitted"} and
+            raw_grouping.get("basis") in {
+                "observed_pcb_ir_net_membership", "observed_schematic_connectivity",
+            } and type(raw_grouping.get("cluster_count")) is int and
+            0 <= raw_grouping["cluster_count"] <= 2048 and
+            raw_grouping["cluster_count"] == declared_group_count and
+            raw_grouping.get("semantic_function_inferred") is False and
+            ((raw_grouping["status"] == "derived") == (raw_grouping["cluster_count"] > 0))):
+        placement_grouping = {
+            "algorithm": raw_grouping["algorithm"],
+            "status": raw_grouping["status"],
+            "basis": raw_grouping["basis"],
+            "cluster_count": raw_grouping["cluster_count"],
+            "semantic_function_inferred": False,
+        }
     candidates = []
     candidate_drill_obstacles = {}
     for row in placements["candidates"]:
@@ -1333,7 +1357,7 @@ def run_autodesign(problem: dict) -> dict:
         } for identity in ranked_frontier_ids],
         "selected_candidate_id": selected_id,
     }
-    return {"schema": "pcb-agent-autodesign/1", "status": "candidate" if selected else "infeasible",
+    result = {"schema": "pcb-agent-autodesign/1", "status": "candidate" if selected else "infeasible",
             "candidate_only": True, "candidate_count": len(candidates), "eligible_candidate_count": len(eligible),
             "chosen": chosen, "selected": selected, "candidates": candidates,
             "pareto_candidate_ids": [row["placement_candidate_id"] for row in candidates
@@ -1347,3 +1371,6 @@ def run_autodesign(problem: dict) -> dict:
                             "Routing uses conservative pad rectangles and bounded order trials; it may reject routable boards.",
                             "Grid checks do not prove native DRC, connected copper, stackup, via drilling or manufacturing.",
                             "Typed operations are candidates without host identity binding or native object mapping; they are not executable."]}
+    if placement_grouping is not None:
+        result["placement_grouping"] = placement_grouping
+    return result

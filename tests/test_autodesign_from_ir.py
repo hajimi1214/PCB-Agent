@@ -61,6 +61,28 @@ def ir_board_and_rules(pad_positions=("2", "8")):
 
 
 class AutodesignFromIrTests(unittest.TestCase):
+    def test_pcb_ir_net_topology_drives_soft_autodesign_placement_objective(self):
+        board, rules = ir_board_and_rules()
+
+        problem = build_autodesign_problem(board, rules, "0.5")
+
+        self.assertEqual(problem["placement"]["functional_groups"][0]["components"], ["U1", "U2"])
+        self.assertEqual(problem["placement"]["topology_grouping"], {
+            "algorithm": "greedy_modularity_v1",
+            "status": "derived",
+            "basis": "observed_pcb_ir_net_membership",
+            "cluster_count": 1,
+            "semantic_function_inferred": False,
+        })
+
+        result = run_autodesign(problem)
+
+        self.assertEqual(result["placement_grouping"]["cluster_count"], 1)
+        self.assertTrue(any(
+            "functional_group_spread" in row.get("placement_objectives", {})
+            for row in result["candidates"]
+        ))
+
     def test_pad_position_shape_and_layers_must_share_identity_capture(self):
         cases = (
             ("position", lambda pad, foreign: replace(

@@ -201,7 +201,7 @@ function candidateComparison(documentRef, candidates) {
     ['走线转弯数', candidate => metricText(candidate?.routing?.summary?.bend_count, true)],
     ['协商拥塞惩罚（算法成本）', candidate => metricText(candidate?.routing?.summary?.negotiated_congestion_penalty, true)],
     ['HPWL 布局目标（mm）', candidate => metricText(candidate?.placement_objectives?.hpwl)],
-    ['功能组跨度目标（mm）', candidate => metricText(candidate?.placement_objectives?.functional_group_spread)],
+    ['拓扑/指定组跨度目标（mm）', candidate => metricText(candidate?.placement_objectives?.functional_group_spread)],
     ['位姿移动目标（mm）', candidate => metricText(candidate?.placement_objectives?.movement_from_current)],
     ['布局分散目标（mm）', candidate => metricText(candidate?.placement_objectives?.placement_spread)],
   ];
@@ -474,11 +474,22 @@ export function renderAutodesignPreview(container, result) {
 
   const note = documentRef.createElement('p');
   const missingTracks = branchCount > 0 && tracks.length === 0;
+  const grouping = result.placement_grouping;
+  let groupingNote = '';
+  if (grouping?.basis === 'observed_pcb_ir_net_membership' &&
+    grouping.semantic_function_inferred === false) {
+    if (grouping.status === 'derived' && Number.isInteger(grouping.cluster_count) && grouping.cluster_count > 0) {
+      groupingNote = `布局使用 ${grouping.cluster_count} 个输入模型声明的 PCB-IR 连通簇作为软目标；未作器件功能分类或电气连通验收。`;
+    } else if (grouping.status === 'omitted') {
+      groupingNote = 'PCB-IR 连通簇软目标因规模限制跳过；硬约束未放宽。';
+    }
+  }
   note.textContent = ['已选候选：', components.length, ' 个器件包络、', pads.length,
     ' 个 Pad（含 ', mechanicalHoleCount, ' 个全层禁布机械孔）、', branchCount, ' 条已布分支。',
     previewGeometry.obstaclesTruncated ? '预览障碍数量已达上限。' : ''].join('') +
     (missingTracks ? '结果未提供可用的毫米走线操作，路径未绘制。' : '') +
-    (vias.length ? ` ${vias.length} 个过孔为候选位置。` : '') + ` ${NOTE}`;
+    (vias.length ? ` ${vias.length} 个过孔为候选位置。` : '') +
+    (groupingNote ? ` ${groupingNote}` : '') + ` ${NOTE}`;
   const comparison = candidateComparison(documentRef, Array.isArray(result.candidates) ? result.candidates : []);
   container.replaceChildren(...(comparison ? [svg, comparison, note] : [svg, note]));
   return { status: 'rendered', componentCount: components.length, branchCount };

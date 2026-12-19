@@ -1,8 +1,10 @@
 # G2 真实 PCB 自主设计进度
 
-最新状态（2026-12-19）：PCB-IR standalone 路由和 design.autoplan 都可消费已验证的多边形 board outline/cutout/keepout 栅格掩码；Board-frame mm 圆孔、过孔按圆—方格相交，直线 track 按宽度胶囊相交生成障碍，其他变换圆孔、Track、Arc 与 Copper region 保持保守 AABB。原理图布局入口现从已观察网络派生确定性拓扑聚类，仅作为弱放置偏好，不推断器件功能。板框预览绘制真实多边形。完整 design.autoplan 对已有铜仍拒绝，真实 EDA 工程/DRC/写回未验证。
+最新状态（2026-12-19）：PCB-IR standalone 路由和 design.autoplan 都可消费已验证的多边形 board outline/cutout/keepout 栅格掩码；Board-frame mm 圆孔、过孔按圆—方格相交，直线 track 按宽度胶囊相交生成障碍，其他变换圆孔、Track、Arc 与 Copper region 保持保守 AABB。原理图布局和 PCB-IR `design.autoplan` 均从已观察网络派生确定性拓扑聚类，仅作为弱放置偏好，不推断器件功能。板框预览绘制真实多边形。完整 design.autoplan 对已有铜仍拒绝，真实 EDA 工程/DRC/写回未验证。
 
 2026-12-19：原理图布局与多候选布局入口现在以确定性贪心模块度从已观测网络生成拓扑簇，并作为低权重软放置目标；未知/冲突网络不进入聚类，规模超限时跳过该软目标，不影响硬约束。簇只表示连通社群，不能解释为已识别的电路功能块。窄集成回归验证两个稠密子图与未知桥接网保持分簇；无电气、EDA 或制造验收。
+
+2026-12-19：相同聚类器现接入 PCB-IR `design.autoplan`：只从完整、经既有 Pad/Net 身份和成员覆盖校验的网络成员投影到器件引用，并作为低权重软目标；自动设计候选比较显示组跨度与不推断语义的说明。13 项 Python 定向回归及 7 项预览 UI 用例通过。候选仍不证明铜连通、原生 DRC、真实宿主或工程写回。
 
 2026-12-19：Board outline 的完整、校验通过且与 Board 同源的 hole rings 现按内孔缺板区域叠加到路由与布局掩码；插件预览通过 SVG even-odd fill 显示板框内部孔。holes unknown、跨捕获、不闭合/自交或超复杂输入继续 fail closed。没有原生 DRC、板级制造或宿主写回证据。
 
