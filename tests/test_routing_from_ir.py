@@ -1282,19 +1282,22 @@ class RoutingFromIrTests(unittest.TestCase):
                                   include_multi_terminal_nets=True)
         self.assertEqual(error.exception.code, "routing_ir_net_membership_incomplete")
 
-    def test_unsupported_net_member_kind_is_reported_instead_of_dropped(self):
+    def test_logical_pin_member_requires_complete_binding_coverage(self):
         board = board_fixture()
         net = replace(board.nets[0],
                       members=(*board.nets[0].members,
                                NetMember(NetMemberKind.LOGICAL_PIN, "component-1", "pin-1",
                                          (evidence("/nets/net-1/pin-1"),))),
                       member_coverage=Coverage(CoverageStatus.COMPLETE, 3, 3))
-        board = replace(board, nets=(net,))
+        board = replace(board, nets=(net,), coverage={
+            **board.coverage,
+            "bindings": Coverage(CoverageStatus.PARTIAL, 1, 0),
+        })
 
         with self.assertRaises(RoutingIrError) as error:
             build_routing_problem(board, grid_pitch_mm="1", rules=global_rules(),
                                   include_multi_terminal_nets=True)
-        self.assertEqual(error.exception.code, "routing_ir_net_member_kind_unsupported")
+        self.assertEqual(error.exception.code, "routing_ir_binding_coverage_incomplete")
 
     def test_routing_ir_plan_cli_runs_from_pcb_ir_to_receipt(self):
         project = replace(project_fixture(), boards=(constrained_board(),))

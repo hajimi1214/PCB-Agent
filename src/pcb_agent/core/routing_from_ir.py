@@ -293,6 +293,88 @@ def _require_unconnected_npth(pad: PhysicalPad) -> None:
     _require_sources_bound_to_pad(pad, (net_fact,), "routing_ir_npth_pad_net_evidence_invalid")
 
 
+def _physical_net_members(board: Board, net: Net, pad_by_key: Mapping[str, dict]) -> list:
+    physical_members = [row for row in net.members if row.kind == NetMemberKind.PHYSICAL_PAD]
+    logical_members = [row for row in net.members if row.kind == NetMemberKind.LOGICAL_PIN]
+    if len(physical_members) + len(logical_members) != len(net.members):
+        raise RoutingIrError("routing_ir_net_member_kind_unsupported")
+    if not logical_members:
+        return physical_members
+
+    binding_coverage = board.coverage.get("bindings")
+    if (binding_coverage is None or binding_coverage.status.value != "complete" or
+            binding_coverage.expected != len(board.bindings) or
+            binding_coverage.observed != len(board.bindings)):
+        raise RoutingIrError("routing_ir_binding_coverage_incomplete")
+    physical_member_ids = {row.terminal_id for row in physical_members}
+    components = {row.component_id: row for row in board.components}
+    pins = {(component.component_id, pin.pin_id): pin
+            for component in board.components for pin in component.pins}
+    pads = {pad.pad_id: (component, pad)
+            for component in board.components for pad in component.pads}
+    logical_keys = [(row.component_id, row.terminal_id) for row in logical_members]
+    if len(logical_keys) != len(set(logical_keys)):
+        raise RoutingIrError("routing_ir_net_member_identity_ambiguous")
+
+    for member in logical_members:
+        if not member.evidence_refs:
+            raise RoutingIrError("routing_ir_net_member_evidence_missing")
+        component = components.get(member.component_id)
+        pin = pins.get((member.component_id, member.terminal_id))
+        if component is None or pin is None:
+            raise RoutingIrError("routing_ir_logical_pin_identity_incomplete")
+        pin_net = _known(pin.net_id, "routing_ir_logical_pin_net_unknown")
+        if not isinstance(pin_net, NetReference) or pin_net.net_id != net.net_id:
+            raise RoutingIrError("routing_ir_logical_pin_net_conflict")
+        if pin.explicit_no_connect.status in _VALUE_STATUSES and pin.explicit_no_connect.value is True:
+            raise RoutingIrError("routing_ir_logical_pin_no_connect")
+        schematic_component_id = _known(
+            component.schematic_component_id, "routing_ir_logical_pin_identity_incomplete",
+        )
+        if not isinstance(schematic_component_id, str) or not schematic_component_id:
+            raise RoutingIrError("routing_ir_logical_pin_identity_incomplete")
+
+        bindings = [row for row in board.bindings
+                    if row.board_component_id == member.component_id and
+                    row.board_pin_id == member.terminal_id]
+        if not bindings:
+            raise RoutingIrError("routing_ir_logical_pin_binding_missing")
+        bound_pad_ids = set()
+        for binding in bindings:
+            if (binding.schematic_document_id not in board.schematic_document_ids or
+                    binding.schematic_component_id != schematic_component_id or
+                    not binding.evidence_refs):
+                raise RoutingIrError("routing_ir_logical_pin_binding_invalid")
+            method = _known(binding.method, "routing_ir_logical_pin_binding_invalid")
+            if (not isinstance(method, str) or not method.strip() or
+                    not binding.method.evidence_refs):
+                raise RoutingIrError("routing_ir_logical_pin_binding_invalid")
+            endpoint = pad_by_key.get(binding.physical_pad_id)
+            bound_pad_row = pads.get(binding.physical_pad_id)
+            if (endpoint is None or endpoint["component_id"] != member.component_id or
+                    endpoint["net_id"] != net.net_id or
+                    binding.physical_pad_id not in physical_member_ids or
+                    bound_pad_row is None or bound_pad_row[0].component_id != member.component_id):
+                raise RoutingIrError("routing_ir_logical_pin_pad_membership_conflict")
+            bound_pad = bound_pad_row[1]
+            anchor_sources = (
+                _evidence_sources(board.evidence_refs) | _evidence_sources(net.evidence_refs) |
+                _evidence_sources(member.evidence_refs) | _evidence_sources(component.evidence_refs) |
+                _evidence_sources(component.schematic_component_id.evidence_refs) |
+                _evidence_sources(pin.evidence_refs) | _evidence_sources(pin.net_id.evidence_refs) |
+                _evidence_sources(pin.explicit_no_connect.evidence_refs) |
+                _evidence_sources(bound_pad.evidence_refs) | _evidence_sources(bound_pad.net_id.evidence_refs)
+            )
+            if (not anchor_sources or
+                    not _evidence_sources(binding.evidence_refs).issubset(anchor_sources) or
+                    not _evidence_sources(binding.method.evidence_refs).issubset(anchor_sources)):
+                raise RoutingIrError("routing_ir_logical_pin_binding_evidence_target_mismatch")
+            bound_pad_ids.add(binding.physical_pad_id)
+        if not bound_pad_ids:
+            raise RoutingIrError("routing_ir_logical_pin_binding_missing")
+    return physical_members
+
+
 def _frame_chain(frame_id: str, frames: Mapping[str, CoordinateFrame], board_frame_id: str):
     chain = []
     current_id = frame_id
@@ -1580,9 +1662,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                 net.member_coverage.expected != len(net.members) or
                 net.member_coverage.observed != len(net.members)):
             raise RoutingIrError("routing_ir_net_membership_incomplete")
-        members = [row for row in net.members if row.kind == NetMemberKind.PHYSICAL_PAD]
-        if len(members) != len(net.members):
-            raise RoutingIrError("routing_ir_net_member_kind_unsupported")
+        members = _physical_net_members(board, net, pad_by_key)
         if len(members) < 2:
             omitted_nets.append({"net_id": net.net_id, "reason": "fewer_than_two_physical_pads"})
             continue

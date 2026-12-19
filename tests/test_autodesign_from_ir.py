@@ -11,8 +11,8 @@ from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, CoverageStatus, Geometry,
-    FrameKind, Handedness, LengthUnit, NativeIdentity, NetReference, PadShape, Point2D,
-    PrimitiveKind, ShapeKind, UnassignedPad, _canonical, build_ir, to_dict,
+    FrameKind, Handedness, LengthUnit, NativeIdentity, NetMember, NetMemberKind, NetReference,
+    PadShape, Pin, PinPadBinding, Point2D, PrimitiveKind, ShapeKind, UnassignedPad, _canonical, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import build_routing_problem
 from tests.test_routing_from_ir import board_fixture, evidence, global_rules, observed, q, unknown
@@ -63,6 +63,38 @@ def ir_board_and_rules(pad_positions=("2", "8")):
 class AutodesignFromIrTests(unittest.TestCase):
     def test_pcb_ir_net_topology_drives_soft_autodesign_placement_objective(self):
         board, rules = ir_board_and_rules()
+        first_component = board.components[0]
+        pin = Pin(
+            "pin-1", observed("1", "/pins/pin-1/number"), observed("SIG", "/pins/pin-1/name"),
+            observed(NetReference("net-1"), "/pins/pin-1/net"),
+            observed(False, "/pins/pin-1/no_connect"), (evidence("/pins/pin-1"),),
+        )
+        first_component = replace(
+            first_component,
+            schematic_component_id=observed("schematic-component-1", "/components/component-1/schematic_id"),
+            pins=(pin,),
+            coverage={**first_component.coverage,
+                      "pins": replace(first_component.coverage["pins"], expected=1, observed=1)},
+        )
+        net = replace(
+            board.nets[0],
+            members=(*board.nets[0].members, NetMember(
+                NetMemberKind.LOGICAL_PIN, "component-1", "pin-1",
+                (evidence("/nets/net-1/pin-1"),),
+            )),
+            member_coverage=replace(board.nets[0].member_coverage, expected=3, observed=3),
+        )
+        binding = PinPadBinding(
+            "binding-1", "schematic-document-1", "schematic-component-1", "schematic-pin-1",
+            "component-1", "pin-1", "pad-1", observed("native_exact", "/bindings/binding-1/method"),
+            (evidence("/bindings/binding-1"),),
+        )
+        board = replace(
+            board, components=(first_component, *board.components[1:]), nets=(net,),
+            schematic_document_ids=("schematic-document-1",), bindings=(binding,),
+            coverage={**board.coverage,
+                      "bindings": replace(board.coverage["bindings"], expected=1, observed=1)},
+        )
 
         problem = build_autodesign_problem(board, rules, "0.5")
 
@@ -82,6 +114,14 @@ class AutodesignFromIrTests(unittest.TestCase):
             "functional_group_spread" in row.get("placement_objectives", {})
             for row in result["candidates"]
         ))
+
+        foreign_binding = replace(
+            binding, evidence_refs=(replace(evidence("/bindings/binding-1"), capture_id="capture-2"),),
+        )
+        with self.assertRaises(AutodesignIrError) as mismatch:
+            build_autodesign_problem(replace(board, bindings=(foreign_binding,)), rules, "0.5")
+        self.assertEqual(mismatch.exception.code,
+                         "autodesign_ir_logical_pin_binding_evidence_target_mismatch")
 
     def test_pad_position_shape_and_layers_must_share_identity_capture(self):
         cases = (
