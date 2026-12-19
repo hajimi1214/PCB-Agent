@@ -929,6 +929,20 @@ class AutodesignFromIrTests(unittest.TestCase):
 
         self.assertEqual(error.exception.code, "autodesign_ir_component_envelope_evidence_target_mismatch")
 
+    def test_footprint_envelope_dimensions_must_match_footprint_identity(self):
+        board, rules = ir_board_and_rules()
+        footprint_id = next(iter(rules["footprint_envelopes"]))
+        envelope = rules["footprint_envelopes"][footprint_id]
+        rules["footprint_envelopes"][footprint_id] = FootprintEnvelope(
+            footprint_id, replace(envelope.width, evidence_refs=(evidence("/footprints/other/width"),)),
+            envelope.height,
+        )
+
+        with self.assertRaises(AutodesignIrError) as error:
+            build_autodesign_problem(board, rules, Decimal("1"))
+
+        self.assertEqual(error.exception.code, "autodesign_ir_component_envelope_evidence_target_mismatch")
+
     def test_primitive_inventory_failures_have_specific_autodesign_diagnostics(self):
         failure_codes = {
             "other_board_primitive_categories_not_enumerated":

@@ -163,6 +163,25 @@ def _require_board_sources(board, facts, reference_groups, code, *, component=No
             raise AutodesignIrError(code)
 
 
+def _require_footprint_envelope_sources(board, footprint_id: str, facts, code: str) -> None:
+    board_sources = _source_set(board.evidence_refs)
+    if len(board_sources) != 1 or any(source[2] != board.identity.adapter_id for source in board_sources):
+        raise AutodesignIrError(code)
+    for fact in facts:
+        if not isinstance(fact, Fact) or fact.status not in _USABLE or fact.value is None:
+            continue
+        if not fact.evidence_refs or not _source_set(fact.evidence_refs).issubset(board_sources):
+            raise AutodesignIrError(code)
+        for ref in fact.evidence_refs:
+            if ref.native_object_id is not None and ref.native_object_id != footprint_id:
+                raise AutodesignIrError(code)
+            path = ref.field_path
+            if isinstance(path, str) and path.startswith("/footprints/"):
+                expected_prefix = f"/footprints/{footprint_id}/"
+                if not path.startswith(expected_prefix):
+                    raise AutodesignIrError(code)
+
+
 def _rules_for_board(board: Board, rules: Mapping) -> dict:
     if not isinstance(rules, Mapping):
         raise AutodesignIrError("autodesign_ir_rules_required")
@@ -280,8 +299,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                     "autodesign_ir_component_envelope_invalid")
         height = _mm(_known(envelope.height, "autodesign_ir_component_envelope_unknown"),
                      "autodesign_ir_component_envelope_invalid")
-        _require_board_sources(
-            board, (envelope.width, envelope.height), (),
+        _require_footprint_envelope_sources(
+            board, envelope.footprint_id, (envelope.width, envelope.height),
             "autodesign_ir_component_envelope_evidence_target_mismatch",
         )
         if width <= 0 or height <= 0 or reference in components:
