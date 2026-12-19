@@ -512,6 +512,20 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertTrue(all((point["x"], point["y"]) not in blocked_cells
                             for route in result["routes"] for point in route["path"]))
 
+    def test_board_outline_missing_or_unknown_holes_fails_closed_with_stable_reason(self):
+        for holes in (None, unknown("outline_holes_not_observed")):
+            with self.subTest(holes=holes):
+                board = board_fixture()
+                outline = board.primitives[0]
+                board = replace(board, primitives=(replace(
+                    outline, geometry=observed(replace(outline.geometry.value, holes=holes)),
+                ),))
+
+                with self.assertRaises(RoutingIrError) as error:
+                    build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules())
+
+                self.assertEqual(error.exception.code, "routing_ir_outline_holes_unknown")
+
     def test_edge_clearance_is_applied_to_track_and_via_radii(self):
         board = board_fixture()
         rules = global_rules()

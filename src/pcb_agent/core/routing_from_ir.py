@@ -400,6 +400,8 @@ def _routing_board_outline(board: Board, framegraph: FrameGraph, board_frame: Co
     geometry = outline.geometry.value
     if geometry.kind != ShapeKind.POLYGON or geometry.frame_id != board_frame.frame_id:
         raise RoutingIrError("routing_ir_polygon_outline_required")
+    if geometry.holes is None:
+        raise RoutingIrError("routing_ir_outline_holes_unknown")
     holes_fact = _known(geometry.holes, "routing_ir_outline_holes_unknown")
     if not isinstance(holes_fact, tuple):
         raise RoutingIrError("routing_ir_outline_holes_unknown")
