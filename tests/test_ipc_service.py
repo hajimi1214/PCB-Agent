@@ -824,6 +824,18 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("opaque-project", logs)
         self.assertIn("safe_code", logs)
 
+    async def test_routing_ir_handler_rejects_unbound_or_non_pcb_targets(self) -> None:
+        registry = default_task_registry()
+        targets = (
+            {"board": {"native_id": "board"}, "documents": [{"kind": "schematic"}]},
+            {"board": {"native_id": "board"}, "documents": [None]},
+            {"board": None, "documents": [{"kind": "pcb", "native_id": "pcb"}]},
+        )
+        for target in targets:
+            with self.subTest(target=target), self.assertRaises(KernelTaskError) as caught:
+                await registry.run("routing.ir.plan", {}, target)
+            self.assertEqual(caught.exception.code, "target_mismatch")
+
     async def test_fixed_default_handlers_delegate_to_model_and_geometry_core(self) -> None:
         from pcb_agent.core.pcb_ir_v1 import AdapterVersion, build_ir, to_dict
         from tests.test_pcb_ir_v1 import project_fixture

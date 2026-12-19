@@ -21,7 +21,7 @@ from pcb_agent.core.ir_geometry import ir_geometry_to_polygon
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
     Board, CoordinateFrame, Fact, FrameKind, Geometry, LengthUnit, Net, NetMemberKind, NetReference,
-    PhysicalPad, Point2D, PrimitiveKind, Quantity, ShapeKind,
+    PhysicalPad, Point2D, PrimitiveKind, Quantity, ShapeKind, _decode, decode_ir,
 )
 from pcb_agent.core.routing import ALGORITHM, route_board
 from pcb_agent.core.route_verifier import verify_route_candidate
@@ -37,6 +37,34 @@ class RoutingIrError(ValueError):
     def __init__(self, code: str):
         self.code = code
         super().__init__(code)
+
+
+def decode_routing_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
+    if (not isinstance(value, dict) or set(value) !=
+            {"pcb_ir", "board_id", "grid_pitch_mm", "rules"} or
+            not isinstance(value.get("pcb_ir"), dict) or
+            not isinstance(value.get("board_id"), str) or
+            not isinstance(value.get("grid_pitch_mm"), str) or
+            not isinstance(value.get("rules"), dict)):
+        raise RoutingIrError("routing_ir_request_invalid")
+    try:
+        ir = decode_ir(json.dumps(value["pcb_ir"], ensure_ascii=False, separators=(",", ":")))
+    except (TypeError, ValueError, RecursionError):
+        raise RoutingIrError("routing_ir_document_invalid") from None
+    matching_boards = [board for board in ir.project.boards if board.board_id == value["board_id"]]
+    if len(matching_boards) != 1:
+        raise RoutingIrError("routing_ir_board_identity_ambiguous")
+    raw_rules = value["rules"]
+    if set(raw_rules) - {*_ROUTE_RULES, "via_drill_mm"}:
+        raise RoutingIrError("routing_ir_rules_invalid")
+    try:
+        rules = {key: _decode(Fact[Quantity], item) for key, item in raw_rules.items()}
+        grid_pitch = Decimal(value["grid_pitch_mm"])
+        if not grid_pitch.is_finite() or grid_pitch <= 0:
+            raise ValueError("grid_pitch_invalid")
+    except (KeyError, TypeError, ValueError, ArithmeticError, InvalidOperation, RecursionError):
+        raise RoutingIrError("routing_ir_rules_invalid") from None
+    return matching_boards[0], rules, grid_pitch
 
 
 def _known(fact: Fact, code: str):

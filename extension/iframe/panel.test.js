@@ -225,9 +225,9 @@ test('authentication failure state callback immediately disables the real task c
             const message = ['pcb-agent-ipc/1', challenge.challenge_id, challenge.session_id, challenge.client_nonce, challenge.server_nonce].join('\0');
             assert.equal(request.payload.proof, await hmacSha256Hex(token, message));
             sessionKey = await deriveSessionKey(token, message, request.payload.proof);
-            await emitResponse(request, 'succeeded', { authenticated: true, session_id: challenge.session_id, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan'] });
+            await emitResponse(request, 'succeeded', { authenticated: true, session_id: challenge.session_id, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan', 'routing.ir.plan'] });
           } else if (request.operation === 'health.get') {
-            await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan'] });
+            await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan', 'routing.ir.plan'] });
           } else if (request.operation === 'eda.status.get') {
             cliStatusRequests.push(request);
             if (cliStatusError) {
@@ -4913,6 +4913,45 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
     } });
     assert.match(nodes.get('autodesign-result').textContent,
       /可行 未知 个 · Pareto 前沿 未知 个 · 布线状态 routed · 预计走线 未知 mm · 过孔 未知 个 · 转弯 未知 次 · 拥塞搜索代价 未知 · HPWL 未知 mm/);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
+test('PCB-IR route task displays partial software results without implying DRC', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    const { renderTaskState } = await import('./panel.js?routing-ir-display');
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-task', taskType: 'routing.ir.plan', status: 'succeeded',
+      result: {
+        status: 'partial_candidate', candidate_only: true, drc_verified: false, eda_written: false,
+        independent_grid_verification: 'partial',
+        routes: [{ status: 'routed' }, { status: 'unrouted' }],
+        omitted_nets: [{ id: 'logical-net', reason: 'multi_terminal_net_unsupported' }],
+      },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /部分或失败.*已布 1\/2 条两端网络/);
+    assert.match(nodes.get('routing-ir-result').textContent, /没有|未写入 EDA/);
+    assert.match(nodes.get('task-conclusion-note').textContent, /不是原生 DRC/);
+    const receipt = JSON.parse(nodes.get('task-result').textContent);
+    assert.equal(receipt.task_type, 'routing.ir.plan');
+    assert.equal(receipt.result.eda_written, false);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-hole-conflict', taskType: 'routing.ir.plan', status: 'failed',
+      error: { code: 'routing_ir_pad_hole_facts_conflict' },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /孔径事实冲突.*routing_ir_pad_hole_facts_conflict/);
+    assert.match(nodes.get('routing-ir-result').textContent, /未生成候选，也未写入 EDA/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

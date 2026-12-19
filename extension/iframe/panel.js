@@ -172,6 +172,8 @@ const compareNetNamesButton = byId('compare-net-names');
 const exportNetNameComparisonCsvButton = byId('export-net-name-comparison-csv');
 const submitGeometryButton = byId('submit-geometry');
 const submitAutodesignButton = byId('submit-autodesign');
+const submitRoutingIrButton = byId('submit-routing-ir');
+const routingIrGridPitch = byId('routing-ir-grid-pitch');
 const autodesignInput = byId('autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
 const exportAutodesignReviewButton = byId('export-autodesign-review');
@@ -6713,6 +6715,7 @@ export function renderTaskState(state) {
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
   const autodesignTask = active?.taskType === 'design.autoplan';
+  const routingIrTask = active?.taskType === 'routing.ir.plan';
   const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';
   const geometryDistanceResult = geometryTask && typeof result?.distance === 'string' && typeof result.distance_unit === 'string';
   const capturedOutlineAreaResult = geometryAreaResult && currentGeometryRun?.task_id === active.taskId &&
@@ -6751,6 +6754,35 @@ export function renderTaskState(state) {
     byId('autodesign-result-export-status').textContent = currentAutodesignResult
       ? '当前有内核自动设计结果，可保存原结果 JSON；不含任务回执或工程身份。'
       : '尚无可保存的自动设计结果。';
+  }
+  if (routingIrTask) {
+    const routeRows = Array.isArray(result?.routes) ? result.routes : [];
+    const routedCount = routeRows.filter(row => row?.status === 'routed').length;
+    const gridStatus = result?.independent_grid_verification || '未知';
+    const complete = result?.status === 'candidate' && gridStatus === 'pass';
+    const routeErrorCode = active?.error?.code;
+    const routeErrorHint = ({
+      routing_ir_pad_hole_facts_conflict: '原生钻孔与结构化孔径事实冲突，请重新捕获并核对 Pad 孔数据',
+      routing_ir_pad_hole_state_unknown: 'Pad 钻孔事实不完整，无法安全路由',
+      routing_ir_pad_hole_diameter_unknown: 'Pad 钻孔直径未知，无法安全路由',
+      routing_ir_pad_plating_unknown: 'Pad 镀层状态未知，无法判断孔的连接语义',
+      routing_ir_plated_pad_attachment_unsupported: '只读 PCB-IR 路由不支持镀通孔端点；可用完整自动设计路径评估带完整层跨度的 THT',
+      routing_ir_global_rules_incomplete: '当前捕获缺少完整路由规则；不会猜测线宽、间距或过孔规则',
+      routing_ir_net_membership_incomplete: '网络物理焊盘映射不完整；请刷新捕获并核对网络与 Pad 归属',
+    })[routeErrorCode] || '当前 PCB-IR、规则或图元不满足只读路由范围';
+    byId('routing-ir-result').textContent = result
+      ? 'PCB-IR 软件候选：' + (complete ? '支持范围内完整' : '部分或失败') +
+        ' · 已布 ' + routedCount + '/' + routeRows.length + ' 条两端网络 · 未处理网络 ' +
+        (Array.isArray(result.omitted_nets) ? result.omitted_nets.length : '未知') +
+        ' · 独立网格复核 ' + gridStatus + '。未写入 EDA，未运行原生 DRC。'
+      : routeErrorCode ? routeErrorHint + '（' + routeErrorCode + '）；未生成候选，也未写入 EDA。'
+        : '路由任务状态：' + (taskStatusText[status] || '等待操作') + '；没有 EDA 写入。';
+    byId('routing-ir-result-json').textContent = result ? JSON.stringify(result, null, 2)
+      : active?.error?.code ? JSON.stringify({ status: active.status, error: active.error }, null, 2)
+        : '尚无 PCB-IR 路由候选。';
+  } else {
+    byId('routing-ir-result').textContent = '按当前捕获 PCB 规则运行两端网络路由；不支持或不完整网络会保留为部分结果，不写入 EDA，也不代替 DRC。';
+    byId('routing-ir-result-json').textContent = '尚无 PCB-IR 路由候选。';
   }
   if (geometryTask && currentGeometryRun?.task_id === active.taskId) {
     currentGeometryRun.status = active.status;
@@ -6804,6 +6836,12 @@ export function renderTaskState(state) {
     byId('autodesign-result').textContent = result
       ? `软件候选估算：布局候选 ${layoutCandidateCount} 个 · 可行 ${result.eligible_candidate_count ?? '未知'} 个 · Pareto 前沿 ${paretoCount} 个 · 布线状态 ${routingStatus} · 预计走线 ${metricText(routeSummary?.length_mm_estimate)} mm · 过孔 ${metricText(routeSummary?.via_count)} 个 · 转弯 ${metricText(routeSummary?.bend_count)} 次 · 拥塞搜索代价 ${metricText(routeSummary?.negotiated_congestion_penalty)} · HPWL ${metricText(placementObjectives?.hpwl)} mm · 功能组跨度 ${metricText(placementObjectives?.functional_group_spread)} mm · 位姿移动 ${metricText(placementObjectives?.movement_from_current)} mm · 布局分散 ${metricText(placementObjectives?.placement_spread)}。独立网格复核 ${verificationStatus}。没有写入 EDA，未执行原生 DRC 或制造验证。`
       : '任务运行中；自动读取完成状态。';
+  } else if (routingIrTask) {
+    const complete = result?.status === 'candidate' && result?.independent_grid_verification === 'pass';
+    conclusion.textContent = result
+      ? (complete ? 'PCB-IR 路由候选已通过独立网格复核' : 'PCB-IR 路由候选部分完成或未通过复核')
+      : active?.error?.code ? 'PCB-IR 路由候选未生成' : '等待 PCB-IR 路由候选';
+    conclusion.className = complete ? 'pill good' : result || active?.error ? 'pill bad' : 'pill neutral';
   } else if (result?.valid === true) {
     conclusion.textContent = '结构/语义校验通过';
     conclusion.className = 'pill good';
@@ -6816,6 +6854,8 @@ export function renderTaskState(state) {
   }
   byId('task-conclusion-note').textContent = autodesignTask
     ? '候选由确定性布局/布线内核根据本次提交的显式 JSON 事实生成；独立网格复核只覆盖模型内障碍与间距约束，不认证这些事实来自当前工程，也不替代嘉立创 EDA DRC、电气连通、制造验证或工程写入。'
+    : routingIrTask
+      ? '路由结果是使用本次重新捕获 PCB-IR 与其已观测规则计算的软件候选；仅支持的两端网络可能被路由，多端网络与不支持实体会明确列入部分结果。独立网格复核不是原生 DRC、电气连通、制造或宿主验收；不修改 EDA。'
     : geometryTask
     ? geometryAreaResult
       ? capturedOutlineAreaResult
@@ -6827,7 +6867,7 @@ export function renderTaskState(state) {
     : bomCostTask
       ? '成本方案仅按提交的 BOM、兼容性与价格事实计算；unknown 硬约束不通过。它不会修改原理图，所有替换都须用户确认。'
       : '模型通过仅表示当前 PCB-IR 结构/语义校验；目标相符仅表示输入声明一致，不认证当前 EDA 会话、焦点文档或工程路径，也不代表 SCH/PCB 连接一致、DRC、制造或功能通过。诊断码按原值显示。';
-  renderDiagnosticSummary(geometryTask || bomCostTask || autodesignTask ? null : result, active?.target);
+  renderDiagnosticSummary(geometryTask || bomCostTask || autodesignTask || routingIrTask ? null : result, active?.target);
 
   const eventReceipt = Array.isArray(active?.events) ? active.events.map(event => ({
     sequence: Number.isSafeInteger(event?.sequence) && event.sequence > 0 ? event.sequence : null,
@@ -6842,7 +6882,7 @@ export function renderTaskState(state) {
     schema: 'pcb-agent-task-receipt/1',
     task_id: typeof active.taskId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(active.taskId)
       ? active.taskId : null,
-    task_type: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan'].includes(active.taskType)
+    task_type: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan', 'routing.ir.plan'].includes(active.taskType)
       ? active.taskType : null,
     status: ['accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown']
       .includes(active.status) ? active.status : 'unknown',
@@ -6867,6 +6907,11 @@ export function renderTaskState(state) {
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || !autodesignInput.value.trim() ||
     Boolean(active && !isFinishedTask(active.status));
+  submitRoutingIrButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+    refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
+    lastSnapshot?.currentDocument?.value?.documentType !== 3 ||
+    !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(routingIrGridPitch.value.trim()) ||
+    Number(routingIrGridPitch.value) <= 0 || Boolean(active && !isFinishedTask(active.status));
   submitBomCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 1 || Boolean(active && !isFinishedTask(active.status));
@@ -7187,6 +7232,33 @@ async function submitGeometryTask() {
       };
       renderTaskState({ busy: modelTasks.busy, active: modelTasks.active, error: modelTasks.error });
     }
+  }
+}
+
+async function submitRoutingIrTask() {
+  if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
+    byId('routing-ir-result').textContent = '请先读取当前 PCB 文档。';
+    return;
+  }
+  const pitch = routingIrGridPitch.value.trim();
+  if (!/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(pitch) || Number(pitch) <= 0) {
+    byId('routing-ir-result').textContent = '请输入正数网格间距（mm）；未提交路由任务。';
+    return;
+  }
+  byId('routing-ir-result').textContent = '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并提交只读路由候选…';
+  byId('routing-ir-result-json').textContent = '正在等待 PCB-IR 路由候选。';
+  try {
+    const task = await modelTasks.submitInput(lastSnapshot, 'routing.ir.plan', async (fresh, target) => ({
+      pcb_ir: await buildCapturePcbIrV1(fresh, target),
+      board_id: target.board.native_id,
+      grid_pitch_mm: pitch,
+      rules: {},
+    }));
+    byId('routing-ir-result').textContent = 'PCB-IR 路由任务 ' + task.taskId + ' 已' +
+      (task.status === 'succeeded' ? '完成' : '接受') + '；正在自动读取结果。';
+  } catch (error) {
+    byId('routing-ir-result').textContent = error instanceof Error ? error.message : 'PCB-IR 路由任务提交失败。';
   }
 }
 
@@ -8777,6 +8849,10 @@ byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTa
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
 submitGeometryButton.addEventListener('click', submitGeometryTask);
 submitAutodesignButton.addEventListener('click', () => runTaskAction(submitAutodesignTask));
+submitRoutingIrButton.addEventListener('click', () => runTaskAction(submitRoutingIrTask));
+routingIrGridPitch.addEventListener('input', () => renderTaskState({
+  busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
+}));
 retryDesignRepairButton.addEventListener('click', selectBestDesignRepairCandidate);
 autodesignInput.addEventListener('input', () => renderTaskState({
   busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,

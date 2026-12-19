@@ -19,7 +19,8 @@ from pcb_agent.core.pcb_ir_v1 import (
     PadShape, PhysicalPad, Point2D, Pose2D, PrimitiveKind, Quantity, ShapeKind, Side, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import (
-    RoutingIrError, _require_supported_pad_attachment, build_routing_problem, route_board_ir,
+    RoutingIrError, _require_supported_pad_attachment, build_routing_problem,
+    decode_routing_ir_request, route_board_ir,
 )
 from tests.test_pcb_ir_v1 import project_fixture
 
@@ -158,6 +159,25 @@ def constrained_board():
 
 
 class RoutingFromIrTests(unittest.TestCase):
+    def test_routing_request_decoder_binds_board_and_rejects_invalid_pitch(self):
+        model = build_ir(
+            project_fixture(), AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"),
+        )
+        board = model.project.boards[0]
+        request = {
+            "pcb_ir": to_dict(model), "board_id": board.board_id,
+            "grid_pitch_mm": "0.25", "rules": {},
+        }
+
+        decoded_board, rules, pitch = decode_routing_ir_request(request)
+        self.assertEqual(decoded_board.board_id, board.board_id)
+        self.assertEqual(rules, {})
+        self.assertEqual(pitch, Decimal("0.25"))
+
+        with self.assertRaises(RoutingIrError) as invalid_pitch:
+            decode_routing_ir_request({**request, "grid_pitch_mm": "not-a-number"})
+        self.assertEqual(invalid_pitch.exception.code, "routing_ir_rules_invalid")
+
     def test_pad_attachment_requires_one_common_exact_source(self):
         board = board_fixture()
         components = list(board.components)
