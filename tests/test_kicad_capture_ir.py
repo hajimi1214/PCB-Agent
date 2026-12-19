@@ -50,6 +50,11 @@ class KicadCaptureIrTests(unittest.TestCase):
         self.assertEqual(pad.shape.hole_diameter.value.unit.value, "mm")
         self.assertEqual(pad.shape.hole_diameter.evidence_refs[0].field_path.endswith("/drill"), True)
         self.assertEqual(pad.shape.opaque_payload.value["native_hole_unit"], "mm")
+        self.assertEqual(pad.raw_hole_offset_x.status, EvidenceStatus.DERIVED)
+        self.assertEqual(pad.raw_hole_offset_y.status, EvidenceStatus.DERIVED)
+        self.assertEqual(pad.raw_hole_offset_x.value, Decimal(0))
+        self.assertEqual(pad.raw_hole_offset_y.value, Decimal(0))
+        self.assertEqual(pad.raw_hole_offset_x.evidence_refs[0].native_object_id, pad.pad_id)
 
     def test_maps_round_non_plated_hole_without_treating_it_as_tht(self):
         source = b'''(kicad_pcb
@@ -62,6 +67,10 @@ class KicadCaptureIrTests(unittest.TestCase):
         self.assertEqual(pad.shape.hole_diameter.value.value, Decimal("2.0"))
         self.assertEqual(pad.shape.hole_diameter.value.unit.value, "mm")
         self.assertEqual(pad.shape.opaque_payload.value["native_hole_unit"], "mm")
+        self.assertEqual(pad.raw_hole_offset_x.status, EvidenceStatus.DERIVED)
+        self.assertEqual(pad.raw_hole_offset_y.status, EvidenceStatus.DERIVED)
+        self.assertEqual(pad.raw_hole_offset_x.value, Decimal(0))
+        self.assertEqual(pad.raw_hole_offset_y.value, Decimal(0))
 
     def test_keeps_non_round_drill_unknown(self):
         source = b'''(kicad_pcb

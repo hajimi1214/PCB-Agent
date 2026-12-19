@@ -280,6 +280,18 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
             plated = observed(False, f"{source_path}/type")
         else:
             plated = _unknown("pad_plating_not_explicit_for_type")
+        centered_hole_offset_x = centered_hole_offset_y = None
+        if pad_type in {"thru_hole", "np_thru_hole"} and round_drill:
+            centered_hole_offset_x = Fact(
+                EvidenceStatus.DERIVED, Decimal(0),
+                (evidence(f"{source_path}/hole_offset_x", pad_id),),
+                ("kicad_round_drill_form_is_centered",),
+            )
+            centered_hole_offset_y = Fact(
+                EvidenceStatus.DERIVED, Decimal(0),
+                (evidence(f"{source_path}/hole_offset_y", pad_id),),
+                ("kicad_round_drill_form_is_centered",),
+            )
         pad = PhysicalPad(
             pad_id,
             observed(row["number"], f"{source_path}/number")
@@ -287,6 +299,8 @@ def parse_kicad_pcb_to_ir(source: bytes, *, editor_version: str = "unknown") -> 
             local_position, _unknown("pad_angle_convention_not_confirmed"),
             _unknown("pad_mirroring_not_normalized"), shape, net_fact, layer_fact, plated,
             (evidence(source_path, pad_id),),
+            raw_hole_offset_x=centered_hole_offset_x,
+            raw_hole_offset_y=centered_hole_offset_y,
             native_pose_json=observed(json.dumps({"at": at, "angle": row.get("angle"),
                                                   "position_frame": "footprint_local",
                                                   "source_shape": shape_name}, sort_keys=True),
