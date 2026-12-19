@@ -397,12 +397,19 @@ def _routing_board_outline(board: Board, framegraph: FrameGraph, board_frame: Co
     outline = outlines[0]
     if outline.geometry.status not in _VALUE_STATUSES or outline.geometry.value is None:
         raise RoutingIrError("routing_ir_outline_geometry_unknown")
+    board_sources = _evidence_sources(board.evidence_refs)
+    outline_sources = _evidence_sources(outline.evidence_refs)
+    geometry_sources = _evidence_sources(outline.geometry.evidence_refs)
+    if (not board_sources or outline_sources != board_sources or geometry_sources != board_sources):
+        raise RoutingIrError("routing_ir_outline_evidence_target_mismatch")
     geometry = outline.geometry.value
     if geometry.kind != ShapeKind.POLYGON or geometry.frame_id != board_frame.frame_id:
         raise RoutingIrError("routing_ir_polygon_outline_required")
     if geometry.holes is None:
         raise RoutingIrError("routing_ir_outline_holes_unknown")
     holes_fact = _known(geometry.holes, "routing_ir_outline_holes_unknown")
+    if _evidence_sources(geometry.holes.evidence_refs) != board_sources:
+        raise RoutingIrError("routing_ir_outline_evidence_target_mismatch")
     if not isinstance(holes_fact, tuple):
         raise RoutingIrError("routing_ir_outline_holes_unknown")
     if len(geometry.points) + sum(len(ring) for ring in holes_fact) > 4096:

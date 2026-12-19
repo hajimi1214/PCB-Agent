@@ -526,6 +526,31 @@ class RoutingFromIrTests(unittest.TestCase):
 
                 self.assertEqual(error.exception.code, "routing_ir_outline_holes_unknown")
 
+    def test_board_outline_and_hole_evidence_must_match_board_capture(self):
+        for field in ("primitive", "geometry", "holes"):
+            with self.subTest(field=field):
+                board = board_fixture()
+                outline = board.primitives[0]
+                foreign = replace(evidence("/outline/foreign"), capture_id="capture-other")
+                if field == "primitive":
+                    outline = replace(outline, evidence_refs=(foreign,))
+                elif field == "geometry":
+                    outline = replace(outline, geometry=replace(
+                        outline.geometry, evidence_refs=(foreign,),
+                    ))
+                else:
+                    geometry = replace(
+                        outline.geometry.value,
+                        holes=replace(outline.geometry.value.holes, evidence_refs=(foreign,)),
+                    )
+                    outline = replace(outline, geometry=replace(outline.geometry, value=geometry))
+                board = replace(board, primitives=(outline,))
+
+                with self.assertRaises(RoutingIrError) as error:
+                    build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules())
+
+                self.assertEqual(error.exception.code, "routing_ir_outline_evidence_target_mismatch")
+
     def test_edge_clearance_is_applied_to_track_and_via_radii(self):
         board = board_fixture()
         rules = global_rules()
