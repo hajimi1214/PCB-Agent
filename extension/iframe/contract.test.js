@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
+import { captureCurrentScope } from './capture.js';
 import {
   canonicalJson,
   KernelConnection,
@@ -26,6 +27,43 @@ const evidence = (value, reason = 'not_observed') => value === undefined
   : { status: 'observed', value, reason: null };
 const observed = value => ({ status: 'observed', value, reason: null });
 const unknown = reason => ({ status: 'unknown', value: null, reason });
+
+function schematicCaptureApi(differentialPairClass) {
+  const pinInfo = { number: '1', net: 'VCC' };
+  if (differentialPairClass !== undefined) pinInfo.pinDifferentialPairClass = differentialPairClass;
+  const netlist = new TextEncoder().encode(JSON.stringify({
+    projectId: 'project',
+    components: { component: {
+      props: { 'Unique ID': 'unique-component-1' },
+      pinInfoMap: { 1: pinInfo },
+    } },
+  }));
+  const buffer = netlist.buffer.slice(netlist.byteOffset, netlist.byteOffset + netlist.byteLength);
+  return {
+    dmt_Project: { getCurrentProjectInfo: async () => ({ uuid: 'project', name: 'test', friendlyName: 'Test' }) },
+    dmt_SelectControl: { getCurrentDocumentInfo: async () => ({
+      uuid: 'page-1', documentType: 1, parentProjectUuid: 'project',
+    }) },
+    dmt_Board: { getAllBoardsInfo: async () => [{
+      name: 'Board', parentProjectUuid: 'project', pcb: { uuid: 'pcb' },
+      schematic: { uuid: 'sch', page: [{ uuid: 'page-1' }] },
+    }] },
+    sch_PrimitiveComponent: { getAll: async () => [{
+      getState_PrimitiveId: () => 'schematic-component-1',
+      getState_Designator: () => 'U1',
+      getState_UniqueId: () => 'unique-component-1',
+      getAllPins: async () => [{
+        getState_PrimitiveId: () => 'pin-1',
+        getState_PinNumber: () => '1',
+        getState_PinName: () => 'VCC',
+        getState_NoConnected: () => false,
+      }],
+    }] },
+    sch_ManufactureData: { getNetlistFile: async () => ({
+      size: netlist.byteLength, arrayBuffer: async () => buffer,
+    }) },
+  };
+}
 
 function expectedEvidenceReference(target, fieldPath) {
   const document = target.documents[0];
@@ -1181,6 +1219,35 @@ test('constraint coverage remains partial when region identities do not match th
   const validation = runPythonIrValidator(ir);
   assert.ifError(validation.error);
   assert.equal(validation.status, 0, validation.stderr);
+});
+
+test('schematic differential-pair class flows from capture into PCB-IR with field evidence', async () => {
+  for (const [value, expectedCapture] of [
+    ['USB_FS', observed('USB_FS')],
+    [undefined, unknown('differential_pair_class_not_observed')],
+  ]) {
+    const snapshot = await captureCurrentScope(schematicCaptureApi(value));
+    assert.equal(snapshot.status, 'observed');
+    assert.deepEqual(snapshot.details.pins[0].differentialPairClass, expectedCapture);
+
+    const target = await targetForSnapshot(snapshot);
+    const ir = await buildCapturePcbIrV1(snapshot, target);
+    const pin = ir.project.schematics[0].pages[0].components[0].pins[0];
+    const fieldEvidence = {
+      ...expectedEvidenceReference(target, '/details/pins/0/differentialPairClass'),
+      native_document: { adapter_id: 'lceda', document_type: 'schematic_page', native_id: 'page-1' },
+    };
+    if (value === undefined) {
+      assert.deepEqual(pin.differential_pair_class, {
+        status: 'unknown', evidence_refs: [fieldEvidence],
+        limitation_codes: ['differential_pair_class_not_observed'],
+      });
+    } else {
+      assert.deepEqual(pin.differential_pair_class, {
+        status: 'observed', value, evidence_refs: [fieldEvidence], limitation_codes: [],
+      });
+    }
+  }
 });
 
 test('unobserved schematic pin nets stay unknown and mark net coverage partial', async () => {

@@ -447,6 +447,7 @@ async function captureSchematic(api, projectUuid, pageUuid, schematicUuid) {
           name: read(nativePin, 'getState_PinName'),
           noConnect: read(nativePin, 'getState_NoConnected'),
           net: unknown('schematic_pin_net_not_exposed_by_current_api'),
+          differentialPairClass: unknown('differential_pair_class_not_observed'),
         };
         if (row.primitiveId.status !== 'observed' || row.number.status !== 'observed') pinInventoryComplete = false;
         if (row.noConnect.status === 'observed') {
@@ -544,7 +545,12 @@ async function captureSchematic(api, projectUuid, pageUuid, schematicUuid) {
             pin.net = unknown(matchingPins.length ? 'netlist_pin_number_ambiguous' : 'netlist_pin_number_missing');
             continue;
           }
-          const net = matchingPins[0][1]?.net;
+          const netlistPin = matchingPins[0][1];
+          const differentialPairClass = netlistPin?.pinDifferentialPairClass;
+          if (typeof differentialPairClass === 'string' && differentialPairClass.trim()) {
+            pin.differentialPairClass = observed(differentialPairClass);
+          }
+          const net = netlistPin?.net;
           if (net === null || (typeof net === 'string' && net.length === 0)) pin.net = observed(null);
           else if (typeof net === 'string') pin.net = observed(net);
           else pin.net = unknown('netlist_pin_net_invalid_or_missing');
@@ -556,7 +562,10 @@ async function captureSchematic(api, projectUuid, pageUuid, schematicUuid) {
       }
     }
     if (pinNetFailure) {
-      for (const pin of pins) pin.net = unknown(pinNetFailure);
+      for (const pin of pins) {
+        pin.net = unknown(pinNetFailure);
+        pin.differentialPairClass = unknown(pinNetFailure);
+      }
     }
 
     let nets = unknown(!hasApi(api, 'sch_Net', 'getCurrentProjectAllNets')

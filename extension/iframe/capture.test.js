@@ -309,6 +309,26 @@ test('capture schematic Pin-to-Net facts only from an exact native identity and 
   ]);
 });
 
+test('capture records differential-pair classes only from a uniquely matched non-empty string', async () => {
+  const cases = [
+    ['USB_FS', observedFact('USB_FS')],
+    [undefined, { status: 'unknown', value: null, reason: 'differential_pair_class_not_observed' }],
+    ['', { status: 'unknown', value: null, reason: 'differential_pair_class_not_observed' }],
+    ['   ', { status: 'unknown', value: null, reason: 'differential_pair_class_not_observed' }],
+    [17, { status: 'unknown', value: null, reason: 'differential_pair_class_not_observed' }],
+  ];
+
+  for (const [value, expected] of cases) {
+    const pin = { number: '1', net: 'VCC' };
+    if (value !== undefined) pin.pinDifferentialPairClass = value;
+    const api = schematicApi(null, nativeNetlistApi(schematicNetlist({ component: {
+      props: { 'Unique ID': 'unique-component-1' }, pinInfoMap: { 1: pin },
+    } })));
+    const snapshot = await captureCurrentScope(api);
+    assert.deepEqual(snapshot.details.pins[0].differentialPairClass, expected);
+  }
+});
+
 test('schematic Pin-to-Net facts remain unknown on identity, pin, API, and file failures', async () => {
   const make = netlist => schematicApi(null, nativeNetlistApi(netlist));
   const cases = [

@@ -3451,7 +3451,7 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
       { componentPrimitiveId: unknown, number: observed('1'), name: observed('VCC'), noConnect: unknown,
         net: { status: 'unknown', value: null, reason: 'pin_net_unavailable' } },
       { componentPrimitiveId: observed('component-1'), number: observed('2'), name: observed('GND'), noConnect: observed(false),
-        net: observed('VCC <script>alert(1)</script>') },
+        net: observed('VCC <script>alert(1)</script>'), differentialPairClass: observed('USB_FS') },
       { componentPrimitiveId: observed('duplicate-id'), number: observed('3'), name: observed('DUP'), noConnect: observed(false),
         net: observed(null) },
     ];
@@ -3519,7 +3519,7 @@ test('panel renders ambiguous pins and Pads outside component rows', () => {
     const knownComponent = inventoryRows.find(row => row.className === 'component-row'
       && row.children[1]?.textContent === 'component-1');
     assert.ok(knownComponent?.children.some(child => child.className === 'object-list'
-      && child.textContent === '逻辑 Pin：2 GND · Net VCC <script>alert(1)</script>'));
+      && child.textContent === '逻辑 Pin：2 GND · Net VCC <script>alert(1)</script> · 差分对类 USB_FS'));
     assert.ok(knownComponent?.children.some(child => child.className === 'object-list'
       && child.textContent === '物理 Pad：Pad pad-known-owner / pad-known-owner / Net 未知 / Layer 未知'));
     const duplicateComponents = inventoryRows.filter(row => row.className === 'component-row'

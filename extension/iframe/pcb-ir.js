@@ -1021,6 +1021,13 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         const nc = observedBoolean(pin.noConnect, evidence(documentType, documentInfo.uuid, apiFieldPath('pins', pinIndex, 'noConnect')));
         const pinNetEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('pins', pinIndex, 'net'));
         const pinNet = capturedNetReference(pin.net, pinNetEvidence);
+        const differentialPairEvidence = evidence(documentType, documentInfo.uuid,
+          apiFieldPath('pins', pinIndex, 'differentialPairClass'));
+        const differentialPairClass = pin.differentialPairClass?.status === 'observed' &&
+          typeof pin.differentialPairClass.value === 'string' && pin.differentialPairClass.value.trim()
+          ? factObserved(pin.differentialPairClass.value, differentialPairEvidence)
+          : factUnknown(pin.differentialPairClass?.reason || 'differential_pair_class_not_observed',
+            differentialPairEvidence);
         if (pinNet.status !== 'observed') schematicPinNetFactsComplete = false;
         if (pinNet.status === 'observed' && typeof pin.net.value === 'string' && !schematicPinNetNames.has(pin.net.value)) {
           schematicPinNetNames.set(pin.net.value, pinNetEvidence);
@@ -1030,6 +1037,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
           logical_number: logicalNumber,
           name: pinName,
           net_id: pinNet,
+          differential_pair_class: differentialPairClass,
           explicit_no_connect: nc,
           evidence_refs: [pinEvidence],
         };

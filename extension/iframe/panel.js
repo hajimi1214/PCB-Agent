@@ -361,7 +361,10 @@ function formatPin(pin) {
     ? typeof pin.net.value === 'string' && pin.net.value.length > 0
       ? ` · Net ${pin.net.value}` : pin.net.value === null ? ' · 未连接（网表）' : ' · Net 未知（网表值无效）'
     : ` · Net 未知${pin.net?.reason ? `（${pin.net.reason}）` : ''}`;
-  return `${number}${pinName !== '未知' ? ` ${pinName}` : ''}${nc}${net}`;
+  const differentialPairClass = pin.differentialPairClass?.status === 'observed' &&
+    typeof pin.differentialPairClass.value === 'string' && pin.differentialPairClass.value.trim()
+    ? ` · 差分对类 ${pin.differentialPairClass.value}` : '';
+  return `${number}${pinName !== '未知' ? ` ${pinName}` : ''}${nc}${net}${differentialPairClass}`;
 }
 
 function appendSchematicPinCrossProbe(container, pin, netName) {
