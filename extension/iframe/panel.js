@@ -36,7 +36,7 @@ import { buildBomCostCsv } from './bom-cost-csv.js';
 import { buildBomCostInputCsv, parseBomCostInputCsv } from './bom-cost-input-csv.js';
 import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
-import { buildDesignApplyPlan, createDesignApplyController } from './design-apply.js';
+import { buildDesignApplyPlan, buildRoutingApplyPlan, createDesignApplyController } from './design-apply.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -234,6 +234,8 @@ let currentAutodesignResult = null;
 let currentAutodesignResultSource = null;
 let currentDesignApplyPlan = null;
 let currentAutodesignResultTaskId = null;
+let currentRoutingIrResult = null;
+let currentRoutingIrResultTaskId = null;
 let currentDesignRepairResult = null;
 let trustedAutodesignTaskId = null;
 let currentBomCostResult = null;
@@ -6835,6 +6837,8 @@ export function renderTaskState(state) {
       : '尚无可保存的自动设计结果。';
   }
   if (routingIrTask) {
+    currentRoutingIrResult = result?.schema === 'pcb-agent-routing-ir/1' ? result : null;
+    currentRoutingIrResultTaskId = currentRoutingIrResult ? active.taskId : null;
     const routeRows = Array.isArray(result?.routes) ? result.routes : [];
     const routedCount = routeRows.filter(row => row?.status === 'routed').length;
     const gridStatus = result?.independent_grid_verification || '未知';
@@ -7443,27 +7447,40 @@ function updateDesignApplyControls() {
     currentAutodesignResult?.schema === 'pcb-agent-autodesign/1' && lastSnapshotTarget &&
     active.taskId === currentAutodesignResultTaskId &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256;
+  const currentRoutingTaskResult = active?.taskType === 'routing.ir.plan' && active.status === 'succeeded' &&
+    currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
+    active.taskId === currentRoutingIrResultTaskId &&
+    active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
+    currentRoutingIrResult.status === 'candidate' &&
+    currentRoutingIrResult.independent_grid_verification === 'pass';
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
-  buildDesignApplyPlanButton.disabled = !currentTaskResult || Boolean(modelTasks?.busy);
+  buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult) || Boolean(modelTasks?.busy);
   applyDesignCandidateButton.disabled = true;
-  if (!currentTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
+  if (!currentTaskResult && !currentRoutingTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选已通过软件复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。';
   else byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线，计划摘要 ${currentDesignApplyPlan.plan_sha256.slice(0, 16)}…；宿主绑定能力未提供，执行按钮保持关闭。`;
 }
 
 async function buildCurrentDesignApplyPlan() {
   const active = modelTasks?.active;
-  if (!active || active.taskType !== 'design.autoplan' || active.status !== 'succeeded' ||
-    active.taskId !== trustedAutodesignTaskId || active.taskId !== currentAutodesignResultTaskId ||
-    !currentAutodesignResult) {
+  const isAutodesign = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
+    active.taskId === trustedAutodesignTaskId && active.taskId === currentAutodesignResultTaskId &&
+    Boolean(currentAutodesignResult);
+  const isRouting = active?.taskType === 'routing.ir.plan' && active.status === 'succeeded' &&
+    active.taskId === currentRoutingIrResultTaskId && Boolean(currentRoutingIrResult);
+  if (!active || (!isAutodesign && !isRouting)) {
     byId('design-apply-status').textContent = '当前没有可审查的本次自动设计任务结果。';
     return;
   }
   buildDesignApplyPlanButton.disabled = true;
   byId('design-apply-status').textContent = '正在重新核对当前目标、Net 身份和候选操作…';
   try {
-    currentDesignApplyPlan = await buildDesignApplyPlan({ result: currentAutodesignResult, target: active.target, snapshot: lastSnapshot, netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) });
+    currentDesignApplyPlan = isRouting
+      ? await buildRoutingApplyPlan({ result: currentRoutingIrResult, target: active.target, snapshot: lastSnapshot,
+        netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) })
+      : await buildDesignApplyPlan({ result: currentAutodesignResult, target: active.target, snapshot: lastSnapshot,
+        netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) });
     byId('design-apply-plan-json').textContent = JSON.stringify(currentDesignApplyPlan, null, 2);
     byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线；执行仍需可信隔离工程绑定和用户授权。`;
   } catch (error) {

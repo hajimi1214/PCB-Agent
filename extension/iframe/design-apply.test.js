@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { captureSnapshot } from '../capture-fixture.js';
 import { targetForSnapshot } from './ipc.js';
-import { buildDesignApplyPlan, createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
+import { buildDesignApplyPlan, buildRoutingApplyPlan, createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 
 const observed = value => ({ status: 'observed', value, reason: null });
 
@@ -112,6 +112,24 @@ test('rejects unmapped nets and unsafe vias, and maps explicit through vias', as
     netNames: new Map(), layerIds, result: result([{ type: 'component.pose', reference: 'U1',
       center: { x: 1, y: 1 }, rotation_degrees: 0 }]) }),
   error => error.code === 'design_apply_component_locked_or_unknown');
+});
+
+test('builds a reviewed writeback plan from a verified PCB-IR routing candidate', async () => {
+  const snapshot = unlockedSnapshot();
+  const target = await targetForSnapshot(snapshot);
+  const plan = await buildRoutingApplyPlan({
+    snapshot, target, netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    result: {
+      schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
+      eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+      candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+        start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }],
+    },
+  });
+  assert.equal(plan.schema, 'pcb-agent-design-apply-plan/1');
+  assert.equal(plan.operation_count, 1);
+  assert.equal(plan.operations[0].net, 'GND');
+  assert.equal(plan.operations[0].layer, 1);
 });
 
 test('does not execute a plan when trusted native host binding is absent', async () => {

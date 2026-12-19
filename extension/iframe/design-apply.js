@@ -1,6 +1,7 @@
 import { canonicalJson, createTaskId, sha256Hex, targetForSnapshot } from './ipc.js';
 
 const RESULT_SCHEMA = 'pcb-agent-autodesign/1';
+const ROUTING_RESULT_SCHEMA = 'pcb-agent-routing-ir/1';
 const PLAN_SCHEMA = 'pcb-agent-design-apply-plan/1';
 const MAX_OPERATIONS = 10000;
 const MM_TO_MIL = 39.37007874015748;
@@ -150,6 +151,25 @@ export async function buildDesignApplyPlan({ result, target, snapshot, netNames,
   const operations = selected.operations.map((operation, index) => operationPlan(operation, index, netNames, layerIds, componentRows));
   const digestInput = { target, candidate_id: selected.placement_candidate_id, operations };
   return { schema: PLAN_SCHEMA, target: JSON.parse(JSON.stringify(target)), candidate_id: text(selected.placement_candidate_id, 'design_apply_candidate_id_invalid'), operations, operation_count: operations.length, plan_sha256: await sha256Hex(canonicalJson(digestValue(digestInput))) };
+}
+
+export async function buildRoutingApplyPlan({ result, target, snapshot, netNames, layerIds }) {
+  if (!record(result) || result.schema !== ROUTING_RESULT_SCHEMA || result.candidate_only !== true ||
+    result.eda_written === true || result.drc_verified === true || result.status !== 'candidate' ||
+    result.independent_grid_verification !== 'pass' || !Array.isArray(result.candidate_operations) ||
+    result.candidate_operations.length === 0) {
+    throw fail('design_apply_routing_candidate_not_verified');
+  }
+  return buildDesignApplyPlan({
+    result: {
+      schema: RESULT_SCHEMA, candidate_only: true, eda_written: false, drc_verified: false,
+      selected: {
+        placement_candidate_id: 'routing-ir-candidate', eligible: true,
+        operations: result.candidate_operations,
+        routing: { independent_verification: { status: 'pass' }, terminal_tree_verification: [] },
+      },
+    }, target, snapshot, netNames, layerIds,
+  });
 }
 
 function abortIfRequested(signal) {

@@ -1916,6 +1916,7 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                 and verification_status == "pass")
     grid_transform, candidate_operations = _route_candidate_operations(rows, problem, provenance)
     return {
+        "schema": "pcb-agent-routing-ir/1",
         "status": "candidate" if complete else "partial_candidate",
         "candidate_only": True, "drc_verified": False, "eda_written": False,
         "board": {"board_id": board.board_id, **problem["board"]},
