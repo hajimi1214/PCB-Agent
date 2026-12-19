@@ -575,6 +575,89 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             await registry.run("bom.cost.optimize", value, rehash_target(wrong_target))
         self.assertEqual(caught.exception.code, "target_mismatch")
 
+    async def test_manufacturing_cost_compare_uses_caller_facts_and_preserves_quote_status(self) -> None:
+        self.registry = default_task_registry()
+        self.server.registry = self.registry
+
+        def board_spec() -> dict:
+            return {
+                "width_mm": "50", "height_mm": "30", "area_mm2": "1500",
+                "layer_count": 4, "thickness_mm": "1.6", "surface_finish": "ENIG",
+                "component_count": 20, "smt_sides": 2,
+            }
+
+        def quote(quote_status: str, unit_price: str | None = None) -> dict:
+            if quote_status == "unknown":
+                return {"status": quote_status, "reason": "caller_did_not_supply_quote"}
+            return {
+                "status": quote_status,
+                "currency": "CNY",
+                "source": "caller supplied test fact",
+                "updated_at": "2026-12-18T00:00:00Z",
+                "valid_until": "2026-12-31T23:59:59Z",
+                "applicability": {
+                    "layer_count": 4, "thickness_mm": "1.6", "surface_finish": "ENIG",
+                    "max_width_mm": "80", "max_height_mm": "60", "max_area_mm2": "4000",
+                    "max_components": 50, "max_smt_sides": 2,
+                },
+                "tiers": [{"quantity_break": 1, "unit_price": unit_price}],
+            }
+
+        value = {
+            "order_quantity": 6,
+            "as_of": "2026-12-19T10:00:00Z",
+            "scenarios": [
+                {"name": "observed", "board": board_spec(),
+                 "fabrication_quote": quote("observed", "10.00")},
+                {"name": "estimated", "board": board_spec(),
+                 "fabrication_quote": quote("estimated", "9.00")},
+                {"name": "unknown", "board": board_spec(),
+                 "fabrication_quote": quote("unknown")},
+            ],
+        }
+
+        client = await self.open()
+        authenticated = await self.authenticate(client)
+        self.assertIn("manufacturing.cost.compare", authenticated["result"]["capabilities"])
+        task_id = str(uuid.uuid4())
+        accepted = await self.submit(client, task_id, "manufacturing.cost.compare", value)
+        self.assertIn(accepted["status"], {"accepted", "succeeded"})
+        for _ in range(20):
+            status = await self.send(client, envelope(
+                "task.status", task_id=task_id, target=self.target, payload={"after_sequence": 0},
+            ))
+            if status["result"]["status"] == "succeeded":
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual(status["result"]["status"], "succeeded")
+        result = status["result"]["result"]
+
+        self.assertEqual(result["input_facts_provenance"], "caller_supplied_not_supplier_authenticated")
+        self.assertIs(result["eda_access"], False)
+        self.assertEqual(result["design_writes"], 0)
+        self.assertEqual({row["name"]: row["status"] for row in result["scenarios"]}, {
+            "observed": "observed", "estimated": "estimated", "unknown": "unknown",
+        })
+        self.assertIsNone(next(row for row in result["scenarios"] if row["name"] == "unknown")["total"])
+
+        invalid = deepcopy(value)
+        invalid["scenarios"][0]["board"]["width_mm"] = 50.0
+        with self.assertRaises(KernelTaskError) as caught:
+            await self.registry.run("manufacturing.cost.compare", invalid, self.target)
+        self.assertEqual(caught.exception.code, "manufacturing_cost_input_invalid")
+
+        duplicate_pcb_target = deepcopy(self.target)
+        duplicate_pcb_target["documents"].append({
+            "kind": "pcb", "native_id": "second-pcb", "source_sha256": None,
+            "capture_sha256": "d" * 64,
+        })
+        invalid_kind_target = deepcopy(self.target)
+        invalid_kind_target["documents"][0]["kind"] = "schematic"
+        for invalid_target in (rehash_target(duplicate_pcb_target), rehash_target(invalid_kind_target)):
+            with self.assertRaises(KernelTaskError) as caught:
+                await self.registry.run("manufacturing.cost.compare", value, invalid_target)
+            self.assertEqual(caught.exception.code, "target_mismatch")
+
     async def test_bom_cost_task_selects_supplied_price_tier_and_rejects_malformed_tier(self) -> None:
         registry = default_task_registry()
         target = dict(self.target)

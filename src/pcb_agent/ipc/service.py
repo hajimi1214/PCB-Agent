@@ -47,7 +47,8 @@ _TRANSPORT_LOGGER = logging.getLogger("pcb_agent.ipc.transport")
 _TRANSPORT_LOGGER.addHandler(logging.NullHandler())
 _TRANSPORT_LOGGER.propagate = False
 _ALLOWED_TASKS = frozenset({"model.validate", "geometry.evaluate", "bom.cost.optimize",
-                            "design.autoplan", "routing.ir.plan", "routing.ir.retry"})
+                            "manufacturing.cost.compare", "design.autoplan",
+                            "routing.ir.plan", "routing.ir.retry"})
 _MAX_EVENT_COUNT = 256
 _MAX_TASK_COUNT = 128
 _CHALLENGE_SECONDS = 60.0
@@ -218,6 +219,30 @@ def default_task_registry() -> TaskRegistry:
         return await asyncio.to_thread(optimize)
 
     registry.register("bom.cost.optimize", bom_cost_optimize, cancellation_safe=False)
+
+    async def manufacturing_cost_compare(value: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
+        documents = target.get("documents")
+        if (not isinstance(documents, list) or len(documents) != 1 or
+                not isinstance(documents[0], dict) or documents[0].get("kind") != "pcb"):
+            raise KernelTaskError("target_mismatch")
+
+        def compare() -> dict[str, Any]:
+            from .manufacturing_cost_task import run_manufacturing_cost_task
+
+            try:
+                result = run_manufacturing_cost_task(value)
+            except (ValueError, TypeError, ArithmeticError):
+                raise KernelTaskError("manufacturing_cost_input_invalid") from None
+            return {
+                **result,
+                "input_facts_provenance": "caller_supplied_not_supplier_authenticated",
+                "eda_access": False,
+                "design_writes": 0,
+            }
+
+        return await asyncio.to_thread(compare)
+
+    registry.register("manufacturing.cost.compare", manufacturing_cost_compare, cancellation_safe=False)
 
     async def design_autoplan(value: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
         documents = target.get("documents")

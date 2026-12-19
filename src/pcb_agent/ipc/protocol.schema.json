@@ -34,7 +34,7 @@
       "properties": { "kind": { "enum": ["schematic", "pcb"] }, "native_id": { "type": "string", "minLength": 1, "maxLength": 512 }, "source_sha256": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] }, "capture_sha256": { "$ref": "#/$defs/sha256", "description": "SHA-256 of the bounded observed fields captured from this document; not a digest of native file bytes." } }
     },
     "taskType": {
-      "enum": ["model.validate", "geometry.evaluate", "bom.cost.optimize", "design.autoplan", "routing.ir.plan", "routing.ir.retry"]
+      "enum": ["model.validate", "geometry.evaluate", "bom.cost.optimize", "manufacturing.cost.compare", "design.autoplan", "routing.ir.plan", "routing.ir.retry"]
     },
     "taskSubmitPayload": {
       "type": "object", "additionalProperties": false,
@@ -114,6 +114,77 @@
         "lines": { "type": "array", "minItems": 1, "maxItems": 1000, "items": { "$ref": "#/$defs/bomCostLine" } }
       }
     },
+    "manufacturingCostDecimal": {
+      "type": "string", "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,9})?$"
+    },
+    "manufacturingBoardSpec": {
+      "type": "object", "additionalProperties": false,
+      "required": ["width_mm", "height_mm", "area_mm2", "layer_count", "thickness_mm", "surface_finish"],
+      "properties": {
+        "width_mm": { "$ref": "#/$defs/manufacturingCostDecimal" },
+        "height_mm": { "$ref": "#/$defs/manufacturingCostDecimal" },
+        "area_mm2": { "$ref": "#/$defs/manufacturingCostDecimal" },
+        "layer_count": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "thickness_mm": { "$ref": "#/$defs/manufacturingCostDecimal" },
+        "surface_finish": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "\\S" },
+        "component_count": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 2000000000 }, { "type": "null" }] },
+        "smt_sides": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 2 }, { "type": "null" }] }
+      }
+    },
+    "manufacturingQuoteApplicability": {
+      "type": "object", "additionalProperties": false,
+      "required": ["layer_count", "thickness_mm", "surface_finish"],
+      "properties": {
+        "layer_count": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "thickness_mm": { "$ref": "#/$defs/manufacturingCostDecimal" },
+        "surface_finish": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "\\S" },
+        "max_width_mm": { "oneOf": [{ "$ref": "#/$defs/manufacturingCostDecimal" }, { "type": "null" }] },
+        "max_height_mm": { "oneOf": [{ "$ref": "#/$defs/manufacturingCostDecimal" }, { "type": "null" }] },
+        "max_area_mm2": { "oneOf": [{ "$ref": "#/$defs/manufacturingCostDecimal" }, { "type": "null" }] },
+        "max_components": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 2000000000 }, { "type": "null" }] },
+        "max_smt_sides": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 2 }, { "type": "null" }] }
+      }
+    },
+    "manufacturingQuoteTier": {
+      "type": "object", "additionalProperties": false, "required": ["quantity_break", "unit_price"],
+      "properties": {
+        "quantity_break": { "type": "integer", "minimum": 1, "maximum": 2000000000 },
+        "unit_price": { "$ref": "#/$defs/manufacturingCostDecimal" }
+      }
+    },
+    "manufacturingQuote": {
+      "type": "object", "additionalProperties": false, "required": ["status"],
+      "properties": {
+        "status": { "enum": ["observed", "estimated", "unknown"] },
+        "currency": { "oneOf": [{ "type": "string", "pattern": "^[A-Z]{3}$" }, { "type": "null" }] },
+        "source": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" }, { "type": "null" }] },
+        "updated_at": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 64, "format": "date-time" }, { "type": "null" }] },
+        "valid_until": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 64, "format": "date-time" }, { "type": "null" }] },
+        "applicability": { "oneOf": [{ "$ref": "#/$defs/manufacturingQuoteApplicability" }, { "type": "null" }] },
+        "tiers": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/manufacturingQuoteTier" } },
+        "reason": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" }, { "type": "null" }] }
+      }
+    },
+    "manufacturingCostScenario": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "board", "fabrication_quote"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" },
+        "board": { "$ref": "#/$defs/manufacturingBoardSpec" },
+        "fabrication_quote": { "$ref": "#/$defs/manufacturingQuote" },
+        "smt_quote": { "oneOf": [{ "$ref": "#/$defs/manufacturingQuote" }, { "type": "null" }] }
+      }
+    },
+    "manufacturingCostCompareInput": {
+      "type": "object", "additionalProperties": false,
+      "required": ["order_quantity", "as_of", "scenarios"],
+      "properties": {
+        "order_quantity": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "as_of": { "type": "string", "minLength": 1, "maxLength": 64, "format": "date-time" },
+        "smt_required": { "type": "boolean" },
+        "scenarios": { "type": "array", "minItems": 2, "maxItems": 32, "items": { "$ref": "#/$defs/manufacturingCostScenario" } }
+      }
+    },
     "base": {
       "type": "object",
       "required": ["protocol", "kind"],
@@ -151,6 +222,22 @@
           "properties": {
             "payload": { "properties": { "input": { "$ref": "#/$defs/bomCostOptimizeInput" } } },
             "target": { "properties": { "documents": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "properties": { "kind": { "const": "schematic" } }, "required": ["kind"] } } } }
+          }
+        }
+      }, {
+        "if": { "properties": { "operation": { "const": "task.submit" }, "payload": { "properties": { "task_type": { "const": "manufacturing.cost.compare" } }, "required": ["task_type"] } }, "required": ["operation", "payload"] },
+        "then": {
+          "properties": {
+            "payload": { "properties": { "input": { "$ref": "#/$defs/manufacturingCostCompareInput" } } },
+            "target": {
+              "type": "object", "required": ["documents"],
+              "properties": {
+                "documents": {
+                  "type": "array", "minItems": 1, "maxItems": 1,
+                  "items": { "allOf": [{ "$ref": "#/$defs/documentIdentity" }, { "properties": { "kind": { "const": "pcb" } } }] }
+                }
+              }
+            }
           }
         }
       }, {

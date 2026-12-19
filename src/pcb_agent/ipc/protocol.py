@@ -289,7 +289,8 @@ def validate_task_payload(value: Any) -> dict[str, Any]:
     if not isinstance(payload["task_type"], str):
         raise ProtocolError("invalid_request")
     if payload["task_type"] not in {"model.validate", "geometry.evaluate", "bom.cost.optimize",
-                                        "design.autoplan", "routing.ir.plan", "routing.ir.retry"}:
+                                        "manufacturing.cost.compare", "design.autoplan",
+                                        "routing.ir.plan", "routing.ir.retry"}:
         raise ProtocolError("capability_unavailable")
     if not isinstance(payload["input"], dict):
         raise ProtocolError("invalid_request")

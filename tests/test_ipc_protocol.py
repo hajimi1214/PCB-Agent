@@ -121,6 +121,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(accepted["task_type"], "geometry.evaluate")
         accepted = validate_task_payload({**payload, "task_type": "bom.cost.optimize"})
         self.assertEqual(accepted["task_type"], "bom.cost.optimize")
+        accepted = validate_task_payload({**payload, "task_type": "manufacturing.cost.compare"})
+        self.assertEqual(accepted["task_type"], "manufacturing.cost.compare")
         accepted = validate_task_payload({**payload, "task_type": "design.autoplan"})
         self.assertEqual(accepted["task_type"], "design.autoplan")
         route_task = validate_task_payload({**payload, "task_type": "routing.ir.plan"})
