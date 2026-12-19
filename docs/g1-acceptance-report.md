@@ -120,3 +120,5 @@ G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unk
 2026-12-19 软件修复闭环：经代码审查发现，Pad-kind 为 CONFLICT 时被误当成缺失，可能由镀层/孔事实推导成 THT；当前只允许字段缺失或明确 UNKNOWN 且无值时推导，CONFLICT/CANDIDATE/UNSUPPORTED 均拒绝。THT unknown-hole 组合回归新增冲突状态断言并通过；这是 PCB-IR 软件行为证据，不是实时工程捕获或 EDA 验收。
 
 同日多目标指标修正：placement optimizer 现在分开报告加权搜索目标与带单位的无权物理指标，candidate Pareto/展示读取无权 HPWL、无权功能组跨度、器件移动和布局范围；单网修复权重与功能组权重不再伪装成毫米度量。placement/候选定向测试 14/14 通过；结果仍只是软件候选度量，不等同实际走线长度、DRC 或制造验证。
+
+自动修复闭环进一步接入 design.autoplan：基线诊断最多生成两组软目标重试，重新布局、布线并独立复核；只有复核 pass 的可行修复可替代基线，多条通过方案按八个软件指标择优。失败则保留基线；面板摘要标明实际选中修复。修复循环、PCB-IR IPC 和面板定向回归共 4 项通过，实际 EDA 写入为 0；宿主、原生 DRC、工程保存重开与制造仍 **NOT VERIFIED**。

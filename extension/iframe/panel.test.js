@@ -4936,16 +4936,23 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
     const active = {
       taskId: 'autodesign-task', taskType: 'design.autoplan', status: 'succeeded',
       result: {
+        schema: 'pcb-agent-autodesign/1',
         status: 'candidate', layout_candidate_count: 2, eligible_candidate_count: 2,
         pareto_candidate_ids: ['candidate-a', 'candidate-b'],
         chosen: { routing_status: 'routed', independent_verification_status: 'pass' },
         selected: {
+          eligible: true,
           routing: { independent_verification: { status: 'pass' },
             summary: { length_mm_estimate: '1.25', via_count: 0, bend_count: 2,
               negotiated_congestion_penalty: 40 } },
           placement_objectives: {
             hpwl: '1.25', functional_group_spread: '0', movement_from_current: '4.75', placement_spread: '1.25',
           },
+        },
+        repair_feedback: {
+          repairs: [{ repair_id: 'repair-1', accepted: true, result_promoted: true }],
+          selected_repair_id: 'repair-1',
+          provenance: { source: 'repair' },
         },
         design_writes: 0,
       }, target: { target_sha256: 'a'.repeat(64) }, events: [], lastSequence: 1,
@@ -4955,6 +4962,8 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
     assert.match(nodes.get('autodesign-result').textContent,
       /软件候选估算：布局候选 2 个 · 可行 2 个 · Pareto 前沿 2 个 · 布线状态 routed · 预计走线 1\.25 mm · 过孔 0 个 · 转弯 2 次 · 拥塞搜索代价 40 · HPWL 1\.25 mm/);
     assert.match(nodes.get('autodesign-result').textContent, /独立网格复核 pass/);
+    assert.match(nodes.get('design-repair-status').textContent,
+      /重新计算可行且独立复核通过 1 个；已自动选择独立网格复核通过的修复 repair-1/);
     assert.match(nodes.get('autodesign-result').textContent, /没有写入 EDA，未执行原生 DRC 或制造验证/);
     assert.match(nodes.get('task-conclusion-note').textContent, /不替代嘉立创 EDA DRC/);
     assert.equal(JSON.parse(nodes.get('autodesign-result-json').textContent).design_writes, 0);
@@ -4965,6 +4974,17 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
     } });
     assert.match(nodes.get('autodesign-result').textContent,
       /可行 未知 个 · Pareto 前沿 未知 个 · 布线状态 routed · 预计走线 未知 mm · 过孔 未知 个 · 转弯 未知 次 · 拥塞搜索代价 未知 · HPWL 未知 mm/);
+    const verifiedBaseline = {
+      ...active,
+      result: {
+        ...active.result,
+        selected: { eligible: true, routing: { independent_verification: { status: 'pass' } } },
+        repair_feedback: { repairs: [], provenance: { source: 'baseline' } },
+      },
+    };
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: verifiedBaseline });
+    assert.match(nodes.get('design-repair-status').textContent,
+      /基线候选已通过独立网格复核；无需要修复的问题.*未验证原生 DRC/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

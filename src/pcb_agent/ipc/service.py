@@ -250,10 +250,11 @@ def default_task_registry() -> TaskRegistry:
             raise KernelTaskError("target_mismatch")
 
         def plan() -> dict[str, Any]:
-            from pcb_agent.core.autodesign import AutodesignError, run_autodesign
+            from pcb_agent.core.autodesign import AutodesignError
             from pcb_agent.core.autodesign_from_ir import (
                 AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
             )
+            from pcb_agent.core.autodesign_repair_loop import run_autodesign_repair_loop
 
             try:
                 if "pcb_ir" in value:
@@ -269,23 +270,7 @@ def default_task_registry() -> TaskRegistry:
                     if not isinstance(board_claim, dict) or board_claim.get("board_id") != target.get("board", {}).get("native_id"):
                         raise KernelTaskError("target_mismatch")
                     problem = value
-                result = run_autodesign(problem)
-                from pcb_agent.core.design_repair import generate_design_repair_candidates
-                repairs = generate_design_repair_candidates(problem, result)
-                evaluated_repairs = []
-                for repair in repairs["repairs"]:
-                    repaired_result = run_autodesign(repair["problem"])
-                    evaluated_repairs.append({
-                        **{key: item for key, item in repair.items() if key != "problem"},
-                        "result": repaired_result,
-                    })
-                result["repair_feedback"] = {
-                    **{key: item for key, item in repairs.items() if key != "repairs"},
-                    "repairs": evaluated_repairs,
-                    "selected_repair_id": next((row["repair_id"] for row in evaluated_repairs
-                        if row["result"].get("selected") is not None), None),
-                }
-                return result
+                return run_autodesign_repair_loop(problem)
             except KernelTaskError:
                 raise
             except AutodesignIrError as error:

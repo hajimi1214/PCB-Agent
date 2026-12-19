@@ -6905,8 +6905,8 @@ export function renderTaskState(state) {
     currentDesignRepairResult = currentAutodesignResult?.repair_feedback || null;
     const repairRows = currentDesignRepairResult?.repairs;
     const repairFeasible = Array.isArray(repairRows)
-      ? repairRows.filter(row => row.result?.selected?.eligible === true &&
-        row.result.selected.routing?.independent_verification?.status === 'pass').length : 0;
+      ? repairRows.filter(row => row.accepted === true || (row.result?.selected?.eligible === true &&
+        row.result.selected.routing?.independent_verification?.status === 'pass')).length : 0;
     const problem = currentDesignRepairResult?.problem_classification;
     const categoryLabels = {
       unrouted_nets: '未布网络', obstacle_clearance: '障碍间距', net_clearance: '网络间距/交叉',
@@ -6916,11 +6916,20 @@ export function renderTaskState(state) {
     const issueSummary = Array.isArray(problem?.categories)
       ? problem.categories.map(category => categoryLabels[category] || '未分类问题').join('、') : '未知';
     const affectedNetCount = Array.isArray(problem?.affected_net_ids) ? problem.affected_net_ids.length : null;
+    const repairSelection = currentDesignRepairResult?.provenance?.source === 'repair' &&
+      typeof currentDesignRepairResult.selected_repair_id === 'string'
+      ? '；已自动选择独立网格复核通过的修复 ' + currentDesignRepairResult.selected_repair_id : '';
+    const baselinePassed = currentAutodesignResult?.selected?.eligible === true &&
+      currentAutodesignResult.selected.routing?.independent_verification?.status === 'pass';
     const repairTargetCurrent = lastSnapshotTarget && active.target?.target_sha256 === lastSnapshotTarget.target_sha256;
     retryDesignRepairButton.disabled = !repairTargetCurrent || !Array.isArray(repairRows) || repairRows.length === 0;
-    byId('design-repair-status').textContent = currentDesignRepairResult
+    byId('design-repair-status').textContent = currentDesignRepairResult && baselinePassed &&
+      Array.isArray(repairRows) && repairRows.length === 0
+      ? '基线候选已通过独立网格复核；无需要修复的问题。未验证原生 DRC、制造或保存重开。'
+      : currentDesignRepairResult
       ? '问题分类：' + issueSummary + '；关联网络 ' + (affectedNetCount ?? '未知') +
-        ' 个；修复输入 ' + repairRows.length + ' 个，重新计算可行且独立复核通过 ' + repairFeasible + ' 个。'
+        ' 个；修复输入 ' + repairRows.length + ' 个，重新计算可行且独立复核通过 ' + repairFeasible + ' 个' +
+        repairSelection + '。'
       : '修复反馈不可用；结果不会被标记为已修复。';
     if (!currentAutodesignResult) currentDesignApplyPlan = null;
     updateDesignApplyControls();

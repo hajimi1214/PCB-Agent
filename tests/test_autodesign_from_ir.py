@@ -908,6 +908,9 @@ class AutodesignFromIrTests(unittest.TestCase):
         ipc_result = asyncio.run(invoke())
         self.assertEqual(ipc_result["chosen"]["routing_status"], "routed")
         self.assertEqual(ipc_result["chosen"]["independent_verification_status"], "pass")
+        self.assertEqual(ipc_result["repair_feedback"]["schema"],
+                         "pcb-agent-autodesign-repair-feedback/1")
+        self.assertTrue(ipc_result["repair_feedback"]["baseline_retained_in_result"])
         self.assertEqual(ipc_result["design_writes"], 0)
 
     def test_missing_footprint_envelope_fails_instead_of_using_pad_extents(self):
