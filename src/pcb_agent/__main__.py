@@ -34,6 +34,7 @@ from pcb_agent.core.routing import RoutingError, route_board
 from pcb_agent.core.routing_candidates import RoutingCandidatesError, generate_routing_candidates
 from pcb_agent.core.route_verifier import verify_route_candidate
 from pcb_agent.core.routing_from_ir import RoutingIrError, decode_routing_ir_request, route_board_ir
+from pcb_agent.core.routing_retry import decode_routing_retry_request, route_board_ir_with_grid_retries
 from pcb_agent.core.autodesign import AutodesignError, run_autodesign
 from pcb_agent.core.autodesign_from_ir import (
     AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
@@ -759,6 +760,12 @@ def main(argv=None) -> int:
     routing_ir_plan.add_argument("--input", type=Path, required=True,
                                  help="JSON object with pcb_ir, board_id, and explicit grid_pitch_mm")
     routing_ir_plan.add_argument("--receipt", type=Path, required=True, help="New candidate receipt under local/")
+    routing_ir_retry = sub.add_parser(
+        "routing-ir-retry", help="Run bounded independently checked grid retries from typed PCB-IR"
+    )
+    routing_ir_retry.add_argument("--input", type=Path, required=True,
+                                  help="JSON object with pcb_ir, board_id, grid_pitch_mm_candidates and optional rules")
+    routing_ir_retry.add_argument("--receipt", type=Path, required=True, help="New retry candidate receipt under local/")
     autodesign = sub.add_parser("autodesign", help="Generate a deterministic layout-to-route design candidate offline")
     autodesign.add_argument("--input", type=Path, required=True, help="Explicit placement, pad, net and routing facts JSON")
     autodesign.add_argument("--receipt", type=Path, required=True, help="New design candidate receipt under local/")
@@ -1277,6 +1284,56 @@ def main(argv=None) -> int:
                 "eda_access": False, "design_writes": 0,
             }, ensure_ascii=False, sort_keys=True))
             return 0 if result["independent_grid_verification"] == "pass" else 1
+        if args.command == "routing-ir-retry":
+            input_artifact = read_json_artifact(args.input)
+            request = input_artifact.value
+            if (not isinstance(request, dict) or not isinstance(request.get("pcb_ir"), dict) or
+                    not isinstance(request.get("board_id"), str) or
+                    not isinstance(request.get("grid_pitch_mm_candidates"), list) or
+                    ("rules" in request and not isinstance(request.get("rules"), dict))):
+                raise CaptureError("routing_ir_retry_request_invalid")
+            try:
+                ir = decode_ir(json.dumps(request["pcb_ir"], ensure_ascii=False,
+                                          separators=(",", ":"), allow_nan=False))
+            except (TypeError, ValueError, RecursionError):
+                raise CaptureError("routing_ir_document_invalid") from None
+            try:
+                retry_request = {**request, "rules": request.get("rules", {})}
+                board, rules, pitches = decode_routing_retry_request(retry_request)
+                result = route_board_ir_with_grid_retries(
+                    board, grid_pitch_mm_candidates=pitches, rules=rules or None,
+                )
+            except RoutingIrError as exc:
+                code = exc.code if re.fullmatch(r"[a-z][a-z0-9_]{0,63}", exc.code) else "routing_ir_retry_candidate_invalid"
+                raise CaptureError(code) from None
+            status = result["status"]
+            receipt = {
+                "schema_version": "pcb-agent-design-plan-receipt/1",
+                "status": status,
+                "plan_kind": "routing_from_pcb_ir_grid_retry",
+                "recorded_at": started_at,
+                "input_sha256": input_artifact.sha256,
+                "input_size": input_artifact.size,
+                "pcb_ir_payload_sha256": ir.payload_sha256,
+                "board_id": request["board_id"],
+                "grid_pitch_mm_candidates": request["grid_pitch_mm_candidates"],
+                "input_facts_provenance": "provided_pcb_ir_not_live_eda_authenticated",
+                "result": result,
+                "eda_access": False,
+                "design_writes": 0,
+                "verification_scope": "bounded PCB-IR grid retries with independent grid checks; native DRC, copper connectivity, manufacturing and EDA write-back not performed",
+            }
+            digest = _write_new_local(args.receipt, receipt)
+            retry = result.get("grid_retry") or {}
+            print(json.dumps({
+                "status": status, "plan_kind": receipt["plan_kind"],
+                "trial_count": len(retry.get("trials", [])),
+                "selected_grid_pitch_mm": result.get("selected_grid_pitch_mm"),
+                "independent_grid_verification": result.get("independent_grid_verification"),
+                "input_sha256": input_artifact.sha256, "receipt_sha256": digest,
+                "eda_access": False, "design_writes": 0,
+            }, ensure_ascii=False, sort_keys=True))
+            return 0 if result.get("independent_grid_verification") == "pass" else 1
         if args.command == "compare":
             input_artifact = read_json_artifact(args.input)
             if args.input_sha256 is not None and args.input_sha256 != input_artifact.sha256:
@@ -1870,13 +1927,14 @@ def main(argv=None) -> int:
             return 1
         elif isinstance(exc, CaptureError) and args.command in {
                 "placement-plan", "placement-candidates", "schematic-placement-candidates",
-                "routing-plan", "routing-candidates", "routing-ir-plan", "autodesign", "autodesign-ir"}:
+                "routing-plan", "routing-candidates", "routing-ir-plan", "routing-ir-retry", "autodesign", "autodesign-ir"}:
             plan_kind = ("autodesign_from_pcb_ir" if args.command == "autodesign-ir" else
                          "autodesign" if args.command == "autodesign" else
                          "placement" if args.command == "placement-plan" else
                          "placement_candidates" if args.command == "placement-candidates" else
                          "placement_candidates_from_schematic" if args.command == "schematic-placement-candidates" else
                          "routing_candidates" if args.command == "routing-candidates" else
+                         "routing_from_pcb_ir_grid_retry" if args.command == "routing-ir-retry" else
                          "routing_from_pcb_ir" if args.command == "routing-ir-plan" else "routing")
             failure = {
                 "schema_version": "pcb-agent-design-plan-receipt/1",

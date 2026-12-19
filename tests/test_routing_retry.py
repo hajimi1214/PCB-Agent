@@ -1,14 +1,23 @@
 from decimal import Decimal
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
+from pcb_agent.__main__ import main
+from pcb_agent.core.pcb_ir_v1 import AdapterVersion, build_ir, to_dict
 from pcb_agent.core.routing_from_ir import RoutingIrError
 from pcb_agent.core.routing_retry import (
     MAX_GRID_RETRY_PITCHES,
     normalize_grid_pitch_candidates,
     route_board_ir_with_grid_retries,
 )
-from tests.test_routing_from_ir import board_fixture, global_rules
+from tests.test_pcb_ir_v1 import project_fixture
+from tests.test_routing_from_ir import board_fixture, constrained_board, global_rules
 
 
 def _result(status, verification, route_status, via_count=0, length="1"):
@@ -71,6 +80,33 @@ class RoutingRetryTests(unittest.TestCase):
             )
         self.assertEqual(result["selected_trial_index"], 2)
         self.assertEqual(result["selected_grid_pitch_mm"], "0.3")
+
+    def test_cli_writes_bounded_retry_receipt_without_eda_access(self):
+        project = replace(project_fixture(), boards=(constrained_board(),))
+        model = build_ir(
+            project,
+            AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"),
+        )
+        request = {
+            "pcb_ir": to_dict(model), "board_id": "board-1",
+            "grid_pitch_mm_candidates": ["1", "0.5"], "rules": {},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            input_path = root / "request.json"
+            input_path.write_text(json.dumps(request), encoding="utf-8")
+            with patch("pcb_agent.__main__.Path.cwd", return_value=root), contextlib.redirect_stdout(io.StringIO()) as output:
+                status = main(["routing-ir-retry", "--input", str(input_path),
+                               "--receipt", "local/routing-ir-retry.json"])
+            summary = json.loads(output.getvalue())
+            receipt = json.loads((root / "local/routing-ir-retry.json").read_bytes())
+
+        self.assertEqual(status, 0)
+        self.assertEqual(summary["plan_kind"], "routing_from_pcb_ir_grid_retry")
+        self.assertEqual(summary["trial_count"], 2)
+        self.assertEqual(receipt["result"]["selected_grid_pitch_mm"], "0.5")
+        self.assertFalse(receipt["eda_access"])
+        self.assertEqual(receipt["design_writes"], 0)
 
 
 if __name__ == "__main__":

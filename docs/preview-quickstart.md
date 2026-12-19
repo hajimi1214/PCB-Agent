@@ -73,6 +73,14 @@
 
 标准输出会显示可行候选和 Pareto 前沿数量、选中候选的估算走线长度/过孔数及布局目标值；回执保留完整候选与独立网格复核结果。该公开样例为合成数据，输出只是软件候选，不是 EDA 原生 DRC、制造验证或设计写入结果。
 
+也可对同一 PCB-IR 请求运行最多三个网格间距的离线重试：请求 JSON 使用 pcb_ir、board_id、grid_pitch_mm_candidates（正数数组）和可选 rules 字段，命令为：
+
+```powershell
+.\Start-PCB-Agent.cmd routing-ir-retry --input local\routing-ir-retry-request.json --receipt local\routing-ir-retry.json
+```
+
+回执保留每个 trial、择优网格和失败原因；该命令不访问 EDA、不写入设计，也不执行原生 DRC。
+
 也可运行包含多端网络的 PCB-IR 合成样例：
 
 ```powershell
