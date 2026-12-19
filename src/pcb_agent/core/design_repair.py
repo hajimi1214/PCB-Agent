@@ -208,6 +208,11 @@ def _hard_snapshot(problem: dict) -> dict:
     if isinstance(placement, dict):
         for key in _SOFT_PLACEMENT_KEYS:
             placement.pop(key, None)
+        placement_nets = placement.get("nets")
+        if isinstance(placement_nets, list):
+            for net in placement_nets:
+                if isinstance(net, dict):
+                    net.pop("weight", None)
     return snapshot
 
 
@@ -297,6 +302,37 @@ def _objective_problem(problem: dict) -> tuple[dict, dict]:
             "weights": {"net_weight": objectives["net_weight"]},
             "previous_net_weight": str(old_value),
         }
+    }
+
+
+def _affected_net_weight_problem(problem: dict, affected_net_ids: list[str]) -> tuple[dict, dict] | None:
+    repaired = deepcopy(problem)
+    placement_nets = repaired["placement"].get("nets")
+    if not isinstance(placement_nets, list):
+        return None
+    affected = set(affected_net_ids)
+    changed = []
+    for row in placement_nets:
+        if not isinstance(row, dict) or row.get("name", row.get("id")) not in affected:
+            continue
+        previous = row.get("weight", "1")
+        try:
+            old_weight = _objective_value(previous)
+        except (InvalidOperation, ValueError):
+            old_weight = Decimal("1")
+        next_weight = min(old_weight * 2, Decimal("64"))
+        if next_weight == old_weight:
+            continue
+        row["weight"] = format(next_weight, "f")
+        changed.append({
+            "name": row.get("name", row.get("id")),
+            "previous_weight": format(old_weight, "f"),
+            "weight": row["weight"],
+        })
+    if not changed:
+        return None
+    return repaired, {
+        "placement.nets": {"action": "set_affected_net_weights", "weights": changed}
     }
 
 
@@ -407,15 +443,23 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
             })
 
         if len(repairs) < MAX_REPAIR_CANDIDATES:
-            repaired, changes = _objective_problem(original)
+            targeted = _affected_net_weight_problem(original, source["affected_net_ids"])
+            strategy = "affected_net_weights"
+            reason = "prioritize only feedback-identified nets while retaining every hard rule"
+            if targeted is None:
+                repaired, changes = _objective_problem(original)
+                strategy = "objective_weights"
+                reason = "prioritize placement connectivity while retaining every hard rule"
+            else:
+                repaired, changes = targeted
             if _hard_snapshot(repaired) != _hard_snapshot(original):
                 raise DesignRepairError("design_repair_hard_constraints_changed")
             repairs.append({
                 "repair_id": f"repair-{len(repairs) + 1}",
                 "source_candidate_id": source["candidate_id"],
                 "classification": list(source["categories"]),
-                "strategy": "objective_weights",
-                "strategy_reason": "prioritize placement connectivity while retaining every hard rule",
+                "strategy": strategy,
+                "strategy_reason": reason,
                 "affected_net_ids": list(source["affected_net_ids"]),
                 "movable_components": movable,
                 "changes": changes,

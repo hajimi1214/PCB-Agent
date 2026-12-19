@@ -99,6 +99,27 @@ class DesignRepairTests(unittest.TestCase):
         self.assertFalse(first["eda_access"])
         self.assertEqual(first["design_writes"], 0)
 
+    def test_routing_feedback_reweights_only_the_identified_placement_net(self):
+        source = problem()
+        source["placement"]["nets"] = [
+            {"name": "signal", "components": ["J1", "U1"]},
+            {"name": "bias", "components": ["R1", "U1"]},
+        ]
+        result = failed_result("unrouted", net_ids=("signal",))
+
+        repairs = generate_design_repair_candidates(source, result)
+
+        self.assertEqual(repairs["repair_count"], 1)
+        repair = repairs["repairs"][0]
+        self.assertEqual(repair["strategy"], "affected_net_weights")
+        repaired_nets = {row["name"]: row for row in repair["problem"]["placement"]["nets"]}
+        self.assertEqual(repaired_nets["signal"]["weight"], "2")
+        self.assertNotIn("weight", repaired_nets["bias"])
+        self.assertEqual(repair["problem"]["nets"], source["nets"])
+        self.assertEqual(repair["problem"]["routing"], source["routing"])
+        self.assertEqual(repair["affected_net_ids"], ["signal"])
+        self.assertTrue(repair["hard_constraints_preserved"])
+
 
 if __name__ == "__main__":
     unittest.main()
