@@ -963,6 +963,26 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertFalse(result["eda_written"])
         self.assertFalse(result["drc_verified"])
 
+        retry_request = {
+            "pcb_ir": request["pcb_ir"],
+            "board_id": request["board_id"],
+            "grid_pitch_mm_candidates": ["1", "0.5"],
+            "rules": request["rules"],
+            "ratline_pairs": request["ratline_pairs"],
+            "ratline_capture": request["ratline_capture"],
+        }
+        retry_result = asyncio.run(default_task_registry().run("routing.ir.retry", retry_request, target))
+
+        self.assertEqual(retry_result["status"], "partial_candidate")
+        self.assertEqual(retry_result["routing_scope"], "native_ratline_pairs")
+        self.assertEqual(retry_result["ratline_pair_count"], 1)
+        self.assertIn(retry_result["selected_grid_pitch_mm"], {"0.5", "1"})
+        selected_trial = next(row for row in retry_result["grid_retry"]["trials"]
+                              if row["trial_index"] == retry_result["selected_trial_index"])
+        self.assertTrue(selected_trial["eligible"])
+        self.assertFalse(retry_result["eda_written"])
+        self.assertFalse(retry_result["drc_verified"])
+
     def test_missing_footprint_envelope_fails_instead_of_using_pad_extents(self):
         board, rules = ir_board_and_rules()
         rules["footprint_envelopes"] = {}

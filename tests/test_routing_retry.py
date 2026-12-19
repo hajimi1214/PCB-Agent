@@ -17,7 +17,9 @@ from pcb_agent.core.routing_retry import (
     route_board_ir_with_grid_retries,
 )
 from tests.test_pcb_ir_v1 import project_fixture
-from tests.test_routing_from_ir import board_fixture, constrained_board, global_rules
+from tests.test_routing_from_ir import (
+    board_fixture, constrained_board, global_rules, ratline_capture_for, ratline_ready_board,
+)
 
 
 def _result(status, verification, route_status, via_count=0, length="1"):
@@ -80,6 +82,68 @@ class RoutingRetryTests(unittest.TestCase):
             )
         self.assertEqual(result["selected_trial_index"], 2)
         self.assertEqual(result["selected_grid_pitch_mm"], "0.3")
+
+    def test_selects_only_fully_routed_ratline_pair_trials_without_claiming_board_complete(self):
+        pairs = [{"ratline_id": "pair-1", "net_name": "N1",
+                  "start_pad_id": "pad-1", "end_pad_id": "pad-2"}]
+        capture = ratline_capture_for(pairs)
+        partial = _result("partial_candidate", "partial", "unrouted")
+        partial.update(routing_scope="native_ratline_pairs", ratline_pair_count=1)
+        routed = _result("partial_candidate", "pass", "routed", via_count=0, length="4")
+        routed.update(routing_scope="native_ratline_pairs", ratline_pair_count=1)
+        routed["routes"][0].update(
+            ratline_id="pair-1", start_pad_id="pad-1", end_pad_id="pad-2", net_id="net-1",
+        )
+        routed["ratline_pair_provenance"] = [{
+            "ratline_id": "pair-1", "net_name": "N1", "net_id": "net-1",
+            "start_pad_id": "pad-1", "end_pad_id": "pad-2",
+        }]
+        routed["ratline_capture_provenance"] = capture
+        with patch("pcb_agent.core.routing_retry.route_board_ir", side_effect=[partial, routed]) as route:
+            result = route_board_ir_with_grid_retries(
+                ratline_ready_board(board_fixture()), grid_pitch_mm_candidates=["0.5", "0.25"],
+                rules=global_rules(), ratline_pairs=pairs, ratline_capture=capture,
+                expected_capture_sha256="a" * 64,
+            )
+
+        self.assertEqual([call.kwargs["grid_pitch_mm"] for call in route.call_args_list],
+                         [Decimal("0.25"), Decimal("0.5")])
+        self.assertEqual(result["status"], "partial_candidate")
+        self.assertEqual(result["routing_scope"], "native_ratline_pairs")
+        self.assertEqual(result["ratline_pair_count"], 1)
+        self.assertEqual(result["selected_grid_pitch_mm"], "0.5")
+        trials = result["grid_retry"]["trials"]
+        self.assertFalse(trials[0]["eligible"])
+        self.assertFalse(trials[1]["complete"])
+        self.assertTrue(trials[1]["eligible"])
+        self.assertTrue(all(call.kwargs["ratline_pairs"] == pairs and
+                            call.kwargs["ratline_capture"] == capture
+                            for call in route.call_args_list))
+
+    def test_rejects_pair_retry_candidate_with_mismatched_endpoint_provenance(self):
+        pairs = [{"ratline_id": "pair-1", "net_name": "N1",
+                  "start_pad_id": "pad-1", "end_pad_id": "pad-2"}]
+        capture = ratline_capture_for(pairs)
+        mismatched = _result("partial_candidate", "pass", "routed", via_count=0, length="4")
+        mismatched.update(
+            routing_scope="native_ratline_pairs", ratline_pair_count=1,
+            ratline_pair_provenance=[{
+                "ratline_id": "pair-1", "net_name": "N1", "net_id": "net-1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-3",
+            }],
+            ratline_capture_provenance=capture,
+        )
+        mismatched["routes"][0].update(
+            ratline_id="pair-1", start_pad_id="pad-1", end_pad_id="pad-3", net_id="net-1",
+        )
+        with patch("pcb_agent.core.routing_retry.route_board_ir", return_value=mismatched):
+            result = route_board_ir_with_grid_retries(
+                ratline_ready_board(board_fixture()), grid_pitch_mm_candidates=["0.25"],
+                rules=global_rules(), ratline_pairs=pairs, ratline_capture=capture,
+                expected_capture_sha256="a" * 64,
+            )
+        self.assertIsNone(result["selected_grid_pitch_mm"])
+        self.assertFalse(result["grid_retry"]["trials"][0]["eligible"])
 
     def test_rejects_complete_candidate_without_comparable_quality_metrics(self):
         invalid = _result("candidate", "pass", "routed")

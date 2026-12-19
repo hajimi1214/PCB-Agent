@@ -1299,9 +1299,10 @@ def main(argv=None) -> int:
                 raise CaptureError("routing_ir_document_invalid") from None
             try:
                 retry_request = {**request, "rules": request.get("rules", {})}
-                board, rules, pitches = decode_routing_retry_request(retry_request)
+                board, rules, pitches, ratline_pairs, ratline_capture = decode_routing_retry_request(retry_request)
                 result = route_board_ir_with_grid_retries(
                     board, grid_pitch_mm_candidates=pitches, rules=rules or None,
+                    ratline_pairs=ratline_pairs, ratline_capture=ratline_capture,
                 )
             except RoutingIrError as exc:
                 code = exc.code if re.fullmatch(r"[a-z][a-z0-9_]{0,63}", exc.code) else "routing_ir_retry_candidate_invalid"

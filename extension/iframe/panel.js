@@ -9,7 +9,7 @@ import { buildCapturedBoardOutlineAreaInputs } from './board-outline-area.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
 import { runPcbDrc } from './drc.js';
 import { readPcbRatlines } from './ratlines.js';
-import { buildRatlineRoutingPairs, resolveRatlineEndpointSelection } from './ratline-endpoint-selection.js';
+import { buildRatlineRoutingPairs, ratlineRowsSignature, resolveRatlineEndpointSelection } from './ratline-endpoint-selection.js';
 import { createGeometryPreview } from './geometry-preview.js';
 import { createInventoryFilter } from './inventory-filter.js';
 import { compareNetNameInventories } from './net-name-compare.js';
@@ -6942,6 +6942,9 @@ export function renderTaskState(state) {
       ? '当前有内核自动设计结果，可保存原结果 JSON；不含任务回执或工程身份。'
       : '尚无可保存的自动设计结果。';
   }
+  const retrySelected = !routingIrRetryTask ||
+    (typeof result?.grid_retry?.selected_grid_pitch_mm === 'string' &&
+      result.grid_retry.selected_grid_pitch_mm.length > 0);
   if (routingIrTask) {
     currentRoutingIrResult = result?.schema === 'pcb-agent-routing-ir/1' ? result : null;
     currentRoutingIrResultTaskId = currentRoutingIrResult ? active.taskId : null;
@@ -6949,7 +6952,7 @@ export function renderTaskState(state) {
     const routeRows = Array.isArray(result?.routes) ? result.routes : [];
     const routedCount = routeRows.filter(row => row?.status === 'routed').length;
     const gridStatus = result?.independent_grid_verification || '未知';
-    const complete = result?.status === 'candidate' && gridStatus === 'pass';
+    const complete = result?.status === 'candidate' && gridStatus === 'pass' && retrySelected;
     const operationCount = Array.isArray(result?.candidate_operations) ? result.candidate_operations.length : '未知';
     const coordinateStatus = result?.grid_transform?.coordinate_status || '未知';
     const ratlinePairScoped = result?.routing_scope === 'native_ratline_pairs';
@@ -7087,9 +7090,10 @@ export function renderTaskState(state) {
       ? `软件候选估算：布局候选 ${layoutCandidateCount} 个 · 可行 ${result.eligible_candidate_count ?? '未知'} 个 · Pareto 前沿 ${paretoCount} 个 · 布线状态 ${routingStatus} · 预计走线 ${metricText(routeSummary?.length_mm_estimate)} mm · 过孔 ${metricText(routeSummary?.via_count)} 个 · 转弯 ${metricText(routeSummary?.bend_count)} 次 · 拥塞搜索代价 ${metricText(routeSummary?.negotiated_congestion_penalty)} · HPWL ${metricText(placementObjectives?.hpwl)} mm · 功能组跨度 ${metricText(placementObjectives?.functional_group_spread)} mm · 位姿移动 ${metricText(placementObjectives?.movement_from_current)} mm · 布局分散 ${metricText(placementObjectives?.placement_spread)}。独立网格复核 ${verificationStatus}。没有写入 EDA，未执行原生 DRC 或制造验证。`
       : '任务运行中；自动读取完成状态。';
   } else if (routingIrTask) {
-    const complete = result?.status === 'candidate' && result?.independent_grid_verification === 'pass';
+    const complete = result?.status === 'candidate' &&
+      result?.independent_grid_verification === 'pass' && retrySelected;
     const ratlinePairPass = result?.routing_scope === 'native_ratline_pairs' &&
-      result?.independent_grid_verification === 'pass';
+      result?.independent_grid_verification === 'pass' && retrySelected;
     conclusion.textContent = result
       ? (ratlinePairPass ? '受限原生飞线对候选已通过独立网格复核（不是整板完成）'
         : complete ? 'PCB-IR 路由候选已通过独立网格复核' : 'PCB-IR 路由候选部分完成或未通过复核')
@@ -7511,6 +7515,49 @@ async function submitGeometryTask() {
   }
 }
 
+async function buildStableRatlineRoutingInput(api, fresh, target) {
+  const before = await readDrcTarget(api);
+  if (!drcTargetMatchesSnapshot(before, fresh)) {
+    throw new Error('读取飞线前 PCB 工程或焦点已变化；未提交候选。');
+  }
+  const ratlinesBefore = await readPcbRatlines(api);
+  const pairResultBefore = buildRatlineRoutingPairs(ratlinesBefore, fresh?.details?.pads);
+  if (pairResultBefore.status !== 'observed') {
+    throw new Error('当前飞线批次不能安全用于增量路由（' + pairResultBefore.reason + '）；整批已取消。');
+  }
+  const middleSnapshot = await captureCurrentScope(api);
+  if (middleSnapshot?.status !== 'observed') {
+    throw new Error('无法在飞线读取期间重读当前 PCB 内容；本批路由已取消。');
+  }
+  const middleTarget = await targetForSnapshot(middleSnapshot);
+  const ratlinesAfter = await readPcbRatlines(api);
+  const pairResultAfter = buildRatlineRoutingPairs(ratlinesAfter, middleSnapshot?.details?.pads);
+  const afterSnapshot = await captureCurrentScope(api);
+  if (afterSnapshot?.status !== 'observed') {
+    throw new Error('无法在飞线重读后确认 PCB 内容；本批路由已取消。');
+  }
+  const afterTarget = await targetForSnapshot(afterSnapshot);
+  const after = await readDrcTarget(api);
+  if (!sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, afterSnapshot) ||
+    middleTarget.target_sha256 !== target.target_sha256 ||
+    afterTarget.target_sha256 !== target.target_sha256) {
+    throw new Error('飞线读取期间 PCB 内容或目标身份发生变化；本次结果已丢弃。');
+  }
+  if (pairResultAfter.status !== 'observed' ||
+    ratlineRowsSignature(ratlinesBefore.rows) === null ||
+    ratlineRowsSignature(ratlinesBefore.rows) !== ratlineRowsSignature(ratlinesAfter.rows) ||
+    canonicalJson(pairResultBefore.pairs) !== canonicalJson(pairResultAfter.pairs)) {
+    throw new Error('前后两次原生飞线捕获不一致或不完整；本批路由已取消。');
+  }
+  return {
+    ratline_pairs: pairResultAfter.pairs,
+    ratline_capture: {
+      pcb_capture_sha256: target.documents[0].capture_sha256,
+      pair_set_sha256: await sha256Hex(canonicalJson(pairResultAfter.pairs)),
+    },
+  };
+}
+
 async function submitRoutingIrTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
@@ -7555,44 +7602,7 @@ async function submitRoutingIrTask() {
         rules,
       };
       if (useRatlinePairs) {
-        const api = globalThis.eda;
-        const before = await readDrcTarget(api);
-        if (!drcTargetMatchesSnapshot(before, fresh)) {
-          throw new Error('读取飞线前 PCB 工程或焦点已变化；未提交候选。');
-        }
-        const ratlinesBefore = await readPcbRatlines(api);
-        const pairResultBefore = buildRatlineRoutingPairs(ratlinesBefore, fresh?.details?.pads);
-        if (pairResultBefore.status !== 'observed') {
-          throw new Error('当前飞线批次不能安全用于增量路由（' + pairResultBefore.reason + '）；整批已取消。');
-        }
-        const middleSnapshot = await captureCurrentScope(api);
-        if (middleSnapshot?.status !== 'observed') {
-          throw new Error('无法在飞线读取期间重读当前 PCB 内容；本批路由已取消。');
-        }
-        const middleTarget = await targetForSnapshot(middleSnapshot);
-        const ratlinesAfter = await readPcbRatlines(api);
-        const pairResultAfter = buildRatlineRoutingPairs(ratlinesAfter, middleSnapshot?.details?.pads);
-        const afterSnapshot = await captureCurrentScope(api);
-        if (afterSnapshot?.status !== 'observed') {
-          throw new Error('无法在飞线重读后确认 PCB 内容；本批路由已取消。');
-        }
-        const afterTarget = await targetForSnapshot(afterSnapshot);
-        const after = await readDrcTarget(api);
-        if (!sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, afterSnapshot) ||
-          middleTarget.target_sha256 !== target.target_sha256 ||
-          afterTarget.target_sha256 !== target.target_sha256) {
-          throw new Error('飞线读取期间 PCB 内容或目标身份发生变化；本次结果已丢弃。');
-        }
-        if (pairResultAfter.status !== 'observed' ||
-          canonicalJson(ratlinesBefore.rows) !== canonicalJson(ratlinesAfter.rows) ||
-          canonicalJson(pairResultBefore.pairs) !== canonicalJson(pairResultAfter.pairs)) {
-          throw new Error('前后两次原生飞线捕获不一致或不完整；本批路由已取消。');
-        }
-        input.ratline_pairs = pairResultAfter.pairs;
-        input.ratline_capture = {
-          pcb_capture_sha256: target.documents[0].capture_sha256,
-          pair_set_sha256: await sha256Hex(canonicalJson(pairResultAfter.pairs)),
-        };
+        Object.assign(input, await buildStableRatlineRoutingInput(globalThis.eda, fresh, target));
       }
       return input;
     });
@@ -7605,12 +7615,15 @@ async function submitRoutingIrTask() {
 
 async function submitRoutingIrRetryTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
-  if (routingIrRatlineOnly.checked) {
-    byId('routing-ir-result').textContent = '原生飞线限定目前仅用于单网格路由候选；有界网格重试尚未接入该模式，请先关闭复选框。';
-    return;
-  }
   if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
     byId('routing-ir-result').textContent = '请先读取当前 PCB 文档。';
+    return;
+  }
+  const useRatlinePairs = routingIrRatlineOnly.checked;
+  if (useRatlinePairs && (!ratlineCaptureMatchesCurrentPcb() ||
+    currentRatlineExport?.result?.complete !== true || currentRatlineExport.result.truncated !== false ||
+    !Array.isArray(currentRatlineExport.result.rows) || currentRatlineExport.result.rows.length === 0)) {
+    byId('routing-ir-result').textContent = '增量路由重试需要先完整读取当前 PCB 原生飞线；飞线为空、截断、失效或跨捕获时不会提交。';
     return;
   }
   const pitches = routingIrRetryPitches.value.split(',').map(value => value.trim()).filter(Boolean);
@@ -7630,17 +7643,25 @@ async function submitRoutingIrRetryTask() {
     byId('routing-ir-result').textContent = '路由规则必须是 JSON 对象；未提交重试任务。';
     return;
   }
-  byId('routing-ir-result').textContent = '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并运行有界网格重试…';
+  byId('routing-ir-result').textContent = useRatlinePairs
+    ? '正在核对 PCB 内容与原生飞线稳定性，并对当前完整飞线对运行有界网格重试…'
+    : '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并运行有界网格重试…';
   byId('routing-ir-result-json').textContent = '正在等待 PCB-IR 路由重试候选。';
   currentDesignApplyPlan = null;
   byId('design-apply-plan-json').textContent = '正在生成新路由候选，旧写回计划已作废。';
   try {
-    const task = await modelTasks.submitInput(lastSnapshot, 'routing.ir.retry', async (fresh, target) => ({
-      pcb_ir: await buildCapturePcbIrV1(fresh, target),
-      board_id: target.board.native_id,
-      grid_pitch_mm_candidates: pitches,
-      rules,
-    }));
+    const task = await modelTasks.submitInput(lastSnapshot, 'routing.ir.retry', async (fresh, target) => {
+      const input = {
+        pcb_ir: await buildCapturePcbIrV1(fresh, target),
+        board_id: target.board.native_id,
+        grid_pitch_mm_candidates: pitches,
+        rules,
+      };
+      if (useRatlinePairs) {
+        Object.assign(input, await buildStableRatlineRoutingInput(globalThis.eda, fresh, target));
+      }
+      return input;
+    });
     byId('routing-ir-result').textContent = 'PCB-IR 路由重试任务 ' + task.taskId + ' 已' +
       (task.status === 'succeeded' ? '完成' : '接受') + '；正在自动读取结果。';
   } catch (error) {

@@ -348,13 +348,21 @@ def default_task_registry() -> TaskRegistry:
             )
 
             try:
-                board, rules, pitches = decode_routing_retry_request(value)
+                board, rules, pitches, ratline_pairs, ratline_capture = decode_routing_retry_request(value)
                 pcb_document = board.pcb_document.value if board.pcb_document.status.value in {"observed", "derived"} else None
                 if (board.identity.native_id != target_board.get("native_id") or
                         pcb_document is None or pcb_document.native_id != documents[0].get("native_id")):
                     raise KernelTaskError("target_mismatch")
+                expected_capture_sha256 = None
+                if ratline_pairs is not None:
+                    expected_capture_sha256 = documents[0].get("capture_sha256")
+                    if (not isinstance(ratline_capture, dict) or
+                            ratline_capture.get("pcb_capture_sha256") != expected_capture_sha256):
+                        raise KernelTaskError("target_mismatch")
                 return route_board_ir_with_grid_retries(
                     board, grid_pitch_mm_candidates=pitches, rules=rules or None,
+                    ratline_pairs=ratline_pairs, ratline_capture=ratline_capture,
+                    expected_capture_sha256=expected_capture_sha256,
                 )
             except KernelTaskError:
                 raise

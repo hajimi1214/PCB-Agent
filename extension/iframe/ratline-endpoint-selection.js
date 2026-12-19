@@ -55,3 +55,19 @@ export function buildRatlineRoutingPairs(capture, pads) {
   }
   return { status: 'observed', reason: null, pairs };
 }
+
+export function ratlineRowsSignature(rows) {
+  if (!Array.isArray(rows)) return null;
+  const values = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object' || typeof row.primitiveId !== 'string' ||
+      typeof row.net !== 'string' || typeof row.startId !== 'string' || typeof row.endId !== 'string' ||
+      typeof row.locked !== 'boolean' || !Number.isFinite(row.start?.x) || !Number.isFinite(row.start?.y) ||
+      !Number.isFinite(row.end?.x) || !Number.isFinite(row.end?.y) || !Number.isFinite(row.length)) return null;
+    values.push([
+      row.primitiveId, row.net, row.startId, row.endId,
+      row.start.x, row.start.y, row.end.x, row.end.y, row.length, row.locked,
+    ]);
+  }
+  return JSON.stringify(values);
+}

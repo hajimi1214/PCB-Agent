@@ -1,9 +1,9 @@
 """Bounded deterministic retries for PCB-IR routing grid resolution.
 
 Each trial delegates to route_board_ir, which rebuilds the routing problem and
-router state for the supplied pitch. This module only selects a complete
-candidate that already passed the existing independent grid check; it does not
-relax evidence, geometry, rule, or candidate-only gates.
+router state for the supplied pitch. This module selects either a complete
+full-board candidate or a fully routed, independently checked selected-pair
+candidate; scoped results remain partial and do not relax any hard gate.
 """
 from __future__ import annotations
 
@@ -57,10 +57,12 @@ def _pitch_text(pitch: Decimal) -> str:
 
 def decode_routing_retry_request(
     value: dict,
-) -> tuple[Board, dict[str, Fact], tuple[Decimal, ...]]:
+) -> tuple[Board, dict[str, Fact], tuple[Decimal, ...], list[dict] | None, Mapping | None]:
     """Decode a strict PCB-IR retry request with an explicit pitch list."""
+    base_keys = {"pcb_ir", "board_id", "grid_pitch_mm_candidates", "rules"}
+    ratline_keys = {"ratline_pairs", "ratline_capture"}
     if (not isinstance(value, dict) or
-            set(value) != {"pcb_ir", "board_id", "grid_pitch_mm_candidates", "rules"} or
+            frozenset(value) not in {frozenset(base_keys), frozenset(base_keys | ratline_keys)} or
             not isinstance(value.get("pcb_ir"), dict) or
             not isinstance(value.get("board_id"), str) or
             not isinstance(value.get("grid_pitch_mm_candidates"), list) or
@@ -74,7 +76,12 @@ def decode_routing_retry_request(
         "grid_pitch_mm": _pitch_text(pitches[0]),
         "rules": value["rules"],
     })
-    return board, rules, pitches
+    ratline_pairs = value.get("ratline_pairs")
+    ratline_capture = value.get("ratline_capture")
+    has_ratline_fields = "ratline_pairs" in value or "ratline_capture" in value
+    if has_ratline_fields and (ratline_pairs is None or ratline_capture is None):
+        raise RoutingIrError("routing_ir_retry_request_invalid")
+    return board, rules, pitches, ratline_pairs, ratline_capture
 
 
 def _candidate_quality(trial: dict) -> tuple[int, Decimal, int] | None:
@@ -123,14 +130,71 @@ def _complete_candidate(result: Any) -> bool:
     return _candidate_quality({"result": result, "trial_index": 0}) is not None
 
 
+def _eligible_pair_candidate(result: Any, pair_specs, capture: Mapping | None) -> bool:
+    if not isinstance(pair_specs, list) or not pair_specs or not isinstance(result, dict):
+        return False
+    pair_count = len(pair_specs)
+    routes = result.get("routes")
+    if not (
+        result.get("status") == "partial_candidate" and
+        result.get("routing_scope") == "native_ratline_pairs" and
+        result.get("ratline_pair_count") == pair_count and
+        result.get("candidate_only") is True and
+        result.get("eda_written") is False and
+        result.get("drc_verified") is False and
+        result.get("independent_grid_verification") == "pass" and
+        isinstance(routes, list) and len(routes) == pair_count and
+        all(isinstance(route, dict) and route.get("status") == "routed" for route in routes) and
+        isinstance(result.get("omitted_nets"), list) and not result["omitted_nets"]
+    ):
+        return False
+    pair_provenance = result.get("ratline_pair_provenance")
+    if not isinstance(pair_provenance, list):
+        return False
+    expected_pairs = {row.get("ratline_id"): row for row in pair_specs if isinstance(row, Mapping)}
+    observed_pairs = {row.get("ratline_id"): row for row in pair_provenance if isinstance(row, dict)}
+    if (len(expected_pairs) != pair_count or len(observed_pairs) != pair_count or
+            result.get("ratline_capture_provenance") != capture):
+        return False
+    expected_route_ids = set(expected_pairs)
+    observed_route_ids = set()
+    routes_by_id = {}
+    for route in routes:
+        ratline_id = route.get("ratline_id")
+        if not isinstance(ratline_id, str) or ratline_id in observed_route_ids:
+            return False
+        observed_route_ids.add(ratline_id)
+        routes_by_id[ratline_id] = route
+    if observed_route_ids != expected_route_ids:
+        return False
+    for ratline_id, expected in expected_pairs.items():
+        observed = observed_pairs.get(ratline_id)
+        route = routes_by_id[ratline_id]
+        if not isinstance(observed, dict) or any(
+            observed.get(key) != expected.get(source_key)
+            for key, source_key in (("net_name", "net_name"),
+                                    ("start_pad_id", "start_pad_id"),
+                                    ("end_pad_id", "end_pad_id"))
+        ) or any(
+            route.get(route_key) != expected_value
+            for route_key, expected_value in (
+                ("start_pad_id", expected.get("start_pad_id")),
+                ("end_pad_id", expected.get("end_pad_id")),
+                ("net_id", observed.get("net_id") if isinstance(observed, dict) else None),
+            )
+        ):
+            return False
+    return _candidate_quality({"result": result, "trial_index": 0}) is not None
+
+
 def _trial_error_code(error: Exception) -> str:
     if isinstance(error, RoutingIrError) and isinstance(error.code, str):
         return error.code
     return "routing_ir_grid_trial_failed"
 
 
-def _empty_baseline(board: Board) -> dict:
-    return {
+def _empty_baseline(board: Board, ratline_pair_count: int | None = None) -> dict:
+    result = {
         "schema": "pcb-agent-routing-ir/1",
         "status": "infeasible",
         "candidate_only": True,
@@ -145,6 +209,10 @@ def _empty_baseline(board: Board) -> dict:
             "All grid retry trials failed before producing a routing result."
         ],
     }
+    if ratline_pair_count is not None:
+        result["routing_scope"] = "native_ratline_pairs"
+        result["ratline_pair_count"] = ratline_pair_count
+    return result
 
 
 def route_board_ir_with_grid_retries(
@@ -152,14 +220,21 @@ def route_board_ir_with_grid_retries(
     *,
     grid_pitch_mm_candidates: Sequence[str | int | Decimal],
     rules: Mapping[str, Fact] | None = None,
+    ratline_pairs: list[dict] | None = None,
+    ratline_capture: Mapping | None = None,
+    expected_capture_sha256: str | None = None,
 ) -> dict:
     """Run bounded independent grid trials and select a verified candidate.
 
     Pitches are normalized before any routing starts. Trial results are kept
-    in sorted order, including failures, while the first complete verified
-    trial is the only result eligible for selection.
+    in sorted order, including failures; only fully routed independently
+    checked full-board or selected-pair candidates are eligible for selection.
     """
     pitches = normalize_grid_pitch_candidates(grid_pitch_mm_candidates)
+    ratline_pair_count = len(ratline_pairs) if isinstance(ratline_pairs, list) else None
+    if (ratline_pairs is not None and expected_capture_sha256 is None and
+            isinstance(ratline_capture, Mapping)):
+        expected_capture_sha256 = ratline_capture.get("pcb_capture_sha256")
     trials: list[dict] = []
 
     for trial_index, pitch in enumerate(pitches):
@@ -177,6 +252,9 @@ def route_board_ir_with_grid_retries(
                 board,
                 grid_pitch_mm=pitch,
                 rules=rules,
+                ratline_pairs=ratline_pairs,
+                ratline_capture=ratline_capture,
+                expected_capture_sha256=expected_capture_sha256,
             )
         except (RoutingIrError, RoutingError, ValueError, TypeError, ArithmeticError) as error:
             trials.append({
@@ -191,11 +269,13 @@ def route_board_ir_with_grid_retries(
 
         copied = deepcopy(result)
         complete = _complete_candidate(copied)
+        eligible = (complete if ratline_pairs is None else
+                    _eligible_pair_candidate(copied, ratline_pairs, ratline_capture))
         trials.append({
             **metadata,
             "status": copied.get("status", "unknown"),
             "complete": complete,
-            "eligible": complete,
+            "eligible": eligible,
             "independent_grid_verification": copied.get(
                 "independent_grid_verification",
                 "unknown",
@@ -219,7 +299,7 @@ def route_board_ir_with_grid_retries(
         if selected_trial is not None
         else deepcopy(baseline)
         if baseline is not None
-        else _empty_baseline(board)
+        else _empty_baseline(board, ratline_pair_count)
     )
 
     retry_metadata = {
@@ -229,7 +309,10 @@ def route_board_ir_with_grid_retries(
         "selected_trial_index": None if selected_trial is None else selected_trial["trial_index"],
         "selected_grid_pitch_mm": None if selected_trial is None else selected_trial["grid_pitch_mm"],
         "selection_status": (
-            "verified_candidate_selected"
+            "verified_ratline_pair_candidate_selected"
+            if selected_trial is not None and
+            selected_trial["result"].get("routing_scope") == "native_ratline_pairs"
+            else "verified_candidate_selected"
             if selected_trial is not None
             else "no_independently_verified_candidate"
         ),
@@ -244,7 +327,7 @@ def route_board_ir_with_grid_retries(
     base_result["limitations"] = [
         *(limitations if isinstance(limitations, list) else []),
         "Grid retries rebuild the PCB-IR routing problem and router state for every pitch.",
-        "Only a complete candidate with independent_grid_verification=pass is selectable; native DRC and electrical connectivity remain unperformed.",
+        "Only a complete full-board candidate or a fully routed selected-pair candidate with independent_grid_verification=pass is selectable; native DRC and electrical connectivity remain unperformed.",
     ]
     return base_result
 

@@ -409,7 +409,7 @@ test('authentication failure state callback immediately disables the real task c
       'No increment-only routing task is submitted until a complete same-target ratline capture exists.');
     assert.match(nodes.get('routing-ir-result').textContent, /需要先完整读取当前 PCB 原生飞线/);
     await nodes.get('submit-routing-ir-retry').click();
-    assert.match(nodes.get('routing-ir-result').textContent, /原生飞线限定目前仅用于单网格路由候选/);
+    assert.match(nodes.get('routing-ir-result').textContent, /增量路由重试需要先完整读取当前 PCB 原生飞线/);
     nodes.get('routing-ir-ratline-only').checked = false;
     assert.equal(nodes.get('submit-autodesign').disabled, true,
       'Automatic design remains unavailable until the caller supplies explicit geometry and routing facts.');
@@ -5103,6 +5103,41 @@ test('PCB-IR route task displays partial software results without implying DRC',
     assert.doesNotMatch(nodes.get('routing-ir-result').textContent, /未处理网络 0/);
     assert.equal(nodes.get('build-design-apply-plan').disabled, true,
       'Scoped pair routing is not treated as a complete board candidate for write-plan generation.');
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-ratline-retry-task', taskType: 'routing.ir.retry', status: 'succeeded',
+      result: {
+        schema: 'pcb-agent-routing-ir/1', status: 'partial_candidate', candidate_only: true,
+        drc_verified: false, eda_written: false, independent_grid_verification: 'pass',
+        routing_scope: 'native_ratline_pairs', ratline_pair_count: 2,
+        routes: [
+          { status: 'routed', path: [{ x: 1, y: 1, layer: 'F.Cu' }, { x: 2, y: 1, layer: 'F.Cu' }] },
+          { status: 'routed', path: [{ x: 2, y: 1, layer: 'F.Cu' }, { x: 3, y: 1, layer: 'F.Cu' }] },
+        ],
+        omitted_nets: [], candidate_operations: [],
+        grid_retry: { candidate_grid_pitch_mm: ['0.25', '0.5'], selected_grid_pitch_mm: '0.5', trials: [{}, {}] },
+      },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /重试 2 个网格 · 选择 0.5/);
+    assert.match(nodes.get('routing-ir-result').textContent, /整板网络未统计/);
+    assert.match(nodes.get('task-conclusion').textContent, /受限原生飞线对候选已通过.*不是整板完成/);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-ratline-retry-none', taskType: 'routing.ir.retry', status: 'succeeded',
+      result: {
+        schema: 'pcb-agent-routing-ir/1', status: 'partial_candidate', candidate_only: true,
+        drc_verified: false, eda_written: false, independent_grid_verification: 'pass',
+        routing_scope: 'native_ratline_pairs', ratline_pair_count: 1,
+        routes: [{ status: 'routed', path: [{ x: 1, y: 1, layer: 'F.Cu' }, { x: 2, y: 1, layer: 'F.Cu' }] }],
+        omitted_nets: [], candidate_operations: [],
+        grid_retry: { candidate_grid_pitch_mm: ['0.25'], selected_grid_pitch_mm: null, trials: [{}] },
+      },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /选择 无通过候选/);
+    assert.match(nodes.get('task-conclusion').textContent, /部分完成或未通过复核/);
+    assert.doesNotMatch(nodes.get('task-conclusion').textContent, /候选已通过/);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

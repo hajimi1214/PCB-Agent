@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildRatlineRoutingPairs, resolveRatlineEndpointSelection } from './ratline-endpoint-selection.js';
+import {
+  buildRatlineRoutingPairs,
+  ratlineRowsSignature,
+  resolveRatlineEndpointSelection,
+} from './ratline-endpoint-selection.js';
 
 const observedPad = id => ({ primitiveId: { status: 'observed', value: id } });
 
@@ -47,4 +51,12 @@ test('builds a whole routing batch only from a complete capture and unique pads'
   assert.deepEqual(buildRatlineRoutingPairs(capture, [observedPad('pad-a')]), {
     status: 'unknown', reason: 'endpoint_pad_not_uniquely_captured', pairs: [],
   });
+});
+
+test('compares normalized ratline rows with fractional coordinates deterministically', () => {
+  const row = { primitiveId: 'r1', net: 'SIG', startId: 'p1', endId: 'p2',
+    start: { x: 0.125, y: 1.75 }, end: { x: 2.5, y: 3.625 }, length: 2.734863, locked: false };
+  assert.equal(ratlineRowsSignature([row]), ratlineRowsSignature([{ ...row }]));
+  assert.notEqual(ratlineRowsSignature([row]), ratlineRowsSignature([{ ...row, start: { ...row.start, x: 0.126 } }]));
+  assert.equal(ratlineRowsSignature([{ ...row, start: { ...row.start, x: Number.NaN } }]), null);
 });

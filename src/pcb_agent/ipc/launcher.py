@@ -1225,9 +1225,10 @@ def _analyze_routing_retry_request(
         from pcb_agent.core.routing_retry import (
             decode_routing_retry_request, route_board_ir_with_grid_retries,
         )
-        board, rules, pitches = decode_routing_retry_request(request)
+        board, rules, pitches, ratline_pairs, ratline_capture = decode_routing_retry_request(request)
         result = route_board_ir_with_grid_retries(
             board, grid_pitch_mm_candidates=pitches, rules=rules or None,
+            ratline_pairs=ratline_pairs, ratline_capture=ratline_capture,
         )
     except (ValueError, TypeError, ArithmeticError, RecursionError) as error:
         code = getattr(error, "code", None)
@@ -1238,9 +1239,13 @@ def _analyze_routing_retry_request(
         return report
     retry = result.get("grid_retry") if isinstance(result, dict) else None
     selected = retry.get("selected_grid_pitch_mm") if isinstance(retry, dict) else None
+    selected_candidate = selected is not None and retry.get("selection_status") in {
+        "verified_candidate_selected", "verified_ratline_pair_candidate_selected",
+    }
+    result_status = ("complete" if selected_candidate and result.get("status") == "candidate"
+                     else "partial_candidate" if selected_candidate else "infeasible")
     report.update(
-        status=("complete" if result.get("independent_grid_verification") == "pass"
-                else "infeasible"),
+        status=result_status,
         board_id=board.board_id,
         result=result,
         retry=retry,
