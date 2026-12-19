@@ -180,6 +180,7 @@ const routingIrGridPitch = byId('routing-ir-grid-pitch');
 const routingIrRetryPitches = byId('routing-ir-retry-pitches');
 const routingIrRules = byId('routing-ir-rules');
 const routingIrRatlineOnly = byId('routing-ir-ratline-only');
+const exportRoutingIrReportButton = byId('export-routing-ir-report');
 const autodesignInput = byId('autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
 const exportAutodesignReviewButton = byId('export-autodesign-review');
@@ -6949,6 +6950,7 @@ export function renderTaskState(state) {
     currentRoutingIrResult = result?.schema === 'pcb-agent-routing-ir/1' ? result : null;
     currentRoutingIrResultTaskId = currentRoutingIrResult ? active.taskId : null;
     if (!currentRoutingIrResult) currentDesignApplyPlan = null;
+    exportRoutingIrReportButton.disabled = !currentRoutingIrResult;
     const routeRows = Array.isArray(result?.routes) ? result.routes : [];
     const routedCount = routeRows.filter(row => row?.status === 'routed').length;
     const gridStatus = result?.independent_grid_verification || '未知';
@@ -7220,6 +7222,51 @@ function exportCurrentTaskResult() {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   byId('task-result-export-message').textContent = '已导出版本化任务回执，包含结果与精简事件时间线；事件 payload 和工程身份未包含。';
+}
+
+function exportRoutingIrReport() {
+  if (!currentRoutingIrResult) return;
+  const active = modelTasks?.active;
+  const task = currentRoutingIrResultTaskId && currentTaskReceipt?.task_id === currentRoutingIrResultTaskId
+    ? {
+      task_id: currentTaskReceipt.task_id, task_type: currentTaskReceipt.task_type,
+      status: currentTaskReceipt.status, input_sha256: currentTaskReceipt.input_sha256,
+      target_sha256: currentTaskReceipt.target_sha256, result_sha256: currentTaskReceipt.result_sha256,
+    } : null;
+  const report = {
+    schema: 'pcb-agent-routing-review/1',
+    generated_at: new Date().toISOString(),
+    source: active?.taskType === 'routing.ir.retry' ? 'routing.ir.retry' : 'routing.ir.plan',
+    task,
+    candidate_result: currentRoutingIrResult,
+    evidence: {
+      candidate_only: currentRoutingIrResult.candidate_only === true,
+      independent_grid_verification: currentRoutingIrResult.independent_grid_verification || 'unknown',
+      routing_scope: currentRoutingIrResult.routing_scope || 'unknown',
+      eda_access: false, design_writes: 0, native_drc: 'not_performed',
+      electrical_connectivity: 'not_performed', manufacturing_validation: 'not_performed',
+      save_reopen: 'not_performed',
+    },
+    limitations: [
+      '这是 PCB-Agent 软件路由候选审核报告，不是嘉立创 EDA 原生布线或 DRC 报告。',
+      '候选没有写入 EDA；未证明整网铜导通、原生 DRC、电气连通、制造验证、保存或独立会话重开。',
+      '原生飞线限定模式只覆盖本次稳定捕获的端点对；整板网络未统计。',
+    ],
+  };
+  try {
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-routing-review.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    byId('routing-ir-result').textContent = '已导出飞线候选审核报告；仅包含软件候选与未完成原生验收边界，未写入 EDA。';
+  } catch {
+    byId('routing-ir-result').textContent = '飞线候选审核报告导出失败；当前候选仍保留。';
+  }
 }
 
 function exportCurrentTaskInventory() {
@@ -8067,6 +8114,7 @@ function exportDesignReport() {
 }
 
 autodesignResultFile.addEventListener('change', importAutodesignResult);
+exportRoutingIrReportButton.addEventListener('click', exportRoutingIrReport);
 exportAutodesignReviewButton.addEventListener('click', exportAutodesignReview);
 exportDesignReportButton.addEventListener('click', exportDesignReport);
 

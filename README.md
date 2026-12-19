@@ -8,7 +8,7 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 ## 获取当前插件候选包
 
-最近一次通过 CI 的 `v0.1.13` `.eext` 官方 SDK 候选包可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50517823126)下载：打开 Artifacts，选择名称前缀为 `pcb-agent-official-eext-` 的官方 SDK 包。当前源码已升至 `v0.1.15`，固定 SDK 本地候选包已按现源码重建；新版本 artifact 需待对应分支 CI 成功后再替换此链接。导入安装、菜单/面板启动、真实工程捕获、写回、原生 DRC 及保存重开仍未完成验收；artifact 通过不等于宿主验证通过。
+最近一次通过 CI 的 `v0.1.13` `.eext` 官方 SDK 候选包可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50517823126)下载：打开 Artifacts，选择名称前缀为 `pcb-agent-official-eext-` 的官方 SDK 包。当前源码已升至 `v0.1.15`，路由候选区可直接导出飞线候选审核报告；固定 SDK 本地候选包已按现源码重建，新版本 artifact 需待对应分支 CI 成功后再替换此链接。导入安装、菜单/面板启动、真实工程捕获、写回、原生 DRC 及保存重开仍未完成验收；artifact 通过不等于宿主验证通过。
 
 ## 5 分钟：安装并运行一个比较案例
 
