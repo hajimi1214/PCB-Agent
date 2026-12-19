@@ -6839,6 +6839,8 @@ export function renderTaskState(state) {
     const routedCount = routeRows.filter(row => row?.status === 'routed').length;
     const gridStatus = result?.independent_grid_verification || '未知';
     const complete = result?.status === 'candidate' && gridStatus === 'pass';
+    const operationCount = Array.isArray(result?.candidate_operations) ? result.candidate_operations.length : '未知';
+    const coordinateStatus = result?.grid_transform?.coordinate_status || '未知';
     const routeErrorCode = active?.error?.code;
     const routeErrorHint = ({
       routing_ir_pad_hole_facts_conflict: '原生钻孔与结构化孔径事实冲突，请重新捕获并核对 Pad 孔数据',
@@ -6853,6 +6855,7 @@ export function renderTaskState(state) {
       ? 'PCB-IR 软件候选：' + (complete ? '支持范围内完整' : '部分或失败') +
         ' · 已布 ' + routedCount + '/' + routeRows.length + ' 条两端网络 · 未处理网络 ' +
         (Array.isArray(result.omitted_nets) ? result.omitted_nets.length : '未知') +
+        ' · 候选操作 ' + operationCount + ' 条 · 坐标 ' + coordinateStatus +
         ' · 独立网格复核 ' + gridStatus + '。未写入 EDA，未运行原生 DRC。'
       : routeErrorCode ? routeErrorHint + '（' + routeErrorCode + '）；未生成候选，也未写入 EDA。'
         : '路由任务状态：' + (taskStatusText[status] || '等待操作') + '；没有 EDA 写入。';

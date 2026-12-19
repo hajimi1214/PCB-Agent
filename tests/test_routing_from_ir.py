@@ -1300,6 +1300,14 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual(result["routes"][0]["net_id"], "net-1")
         self.assertEqual(result["routes"][0]["status"], "routed")
         self.assertTrue(result["rule_evidence"]["trace_width_mm"])
+        self.assertEqual(result["grid_transform"], {
+            "frame_id": "board-frame", "origin_mm": {"x": "0", "y": "0"},
+            "pitch_mm": "1", "coordinate_status": "board_frame_grid_cell_centers",
+        })
+        self.assertTrue(result["candidate_operations"])
+        self.assertTrue(all(operation["type"] == "track.create"
+                            for operation in result["candidate_operations"]))
+        self.assertEqual(result["candidate_operations"][0]["width_mm"], "0.10")
 
     def test_observed_board_rules_feed_router_without_manual_rule_overrides(self):
         result = route_board_ir(constrained_board(), grid_pitch_mm="1")

@@ -604,6 +604,22 @@ def _rule_values(rules: Mapping[str, Fact], board: Board) -> tuple[dict, dict]:
         values["clearance_mm"] = str(max(Decimal(values["clearance_mm"]), edge_clearance))
         values["via_clearance_mm"] = str(max(Decimal(values["via_clearance_mm"]), edge_clearance))
         evidence["edge_clearance_mm"] = [ref.field_path for ref in edge_fact.evidence_refs]
+    via_drill_fact = rules.get("via_drill_mm")
+    if via_drill_fact is not None:
+        via_drill = _known(via_drill_fact, "routing_ir_via_drill_unknown")
+        if not any((ref.artifact_sha256, ref.capture_id) in board_sources
+                   for ref in via_drill_fact.evidence_refs):
+            raise RoutingIrError("routing_ir_via_drill_evidence_target_mismatch")
+        if not isinstance(via_drill, Quantity):
+            raise RoutingIrError("routing_ir_via_drill_unit_required")
+        try:
+            via_drill_mm = convert(via_drill.value, via_drill.unit.value, "mm")
+        except GeometryError:
+            raise RoutingIrError("routing_ir_via_drill_unit_unsupported") from None
+        if via_drill_mm <= 0 or via_drill_mm >= Decimal(values["via_diameter_mm"]):
+            raise RoutingIrError("routing_ir_via_drill_value_invalid")
+        values["via_drill_mm"] = str(via_drill_mm)
+        evidence["via_drill_mm"] = [ref.field_path for ref in via_drill_fact.evidence_refs]
     return values, evidence
 
 
@@ -1818,6 +1834,51 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         "known_limitations": limitations}
 
 
+def _route_candidate_operations(routes, problem: dict, provenance: dict) -> tuple[dict, list[dict]]:
+    bounds = provenance["board_outline"]["bounds_mm"]
+    origin_x = Fraction(Decimal(bounds["min_x"]))
+    origin_y = Fraction(Decimal(bounds["min_y"]))
+    pitch = Fraction(Decimal(problem["board"]["grid_pitch_mm"]))
+
+    def point_mm(point):
+        return {
+            "x": str(_outward_decimal(origin_x + pitch * point["x"], lower=False)),
+            "y": str(_outward_decimal(origin_y + pitch * point["y"], lower=False)),
+        }
+
+    transform = {
+        "frame_id": provenance["board_frame_id"],
+        "origin_mm": {"x": bounds["min_x"], "y": bounds["min_y"]},
+        "pitch_mm": problem["board"]["grid_pitch_mm"],
+        "coordinate_status": "board_frame_grid_cell_centers",
+    }
+    operations = []
+    trace_width = problem["rules"]["trace_width_mm"]
+    via_diameter = problem["rules"]["via_diameter_mm"]
+    via_drill = problem["rules"].get("via_drill_mm")
+    for route in routes:
+        if route.get("status") != "routed":
+            continue
+        path = route.get("path", ())
+        for start, end in zip(path, path[1:]):
+            if start["layer"] != end["layer"] or (start["x"], start["y"]) == (end["x"], end["y"]):
+                continue
+            operations.append({
+                "type": "track.create", "net_id": route["net_id"], "layer": start["layer"],
+                "start_mm": point_mm(start), "end_mm": point_mm(end),
+                "width_mm": trace_width,
+            })
+        for via in route.get("vias", ()):
+            operation = {
+                "type": "via.candidate", "net_id": route["net_id"],
+                "center_mm": point_mm(via), "from_layer": via["from_layer"],
+                "to_layer": via["to_layer"], "via_type": "through",
+                "diameter_mm": via_diameter, "drill_mm": via_drill,
+            }
+            operations.append(operation)
+    return transform, operations
+
+
 def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                    rules: Mapping[str, Fact] | None = None) -> dict:
     """Route the supported PCB-IR subset; report partial/unsupported nets."""
@@ -1853,17 +1914,20 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                            "partial" if any(item["status"] != "pass" for item in grid_checks) else "pass")
     complete = (not provenance["omitted_nets"] and all(row["status"] == "routed" for row in rows)
                 and verification_status == "pass")
+    grid_transform, candidate_operations = _route_candidate_operations(rows, problem, provenance)
     return {
         "status": "candidate" if complete else "partial_candidate",
         "candidate_only": True, "drc_verified": False, "eda_written": False,
         "board": {"board_id": board.board_id, **problem["board"]},
         "routes": rows, "omitted_nets": provenance["omitted_nets"],
+        "grid_transform": grid_transform, "candidate_operations": candidate_operations,
         "independent_grid_verification": verification_status,
         "rule_evidence": provenance["rule_evidence"],
         "routing_algorithm": ALGORITHM,
         "limitations": provenance["known_limitations"] + [
             "Only observed straight tracks are modeled as width-expanded AABB obstacles; arcs, vias and copper regions remain unsupported.",
             "Same-net obstacle overlap is permitted for candidate routing, but copper connectivity to prior track geometry is not independently proven.",
+            "Candidate operations use Board-frame grid-cell centers and require native net/layer crosswalk plus user authorization before any writeback.",
             "Native DRC, electrical connectivity, and manufacturing checks are required before any use.",
         ],
     }
