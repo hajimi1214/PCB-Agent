@@ -16,6 +16,8 @@ from pcb_agent.ipc.launcher import (analyze_offline_file, main, pcb_ir_inventory
                                     pcb_ir_inventory_csv, read_only_cli_diagnostics, save_offline_report,
                                     KernelLauncher,
                                     OFFLINE_EXAMPLES)
+from tests.test_pcb_ir_v1 import AdapterVersion, build_ir, project_fixture, to_dict
+from tests.test_routing_from_ir import constrained_board
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -69,6 +71,27 @@ class LauncherAnalysisTests(unittest.TestCase):
         self.assertEqual(report["status"], "observed")
         self.assertTrue(report["report_reopened"])
         self.assertEqual(report["retry"]["selected_grid_pitch_mm"], "0.25")
+
+    def test_offline_launcher_runs_bounded_routing_retry_request(self):
+        project = replace(project_fixture(), boards=(constrained_board(),))
+        model = build_ir(project, AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
+        request = {
+            "pcb_ir": to_dict(model),
+            "board_id": "board-1",
+            "grid_pitch_mm_candidates": ["1", "0.5"],
+            "rules": {},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "routing-ir-retry-input.json"
+            path.write_text(json.dumps(request), encoding="utf-8")
+            report = analyze_offline_file(path)
+
+        self.assertEqual(report["analysis"], "routing_ir_retry")
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(len(report["retry"]["trials"]), 2)
+        self.assertEqual(report["selected_grid_pitch_mm"], "0.5")
+        self.assertFalse(report["eda_access"])
+        self.assertEqual(report["design_writes"], 0)
 
     def test_autodesign_candidate_view_shows_feasibility_frontier_and_quality_metrics(self):
         instance = KernelLauncher.__new__(KernelLauncher)

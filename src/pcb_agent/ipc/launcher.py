@@ -859,6 +859,13 @@ def analyze_offline_file(path: Path) -> dict:
         artifact = read_json_artifact(path)
         report.update(input_sha256=artifact.sha256, input_size=artifact.size)
         payload = artifact.value
+        if (isinstance(payload, dict) and
+                isinstance(payload.get("pcb_ir"), dict) and
+                isinstance(payload.get("board_id"), str) and
+                isinstance(payload.get("grid_pitch_mm_candidates"), list)):
+            return _analyze_routing_retry_request(
+                payload, input_sha256=artifact.sha256, input_size=artifact.size,
+            )
         if isinstance(payload, dict) and payload.get("schema_version") == "pcb-agent-autodesign-preview/1":
             request = payload.get("input")
             return _analyze_autodesign_ir_request(
@@ -1064,6 +1071,56 @@ def analyze_offline_file(path: Path) -> dict:
         report["reason_code"] = error.code
     except GeometryError as error:
         report["reason_code"] = f"geometry_{error}"
+    return report
+
+
+def _analyze_routing_retry_request(
+    request: object, *, input_sha256: object = None, input_size: object = None,
+) -> dict:
+    """Run a bounded PCB-IR routing retry request in the offline launcher."""
+    report = {
+        "schema_version": "pcb-agent-routing-retry-preview/1",
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "analysis": "routing_ir_retry",
+        "status": "invalid",
+        "input": request,
+        "eda_access": False,
+        "design_writes": 0,
+        "input_project_identity_authenticated": False,
+        "verification_scope": (
+            "bounded PCB-IR grid retries with independent grid verification; "
+            "native DRC, electrical connectivity, manufacturing and EDA write-back not performed"
+        ),
+    }
+    if isinstance(input_sha256, str):
+        report["input_sha256"] = input_sha256
+    if isinstance(input_size, int) and not isinstance(input_size, bool):
+        report["input_size"] = input_size
+    try:
+        from pcb_agent.core.routing_retry import (
+            decode_routing_retry_request, route_board_ir_with_grid_retries,
+        )
+        board, rules, pitches = decode_routing_retry_request(request)
+        result = route_board_ir_with_grid_retries(
+            board, grid_pitch_mm_candidates=pitches, rules=rules or None,
+        )
+    except (ValueError, TypeError, ArithmeticError, RecursionError) as error:
+        code = getattr(error, "code", None)
+        report["reason_code"] = (
+            code if isinstance(code, str) and code.startswith("routing_ir_")
+            else "routing_ir_retry_input_invalid"
+        )
+        return report
+    retry = result.get("grid_retry") if isinstance(result, dict) else None
+    selected = retry.get("selected_grid_pitch_mm") if isinstance(retry, dict) else None
+    report.update(
+        status=("complete" if result.get("independent_grid_verification") == "pass"
+                else "infeasible"),
+        board_id=board.board_id,
+        result=result,
+        retry=retry,
+        selected_grid_pitch_mm=selected,
+    )
     return report
 
 
@@ -2537,12 +2594,13 @@ class KernelLauncher:
                 f"选中独立复核 {selected.get('independent_verification_status', 'unknown')}。"
                 "这是软件候选审核，不是原生 DRC、电气、制造、保存重开或工程写回验收；写入 0。"
             )
-        elif report.get("analysis") == "routing_ir_retry" and report.get("status") == "observed":
+        elif report.get("analysis") == "routing_ir_retry" and report.get("status") in {
+                "observed", "complete", "infeasible"}:
             retry = report.get("retry") or {}
             trials = retry.get("trials") if isinstance(retry, dict) else ()
             selected = retry.get("selected_grid_pitch_mm") if isinstance(retry, dict) else None
             self.analysis_status.set(
-                f"已重新打开 PCB-IR 路由重试回执：trial {len(trials) if isinstance(trials, list) else '未知'} 个 · "
+                f"PCB-IR 路由重试 {len(trials) if isinstance(trials, list) else '未知'} 个 trial · "
                 f"择优网格 {selected or '无'}。这是软件候选和独立网格复核结果，未执行原生 DRC、制造验证或 EDA 写入。"
             )
         elif report["status"] == "complete":
