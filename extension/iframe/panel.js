@@ -7897,7 +7897,7 @@ function exportAutodesignReview() {
 function exportDesignReport() {
   if (!currentAutodesignResult) return;
   const active = modelTasks?.active;
-  const receipt = currentTaskReceipt && active?.taskType === 'design.autoplan'
+  const receipt = currentAutodesignResultSource === 'task_result' && currentTaskReceipt && active?.taskType === 'design.autoplan'
     ? {
       task_id: currentTaskReceipt.task_id, task_type: currentTaskReceipt.task_type,
       status: currentTaskReceipt.status, input_sha256: currentTaskReceipt.input_sha256,
