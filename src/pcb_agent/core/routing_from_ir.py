@@ -269,6 +269,10 @@ def _require_supported_pad_attachment(pad: PhysicalPad, *, allow_annular_termina
         raise RoutingIrError("routing_ir_pad_hole_geometry_unsupported")
     if not typed_hole_present:
         raise RoutingIrError("routing_ir_pad_hole_diameter_unknown")
+    _require_pad_field_evidence(
+        pad, hole_diameter, {"hole_diameter", "drill"},
+        "routing_ir_pad_hole_diameter_evidence_invalid",
+    )
     hole_targets = {(ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,
                      ref.native_document.document_type, ref.native_document.native_id)
                     for ref in hole_diameter.evidence_refs}

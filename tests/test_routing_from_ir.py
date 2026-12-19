@@ -251,6 +251,32 @@ class RoutingFromIrTests(unittest.TestCase):
 
         self.assertEqual(error.exception.code, "routing_ir_pad_evidence_target_mismatch")
 
+    def test_hole_diameter_evidence_must_name_hole_field_on_same_pad(self):
+        board = board_fixture()
+        components = list(board.components)
+        pad = components[0].pads[0]
+        pad_path = f"/pads/{pad.pad_id}"
+        shape = replace(
+            pad.shape,
+            kind=observed(ShapeKind.CIRCLE, f"{pad_path}/shape", pad.pad_id),
+            width=observed(q("0.4"), f"{pad_path}/width", pad.pad_id),
+            height=observed(q("0.4"), f"{pad_path}/height", pad.pad_id),
+            hole_diameter=observed(q("0.2"), f"{pad_path}/width", pad.pad_id),
+            opaque_payload=observed(
+                {"native_hole_json": '["ROUND",7.874015748031496]', "native_hole_unit": "mil"},
+                f"{pad_path}/shape", pad.pad_id,
+            ),
+        )
+        pad = replace(pad, shape=shape, plated=observed(True, f"{pad_path}/plated", pad.pad_id))
+        components[0] = replace(components[0], pads=(pad,))
+        board = replace(board, components=tuple(components))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules(),
+                                  allow_annular_pad_terminals=True)
+
+        self.assertEqual(error.exception.code, "routing_ir_pad_hole_diameter_evidence_invalid")
+
     def test_internal_annular_pad_mode_rejects_hole_and_plating_fact_conflicts(self):
         cases = (
             ("unplated_drilled_pad", False, "[\"ROUND\",100]", "2.54",
