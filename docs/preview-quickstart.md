@@ -79,7 +79,7 @@
 .\Start-PCB-Agent.cmd routing-ir-retry --input local\routing-ir-retry-request.json --receipt local\routing-ir-retry.json
 ```
 
-回执保留每个 trial、择优网格和失败原因；该命令不访问 EDA、不写入设计，也不执行原生 DRC。
+回执保留每个 trial、择优网格和失败原因；该命令不访问 EDA、不写入设计，也不执行原生 DRC。生成的回执也可在便携启动器“离线工程分析”中重开，查看 trial 数、择优网格和软件验证边界；重开不会重新连接 EDA。
 
 也可运行包含多端网络的 PCB-IR 合成样例：
 
