@@ -490,6 +490,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             height = _mm(_known(pad.shape.height, "autodesign_ir_pad_dimension_unknown"),
                          "autodesign_ir_pad_dimension_invalid")
             pad_kind_fact = pad_kinds.get(pad.pad_id)
+            if isinstance(pad_kind_fact, Fact) and pad_kind_fact.status is EvidenceStatus.CONFLICT:
+                raise AutodesignIrError("autodesign_ir_pad_kind_conflict")
             missing_pad_kind = (pad_kind_fact is None or
                                 isinstance(pad_kind_fact, Fact) and
                                 pad_kind_fact.status is EvidenceStatus.UNKNOWN and

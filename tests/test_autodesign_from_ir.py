@@ -757,7 +757,7 @@ class AutodesignFromIrTests(unittest.TestCase):
             "typed_native_hole_mismatch": "autodesign_ir_pad_hole_facts_conflict",
             "native_hole_missing": "autodesign_ir_plated_pad_without_hole",
             "partial_layer_span": "autodesign_ir_tht_pad_layer_span_incomplete",
-            "pad_kind_conflict": "autodesign_ir_pad_kind_unknown",
+            "pad_kind_conflict": "autodesign_ir_pad_kind_conflict",
         }
         for name, pad_changes, plated in mutations:
             with self.subTest(name=name):
