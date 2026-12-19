@@ -280,6 +280,10 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                     "autodesign_ir_component_envelope_invalid")
         height = _mm(_known(envelope.height, "autodesign_ir_component_envelope_unknown"),
                      "autodesign_ir_component_envelope_invalid")
+        _require_board_sources(
+            board, (envelope.width, envelope.height), (),
+            "autodesign_ir_component_envelope_evidence_target_mismatch",
+        )
         if width <= 0 or height <= 0 or reference in components:
             raise AutodesignIrError("autodesign_ir_component_identity_or_envelope_invalid")
         pose, angle, x, y = _component_pose(component, frame.frame_id)
