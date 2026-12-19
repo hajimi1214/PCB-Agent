@@ -58,6 +58,57 @@ function verifiedCandidate(result) {
   return selected;
 }
 
+function routingRetryMetadata(result) {
+  if (result.grid_retry === undefined) return null;
+  const retry = result.grid_retry;
+  if (!record(retry) || !Array.isArray(retry.candidate_grid_pitch_mm) ||
+    retry.candidate_grid_pitch_mm.length < 1 || retry.candidate_grid_pitch_mm.length > 3 ||
+    !Array.isArray(retry.trials) || retry.trials.length !== retry.candidate_grid_pitch_mm.length ||
+    retry.selection_status !== 'verified_candidate_selected' ||
+    !Number.isSafeInteger(retry.selected_trial_index) ||
+    retry.selected_trial_index < 0 || retry.selected_trial_index >= retry.trials.length ||
+    typeof retry.selected_grid_pitch_mm !== 'string' ||
+    retry.selected_grid_pitch_mm !== retry.candidate_grid_pitch_mm[retry.selected_trial_index]) {
+    throw fail('design_apply_retry_metadata_invalid');
+  }
+  const pitches = retry.candidate_grid_pitch_mm.map(value =>
+    text(value, 'design_apply_retry_pitch_invalid'));
+  const trials = retry.trials.map((trial, index) => {
+    if (!record(trial) || trial.trial_index !== index ||
+      typeof trial.status !== 'string' || typeof trial.complete !== 'boolean' ||
+      typeof trial.eligible !== 'boolean' || typeof trial.independent_grid_verification !== 'string' ||
+      trial.eligible !== trial.complete ||
+      (trial.eligible && trial.independent_grid_verification !== 'pass')) {
+      throw fail('design_apply_retry_trial_invalid');
+    }
+    const summary = {
+      trial_index: index,
+      grid_pitch_mm: pitches[index],
+      status: text(trial.status, 'design_apply_retry_trial_status_invalid'),
+      complete: trial.complete,
+      eligible: trial.eligible,
+      independent_grid_verification: text(
+        trial.independent_grid_verification, 'design_apply_retry_trial_verification_invalid',
+      ),
+    };
+    if (trial.error_code !== undefined) {
+      summary.error_code = text(trial.error_code, 'design_apply_retry_trial_error_invalid');
+    }
+    return summary;
+  });
+  const selected = trials[retry.selected_trial_index];
+  if (!selected.eligible || !selected.complete || selected.independent_grid_verification !== 'pass') {
+    throw fail('design_apply_retry_selected_trial_invalid');
+  }
+  return {
+    candidate_grid_pitch_mm: pitches,
+    trials,
+    selected_trial_index: retry.selected_trial_index,
+    selected_grid_pitch_mm: text(retry.selected_grid_pitch_mm, 'design_apply_retry_pitch_invalid'),
+    selection_status: retry.selection_status,
+  };
+}
+
 function nativeNetName(netId, netNames) {
   const name = netNames instanceof Map ? netNames.get(netId) : undefined;
   if (typeof name !== 'string' || name.length === 0 || name.length > 256) throw fail('design_apply_net_mapping_unknown');
@@ -123,7 +174,7 @@ function operationPlan(operation, index, netNames, layerIds, componentRows) {
   throw fail('design_apply_operation_unsupported');
 }
 
-export async function buildDesignApplyPlan({ result, target, snapshot, netNames, layerIds }) {
+export async function buildDesignApplyPlan({ result, target, snapshot, netNames, layerIds, planMetadata = null }) {
   if (snapshot?.currentDocument?.status !== 'observed' || snapshot.currentDocument.value?.documentType !== 3 ||
     !Array.isArray(target?.documents) || target.documents.length !== 1 || target.documents[0]?.kind !== 'pcb') {
     throw fail('design_apply_pcb_target_required');
@@ -149,8 +200,12 @@ export async function buildDesignApplyPlan({ result, target, snapshot, netNames,
   const selected = verifiedCandidate(result);
   const componentRows = snapshot?.details?.components;
   const operations = selected.operations.map((operation, index) => operationPlan(operation, index, netNames, layerIds, componentRows));
-  const digestInput = { target, candidate_id: selected.placement_candidate_id, operations };
-  return { schema: PLAN_SCHEMA, target: JSON.parse(JSON.stringify(target)), candidate_id: text(selected.placement_candidate_id, 'design_apply_candidate_id_invalid'), operations, operation_count: operations.length, plan_sha256: await sha256Hex(canonicalJson(digestValue(digestInput))) };
+  const digestInput = { target, candidate_id: selected.placement_candidate_id, operations,
+    ...(planMetadata ? { routing_retry: planMetadata } : {}) };
+  return { schema: PLAN_SCHEMA, target: JSON.parse(JSON.stringify(target)),
+    candidate_id: text(selected.placement_candidate_id, 'design_apply_candidate_id_invalid'), operations,
+    operation_count: operations.length, ...(planMetadata ? { routing_retry: planMetadata } : {}),
+    plan_sha256: await sha256Hex(canonicalJson(digestValue(digestInput))) };
 }
 
 export async function buildRoutingApplyPlan({ result, target, snapshot, netNames, layerIds }) {
@@ -160,6 +215,7 @@ export async function buildRoutingApplyPlan({ result, target, snapshot, netNames
     result.candidate_operations.length === 0) {
     throw fail('design_apply_routing_candidate_not_verified');
   }
+  const retryMetadata = routingRetryMetadata(result);
   return buildDesignApplyPlan({
     result: {
       schema: RESULT_SCHEMA, candidate_only: true, eda_written: false, drc_verified: false,
@@ -168,7 +224,12 @@ export async function buildRoutingApplyPlan({ result, target, snapshot, netNames
         operations: result.candidate_operations,
         routing: { independent_verification: { status: 'pass' }, terminal_tree_verification: [] },
       },
-    }, target, snapshot, netNames, layerIds,
+    },
+    target,
+    snapshot,
+    netNames,
+    layerIds,
+    planMetadata: retryMetadata,
   });
 }
 

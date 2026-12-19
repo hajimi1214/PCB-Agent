@@ -132,6 +132,47 @@ test('builds a reviewed writeback plan from a verified PCB-IR routing candidate'
   assert.equal(plan.operations[0].layer, 1);
 });
 
+test('binds a verified routing retry selection into the writeback plan digest', async () => {
+  const snapshot = unlockedSnapshot();
+  const target = await targetForSnapshot(snapshot);
+  const result = {
+    schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
+    eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+    candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+      start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }],
+    grid_retry: {
+      candidate_grid_pitch_mm: ['0.125', '0.25'], selected_trial_index: 1,
+      selected_grid_pitch_mm: '0.25', selection_status: 'verified_candidate_selected',
+      trials: [
+        { trial_index: 0, status: 'infeasible', complete: false, eligible: false,
+          independent_grid_verification: 'fail', error_code: 'routing_ir_no_route' },
+        { trial_index: 1, status: 'candidate', complete: true, eligible: true,
+          independent_grid_verification: 'pass' },
+      ],
+    },
+  };
+  const plan = await buildRoutingApplyPlan({
+    snapshot, target, netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]), result,
+  });
+  assert.deepEqual(plan.routing_retry, {
+    candidate_grid_pitch_mm: ['0.125', '0.25'],
+    selected_trial_index: 1, selected_grid_pitch_mm: '0.25',
+    selection_status: 'verified_candidate_selected',
+    trials: [
+      { trial_index: 0, grid_pitch_mm: '0.125', status: 'infeasible', complete: false,
+        eligible: false, independent_grid_verification: 'fail', error_code: 'routing_ir_no_route' },
+      { trial_index: 1, grid_pitch_mm: '0.25', status: 'candidate', complete: true,
+        eligible: true, independent_grid_verification: 'pass' },
+    ],
+  });
+  assert.match(plan.plan_sha256, /^[0-9a-f]{64}$/);
+  await assert.rejects(buildRoutingApplyPlan({ snapshot, target,
+    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    result: { ...result, grid_retry: { ...result.grid_retry, selected_trial_index: 0,
+      selected_grid_pitch_mm: '0.125' } },
+  }), error => error.code === 'design_apply_retry_selected_trial_invalid');
+});
+
 test('does not execute a plan when trusted native host binding is absent', async () => {
   let called = false;
   const controller = createDesignApplyController({ host: null, getSnapshot: async () => unlockedSnapshot() });

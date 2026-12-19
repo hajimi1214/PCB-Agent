@@ -255,9 +255,15 @@ def _require_supported_pad_attachment(pad: PhysicalPad, *, allow_annular_termina
     if native_hole is None:
         if plated is True:
             raise RoutingIrError("routing_ir_plated_pad_without_hole")
-        if (plated is False and not typed_hole_present and hole_diameter is not None and
-                "native_pad_hole_not_applicable" in hole_diameter.limitation_codes):
-            return None
+        if plated is False:
+            if (hole_diameter is not None and hole_diameter.status is EvidenceStatus.UNKNOWN and
+                    "native_pad_hole_not_applicable" in hole_diameter.limitation_codes):
+                return None
+            if (typed_hole_present or typed_non_round or
+                    (hole_diameter is not None and
+                     hole_diameter.status is EvidenceStatus.CONFLICT)):
+                raise RoutingIrError("routing_ir_pad_hole_facts_conflict")
+            raise RoutingIrError("routing_ir_pad_hole_diameter_unknown")
         if typed_hole_present or typed_non_round:
             raise RoutingIrError("routing_ir_pad_hole_facts_conflict")
         return None
@@ -270,7 +276,7 @@ def _require_supported_pad_attachment(pad: PhysicalPad, *, allow_annular_termina
     if not typed_hole_present:
         raise RoutingIrError("routing_ir_pad_hole_diameter_unknown")
     _require_pad_field_evidence(
-        pad, hole_diameter, {"hole_diameter", "drill"},
+        pad, hole_diameter, {"hole", "hole_diameter", "drill"},
         "routing_ir_pad_hole_diameter_evidence_invalid",
     )
     hole_targets = {(ref.artifact_sha256, ref.capture_id, ref.native_document.adapter_id,

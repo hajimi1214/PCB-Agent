@@ -7532,7 +7532,13 @@ function updateDesignApplyControls() {
   applyDesignCandidateButton.disabled = true;
   if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选已通过软件复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。';
-  else byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线，计划摘要 ${currentDesignApplyPlan.plan_sha256.slice(0, 16)}…；宿主绑定能力未提供，执行按钮保持关闭。`;
+  else {
+    const retryPlan = currentDesignApplyPlan.routing_retry;
+    const retryNote = retryPlan
+      ? `；重试择优 ${retryPlan.selected_grid_pitch_mm} mm（${retryPlan.selected_trial_index + 1}/${retryPlan.trials.length}）`
+      : '';
+    byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线${retryNote}，计划摘要 ${currentDesignApplyPlan.plan_sha256.slice(0, 16)}…；宿主绑定能力未提供，执行按钮保持关闭。`;
+  }
 }
 
 function exportDesignApplyPlan() {
@@ -7574,7 +7580,11 @@ async function buildCurrentDesignApplyPlan() {
       : await buildDesignApplyPlan({ result: currentAutodesignResult, target: active.target, snapshot: lastSnapshot,
         netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) });
     byId('design-apply-plan-json').textContent = JSON.stringify(currentDesignApplyPlan, null, 2);
-    byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线；执行仍需可信隔离工程绑定和用户授权。`;
+    const retryPlan = currentDesignApplyPlan.routing_retry;
+    const retryNote = retryPlan
+      ? `；重试择优 ${retryPlan.selected_grid_pitch_mm} mm（${retryPlan.selected_trial_index + 1}/${retryPlan.trials.length}）`
+      : '';
+    byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线${retryNote}；执行仍需可信隔离工程绑定和用户授权。`;
   } catch (error) {
     currentDesignApplyPlan = null;
     byId('design-apply-plan-json').textContent = '没有生成计划。';

@@ -318,17 +318,30 @@ class RoutingFromIrTests(unittest.TestCase):
         pad = board.components[0].pads[0]
         shape = replace(
             pad.shape, kind=observed(ShapeKind.CIRCLE), width=observed(q("3")),
-            height=observed(q("3")), hole_diameter=observed(q("0.2"), "/pads/pad-1/hole_diameter"),
+            height=observed(q("3")), hole_diameter=observed(q("0.2"), "/details/pads/0/hole"),
             opaque_payload=observed({
                 "native_hole_json": '["ROUND","0.2"]', "native_hole_unit": "mm",
-            }, "/pads/pad-1/shape"),
+            }, "/details/pads/0/shape"),
         )
         _require_supported_pad_attachment(
             replace(pad, shape=shape, plated=observed(True, "/pads/pad-1/plated"),
-                    raw_hole_offset_x=observed(Decimal(0), "/pads/pad-1/hole_offset_x"),
-                    raw_hole_offset_y=observed(Decimal(0), "/pads/pad-1/hole_offset_y")),
+                    raw_hole_offset_x=observed(Decimal(0), "/details/pads/0/holeOffsetX"),
+                    raw_hole_offset_y=observed(Decimal(0), "/details/pads/0/holeOffsetY")),
             allow_annular_terminal=True,
         )
+
+    def test_unplated_pad_with_unknown_typed_hole_fails_closed(self):
+        board = board_fixture()
+        components = list(board.components)
+        pad = components[0].pads[0]
+        shape = replace(pad.shape, hole_diameter=unknown("pad_hole_diameter_not_observed"))
+        components[0] = replace(components[0], pads=(replace(pad, shape=shape),))
+        board = replace(board, components=tuple(components))
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(board, grid_pitch_mm="0.5", rules=global_rules())
+
+        self.assertEqual(error.exception.code, "routing_ir_pad_hole_diameter_unknown")
 
     def test_router_rejects_plated_pads_and_unknown_or_present_drills(self):
         cases = (
