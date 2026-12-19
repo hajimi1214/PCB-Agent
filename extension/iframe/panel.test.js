@@ -4842,6 +4842,13 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
           end_mm: { x: '4', y: '3' }, width_mm: '0.2', layer: 'F.Cu' }],
         routing: { routes: [{ status: 'routed' }], independent_verification: { status: 'pass' } },
       },
+      repair_feedback: {
+        schema: 'pcb-agent-autodesign-repair-feedback/1', status: 'candidate',
+        attempted_repair_count: 1,
+        problem_classification: { categories: ['pad_contact'], affected_net_ids: ['private-net-id'] },
+        repairs: [{ accepted: true, repair_id: 'private-repair-id' }],
+        provenance: { source: 'repair', repair_id: 'private-repair-id' },
+      },
     };
     const exportButton = nodes.get('export-autodesign-result');
     const reviewButton = nodes.get('export-autodesign-review');
@@ -4874,7 +4881,10 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
     assert.equal(exportedReview.schema, 'pcb-agent-autodesign-review/1');
     assert.equal(exportedReview.source, 'imported_result');
     assert.equal(exportedReview.gate.design_writes, 0);
-    assert.doesNotMatch(JSON.stringify(exportedReview), /private-task|private-engineering-target|task_id|target_sha256/);
+    assert.equal(exportedReview.repair_summary.status, 'repair_selected');
+    assert.equal(exportedReview.repair_summary.selected_from_repair, true);
+    assert.doesNotMatch(JSON.stringify(exportedReview),
+      /private-task|private-engineering-target|task_id|target_sha256|private-net-id|private-repair-id/);
     assert.equal(globalThis.document.createdElements.find(element =>
       element.download === 'pcb-agent-autodesign-review.json').clickCount, 1);
     await reportButton.click();

@@ -93,7 +93,7 @@ CI 官方扩展 job 现额外上传 `pcb-agent-install-candidate-<commit-sha>` a
 ## G2 验收状态
 2026-12-19 离线交付包增量：为避免与已有官方 `0.1.11` 候选版本号冲突，扩展 manifest 升至 `0.1.12`。使用固定 EasyEDA SDK `1.6.31` / `53b8e442452a064418e84ed0abf91f789e3160e2` 两次确定性构建官方 `.eext`，产物保存在忽略目录 `local/official-eext-0.1.12-d75e278/pcb-agent_v0.1.12.eext`，46 成员、250,882 bytes、SHA-256 `82dba30a60e67101458b11aec843d85d05e5dc864d175da31ce8cf54fe8b1570`；验证清单通过且含当前面板 PAD/修复诊断与审核模块。该包尚未安装或在真实 EDA 启动；宿主、真实工程捕获/写回、原生 DRC 与保存重开仍 **NOT VERIFIED**。
 
-Windows 启动器回归跟进：公开 Actions run 50496151235 与 50498099525 均报告 test_source_cli_routes_arguments_and_preserves_exit_status 的 goto portable_cli 标签错误。检查发现批处理文件 checkout 行尾受全局属性影响，且测试手动嵌套 /s /c 引号启动；当前单独约束 Start-PCB-Agent.cmd 为 CRLF，并把测试改用 cmd /c call 参数启动，附 CRLF 字节断言。本机 Windows 定向测试通过，修复提交的 CI 仍待确认。
+Windows 启动器回归跟进：公开 Actions run 50496151235 与 50498099525 均报告 test_source_cli_routes_arguments_and_preserves_exit_status 的 goto portable_cli 标签错误。当前单独约束 Start-PCB-Agent.cmd 为 CRLF，并把测试改用 cmd /c call 参数启动，附 CRLF 字节断言；本机 Windows 定向测试通过。修复提交 18cd9ed 对应 run [50500199577](https://github.com/hajimi1214/PCB-Agent/actions/runs/50500199577) 的 Windows、Ubuntu、官方 SDK 三项 job 全部通过，并产出 4 个安装/扩展包 artifact。
 
 | 能力 | 当前状态 | 证据与未完成项 |
 |---|---|---|
@@ -112,3 +112,7 @@ Windows 启动器回归跟进：公开 Actions run 50496151235 与 50498099525 �
 
 同日自动修复闭环：design.autoplan 经同步 orchestration 执行基线、最多两组软布局修复和全量重跑；只有被选修复 eligible 且 independent_verification.status 为 pass 时才晋升，否则保留基线。多条通过的修复按八个既有软件目标做 Pareto/minimax 选择；结果保留基线、每次重跑与来源（获胜重跑晋升到顶层并在 trial 标记），不回传原始修复输入。IPC 返回与面板窄回归合计 4 项通过；这些仍是离线候选证据，未操作 EDA，也不代表原生 DRC、电气/制造验收或保存重开。
 同日修复诊断精准化：自动修复现在读取独立验证的 pad_contact_verification；THT 环形 Pad 接点、钻孔净空与端点映射错误分别归入 Pad 接触或障碍间距类别，并保留诊断对应 Net。缺少 Net 身份时仍保守覆盖全部 Net。repair 定向回归 7/7、面板状态回归 1/1 通过；这只证明软件诊断映射，不证明原生焊盘导通或 EDA DRC。
+
+同日审核导出补充：脱敏 auto-design review JSON 新增修复摘要字段，只含来源状态、最多两次尝试/通过计数、白名单问题类别和受影响网络数量，不导出 Net ID、repair ID 或工程目标。Python 离线重开器兼容旧版无摘要回执，并对非法数量/类别 fail-closed。审核摘要 2 项、离线重开 1 项及面板导出 1 项定向验证通过；均为软件报告，不是原生 EDA 验收。
+
+同日 v0.1.12 包更新：纳入脱敏修复摘要后，再以固定官方 SDK 1.6.31 双次构建并由候选验证器校验，46 成员、251,455 bytes、SHA-256 6327daa40ad8c41bebb72aead94521494ebb7eb86dda2db185a6331248d56298；忽略目录候选为 local/official-eext-0.1.12-repair-review/pcb-agent_v0.1.12.eext。包内确认带有最新修复摘要模块；仍未安装/运行于真实 EDA。

@@ -704,6 +704,10 @@ _AUTODESIGN_REVIEW_OBJECTIVES = (
     "negotiated_congestion_penalty", "hpwl", "functional_group_spread",
     "movement_from_current", "placement_spread",
 )
+_AUTODESIGN_REPAIR_CATEGORIES = {
+    "unrouted_nets", "pad_contact", "obstacle_clearance", "net_clearance",
+    "via_constraint", "congestion", "route_integrity", "no_feasible_route",
+}
 
 
 def _autodesign_review_receipt(value: object) -> dict | None:
@@ -714,7 +718,7 @@ def _autodesign_review_receipt(value: object) -> dict | None:
         "eligible_candidate_count", "pareto_candidate_count",
         "pareto_candidate_ids", "selected", "selection", "gate", "limitations",
     }
-    if (set(value) != expected or
+    if (set(value) not in (expected, expected | {"repair_summary"}) or
             value.get("status") not in {"candidate", "infeasible"} or
             value.get("source") not in {"task_result", "imported_result", "unknown"}):
         return None
@@ -782,6 +786,40 @@ def _autodesign_review_receipt(value: object) -> dict | None:
     if not isinstance(limitations, list) or not limitations or any(
             not isinstance(item, str) or not item or len(item) > 512 for item in limitations):
         return None
+    repair_summary = value.get("repair_summary")
+    if repair_summary is not None:
+        if (not isinstance(repair_summary, dict) or set(repair_summary) != {
+                "status", "source", "selected_from_repair", "attempted_count",
+                "verified_count", "categories", "affected_net_count"} or
+                repair_summary.get("status") not in {
+                    "repair_selected", "baseline_retained", "repair_blocked",
+                    "no_repair_needed", "unknown"} or
+                repair_summary.get("source") not in {"baseline", "repair", "unknown"} or
+                type(repair_summary.get("selected_from_repair")) is not bool or
+                (repair_summary["selected_from_repair"] != (repair_summary["source"] == "repair"))):
+            return None
+        attempted = repair_summary.get("attempted_count")
+        verified = repair_summary.get("verified_count")
+        categories = repair_summary.get("categories")
+        affected_count = repair_summary.get("affected_net_count")
+        if (type(attempted) is not int or not 0 <= attempted <= 2 or
+                type(verified) is not int or not 0 <= verified <= attempted or
+                not isinstance(categories, list) or len(categories) > len(_AUTODESIGN_REPAIR_CATEGORIES) or
+                any(not isinstance(item, str) or item not in _AUTODESIGN_REPAIR_CATEGORIES
+                    for item in categories) or len(categories) != len(set(categories)) or
+                (affected_count is not None and
+                 (type(affected_count) is not int or not 0 <= affected_count <= 2048))):
+            return None
+        if (repair_summary["status"] == "repair_selected" and
+                (repair_summary["source"] != "repair" or attempted == 0 or verified == 0)):
+            return None
+        if (repair_summary["source"] == "repair" and
+                (repair_summary["status"] != "repair_selected" or
+                 repair_summary["selected_from_repair"] is not True)):
+            return None
+        if (repair_summary["status"] == "baseline_retained" and attempted == 0) or (
+                repair_summary["status"] == "no_repair_needed" and attempted != 0):
+            return None
     return {
         "schema": value["schema"], "status": value["status"],
         "source": value["source"], "candidate_count": counts[0],
@@ -793,6 +831,15 @@ def _autodesign_review_receipt(value: object) -> dict | None:
         "gate": {key: gate[key] for key in (
             "independent_verification", "native_drc", "electrical_connectivity",
             "manufacturing_validation", "eda_access", "design_writes")},
+        "repair_summary": (None if repair_summary is None else {
+            "status": repair_summary["status"],
+            "source": repair_summary["source"],
+            "selected_from_repair": repair_summary["selected_from_repair"],
+            "attempted_count": repair_summary["attempted_count"],
+            "verified_count": repair_summary["verified_count"],
+            "categories": list(repair_summary["categories"]),
+            "affected_net_count": repair_summary["affected_net_count"],
+        }),
         "limitations": list(limitations),
     }
 

@@ -3,6 +3,10 @@ const OBJECTIVE_FIELDS = Object.freeze([
   'negotiated_congestion_penalty', 'hpwl', 'functional_group_spread',
   'movement_from_current', 'placement_spread',
 ]);
+const REPAIR_CATEGORIES = new Set([
+  'unrouted_nets', 'pad_contact', 'obstacle_clearance', 'net_clearance',
+  'via_constraint', 'congestion', 'route_integrity', 'no_feasible_route',
+]);
 
 function safeMetric(value) {
   if (typeof value === 'string' && value.trim()) return value;
@@ -39,6 +43,41 @@ function candidateReview(candidate) {
   };
 }
 
+function repairSummary(result) {
+  const feedback = result.repair_feedback;
+  if (!feedback || typeof feedback !== 'object' || Array.isArray(feedback) ||
+    feedback.schema !== 'pcb-agent-autodesign-repair-feedback/1') return null;
+  const provenance = feedback.provenance && typeof feedback.provenance === 'object'
+    ? feedback.provenance : {};
+  const source = ['baseline', 'repair'].includes(provenance.source) ? provenance.source : 'unknown';
+  const repairs = Array.isArray(feedback.repairs) ? feedback.repairs.slice(0, 2) : [];
+  const attempted = feedback.attempted_repair_count;
+  const attemptedCount = Number.isInteger(attempted) && attempted >= 0 && attempted <= 2
+    ? attempted : repairs.length;
+  const verifiedCount = repairs.filter(row => row?.accepted === true || (
+    row?.result?.selected?.eligible === true &&
+    row.result.selected.routing?.independent_verification?.status === 'pass')).length;
+  const problem = feedback.problem_classification && typeof feedback.problem_classification === 'object'
+    ? feedback.problem_classification : {};
+  const categories = Array.isArray(problem.categories)
+    ? [...new Set(problem.categories.filter(item => REPAIR_CATEGORIES.has(item)))].slice(0, REPAIR_CATEGORIES.size) : [];
+  const affected = problem.affected_net_ids;
+  const affectedNetCount = Array.isArray(affected) && affected.length <= 2048 ? affected.length : null;
+  const status = source === 'repair' ? 'repair_selected'
+    : attemptedCount > 0 ? 'baseline_retained'
+      : feedback.status === 'blocked' ? 'repair_blocked'
+        : feedback.status === 'no_actionable_issue' ? 'no_repair_needed' : 'unknown';
+  return {
+    status,
+    source,
+    selected_from_repair: source === 'repair',
+    attempted_count: attemptedCount,
+    verified_count: verifiedCount,
+    categories,
+    affected_net_count: affectedNetCount,
+  };
+}
+
 export function buildAutodesignReview(result, source = 'unknown') {
   if (!result || typeof result !== 'object' || Array.isArray(result) ||
     result.schema !== 'pcb-agent-autodesign/1') return null;
@@ -67,6 +106,7 @@ export function buildAutodesignReview(result, source = 'unknown') {
       objectives,
       selected_candidate_id: selectedId,
     },
+    repair_summary: repairSummary(result),
     gate: {
       independent_verification: selected?.independent_verification_status || 'unknown',
       native_drc: 'not_performed',

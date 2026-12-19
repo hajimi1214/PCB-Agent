@@ -89,6 +89,9 @@ class KicadLauncherFlowTests(unittest.TestCase):
             "selection": {"policy": "pareto_minimax_normalized_regret/1",
                 "objectives": ["via_count", "route_length_mm"],
                 "selected_candidate_id": "candidate-a"},
+            "repair_summary": {"status": "repair_selected", "source": "repair",
+                "selected_from_repair": True, "attempted_count": 1, "verified_count": 1,
+                "categories": ["pad_contact"], "affected_net_count": 1},
             "gate": {"independent_verification": "pass",
                 "native_drc": "not_performed",
                 "electrical_connectivity": "not_performed",
@@ -103,7 +106,26 @@ class KicadLauncherFlowTests(unittest.TestCase):
         self.assertEqual(report["analysis"], "autodesign_review")
         self.assertEqual(report["status"], "observed")
         self.assertEqual(report["review"]["gate"]["design_writes"], 0)
+        self.assertEqual(report["review"]["repair_summary"]["selected_from_repair"], True)
         self.assertNotIn("task_id", json.dumps(report))
+
+        legacy_receipt = {key: value for key, value in receipt.items() if key != "repair_summary"}
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "legacy-review.json"
+            source.write_text(json.dumps(legacy_receipt), encoding="utf-8")
+            legacy = analyze_offline_file(source)
+        self.assertEqual(legacy["status"], "observed")
+        self.assertIsNone(legacy["review"]["repair_summary"])
+
+        invalid_receipt = {**receipt, "repair_summary": {
+            **receipt["repair_summary"], "status": "baseline_retained",
+        }}
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "invalid-review.json"
+            source.write_text(json.dumps(invalid_receipt), encoding="utf-8")
+            invalid = analyze_offline_file(source)
+        self.assertEqual(invalid["status"], "invalid")
+        self.assertEqual(invalid["reason_code"], "autodesign_review_receipt_invalid")
 
     def test_host_diagnostics_json_reopens_as_sanitized_snapshot(self):
         receipt = {
