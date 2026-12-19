@@ -6839,6 +6839,7 @@ export function renderTaskState(state) {
   if (routingIrTask) {
     currentRoutingIrResult = result?.schema === 'pcb-agent-routing-ir/1' ? result : null;
     currentRoutingIrResultTaskId = currentRoutingIrResult ? active.taskId : null;
+    if (!currentRoutingIrResult) currentDesignApplyPlan = null;
     const routeRows = Array.isArray(result?.routes) ? result.routes : [];
     const routedCount = routeRows.filter(row => row?.status === 'routed').length;
     const gridStatus = result?.independent_grid_verification || '未知';
@@ -6871,6 +6872,7 @@ export function renderTaskState(state) {
       ? '仅绘制网格中心线：' + preview.routeCount + ' 条路径、' + preview.pointCount +
         ' 个网格点；不显示真实板形、焊盘、障碍、线宽或电气连接。'
       : '当前没有可预览路线；任何网格预览都不是原生铜线或 DRC 结果。';
+    updateDesignApplyControls();
   } else {
     byId('routing-ir-result').textContent = '按当前捕获 PCB 规则运行两端网络路由；不支持或不完整网络会保留为部分结果，不写入 EDA，也不代替 DRC。';
     byId('routing-ir-result-json').textContent = '尚无 PCB-IR 路由候选。';
@@ -7353,6 +7355,8 @@ async function submitRoutingIrTask() {
   }
   byId('routing-ir-result').textContent = '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并提交只读路由候选…';
   byId('routing-ir-result-json').textContent = '正在等待 PCB-IR 路由候选。';
+  currentDesignApplyPlan = null;
+  byId('design-apply-plan-json').textContent = '正在生成新路由候选，旧写回计划已作废。';
   try {
     const task = await modelTasks.submitInput(lastSnapshot, 'routing.ir.plan', async (fresh, target) => ({
       pcb_ir: await buildCapturePcbIrV1(fresh, target),
