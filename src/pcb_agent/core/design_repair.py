@@ -17,9 +17,20 @@ from typing import Any
 SCHEMA = "pcb-agent-design-repair/1"
 MAX_REPAIR_CANDIDATES = 2
 _SOFT_PLACEMENT_KEYS = frozenset({"functional_groups", "objectives", "nets"})
-_CATEGORY_ORDER = ("unrouted_nets", "obstacle_clearance", "net_clearance",
+_CATEGORY_ORDER = ("unrouted_nets", "pad_contact", "obstacle_clearance", "net_clearance",
                    "via_constraint", "congestion", "route_integrity", "no_feasible_route")
 _DIAGNOSTIC_CATEGORIES = {
+    "autodesign_terminal_pad_model_incomplete": "route_integrity",
+    "autodesign_terminal_grid_origin_missing": "route_integrity",
+    "autodesign_terminal_route_mapping_invalid": "route_integrity",
+    "autodesign_terminal_pad_model_invalid": "pad_contact",
+    "autodesign_terminal_pad_endpoint_mismatch": "pad_contact",
+    "autodesign_terminal_pad_layer_invalid": "pad_contact",
+    "autodesign_terminal_pad_not_routed": "pad_contact",
+    "autodesign_tht_attach_geometry_invalid": "pad_contact",
+    "autodesign_tht_terminal_not_on_annulus": "pad_contact",
+    "autodesign_tht_drill_obstacle_missing": "obstacle_clearance",
+    "autodesign_tht_endpoint_in_drill_clearance": "obstacle_clearance",
     "route_obstacle_clearance_violation": "obstacle_clearance",
     "route_diagonal_corner_cut": "obstacle_clearance",
     "route_net_clearance_violation": "net_clearance",
@@ -86,7 +97,7 @@ def _diagnostics(value: Any):
             for row in rows:
                 if isinstance(row, dict):
                     yield row
-        for key in ("independent_verification", "pad_obstacle_verification",
+        for key in ("independent_verification", "pad_obstacle_verification", "pad_contact_verification",
                     "terminal_tree_verification", "routing_order_trials"):
             nested = value.get(key)
             if isinstance(nested, list):
@@ -191,6 +202,7 @@ def _analyze_candidate(candidate: dict, net_ids: list[str]) -> dict:
     return {
         "categories": categories,
         "unrouted_net_ids": sorted(unrouted),
+        "pad_contact_net_ids": sorted(classified_net_ids["pad_contact"]),
         "congested_net_ids": sorted(congested),
         "obstacle_clearance_net_ids": sorted(classified_net_ids["obstacle_clearance"]),
         "net_clearance_net_ids": sorted(classified_net_ids["net_clearance"]),
@@ -435,6 +447,7 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
             "candidate_id": None,
             "categories": ["no_feasible_route"],
             "unrouted_net_ids": [],
+            "pad_contact_net_ids": [],
             "congested_net_ids": [],
             "obstacle_clearance_net_ids": [],
             "net_clearance_net_ids": [],
@@ -448,6 +461,7 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
     categories = sorted({category for row in analyses for category in row["categories"]},
                         key=_CATEGORY_ORDER.index)
     unrouted = sorted({identifier for row in analyses for identifier in row["unrouted_net_ids"]})
+    pad_contact = sorted({identifier for row in analyses for identifier in row["pad_contact_net_ids"]})
     congested = sorted({identifier for row in analyses for identifier in row["congested_net_ids"]})
     obstacle_clearance = sorted({identifier for row in analyses for identifier in row["obstacle_clearance_net_ids"]})
     net_clearance = sorted({identifier for row in analyses for identifier in row["net_clearance_net_ids"]})
@@ -537,6 +551,7 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
             "primary": primary,
             "categories": categories,
             "unrouted_net_ids": unrouted,
+            "pad_contact_net_ids": pad_contact,
             "congested_net_ids": congested,
             "obstacle_clearance_net_ids": obstacle_clearance,
             "net_clearance_net_ids": net_clearance,

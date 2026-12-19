@@ -6909,7 +6909,8 @@ export function renderTaskState(state) {
         row.result.selected.routing?.independent_verification?.status === 'pass')).length : 0;
     const problem = currentDesignRepairResult?.problem_classification;
     const categoryLabels = {
-      unrouted_nets: '未布网络', obstacle_clearance: '障碍间距', net_clearance: '网络间距/交叉',
+      unrouted_nets: '未布网络', pad_contact: 'Pad 端点接触/焊盘连接',
+      obstacle_clearance: '障碍间距', net_clearance: '网络间距/交叉',
       via_constraint: '过孔/层转换', congestion: '拥塞', route_integrity: '路径完整性',
       no_feasible_route: '无可行路线',
     };

@@ -45,6 +45,35 @@ def failed_result(route_status: str, *, candidate_id: str = "candidate-a",
 
 
 class DesignRepairTests(unittest.TestCase):
+    def test_tht_pad_contact_diagnostic_targets_only_its_net(self):
+        source = problem()
+        result = failed_result("routed", net_ids=("signal", "bias"))
+        result["candidates"][0]["routing"]["pad_contact_verification"] = {
+            "status": "fail",
+            "diagnostics": [{
+                "code": "autodesign_tht_terminal_not_on_annulus",
+                "pad_id": "pad-bias",
+                "net_id": "bias",
+            }, {
+                "code": "autodesign_tht_endpoint_in_drill_clearance",
+                "pad_id": "pad-bias",
+                "net_id": "bias",
+            }],
+        }
+
+        repairs = generate_design_repair_candidates(source, result)
+
+        self.assertEqual(repairs["problem_classification"]["categories"],
+                         ["pad_contact", "obstacle_clearance"])
+        self.assertEqual(repairs["problem_classification"]["pad_contact_net_ids"], ["bias"])
+        self.assertEqual(repairs["problem_classification"]["obstacle_clearance_net_ids"], ["bias"])
+        self.assertEqual(repairs["problem_classification"]["affected_net_ids"], ["bias"])
+        self.assertEqual(repairs["source_candidates"][0]["evidence_codes"], [
+            "autodesign_tht_endpoint_in_drill_clearance",
+            "autodesign_tht_terminal_not_on_annulus",
+        ])
+        self.assertTrue(all(row["affected_net_ids"] == ["bias"] for row in repairs["repairs"]))
+
     def test_obstacle_clearance_feedback_preserves_blocking_obstacle_identity(self):
         source = problem()
         result = failed_result("routed")
