@@ -47,7 +47,7 @@ _TRANSPORT_LOGGER = logging.getLogger("pcb_agent.ipc.transport")
 _TRANSPORT_LOGGER.addHandler(logging.NullHandler())
 _TRANSPORT_LOGGER.propagate = False
 _ALLOWED_TASKS = frozenset({"model.validate", "geometry.evaluate", "bom.cost.optimize",
-                            "design.autoplan", "routing.ir.plan"})
+                            "design.autoplan", "routing.ir.plan", "routing.ir.retry"})
 _MAX_EVENT_COUNT = 256
 _MAX_TASK_COUNT = 128
 _CHALLENGE_SECONDS = 60.0
@@ -304,6 +304,40 @@ def default_task_registry() -> TaskRegistry:
         return await asyncio.to_thread(plan)
 
     registry.register("routing.ir.plan", routing_ir_plan, cancellation_safe=False)
+
+    async def routing_ir_retry(value: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
+        documents = target.get("documents")
+        target_board = target.get("board")
+        if (not isinstance(documents, list) or len(documents) != 1 or
+                not isinstance(documents[0], dict) or documents[0].get("kind") != "pcb" or
+                not isinstance(target_board, dict)):
+            raise KernelTaskError("target_mismatch")
+
+        def plan() -> dict[str, Any]:
+            from pcb_agent.core.routing_from_ir import RoutingIrError
+            from pcb_agent.core.routing_retry import (
+                decode_routing_retry_request, route_board_ir_with_grid_retries,
+            )
+
+            try:
+                board, rules, pitches = decode_routing_retry_request(value)
+                pcb_document = board.pcb_document.value if board.pcb_document.status.value in {"observed", "derived"} else None
+                if (board.identity.native_id != target_board.get("native_id") or
+                        pcb_document is None or pcb_document.native_id != documents[0].get("native_id")):
+                    raise KernelTaskError("target_mismatch")
+                return route_board_ir_with_grid_retries(
+                    board, grid_pitch_mm_candidates=pitches, rules=rules or None,
+                )
+            except KernelTaskError:
+                raise
+            except RoutingIrError as error:
+                raise KernelTaskError(_safe_routing_error_code(error.code)) from None
+            except (ValueError, TypeError, ArithmeticError):
+                raise KernelTaskError("routing_ir_input_invalid") from None
+
+        return await asyncio.to_thread(plan)
+
+    registry.register("routing.ir.retry", routing_ir_retry, cancellation_safe=False)
     return registry
 
 

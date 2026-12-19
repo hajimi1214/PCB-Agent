@@ -173,7 +173,9 @@ const exportNetNameComparisonCsvButton = byId('export-net-name-comparison-csv');
 const submitGeometryButton = byId('submit-geometry');
 const submitAutodesignButton = byId('submit-autodesign');
 const submitRoutingIrButton = byId('submit-routing-ir');
+const submitRoutingIrRetryButton = byId('submit-routing-ir-retry');
 const routingIrGridPitch = byId('routing-ir-grid-pitch');
+const routingIrRetryPitches = byId('routing-ir-retry-pitches');
 const routingIrRules = byId('routing-ir-rules');
 const autodesignInput = byId('autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
@@ -6797,7 +6799,8 @@ export function renderTaskState(state) {
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
   const autodesignTask = active?.taskType === 'design.autoplan';
-  const routingIrTask = active?.taskType === 'routing.ir.plan';
+  const routingIrRetryTask = active?.taskType === 'routing.ir.retry';
+  const routingIrTask = active?.taskType === 'routing.ir.plan' || routingIrRetryTask;
   const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';
   const geometryDistanceResult = geometryTask && typeof result?.distance === 'string' && typeof result.distance_unit === 'string';
   const capturedOutlineAreaResult = geometryAreaResult && currentGeometryRun?.task_id === active.taskId &&
@@ -6847,6 +6850,7 @@ export function renderTaskState(state) {
     const complete = result?.status === 'candidate' && gridStatus === 'pass';
     const operationCount = Array.isArray(result?.candidate_operations) ? result.candidate_operations.length : '未知';
     const coordinateStatus = result?.grid_transform?.coordinate_status || '未知';
+    const retryMetadata = result?.grid_retry;
     const routeErrorCode = active?.error?.code;
     const routeErrorHint = ({
       routing_ir_pad_hole_facts_conflict: '原生钻孔与结构化孔径事实冲突，请重新捕获并核对 Pad 孔数据',
@@ -6861,13 +6865,19 @@ export function renderTaskState(state) {
       routing_ir_board_identity_ambiguous: 'Board 身份不唯一或已漂移；请刷新当前 PCB 捕获',
       routing_ir_net_membership_incomplete: '网络物理焊盘映射不完整；请刷新捕获并核对网络与 Pad 归属',
       routing_ir_pad_inventory_incomplete: 'Pad 清单覆盖不完整；请刷新捕获并确认分页读取完成',
+      routing_ir_grid_pitch_candidates_invalid: '重试网格必须是 1 至 3 个有限正数（mm）；请修正逗号分隔输入',
+      routing_ir_retry_request_invalid: '重试请求结构无效；请重新读取当前 PCB 后再提交',
     })[routeErrorCode] || '当前 PCB-IR、规则或图元不满足只读路由范围';
+    const retrySummary = routingIrRetryTask && retryMetadata
+      ? ' · 重试 ' + (Array.isArray(retryMetadata.candidate_grid_pitch_mm)
+        ? retryMetadata.candidate_grid_pitch_mm.length : '未知') + ' 个网格 · 选择 ' +
+        (retryMetadata.selected_grid_pitch_mm || '无通过候选') : '';
     byId('routing-ir-result').textContent = result
       ? 'PCB-IR 软件候选：' + (complete ? '支持范围内完整' : '部分或失败') +
         ' · 已布 ' + routedCount + '/' + routeRows.length + ' 条两端网络 · 未处理网络 ' +
         (Array.isArray(result.omitted_nets) ? result.omitted_nets.length : '未知') +
         ' · 候选操作 ' + operationCount + ' 条 · 坐标 ' + coordinateStatus +
-        ' · 独立网格复核 ' + gridStatus + '。未写入 EDA，未运行原生 DRC。'
+        ' · 独立网格复核 ' + gridStatus + retrySummary + '。未写入 EDA，未运行原生 DRC。'
       : routeErrorCode ? routeErrorHint + '（' + routeErrorCode + '）；未生成候选，也未写入 EDA。'
         : '路由任务状态：' + (taskStatusText[status] || '等待操作') + '；没有 EDA 写入。';
     byId('routing-ir-result-json').textContent = result ? JSON.stringify(result, null, 2)
@@ -6983,7 +6993,7 @@ export function renderTaskState(state) {
     schema: 'pcb-agent-task-receipt/1',
     task_id: typeof active.taskId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(active.taskId)
       ? active.taskId : null,
-    task_type: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan', 'routing.ir.plan'].includes(active.taskType)
+    task_type: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan', 'routing.ir.plan', 'routing.ir.retry'].includes(active.taskType)
       ? active.taskType : null,
     status: ['accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown']
       .includes(active.status) ? active.status : 'unknown',
@@ -7013,6 +7023,12 @@ export function renderTaskState(state) {
     lastSnapshot?.currentDocument?.value?.documentType !== 3 ||
     !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(routingIrGridPitch.value.trim()) ||
     Number(routingIrGridPitch.value) <= 0 || Boolean(active && !isFinishedTask(active.status));
+  const retryPitches = routingIrRetryPitches.value.split(',').map(value => value.trim()).filter(Boolean);
+  submitRoutingIrRetryButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+    refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
+    lastSnapshot?.currentDocument?.value?.documentType !== 3 || retryPitches.length < 1 || retryPitches.length > 3 ||
+    retryPitches.some(value => !/^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(value) || Number(value) <= 0) ||
+    Boolean(active && !isFinishedTask(active.status));
   submitBomCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 1 || Boolean(active && !isFinishedTask(active.status));
@@ -7376,6 +7392,47 @@ async function submitRoutingIrTask() {
   }
 }
 
+async function submitRoutingIrRetryTask() {
+  if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
+    byId('routing-ir-result').textContent = '请先读取当前 PCB 文档。';
+    return;
+  }
+  const pitches = routingIrRetryPitches.value.split(',').map(value => value.trim()).filter(Boolean);
+  if (pitches.length < 1 || pitches.length > 3 || pitches.some(value =>
+    !/^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(value) || Number(value) <= 0)) {
+    byId('routing-ir-result').textContent = '请输入 1 至 3 个正数网格间距（mm），用逗号分隔；未提交重试任务。';
+    return;
+  }
+  let rules;
+  try {
+    rules = JSON.parse(routingIrRules.value || '{}');
+  } catch {
+    byId('routing-ir-result').textContent = '路由规则 JSON 格式错误；未提交重试任务。';
+    return;
+  }
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
+    byId('routing-ir-result').textContent = '路由规则必须是 JSON 对象；未提交重试任务。';
+    return;
+  }
+  byId('routing-ir-result').textContent = '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并运行有界网格重试…';
+  byId('routing-ir-result-json').textContent = '正在等待 PCB-IR 路由重试候选。';
+  currentDesignApplyPlan = null;
+  byId('design-apply-plan-json').textContent = '正在生成新路由候选，旧写回计划已作废。';
+  try {
+    const task = await modelTasks.submitInput(lastSnapshot, 'routing.ir.retry', async (fresh, target) => ({
+      pcb_ir: await buildCapturePcbIrV1(fresh, target),
+      board_id: target.board.native_id,
+      grid_pitch_mm_candidates: pitches,
+      rules,
+    }));
+    byId('routing-ir-result').textContent = 'PCB-IR 路由重试任务 ' + task.taskId + ' 已' +
+      (task.status === 'succeeded' ? '完成' : '接受') + '；正在自动读取结果。';
+  } catch (error) {
+    byId('routing-ir-result').textContent = error instanceof Error ? error.message : 'PCB-IR 路由重试任务提交失败。';
+  }
+}
+
 async function submitAutodesignTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
@@ -7462,12 +7519,18 @@ function updateDesignApplyControls() {
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
     currentRoutingIrResult.status === 'candidate' &&
     currentRoutingIrResult.independent_grid_verification === 'pass';
+  const currentRoutingRetryTaskResult = active?.taskType === 'routing.ir.retry' && active.status === 'succeeded' &&
+    currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
+    active.taskId === currentRoutingIrResultTaskId &&
+    active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
+    currentRoutingIrResult.status === 'candidate' &&
+    currentRoutingIrResult.independent_grid_verification === 'pass';
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
-  buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult) || Boolean(modelTasks?.busy);
+  buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult) || Boolean(modelTasks?.busy);
   exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan || Boolean(modelTasks?.busy);
   applyDesignCandidateButton.disabled = true;
-  if (!currentTaskResult && !currentRoutingTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
+  if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选已通过软件复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。';
   else byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线，计划摘要 ${currentDesignApplyPlan.plan_sha256.slice(0, 16)}…；宿主绑定能力未提供，执行按钮保持关闭。`;
 }
@@ -7496,7 +7559,7 @@ async function buildCurrentDesignApplyPlan() {
   const isAutodesign = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
     active.taskId === trustedAutodesignTaskId && active.taskId === currentAutodesignResultTaskId &&
     Boolean(currentAutodesignResult);
-  const isRouting = active?.taskType === 'routing.ir.plan' && active.status === 'succeeded' &&
+  const isRouting = (active?.taskType === 'routing.ir.plan' || active?.taskType === 'routing.ir.retry') && active.status === 'succeeded' &&
     active.taskId === currentRoutingIrResultTaskId && Boolean(currentRoutingIrResult);
   if (!active || (!isAutodesign && !isRouting)) {
     byId('design-apply-status').textContent = '当前没有可审查的本次自动设计任务结果。';
@@ -8998,7 +9061,11 @@ byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTas
 submitGeometryButton.addEventListener('click', submitGeometryTask);
 submitAutodesignButton.addEventListener('click', () => runTaskAction(submitAutodesignTask));
 submitRoutingIrButton.addEventListener('click', () => runTaskAction(submitRoutingIrTask));
+submitRoutingIrRetryButton.addEventListener('click', () => runTaskAction(submitRoutingIrRetryTask));
 routingIrGridPitch.addEventListener('input', () => renderTaskState({
+  busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
+}));
+routingIrRetryPitches.addEventListener('input', () => renderTaskState({
   busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
 }));
 routingIrRules.addEventListener('input', () => renderTaskState({

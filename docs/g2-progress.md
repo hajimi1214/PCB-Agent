@@ -1,5 +1,7 @@
 # G2 真实 PCB 自主设计进度
 
+2026-12-19：面板新增 routing.ir.retry 有界离线路由重试入口，用户显式提供最多 3 个网格间距；内核逐 trial 重建 PCB-IR 路由问题和路由器状态，保留完整 trial metadata，只选择独立网格复核通过的完整 candidate。结果仍为 candidate-only，不执行 EDA 写入、原生 DRC 或保存重开；公开 IPC schema、任务白名单与官方包构建合同已同步。
+
 2026-12-19：面板新增只读 routing.ir.plan 入口，要求用户提供与当前 PCB 捕获同源的四项路由规则 Fact，不猜默认线宽/间距；候选回执附带 Board-frame 原点、网格变换和数据型 Track/Via 操作。通过独立网格复核的路由候选可进入现有 Net/层交叉映射写回计划生成器，但可信隔离工程绑定、用户授权、原生执行、保存、重开和 DRC 仍未验证，执行按钮保持关闭。
 
 最新状态（2026-12-19）：PCB-IR standalone 路由和 design.autoplan 都可消费已验证的多边形 board outline/cutout/keepout 栅格掩码；Board-frame mm 圆孔、过孔按圆—方格相交，直线 track 按宽度胶囊相交生成障碍，已知 Polygon Copper region 使用含洞 supercover，未知洞保持保守外环 AABB。其他变换圆孔、Track 与 Arc 仍为保守 AABB。原理图布局和 PCB-IR `design.autoplan` 均从已观察网络派生确定性拓扑聚类，仅作为弱放置偏好，不推断器件功能。板框预览绘制真实多边形。完整 design.autoplan 对已有铜仍拒绝，真实 EDA 工程/DRC/写回未验证。

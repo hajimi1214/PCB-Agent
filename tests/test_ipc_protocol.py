@@ -125,6 +125,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(accepted["task_type"], "design.autoplan")
         route_task = validate_task_payload({**payload, "task_type": "routing.ir.plan"})
         self.assertEqual(route_task["task_type"], "routing.ir.plan")
+        retry_task = validate_task_payload({**payload, "task_type": "routing.ir.retry"})
+        self.assertEqual(retry_task["task_type"], "routing.ir.retry")
         for task_type in ("g0.compare", "native.execute"):
             with self.subTest(task_type=task_type), self.assertRaises(ProtocolError) as caught:
                 validate_task_payload({**payload, "task_type": task_type})

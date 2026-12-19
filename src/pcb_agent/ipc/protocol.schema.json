@@ -34,7 +34,7 @@
       "properties": { "kind": { "enum": ["schematic", "pcb"] }, "native_id": { "type": "string", "minLength": 1, "maxLength": 512 }, "source_sha256": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] }, "capture_sha256": { "$ref": "#/$defs/sha256", "description": "SHA-256 of the bounded observed fields captured from this document; not a digest of native file bytes." } }
     },
     "taskType": {
-      "enum": ["model.validate", "geometry.evaluate", "bom.cost.optimize", "design.autoplan", "routing.ir.plan"]
+      "enum": ["model.validate", "geometry.evaluate", "bom.cost.optimize", "design.autoplan", "routing.ir.plan", "routing.ir.retry"]
     },
     "taskSubmitPayload": {
       "type": "object", "additionalProperties": false,
@@ -155,6 +155,13 @@
         }
       }, {
         "if": { "properties": { "operation": { "const": "task.submit" }, "payload": { "properties": { "task_type": { "const": "routing.ir.plan" } }, "required": ["task_type"] } }, "required": ["operation", "payload"] },
+        "then": {
+          "properties": {
+            "target": { "properties": { "documents": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "properties": { "kind": { "const": "pcb" } }, "required": ["kind"] } } } }
+          }
+        }
+      }, {
+        "if": { "properties": { "operation": { "const": "task.submit" }, "payload": { "properties": { "task_type": { "const": "routing.ir.retry" } }, "required": ["task_type"] } }, "required": ["operation", "payload"] },
         "then": {
           "properties": {
             "target": { "properties": { "documents": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "properties": { "kind": { "const": "pcb" } }, "required": ["kind"] } } } }

@@ -831,10 +831,11 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             {"board": {"native_id": "board"}, "documents": [None]},
             {"board": None, "documents": [{"kind": "pcb", "native_id": "pcb"}]},
         )
-        for target in targets:
-            with self.subTest(target=target), self.assertRaises(KernelTaskError) as caught:
-                await registry.run("routing.ir.plan", {}, target)
-            self.assertEqual(caught.exception.code, "target_mismatch")
+        for task_type in ("routing.ir.plan", "routing.ir.retry"):
+            for target in targets:
+                with self.subTest(task_type=task_type, target=target), self.assertRaises(KernelTaskError) as caught:
+                    await registry.run(task_type, {}, target)
+                self.assertEqual(caught.exception.code, "target_mismatch")
 
     async def test_fixed_default_handlers_delegate_to_model_and_geometry_core(self) -> None:
         from pcb_agent.core.pcb_ir_v1 import AdapterVersion, build_ir, to_dict
