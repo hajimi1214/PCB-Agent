@@ -179,6 +179,7 @@ const autodesignInput = byId('autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
 const exportAutodesignReviewButton = byId('export-autodesign-review');
 const buildDesignApplyPlanButton = byId('build-design-apply-plan');
+const exportDesignApplyPlanButton = byId('export-design-apply-plan');
 const applyDesignCandidateButton = byId('apply-design-candidate');
 const retryDesignRepairButton = byId('retry-design-repair');
 const geometryModeSelect = byId('geometry-mode');
@@ -7464,10 +7465,30 @@ function updateDesignApplyControls() {
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
   buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult) || Boolean(modelTasks?.busy);
+  exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan || Boolean(modelTasks?.busy);
   applyDesignCandidateButton.disabled = true;
   if (!currentTaskResult && !currentRoutingTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选已通过软件复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。';
   else byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线，计划摘要 ${currentDesignApplyPlan.plan_sha256.slice(0, 16)}…；宿主绑定能力未提供，执行按钮保持关闭。`;
+}
+
+function exportDesignApplyPlan() {
+  if (!currentDesignApplyPlan) return;
+  try {
+    const blob = new Blob([JSON.stringify(currentDesignApplyPlan, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-design-apply-plan.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    byId('design-apply-status').textContent = '已下载写回计划 JSON（' + currentDesignApplyPlan.operation_count +
+      ' 条操作，摘要 ' + currentDesignApplyPlan.plan_sha256.slice(0, 16) + '…）；文件仅供审核或受控适配器使用，未写入 EDA。';
+  } catch {
+    byId('design-apply-status').textContent = '写回计划 JSON 下载失败；当前计划仍保留在页面中，未写入 EDA。';
+  }
 }
 
 async function buildCurrentDesignApplyPlan() {
@@ -8956,6 +8977,7 @@ byId('export-task-result').addEventListener('click', exportCurrentTaskResult);
 byId('export-task-inventory-csv').addEventListener('click', exportCurrentTaskInventory);
 byId('export-geometry-result').addEventListener('click', exportGeometryResult);
 byId('export-autodesign-result').addEventListener('click', exportAutodesignResult);
+exportDesignApplyPlanButton.addEventListener('click', exportDesignApplyPlan);
 buildDesignApplyPlanButton.addEventListener('click', buildCurrentDesignApplyPlan);
 applyDesignCandidateButton.addEventListener('click', () => {
   byId('design-apply-status').textContent = '当前宿主未提供可信隔离工程写入 capability；执行已拒绝。';
