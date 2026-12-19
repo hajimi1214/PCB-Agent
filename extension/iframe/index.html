@@ -538,6 +538,8 @@
           <p id="autodesign-result" class="message" role="status">连接本地内核并读取 PCB 后可运行；当前还没有自动设计输入。</p>
           <div class="task-controls"><label for="routing-ir-grid-pitch">PCB-IR 试布线网格间距（mm）</label><input id="routing-ir-grid-pitch" type="number" min="0.000001" step="any" value="0.25"><button id="submit-routing-ir" type="button" class="secondary" disabled>运行 PCB-IR 只读路由候选</button></div>
           <p id="routing-ir-result" class="message" role="status" aria-live="polite">按当前捕获 PCB 规则运行两端网络路由；不支持或不完整网络会保留为部分结果，不写入 EDA，也不代替 DRC。</p>
+          <p id="routing-ir-preview-note" class="message" role="status">预览仅显示网格中心线和层颜色；不显示真实板形、焊盘、障碍、线宽或电气连接。</p>
+          <div id="routing-ir-preview" class="preview-canvas" aria-label="PCB-IR 网格路由候选预览"></div>
           <details class="task-details"><summary>PCB-IR 路由候选结果</summary><pre id="routing-ir-result-json" class="task-result" aria-live="polite">尚无 PCB-IR 路由候选。</pre></details>
           <div class="task-controls"><button id="retry-design-repair" type="button" class="secondary" disabled>比较并选用修复方案</button></div>
           <p id="design-repair-status" class="message" role="status" aria-live="polite">首次自动设计结果会检查未布网络和拥塞；修复候选重跑后可比较原方案与修复方案。</p>

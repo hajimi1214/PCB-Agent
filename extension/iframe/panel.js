@@ -6677,6 +6677,84 @@ function scheduleTaskAutoRefresh(state) {
   }, 1000);
 }
 
+function renderRoutingIrPreview(container, result) {
+  container.textContent = '';
+  container.replaceChildren();
+  const width = result?.board?.width_cells;
+  const height = result?.board?.height_cells;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 2 || height < 2 ||
+      width > 20000 || height > 20000) {
+    container.textContent = '没有可绘制的有限 PCB-IR 网格范围。';
+    return { routeCount: 0, pointCount: 0 };
+  }
+  const routes = Array.isArray(result?.routes) ? result.routes.filter(row =>
+    row?.status === 'routed' && Array.isArray(row.path)) : [];
+  const pointCount = routes.reduce((sum, row) => sum + row.path.length, 0);
+  if (!routes.length || !pointCount) {
+    container.textContent = '当前候选没有已布网格路径可预览。';
+    return { routeCount: 0, pointCount: 0 };
+  }
+  if (pointCount > 30000) {
+    container.textContent = '路径点超过面板预览上限；完整候选仍可在结果 JSON 查看。';
+    return { routeCount: 0, pointCount };
+  }
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'PCB-IR 网格中心线候选；非原生铜线');
+  const background = document.createElementNS(namespace, 'rect');
+  background.setAttribute('x', '0');
+  background.setAttribute('y', '0');
+  background.setAttribute('width', String(width));
+  background.setAttribute('height', String(height));
+  background.setAttribute('fill', '#f8fafc');
+  background.setAttribute('stroke', '#64748b');
+  background.setAttribute('stroke-width', '0.06');
+  svg.append(background);
+  const layerColors = new Map([['F.Cu', '#2563eb'], ['B.Cu', '#d97706']]);
+  const palette = ['#059669', '#7c3aed', '#db2777', '#0891b2', '#4d7c0f'];
+  const colorForLayer = layer => {
+    if (layerColors.has(layer)) return layerColors.get(layer);
+    const color = palette[layerColors.size % palette.length];
+    layerColors.set(layer, color);
+    return color;
+  };
+  for (const route of routes) {
+    let layer = null;
+    let segment = [];
+    const appendSegment = () => {
+      if (segment.length < 2) return;
+      const line = document.createElementNS(namespace, 'polyline');
+      line.setAttribute('points', segment.map(point => point.x + ',' + (height - 1 - point.y)).join(' '));
+      line.setAttribute('fill', 'none');
+      line.setAttribute('stroke', colorForLayer(layer));
+      line.setAttribute('stroke-width', '0.12');
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('stroke-linejoin', 'round');
+      svg.append(line);
+    };
+    for (const point of route.path) {
+      if (!Number.isSafeInteger(point?.x) || !Number.isSafeInteger(point?.y) ||
+          point.x < 0 || point.x >= width || point.y < 0 || point.y >= height ||
+          typeof point.layer !== 'string' || !point.layer) {
+        segment = [];
+        layer = null;
+        continue;
+      }
+      if (point.layer !== layer) {
+        appendSegment();
+        segment = [];
+        layer = point.layer;
+      }
+      segment.push(point);
+    }
+    appendSegment();
+  }
+  container.append(svg);
+  return { routeCount: routes.length, pointCount };
+}
+
 export function renderTaskState(state) {
   state = {
     ready: modelTasks?.ready ?? false,
@@ -6780,9 +6858,16 @@ export function renderTaskState(state) {
     byId('routing-ir-result-json').textContent = result ? JSON.stringify(result, null, 2)
       : active?.error?.code ? JSON.stringify({ status: active.status, error: active.error }, null, 2)
         : '尚无 PCB-IR 路由候选。';
+    const preview = renderRoutingIrPreview(byId('routing-ir-preview'), result);
+    byId('routing-ir-preview-note').textContent = result
+      ? '仅绘制网格中心线：' + preview.routeCount + ' 条路径、' + preview.pointCount +
+        ' 个网格点；不显示真实板形、焊盘、障碍、线宽或电气连接。'
+      : '当前没有可预览路线；任何网格预览都不是原生铜线或 DRC 结果。';
   } else {
     byId('routing-ir-result').textContent = '按当前捕获 PCB 规则运行两端网络路由；不支持或不完整网络会保留为部分结果，不写入 EDA，也不代替 DRC。';
     byId('routing-ir-result-json').textContent = '尚无 PCB-IR 路由候选。';
+    renderRoutingIrPreview(byId('routing-ir-preview'), null);
+    byId('routing-ir-preview-note').textContent = '预览仅显示网格中心线和层颜色；不显示真实板形、焊盘、障碍、线宽或电气连接。';
   }
   if (geometryTask && currentGeometryRun?.task_id === active.taskId) {
     currentGeometryRun.status = active.status;

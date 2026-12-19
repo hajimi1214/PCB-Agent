@@ -4933,7 +4933,11 @@ test('PCB-IR route task displays partial software results without implying DRC',
       result: {
         status: 'partial_candidate', candidate_only: true, drc_verified: false, eda_written: false,
         independent_grid_verification: 'partial',
-        routes: [{ status: 'routed' }, { status: 'unrouted' }],
+        board: { width_cells: 8, height_cells: 6, grid_pitch_mm: '0.25', layers: ['F.Cu'] },
+        routes: [
+          { status: 'routed', path: [{ x: 1, y: 1, layer: 'F.Cu' }, { x: 2, y: 2, layer: 'F.Cu' }] },
+          { status: 'unrouted' },
+        ],
         omitted_nets: [{ id: 'logical-net', reason: 'multi_terminal_net_unsupported' }],
       },
       target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
@@ -4941,6 +4945,8 @@ test('PCB-IR route task displays partial software results without implying DRC',
     assert.match(nodes.get('routing-ir-result').textContent, /部分或失败.*已布 1\/2 条两端网络/);
     assert.match(nodes.get('routing-ir-result').textContent, /没有|未写入 EDA/);
     assert.match(nodes.get('task-conclusion-note').textContent, /不是原生 DRC/);
+    assert.match(nodes.get('routing-ir-preview-note').textContent, /2 个网格点/);
+    assert.equal(nodes.get('routing-ir-preview').children.length, 1);
     const receipt = JSON.parse(nodes.get('task-result').textContent);
     assert.equal(receipt.task_type, 'routing.ir.plan');
     assert.equal(receipt.result.eda_written, false);
@@ -4952,6 +4958,7 @@ test('PCB-IR route task displays partial software results without implying DRC',
     } });
     assert.match(nodes.get('routing-ir-result').textContent, /孔径事实冲突.*routing_ir_pad_hole_facts_conflict/);
     assert.match(nodes.get('routing-ir-result').textContent, /未生成候选，也未写入 EDA/);
+    assert.equal(nodes.get('routing-ir-preview').children.length, 0);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
