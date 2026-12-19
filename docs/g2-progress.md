@@ -93,6 +93,8 @@ CI 官方扩展 job 现额外上传 `pcb-agent-install-candidate-<commit-sha>` a
 ## G2 验收状态
 2026-12-19 离线交付包增量：为避免与已有官方 `0.1.11` 候选版本号冲突，扩展 manifest 升至 `0.1.12`。使用固定 EasyEDA SDK `1.6.31` / `53b8e442452a064418e84ed0abf91f789e3160e2` 两次确定性构建官方 `.eext`，产物保存在忽略目录 `local/official-eext-0.1.12-d75e278/pcb-agent_v0.1.12.eext`，46 成员、250,882 bytes、SHA-256 `82dba30a60e67101458b11aec843d85d05e5dc864d175da31ce8cf54fe8b1570`；验证清单通过且含当前面板 PAD/修复诊断与审核模块。该包尚未安装或在真实 EDA 启动；宿主、真实工程捕获/写回、原生 DRC 与保存重开仍 **NOT VERIFIED**。
 
+Windows 启动器回归跟进：公开 Actions run 50496151235 与 50498099525 均报告 test_source_cli_routes_arguments_and_preserves_exit_status 的 goto portable_cli 标签错误。检查发现批处理文件 checkout 行尾受全局属性影响，且测试手动嵌套 /s /c 引号启动；当前单独约束 Start-PCB-Agent.cmd 为 CRLF，并把测试改用 cmd /c call 参数启动，附 CRLF 字节断言。本机 Windows 定向测试通过，修复提交的 CI 仍待确认。
+
 | 能力 | 当前状态 | 证据与未完成项 |
 |---|---|---|
 | 真实工程读取与 PCB-IR | 部分具备 | 插件只读捕获、PCB-IR V1；本地运行器接入当前真实插件宿主未验证。 |

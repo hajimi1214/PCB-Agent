@@ -17,12 +17,14 @@ class StartEntryTests(unittest.TestCase):
             root = Path(directory)
             entry = root / "Start-PCB-Agent.cmd"
             shutil.copy2(Path(__file__).resolve().parents[1] / entry.name, entry)
+            entry_bytes = entry.read_bytes()
+            self.assertIn(b"\r\n", entry_bytes)
+            self.assertNotIn(b"\n", entry_bytes.replace(b"\r\n", b""))
             env = dict(os.environ)
 
             def run(*args):
-                command = subprocess.list2cmdline([str(entry), *args])
                 return subprocess.run(
-                    f'cmd.exe /d /s /c "{command}"', cwd=root, env=env,
+                    ["cmd.exe", "/d", "/c", "call", str(entry), *args], cwd=root, env=env,
                     capture_output=True, text=True, timeout=15,
                 )
 

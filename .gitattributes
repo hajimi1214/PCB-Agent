@@ -1,2 +1,3 @@
 # Hash-pinned actions and evidence manifests require identical checkout bytes.
 * text=auto eol=lf
+Start-PCB-Agent.cmd text eol=crlf
