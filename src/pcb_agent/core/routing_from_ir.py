@@ -10,6 +10,7 @@ from defaults.
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR, localcontext
 from fractions import Fraction
@@ -20,7 +21,7 @@ from pcb_agent.core.design_constraints import extract_design_constraints
 from pcb_agent.core.ir_geometry import ir_geometry_to_polygon
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
-    Board, CoordinateFrame, Fact, FrameKind, Geometry, LengthUnit, Net, NetMemberKind, NetReference,
+    Board, CoordinateFrame, Fact, FrameKind, Geometry, LengthUnit, NativeIdentity, Net, NetMemberKind, NetReference,
     PhysicalPad, Point2D, PrimitiveKind, Quantity, ShapeKind, _decode, decode_ir,
 )
 from pcb_agent.core.routing import ALGORITHM, route_board
@@ -37,6 +38,55 @@ class RoutingIrError(ValueError):
     def __init__(self, code: str):
         self.code = code
         super().__init__(code)
+
+
+def _validate_ratline_pair_specs(ratline_pairs):
+    if ratline_pairs is None:
+        return None
+    if not isinstance(ratline_pairs, list):
+        raise RoutingIrError("routing_ir_ratline_pairs_invalid")
+    if not 1 <= len(ratline_pairs) <= 1000:
+        raise RoutingIrError("routing_ir_ratline_pair_count_invalid")
+    expected_keys = {"ratline_id", "net_name", "start_pad_id", "end_pad_id"}
+    seen_ids = set()
+    pairs = []
+    for pair in ratline_pairs:
+        if not isinstance(pair, Mapping) or set(pair) != expected_keys:
+            raise RoutingIrError("routing_ir_ratline_pair_schema_invalid")
+        if (not isinstance(pair["ratline_id"], str) or not pair["ratline_id"].strip() or
+                not isinstance(pair["net_name"], str) or not pair["net_name"].strip() or
+                not isinstance(pair["start_pad_id"], str) or not pair["start_pad_id"].strip() or
+                not isinstance(pair["end_pad_id"], str) or not pair["end_pad_id"].strip()):
+            raise RoutingIrError("routing_ir_ratline_pair_schema_invalid")
+        if pair["ratline_id"] in seen_ids:
+            raise RoutingIrError("routing_ir_ratline_id_duplicate")
+        if pair["start_pad_id"] == pair["end_pad_id"]:
+            raise RoutingIrError("routing_ir_ratline_endpoints_not_distinct")
+        seen_ids.add(pair["ratline_id"])
+        pairs.append(dict(pair))
+    return pairs
+
+
+def _validate_ratline_capture(pairs, capture, expected_capture_sha256):
+    if pairs is None:
+        if capture is not None:
+            raise RoutingIrError("routing_ir_ratline_capture_invalid")
+        return None
+    if not isinstance(capture, Mapping) or set(capture) != {"pcb_capture_sha256", "pair_set_sha256"}:
+        raise RoutingIrError("routing_ir_ratline_capture_invalid")
+    if (not isinstance(expected_capture_sha256, str) or
+            re.fullmatch(r"[0-9a-f]{64}", expected_capture_sha256) is None):
+        raise RoutingIrError("routing_ir_ratline_capture_binding_missing")
+    if capture["pcb_capture_sha256"] != expected_capture_sha256:
+        raise RoutingIrError("routing_ir_ratline_capture_binding_mismatch")
+    pair_set_sha256 = capture["pair_set_sha256"]
+    if not isinstance(pair_set_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", pair_set_sha256) is None:
+        raise RoutingIrError("routing_ir_ratline_capture_digest_invalid")
+    canonical_pairs = json.dumps(pairs, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    expected_pair_sha256 = hashlib.sha256(canonical_pairs.encode("utf-8")).hexdigest()
+    if pair_set_sha256 != expected_pair_sha256:
+        raise RoutingIrError("routing_ir_ratline_capture_digest_mismatch")
+    return {"pcb_capture_sha256": expected_capture_sha256, "pair_set_sha256": pair_set_sha256}
 
 
 def decode_routing_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
@@ -411,6 +461,77 @@ def _physical_net_members(board: Board, net: Net, pad_by_key: Mapping[str, dict]
         if not bound_pad_ids:
             raise RoutingIrError("routing_ir_logical_pin_binding_missing")
     return physical_members
+
+
+def _require_ratline_net_name_source(board: Board, net: Net, expected_capture_sha256: str) -> None:
+    document = board.pcb_document
+    if (document.status not in _VALUE_STATUSES or not isinstance(document.value, NativeIdentity) or
+            document.value.document_type != "pcb" or not document.value.native_id):
+        raise RoutingIrError("routing_ir_ratline_capture_source_mismatch")
+    board_sources = _evidence_sources(board.evidence_refs)
+    name_sources = _evidence_sources(net.name.evidence_refs)
+    document_sources = _evidence_sources(document.evidence_refs)
+    if (len(board_sources) != 1 or name_sources != board_sources or
+            document_sources != board_sources):
+        raise RoutingIrError("routing_ir_ratline_capture_source_mismatch")
+    source = next(iter(board_sources))
+    if (source[0] != expected_capture_sha256 or not source[1] or
+            source[2] != document.value.adapter_id or source[3] != "pcb" or
+            source[4] != document.value.native_id):
+        raise RoutingIrError("routing_ir_ratline_capture_source_mismatch")
+    if (not isinstance(net.identity, NativeIdentity) or
+            net.identity.adapter_id != board.identity.adapter_id or
+            net.identity.document_type != "pcb_net_name"):
+        raise RoutingIrError("routing_ir_ratline_net_identity_invalid")
+    for ref in (*board.evidence_refs, *document.evidence_refs):
+        if ref.adapter_id != board.identity.adapter_id or ref.native_document != document.value:
+            raise RoutingIrError("routing_ir_ratline_capture_source_mismatch")
+    for ref in net.name.evidence_refs:
+        if (ref.adapter_id != board.identity.adapter_id or ref.native_document != document.value or
+                re.fullmatch(r"/details/nets/\d+/name", ref.field_path or "") is None):
+            raise RoutingIrError("routing_ir_ratline_capture_source_mismatch")
+
+
+def _resolve_ratline_pairs(board: Board, pad_rows, pair_specs: list[dict],
+                           expected_capture_sha256: str) -> list[dict]:
+    pads_by_id = {}
+    for component_id, pad in pad_rows:
+        pads_by_id.setdefault(pad.pad_id, []).append((component_id, pad))
+
+    resolved = []
+    for pair in pair_specs:
+        matching_nets = [net for net in board.nets
+                         if net.name.status == EvidenceStatus.OBSERVED and
+                         isinstance(net.name.value, str) and net.name.value.strip() and
+                         net.name.value == pair["net_name"]]
+        if not matching_nets:
+            raise RoutingIrError("routing_ir_ratline_net_not_observed")
+        if len(matching_nets) != 1:
+            raise RoutingIrError("routing_ir_ratline_net_name_ambiguous")
+        net = matching_nets[0]
+        if not net.name.evidence_refs:
+            raise RoutingIrError("routing_ir_ratline_net_name_evidence_missing")
+        _require_ratline_net_name_source(board, net, expected_capture_sha256)
+        if not isinstance(net.net_id, str) or not net.net_id.strip():
+            raise RoutingIrError("routing_ir_ratline_net_identity_invalid")
+        if sum(candidate.net_id == net.net_id for candidate in board.nets) != 1:
+            raise RoutingIrError("routing_ir_ratline_net_identity_ambiguous")
+
+        for pad_id in (pair["start_pad_id"], pair["end_pad_id"]):
+            matching_pads = pads_by_id.get(pad_id, ())
+            if not matching_pads:
+                raise RoutingIrError("routing_ir_ratline_pad_missing")
+            if len(matching_pads) != 1:
+                raise RoutingIrError("routing_ir_ratline_pad_identity_ambiguous")
+
+        for pad_id in (pair["start_pad_id"], pair["end_pad_id"]):
+            _, pad = pads_by_id[pad_id][0]
+            if (pad.net_id.status not in _VALUE_STATUSES or
+                    not isinstance(pad.net_id.value, NetReference) or
+                    pad.net_id.value.net_id != net.net_id):
+                raise RoutingIrError("routing_ir_ratline_pad_net_mismatch")
+        resolved.append({"pair": pair, "net": net})
+    return resolved
 
 
 def _frame_chain(frame_id: str, frames: Mapping[str, CoordinateFrame], board_frame_id: str):
@@ -1028,7 +1149,10 @@ def _quantity_fraction_in_unit(fact: Fact, target_unit: str, code: str) -> Fract
 def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                           rules: Mapping[str, Fact] | None,
                           include_multi_terminal_nets: bool = False,
-                          allow_annular_pad_terminals: bool = False) -> tuple[dict, dict]:
+                          allow_annular_pad_terminals: bool = False,
+                          ratline_pairs: list[dict] | None = None,
+                          ratline_capture: Mapping | None = None,
+                          expected_capture_sha256: str | None = None) -> tuple[dict, dict]:
     """Return `(problem, provenance)` for the strict, supported PCB-IR subset.
 
     `include_multi_terminal_nets` exposes complete physical-pad membership as
@@ -1037,10 +1161,16 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     copper clearance, via diameter and via clearance. When PCB-IR includes
     native constraints, all four values are extracted from that exact board
     and caller overrides are rejected. The grid pitch is an explicit
-    solver-resolution choice, not an EDA manufacturing rule.
+    solver-resolution choice, not an EDA manufacturing rule. ratline_pairs
+    restricts routing to validated, observed Pad endpoint pairs and does not
+    assert whole-net completion or connectivity to existing copper.
     """
     if not isinstance(board, Board):
         raise RoutingIrError("routing_ir_board_required")
+    ratline_specs = _validate_ratline_pair_specs(ratline_pairs)
+    ratline_capture_provenance = _validate_ratline_capture(
+        ratline_specs, ratline_capture, expected_capture_sha256,
+    )
     if type(include_multi_terminal_nets) is not bool:
         raise RoutingIrError("routing_ir_multi_terminal_option_invalid")
     if type(allow_annular_pad_terminals) is not bool:
@@ -1113,11 +1243,28 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     if board.unassigned_pads:
         pad_rows += tuple((f"unassigned:{row.pad.pad_id}", row.pad) for row in board.unassigned_pads)
     pad_coverage = board.coverage["pads"]
-    if pad_coverage.expected != len(pad_rows) or pad_coverage.observed != len(pad_rows):
+    if ((ratline_specs is not None and pad_coverage.status.value != "complete") or
+            pad_coverage.expected != len(pad_rows) or pad_coverage.observed != len(pad_rows)):
         raise RoutingIrError("routing_ir_pad_inventory_incomplete")
-    if any(component.coverage.get("pads") is None or
-           component.coverage["pads"].status.value != "complete" for component in board.components):
+    if ratline_specs is None:
+        component_pad_coverage_incomplete = any(
+            component.coverage.get("pads") is None or
+            component.coverage["pads"].status.value != "complete" for component in board.components
+        )
+    else:
+        component_pad_coverage_incomplete = any(
+            component.coverage.get("pads") is None or
+            component.coverage["pads"].status.value not in {"complete", "partial"} or
+            component.coverage["pads"].expected != len(component.pads) or
+            component.coverage["pads"].observed != len(component.pads)
+            for component in board.components
+        )
+    if component_pad_coverage_incomplete:
         raise RoutingIrError("routing_ir_component_pad_coverage_incomplete")
+    resolved_ratline_pairs = (
+        _resolve_ratline_pairs(board, pad_rows, ratline_specs, expected_capture_sha256)
+        if ratline_specs is not None else None
+    )
     supported_region_kinds = {PrimitiveKind.BOARD_OUTLINE, PrimitiveKind.CUTOUT,
                               PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT,
                               PrimitiveKind.TRACK, PrimitiveKind.ARC, PrimitiveKind.VIA,
@@ -1725,24 +1872,55 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     supported_nets = []
     multi_terminal_nets = []
     omitted_nets = []
-    for net in board.nets:
-        if (net.member_coverage.status.value != "complete" or
-                net.member_coverage.expected != len(net.members) or
-                net.member_coverage.observed != len(net.members)):
-            raise RoutingIrError("routing_ir_net_membership_incomplete")
-        members = _physical_net_members(board, net, pad_by_key)
-        if len(members) < 2:
-            omitted_nets.append({"net_id": net.net_id, "reason": "fewer_than_two_physical_pads"})
-            continue
-        if len(members) != 2:
-            if not include_multi_terminal_nets:
-                omitted_nets.append({"net_id": net.net_id, "reason": "multi_terminal_net_unsupported"})
+    if resolved_ratline_pairs is not None:
+        for resolved in resolved_ratline_pairs:
+            pair = resolved["pair"]
+            net = resolved["net"]
+            start = pad_by_key[pair["start_pad_id"]]
+            end = pad_by_key[pair["end_pad_id"]]
+            supported_nets.append({
+                "id": net.net_id,
+                "start": {"x": start["x"], "y": start["y"], "layers": start["layers"]},
+                "end": {"x": end["x"], "y": end["y"], "layers": end["layers"]},
+                "allowed_layers": layers,
+                "terminal_pad_ids": [pair["start_pad_id"], pair["end_pad_id"]],
+                "ratline_id": pair["ratline_id"],
+                "start_pad_id": pair["start_pad_id"],
+                "end_pad_id": pair["end_pad_id"],
+            })
+    else:
+        for net in board.nets:
+            if (net.member_coverage.status.value != "complete" or
+                    net.member_coverage.expected != len(net.members) or
+                    net.member_coverage.observed != len(net.members)):
+                raise RoutingIrError("routing_ir_net_membership_incomplete")
+            members = _physical_net_members(board, net, pad_by_key)
+            if len(members) < 2:
+                omitted_nets.append({"net_id": net.net_id, "reason": "fewer_than_two_physical_pads"})
                 continue
-            terminal_ids = [row.terminal_id for row in members]
-            if len(set(terminal_ids)) != len(terminal_ids):
+            if len(members) != 2:
+                if not include_multi_terminal_nets:
+                    omitted_nets.append({"net_id": net.net_id, "reason": "multi_terminal_net_unsupported"})
+                    continue
+                terminal_ids = [row.terminal_id for row in members]
+                if len(set(terminal_ids)) != len(terminal_ids):
+                    raise RoutingIrError("routing_ir_net_member_identity_ambiguous")
+                try:
+                    endpoints = [pad_by_key[pad_id] for pad_id in terminal_ids]
+                except KeyError:
+                    raise RoutingIrError("routing_ir_net_pad_binding_missing") from None
+                for member, endpoint in zip(members, endpoints):
+                    if endpoint["component_id"] != member.component_id:
+                        raise RoutingIrError("routing_ir_net_pad_owner_mismatch")
+                    if endpoint["net_id"] != net.net_id:
+                        raise RoutingIrError("routing_ir_net_pad_membership_conflict")
+                multi_terminal_nets.append({"id": net.net_id, "terminal_pad_ids": terminal_ids,
+                                            "allowed_layers": list(layers)})
+                continue
+            if len({row.terminal_id for row in members}) != len(members):
                 raise RoutingIrError("routing_ir_net_member_identity_ambiguous")
             try:
-                endpoints = [pad_by_key[pad_id] for pad_id in terminal_ids]
+                endpoints = [pad_by_key[row.terminal_id] for row in members]
             except KeyError:
                 raise RoutingIrError("routing_ir_net_pad_binding_missing") from None
             for member, endpoint in zip(members, endpoints):
@@ -1750,27 +1928,13 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                     raise RoutingIrError("routing_ir_net_pad_owner_mismatch")
                 if endpoint["net_id"] != net.net_id:
                     raise RoutingIrError("routing_ir_net_pad_membership_conflict")
-            multi_terminal_nets.append({"id": net.net_id, "terminal_pad_ids": terminal_ids,
-                                        "allowed_layers": list(layers)})
-            continue
-        if len({row.terminal_id for row in members}) != len(members):
-            raise RoutingIrError("routing_ir_net_member_identity_ambiguous")
-        try:
-            endpoints = [pad_by_key[row.terminal_id] for row in members]
-        except KeyError:
-            raise RoutingIrError("routing_ir_net_pad_binding_missing") from None
-        for member, endpoint in zip(members, endpoints):
-            if endpoint["component_id"] != member.component_id:
-                raise RoutingIrError("routing_ir_net_pad_owner_mismatch")
-            if endpoint["net_id"] != net.net_id:
-                raise RoutingIrError("routing_ir_net_pad_membership_conflict")
-        supported_nets.append({
-            "id": net.net_id,
-            "start": {"x": endpoints[0]["x"], "y": endpoints[0]["y"], "layers": endpoints[0]["layers"]},
-            "end": {"x": endpoints[1]["x"], "y": endpoints[1]["y"], "layers": endpoints[1]["layers"]},
-            "allowed_layers": layers,
-            "terminal_pad_ids": [endpoints[0]["pad_id"], endpoints[1]["pad_id"]],
-        })
+            supported_nets.append({
+                "id": net.net_id,
+                "start": {"x": endpoints[0]["x"], "y": endpoints[0]["y"], "layers": endpoints[0]["layers"]},
+                "end": {"x": endpoints[1]["x"], "y": endpoints[1]["y"], "layers": endpoints[1]["layers"]},
+                "allowed_layers": layers,
+                "terminal_pad_ids": [endpoints[0]["pad_id"], endpoints[1]["pad_id"]],
+            })
     if not supported_nets and not multi_terminal_nets:
         raise RoutingIrError("routing_ir_no_supported_two_terminal_nets")
 
@@ -1802,6 +1966,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     limitations = []
     if omitted_nets:
         limitations.append("multi_terminal_nets_omitted")
+    if resolved_ratline_pairs is not None:
+        limitations.append("ratline_pair_mode_routes_only_selected_observed_endpoints")
     if not outline_rectangular:
         limitations.append("nonrectangular_board_outline_conservatively_grid_constrained")
     if any("aabb" in row.get("source_geometry", "") for row in physical_obstacles):
@@ -1826,7 +1992,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
             limitations.append("existing_copper_regions_blocked_by_outer_aabb")
     if unresolved_track_nets:
         limitations.append("existing_track_net_owner_unroutable_blocks_all_nets")
-    return problem, {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
+    provenance = {"board_id": board.board_id, "board_frame_id": board_frame.frame_id,
         "board_outline": {
             "source_geometry": ("rectangular_outline_bounds" if outline_rectangular else
                                 "polygon_interior_grid_cells_with_holes_conservative"
@@ -1842,6 +2008,20 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         "physical_obstacles": physical_obstacles,
         "omitted_nets": omitted_nets,
         "known_limitations": limitations}
+    if resolved_ratline_pairs is not None:
+        provenance["routing_scope"] = "native_ratline_pairs"
+        provenance["ratline_capture"] = ratline_capture_provenance
+        provenance["ratline_pairs"] = [
+            {
+                "ratline_id": item["pair"]["ratline_id"],
+                "net_name": item["pair"]["net_name"],
+                "net_id": item["net"].net_id,
+                "start_pad_id": item["pair"]["start_pad_id"],
+                "end_pad_id": item["pair"]["end_pad_id"],
+            }
+            for item in resolved_ratline_pairs
+        ]
+    return problem, provenance
 
 
 def _route_candidate_operations(routes, problem: dict, provenance: dict) -> tuple[dict, list[dict]]:
@@ -1890,15 +2070,28 @@ def _route_candidate_operations(routes, problem: dict, provenance: dict) -> tupl
 
 
 def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
-                   rules: Mapping[str, Fact] | None = None) -> dict:
+                   rules: Mapping[str, Fact] | None = None,
+                   ratline_pairs: list[dict] | None = None,
+                   ratline_capture: Mapping | None = None,
+                   expected_capture_sha256: str | None = None) -> dict:
     """Route the supported PCB-IR subset; report partial/unsupported nets."""
-    problem, provenance = build_routing_problem(board, grid_pitch_mm=grid_pitch_mm, rules=rules)
+    problem, provenance = build_routing_problem(
+        board, grid_pitch_mm=grid_pitch_mm, rules=rules, ratline_pairs=ratline_pairs,
+        ratline_capture=ratline_capture, expected_capture_sha256=expected_capture_sha256,
+    )
     rows = []
     grid_checks = []
     route_nets = problem.pop("nets")
     pad_obstacles = provenance.pop("pad_obstacles")
+    ratline_pair_provenance = provenance.pop("ratline_pairs", None)
+    ratline_capture_provenance = provenance.pop("ratline_capture", None)
     routed_obstacles = []
-    for row in sorted(route_nets, key=lambda item: item["id"]):
+    for row in sorted(route_nets, key=lambda item: (item["id"], item.get("ratline_id", ""))):
+        pair_metadata = {
+            key: row.pop(key)
+            for key in ("ratline_id", "start_pad_id", "end_pad_id")
+            if key in row
+        }
         terminal_ids = set(row.pop("terminal_pad_ids"))
         net_obstacles = [*problem["obstacles"], *routed_obstacles]
         for pad_id, obstacle in pad_obstacles.items():
@@ -1910,22 +2103,35 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         grid_check = verify_route_candidate(payload, result)
         grid_checks.append(grid_check)
         route = result["routes"][0]
-        rows.append({**route, "independent_grid_verification": grid_check["status"]})
+        rows.append({**route, **pair_metadata,
+                     "independent_grid_verification": grid_check["status"]})
         if route["status"] == "routed":
             # Keep prior route centers blocked for later nets; router clearance
             # dilation expands these cells according to the hard route rules.
             path = route["path"]
             for index, point in enumerate(path):
+                obstacle_id = f"routed:{row['id']}:{index}"
+                if pair_metadata:
+                    obstacle_id += f":{pair_metadata['ratline_id']}"
+                # Separate pairs on one net may share a declared pad endpoint.
                 routed_obstacles.append({
-                    "id": f"routed:{row['id']}:{index}", "min_x": point["x"], "min_y": point["y"],
+                    "id": obstacle_id, "min_x": point["x"], "min_y": point["y"],
                     "max_x": point["x"], "max_y": point["y"], "layers": [point["layer"]],
+                    **({"net_id": row["id"]} if pair_metadata else {}),
                 })
     verification_status = ("fail" if any(item["status"] == "fail" for item in grid_checks) else
                            "partial" if any(item["status"] != "pass" for item in grid_checks) else "pass")
-    complete = (not provenance["omitted_nets"] and all(row["status"] == "routed" for row in rows)
-                and verification_status == "pass")
+    complete = (ratline_pair_provenance is None and not provenance["omitted_nets"] and
+                all(row["status"] == "routed" for row in rows) and
+                verification_status == "pass")
     grid_transform, candidate_operations = _route_candidate_operations(rows, problem, provenance)
-    return {
+    limitations = provenance["known_limitations"] + [
+        "Only observed straight tracks are modeled as width-expanded AABB obstacles; arcs, vias and copper regions remain unsupported.",
+        "Same-net obstacle overlap is permitted for candidate routing, but copper connectivity to prior track geometry is not independently proven.",
+        "Candidate operations use Board-frame grid-cell centers and require native net/layer crosswalk plus user authorization before any writeback.",
+        "Native DRC, electrical connectivity, and manufacturing checks are required before any use.",
+    ]
+    result = {
         "schema": "pcb-agent-routing-ir/1",
         "status": "candidate" if complete else "partial_candidate",
         "candidate_only": True, "drc_verified": False, "eda_written": False,
@@ -1935,10 +2141,14 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         "independent_grid_verification": verification_status,
         "rule_evidence": provenance["rule_evidence"],
         "routing_algorithm": ALGORITHM,
-        "limitations": provenance["known_limitations"] + [
-            "Only observed straight tracks are modeled as width-expanded AABB obstacles; arcs, vias and copper regions remain unsupported.",
-            "Same-net obstacle overlap is permitted for candidate routing, but copper connectivity to prior track geometry is not independently proven.",
-            "Candidate operations use Board-frame grid-cell centers and require native net/layer crosswalk plus user authorization before any writeback.",
-            "Native DRC, electrical connectivity, and manufacturing checks are required before any use.",
-        ],
+        "routing_scope": "native_ratline_pairs" if ratline_pair_provenance is not None else "native_supported_nets",
+        "limitations": limitations,
     }
+    if ratline_pair_provenance is not None:
+        result["ratline_pair_provenance"] = ratline_pair_provenance
+        result["ratline_pair_count"] = len(ratline_pair_provenance)
+        result["ratline_capture_provenance"] = ratline_capture_provenance
+        result["limitations"].append(
+            "This candidate routes only the supplied observed ratline endpoint pairs; endpoint Pad Net facts match the current Board capture, while whole-net member coverage and connectivity to existing copper beyond selected pads remain unverified."
+        )
+    return result

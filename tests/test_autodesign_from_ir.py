@@ -10,12 +10,14 @@ from pcb_agent.core.autodesign_from_ir import (
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
-    AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, CoverageStatus, Geometry,
+    AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, Coverage, CoverageStatus, Geometry,
     FrameKind, Handedness, LengthUnit, NativeIdentity, NetMember, NetMemberKind, NetReference,
     PadShape, Pin, PinPadBinding, Point2D, PrimitiveKind, ShapeKind, UnassignedPad, _canonical, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import build_routing_problem
-from tests.test_routing_from_ir import board_fixture, evidence, global_rules, observed, q, unknown
+from tests.test_routing_from_ir import (
+    board_fixture, evidence, global_rules, observed, q, ratline_capture_for, ratline_ready_board, unknown,
+)
 from tests.test_pcb_ir_v1 import project_fixture
 
 
@@ -912,6 +914,54 @@ class AutodesignFromIrTests(unittest.TestCase):
                          "pcb-agent-autodesign-repair-feedback/1")
         self.assertTrue(ipc_result["repair_feedback"]["baseline_retained_in_result"])
         self.assertEqual(ipc_result["design_writes"], 0)
+
+    def test_routing_ir_ipc_forwards_explicit_ratline_pairs_to_the_core(self):
+        from dataclasses import replace as dc_replace
+        from pcb_agent.ipc.service import default_task_registry
+
+        board = ratline_ready_board(board_fixture())
+        pcb_document = NativeIdentity("lceda", "pcb", "board-1")
+        source_project = project_fixture()
+        source_board = source_project.boards[0]
+        board = dc_replace(
+            board,
+            pcb_document=observed(pcb_document, "/board/pcb_document"),
+            schematic_document_ids=tuple(row.document_id for row in source_project.schematics),
+            no_connects=source_board.no_connects,
+            coverage={**board.coverage, "no_connects": Coverage(
+                CoverageStatus.COMPLETE, len(source_board.no_connects), len(source_board.no_connects))},
+        )
+        ir = build_ir(
+            dc_replace(source_project, boards=(board,)),
+            AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"),
+        )
+        raw_rules = {key: _canonical(value) for key, value in global_rules().items()}
+        request = {
+            "pcb_ir": to_dict(ir),
+            "board_id": board.board_id,
+            "grid_pitch_mm": "1",
+            "rules": raw_rules,
+            "ratline_pairs": [{
+                "ratline_id": "native-ratline-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2",
+            }],
+            "ratline_capture": ratline_capture_for([{
+                "ratline_id": "native-ratline-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2",
+            }]),
+        }
+        target = {"board": {"native_id": board.identity.native_id},
+                  "documents": [{"kind": "pcb", "native_id": pcb_document.native_id,
+                                 "capture_sha256": "a" * 64}]}
+
+        result = asyncio.run(default_task_registry().run("routing.ir.plan", request, target))
+
+        self.assertEqual(result["routing_scope"], "native_ratline_pairs")
+        self.assertEqual(result["ratline_pair_provenance"][0]["ratline_id"], "native-ratline-1")
+        self.assertEqual(result["ratline_capture_provenance"], request["ratline_capture"])
+        self.assertEqual(result["routes"][0]["start_pad_id"], "pad-1")
+        self.assertFalse(result["eda_written"])
+        self.assertFalse(result["drc_verified"])
 
     def test_missing_footprint_envelope_fails_instead_of_using_pad_extents(self):
         board, rules = ir_board_and_rules()

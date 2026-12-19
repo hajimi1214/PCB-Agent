@@ -24,3 +24,34 @@ export function resolveRatlineEndpointSelection(row, pads) {
   }
   return { status: 'observed', startId, endId, ids: [startId, endId] };
 }
+
+export function buildRatlineRoutingPairs(capture, pads) {
+  const rows = capture?.rows;
+  if (capture?.status !== 'observed' || capture.complete !== true || capture.truncated !== false ||
+    !Array.isArray(rows) || rows.length < 1 || rows.length > 1000 || !Array.isArray(pads)) {
+    return { status: 'unknown', reason: 'ratline_inventory_incomplete', pairs: [] };
+  }
+  const seenRatlineIds = new Set();
+  const seenPairs = new Set();
+  const pairs = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object' || Array.isArray(row) ||
+      typeof row.primitiveId !== 'string' || !row.primitiveId || row.primitiveId.length > 1024 ||
+      typeof row.net !== 'string' || !row.net || row.net.length > 1024 || seenRatlineIds.has(row.primitiveId)) {
+      return { status: 'unknown', reason: 'ratline_identity_or_net_invalid', pairs: [] };
+    }
+    seenRatlineIds.add(row.primitiveId);
+    const endpoints = resolveRatlineEndpointSelection(row, pads);
+    if (endpoints.status !== 'observed') {
+      return { status: 'unknown', reason: endpoints.reason, pairs: [] };
+    }
+    const pairKey = JSON.stringify([row.net, ...endpoints.ids.slice().sort()]);
+    if (seenPairs.has(pairKey)) {
+      return { status: 'unknown', reason: 'ratline_endpoint_pair_duplicated', pairs: [] };
+    }
+    seenPairs.add(pairKey);
+    pairs.push({ ratline_id: row.primitiveId, net_name: row.net,
+      start_pad_id: endpoints.startId, end_pad_id: endpoints.endId });
+  }
+  return { status: 'observed', reason: null, pairs };
+}

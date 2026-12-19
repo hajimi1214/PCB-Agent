@@ -298,12 +298,30 @@ def default_task_registry() -> TaskRegistry:
             )
 
             try:
-                board, rules, grid_pitch = decode_routing_ir_request(value)
+                request = {key: value[key] for key in ("pcb_ir", "board_id", "grid_pitch_mm", "rules")
+                           if isinstance(value, dict) and key in value}
+                board, rules, grid_pitch = decode_routing_ir_request(request)
                 pcb_document = board.pcb_document.value if board.pcb_document.status.value in {"observed", "derived"} else None
                 if (board.identity.native_id != target_board.get("native_id") or
                         pcb_document is None or pcb_document.native_id != documents[0].get("native_id")):
                     raise KernelTaskError("target_mismatch")
-                return route_board_ir(board, grid_pitch_mm=grid_pitch, rules=rules or None)
+                allowed_keys = {"pcb_ir", "board_id", "grid_pitch_mm", "rules", "ratline_pairs",
+                                "ratline_capture"}
+                if not isinstance(value, dict) or set(value) - allowed_keys:
+                    raise RoutingIrError("routing_ir_request_invalid")
+                expected_capture_sha256 = None
+                if value.get("ratline_pairs") is not None:
+                    capture = value.get("ratline_capture")
+                    expected_capture_sha256 = documents[0].get("capture_sha256")
+                    if (not isinstance(capture, dict) or
+                            capture.get("pcb_capture_sha256") != expected_capture_sha256):
+                        raise KernelTaskError("target_mismatch")
+                return route_board_ir(
+                    board, grid_pitch_mm=grid_pitch, rules=rules or None,
+                    ratline_pairs=value.get("ratline_pairs"),
+                    ratline_capture=value.get("ratline_capture"),
+                    expected_capture_sha256=expected_capture_sha256,
+                )
             except KernelTaskError:
                 raise
             except RoutingIrError as error:

@@ -394,8 +394,23 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('host-diagnostics-message').textContent, /先在 EDA 打开并选中工程，再刷新当前文档只读捕获/);
     projectUnavailable = false;
     await nodes.get('refresh').click();
+    nodes.get('routing-ir-grid-pitch').value = '0.25';
+    nodes.get('routing-ir-rules').value = '{}';
+    nodes.get('routing-ir-grid-pitch').listeners.get('input')?.();
+    nodes.get('routing-ir-rules').listeners.get('input')?.();
     assert.equal(nodes.get('submit-ir').disabled, false);
     assert.equal(nodes.get('submit-geometry').disabled, false);
+    assert.equal(nodes.get('submit-routing-ir').disabled, false);
+    const taskCountBeforeUnverifiedRatlines = submittedTasks.length;
+    nodes.get('routing-ir-ratline-only').checked = true;
+    nodes.get('routing-ir-rules').value = '{}';
+    await nodes.get('submit-routing-ir').click();
+    assert.equal(submittedTasks.length, taskCountBeforeUnverifiedRatlines,
+      'No increment-only routing task is submitted until a complete same-target ratline capture exists.');
+    assert.match(nodes.get('routing-ir-result').textContent, /需要先完整读取当前 PCB 原生飞线/);
+    await nodes.get('submit-routing-ir-retry').click();
+    assert.match(nodes.get('routing-ir-result').textContent, /原生飞线限定目前仅用于单网格路由候选/);
+    nodes.get('routing-ir-ratline-only').checked = false;
     assert.equal(nodes.get('submit-autodesign').disabled, true,
       'Automatic design remains unavailable until the caller supplies explicit geometry and routing facts.');
     assert.equal(nodes.get('refresh-task').disabled, true);
@@ -5006,6 +5021,8 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
 
 test('PCB-IR route task displays partial software results without implying DRC', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  assert.equal([...html.matchAll(/\bid="routing-ir-ratline-only"/g)].length, 1,
+    'The ratline-only selector has a single DOM identity.');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
   const previousEda = globalThis.eda;
@@ -5067,6 +5084,25 @@ test('PCB-IR route task displays partial software results without implying DRC',
       target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
     } });
     assert.match(nodes.get('routing-ir-result').textContent, /规则 Fact JSON 结构或单位无效/);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-ratline-pair-task', taskType: 'routing.ir.plan', status: 'succeeded',
+      result: {
+        schema: 'pcb-agent-routing-ir/1', status: 'partial_candidate', candidate_only: true,
+        drc_verified: false, eda_written: false, independent_grid_verification: 'pass',
+        routing_scope: 'native_ratline_pairs', ratline_pair_count: 2,
+        board: { width_cells: 8, height_cells: 6, grid_pitch_mm: '0.25', layers: ['F.Cu'] },
+        routes: [{ status: 'routed', path: [{ x: 1, y: 1, layer: 'F.Cu' }, { x: 2, y: 1, layer: 'F.Cu' }] }],
+        omitted_nets: [], candidate_operations: [],
+      },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('task-conclusion').textContent, /受限原生飞线对候选已通过.*不是整板完成/);
+    assert.match(nodes.get('routing-ir-result').textContent, /限定飞线对已复核.*不代表整板完成.*仅覆盖原生飞线 2 对/);
+    assert.match(nodes.get('routing-ir-result').textContent, /已布 1\/2 条捕获飞线对 · 整板网络未统计/);
+    assert.doesNotMatch(nodes.get('routing-ir-result').textContent, /未处理网络 0/);
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true,
+      'Scoped pair routing is not treated as a complete board candidate for write-plan generation.');
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

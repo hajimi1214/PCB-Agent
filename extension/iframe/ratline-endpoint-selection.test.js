@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveRatlineEndpointSelection } from './ratline-endpoint-selection.js';
+import { buildRatlineRoutingPairs, resolveRatlineEndpointSelection } from './ratline-endpoint-selection.js';
 
 const observedPad = id => ({ primitiveId: { status: 'observed', value: id } });
 
@@ -24,4 +24,27 @@ test('keeps missing, duplicate, same, and unknown endpoint identities non-action
   ]).reason, 'endpoint_pad_not_uniquely_captured');
   assert.equal(resolveRatlineEndpointSelection({ startId: 'pad-a', endId: 'pad-b' }, null).reason,
     'pad_capture_unavailable');
+});
+
+test('builds a whole routing batch only from a complete capture and unique pads', () => {
+  const capture = { status: 'observed', complete: true, truncated: false, rows: [
+    { primitiveId: 'ratline-a', net: 'SIG', startId: 'pad-a', endId: 'pad-b' },
+  ] };
+  assert.deepEqual(buildRatlineRoutingPairs(capture, [observedPad('pad-a'), observedPad('pad-b')]), {
+    status: 'observed', reason: null,
+    pairs: [{ ratline_id: 'ratline-a', net_name: 'SIG',
+      start_pad_id: 'pad-a', end_pad_id: 'pad-b' }],
+  });
+  assert.equal(buildRatlineRoutingPairs({ ...capture, truncated: true }, [
+    observedPad('pad-a'), observedPad('pad-b'),
+  ]).reason, 'ratline_inventory_incomplete');
+  const duplicatePair = { ...capture, rows: [capture.rows[0], {
+    primitiveId: 'ratline-b', net: 'SIG', startId: 'pad-b', endId: 'pad-a',
+  }] };
+  assert.equal(buildRatlineRoutingPairs(duplicatePair, [
+    observedPad('pad-a'), observedPad('pad-b'),
+  ]).reason, 'ratline_endpoint_pair_duplicated');
+  assert.deepEqual(buildRatlineRoutingPairs(capture, [observedPad('pad-a')]), {
+    status: 'unknown', reason: 'endpoint_pad_not_uniquely_captured', pairs: [],
+  });
 });

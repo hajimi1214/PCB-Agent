@@ -1,5 +1,5 @@
 import { captureCurrentScope } from './capture.js';
-import { KernelConnection, targetForSnapshot } from './ipc.js';
+import { canonicalJson, KernelConnection, sha256Hex, targetForSnapshot } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
 import { createPcbPreview } from './preview.js';
 import { renderAutodesignPreview } from './autodesign-preview.js';
@@ -9,7 +9,7 @@ import { buildCapturedBoardOutlineAreaInputs } from './board-outline-area.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
 import { runPcbDrc } from './drc.js';
 import { readPcbRatlines } from './ratlines.js';
-import { resolveRatlineEndpointSelection } from './ratline-endpoint-selection.js';
+import { buildRatlineRoutingPairs, resolveRatlineEndpointSelection } from './ratline-endpoint-selection.js';
 import { createGeometryPreview } from './geometry-preview.js';
 import { createInventoryFilter } from './inventory-filter.js';
 import { compareNetNameInventories } from './net-name-compare.js';
@@ -179,6 +179,7 @@ const submitRoutingIrRetryButton = byId('submit-routing-ir-retry');
 const routingIrGridPitch = byId('routing-ir-grid-pitch');
 const routingIrRetryPitches = byId('routing-ir-retry-pitches');
 const routingIrRules = byId('routing-ir-rules');
+const routingIrRatlineOnly = byId('routing-ir-ratline-only');
 const autodesignInput = byId('autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
 const exportAutodesignReviewButton = byId('export-autodesign-review');
@@ -6951,6 +6952,15 @@ export function renderTaskState(state) {
     const complete = result?.status === 'candidate' && gridStatus === 'pass';
     const operationCount = Array.isArray(result?.candidate_operations) ? result.candidate_operations.length : '未知';
     const coordinateStatus = result?.grid_transform?.coordinate_status || '未知';
+    const ratlinePairScoped = result?.routing_scope === 'native_ratline_pairs';
+    const ratlineScope = result?.routing_scope === 'native_ratline_pairs'
+      ? ' · 仅覆盖原生飞线 ' + (Number.isInteger(result.ratline_pair_count)
+        ? result.ratline_pair_count : '未知') + ' 对' : '';
+    const routeCountSummary = ratlinePairScoped
+      ? ' · 已布 ' + routedCount + '/' + (Number.isInteger(result?.ratline_pair_count)
+        ? result.ratline_pair_count : routeRows.length) + ' 条捕获飞线对 · 整板网络未统计'
+      : ' · 已布 ' + routedCount + '/' + routeRows.length + ' 条两端网络 · 未处理网络 ' +
+        (Array.isArray(result?.omitted_nets) ? result.omitted_nets.length : '未知');
     const retryMetadata = result?.grid_retry;
     const routeErrorCode = active?.error?.code;
     const routeErrorHint = ({
@@ -6968,17 +6978,36 @@ export function renderTaskState(state) {
       routing_ir_pad_inventory_incomplete: 'Pad 清单覆盖不完整；请刷新捕获并确认分页读取完成',
       routing_ir_grid_pitch_candidates_invalid: '重试网格必须是 1 至 3 个有限正数（mm）；请修正逗号分隔输入',
       routing_ir_retry_request_invalid: '重试请求结构无效；请重新读取当前 PCB 后再提交',
+      routing_ir_ratline_pairs_invalid: '原生飞线列表格式无效；本批路由已整体拒绝',
+      routing_ir_ratline_pair_count_invalid: '原生飞线数量超出受限批处理范围；请缩小列表后重试',
+      routing_ir_ratline_pair_schema_invalid: '原生飞线缺少 Pad/Net 身份或字段无效；本批已拒绝',
+      routing_ir_ratline_id_duplicate: '原生飞线标识重复；请刷新当前 PCB 捕获后重试',
+      routing_ir_ratline_endpoints_not_distinct: '原生飞线两端没有不同 Pad 身份；本批已拒绝',
+      routing_ir_ratline_net_not_observed: '原生飞线 Net 名称未在当前 PCB-IR 唯一观测到；请核对捕获',
+      routing_ir_ratline_net_name_ambiguous: '原生 Net 名称不唯一；请重新读取并核对 Net 映射',
+      routing_ir_ratline_net_name_evidence_missing: '原生 Net 名称缺少同源证据；请重读 PCB 捕获',
+      routing_ir_ratline_capture_invalid: '原生飞线捕获摘要结构无效；请重新读取当前 PCB',
+      routing_ir_ratline_capture_binding_missing: 'PCB 捕获版本缺失；本批飞线不会生成路由候选',
+      routing_ir_ratline_capture_binding_mismatch: '飞线与 PCB-IR 捕获版本不同；请重新读取当前 PCB',
+      routing_ir_ratline_capture_digest_invalid: '飞线对摘要格式无效；请重新读取当前 PCB',
+      routing_ir_ratline_capture_digest_mismatch: '飞线对摘要与本次请求不匹配；本批已拒绝',
+      routing_ir_ratline_capture_source_mismatch: 'Net/Pad 证据未绑定到同一 PCB 内容捕获；本批已拒绝',
+      routing_ir_ratline_net_identity_invalid: '原生 Net 身份无效；请重新读取当前 PCB',
+      routing_ir_ratline_net_identity_ambiguous: '原生 Net 身份不唯一；本批路由已拒绝',
+      routing_ir_ratline_pad_missing: '飞线端点 Pad 不在当前物理 Pad 清单；本批已拒绝',
+      routing_ir_ratline_pad_identity_ambiguous: '飞线端点 Pad 身份不唯一；本批已拒绝',
+      routing_ir_ratline_pad_net_mismatch: '飞线端点 Pad 的 observed Net 与网络成员冲突',
     })[routeErrorCode] || '当前 PCB-IR、规则或图元不满足只读路由范围';
     const retrySummary = routingIrRetryTask && retryMetadata
       ? ' · 重试 ' + (Array.isArray(retryMetadata.candidate_grid_pitch_mm)
         ? retryMetadata.candidate_grid_pitch_mm.length : '未知') + ' 个网格 · 选择 ' +
         (retryMetadata.selected_grid_pitch_mm || '无通过候选') : '';
     byId('routing-ir-result').textContent = result
-      ? 'PCB-IR 软件候选：' + (complete ? '支持范围内完整' : '部分或失败') +
-        ' · 已布 ' + routedCount + '/' + routeRows.length + ' 条两端网络 · 未处理网络 ' +
-        (Array.isArray(result.omitted_nets) ? result.omitted_nets.length : '未知') +
+      ? 'PCB-IR 软件候选：' + (ratlinePairScoped && gridStatus === 'pass' ? '限定飞线对已复核（不代表整板完成）'
+        : complete ? '支持范围内完整' : '部分或失败') +
+        routeCountSummary +
         ' · 候选操作 ' + operationCount + ' 条 · 坐标 ' + coordinateStatus +
-        ' · 独立网格复核 ' + gridStatus + retrySummary + '。未写入 EDA，未运行原生 DRC。'
+        ' · 独立网格复核 ' + gridStatus + retrySummary + ratlineScope + '。未写入 EDA，未运行原生 DRC。'
       : routeErrorCode ? routeErrorHint + '（' + routeErrorCode + '）；未生成候选，也未写入 EDA。'
         : '路由任务状态：' + (taskStatusText[status] || '等待操作') + '；没有 EDA 写入。';
     byId('routing-ir-result-json').textContent = result ? JSON.stringify(result, null, 2)
@@ -7059,10 +7088,13 @@ export function renderTaskState(state) {
       : '任务运行中；自动读取完成状态。';
   } else if (routingIrTask) {
     const complete = result?.status === 'candidate' && result?.independent_grid_verification === 'pass';
+    const ratlinePairPass = result?.routing_scope === 'native_ratline_pairs' &&
+      result?.independent_grid_verification === 'pass';
     conclusion.textContent = result
-      ? (complete ? 'PCB-IR 路由候选已通过独立网格复核' : 'PCB-IR 路由候选部分完成或未通过复核')
+      ? (ratlinePairPass ? '受限原生飞线对候选已通过独立网格复核（不是整板完成）'
+        : complete ? 'PCB-IR 路由候选已通过独立网格复核' : 'PCB-IR 路由候选部分完成或未通过复核')
       : active?.error?.code ? 'PCB-IR 路由候选未生成' : '等待 PCB-IR 路由候选';
-    conclusion.className = complete ? 'pill good' : result || active?.error ? 'pill bad' : 'pill neutral';
+    conclusion.className = complete || ratlinePairPass ? 'pill good' : result || active?.error ? 'pill bad' : 'pill neutral';
   } else if (result?.valid === true) {
     conclusion.textContent = '结构/语义校验通过';
     conclusion.className = 'pill good';
@@ -7501,17 +7533,69 @@ async function submitRoutingIrTask() {
     byId('routing-ir-result').textContent = '路由规则必须是 JSON 对象；未提交路由任务。';
     return;
   }
-  byId('routing-ir-result').textContent = '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并提交只读路由候选…';
+  const useRatlinePairs = routingIrRatlineOnly.checked;
+  if (useRatlinePairs && (!ratlineCaptureMatchesCurrentPcb() ||
+    currentRatlineExport?.result?.complete !== true || currentRatlineExport.result.truncated !== false ||
+    !Array.isArray(currentRatlineExport.result.rows) || currentRatlineExport.result.rows.length === 0)) {
+    byId('routing-ir-result').textContent = '增量路由需要先完整读取当前 PCB 原生飞线；飞线为空、截断、失效或跨捕获时不会提交。';
+    return;
+  }
+  byId('routing-ir-result').textContent = useRatlinePairs
+    ? '正在重新捕获 PCB 并重读原生飞线端点；仅提交当前完整飞线对…'
+    : '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并提交只读路由候选…';
   byId('routing-ir-result-json').textContent = '正在等待 PCB-IR 路由候选。';
   currentDesignApplyPlan = null;
   byId('design-apply-plan-json').textContent = '正在生成新路由候选，旧写回计划已作废。';
   try {
-    const task = await modelTasks.submitInput(lastSnapshot, 'routing.ir.plan', async (fresh, target) => ({
-      pcb_ir: await buildCapturePcbIrV1(fresh, target),
-      board_id: target.board.native_id,
-      grid_pitch_mm: pitch,
-      rules,
-    }));
+    const task = await modelTasks.submitInput(lastSnapshot, 'routing.ir.plan', async (fresh, target) => {
+      const input = {
+        pcb_ir: await buildCapturePcbIrV1(fresh, target),
+        board_id: target.board.native_id,
+        grid_pitch_mm: pitch,
+        rules,
+      };
+      if (useRatlinePairs) {
+        const api = globalThis.eda;
+        const before = await readDrcTarget(api);
+        if (!drcTargetMatchesSnapshot(before, fresh)) {
+          throw new Error('读取飞线前 PCB 工程或焦点已变化；未提交候选。');
+        }
+        const ratlinesBefore = await readPcbRatlines(api);
+        const pairResultBefore = buildRatlineRoutingPairs(ratlinesBefore, fresh?.details?.pads);
+        if (pairResultBefore.status !== 'observed') {
+          throw new Error('当前飞线批次不能安全用于增量路由（' + pairResultBefore.reason + '）；整批已取消。');
+        }
+        const middleSnapshot = await captureCurrentScope(api);
+        if (middleSnapshot?.status !== 'observed') {
+          throw new Error('无法在飞线读取期间重读当前 PCB 内容；本批路由已取消。');
+        }
+        const middleTarget = await targetForSnapshot(middleSnapshot);
+        const ratlinesAfter = await readPcbRatlines(api);
+        const pairResultAfter = buildRatlineRoutingPairs(ratlinesAfter, middleSnapshot?.details?.pads);
+        const afterSnapshot = await captureCurrentScope(api);
+        if (afterSnapshot?.status !== 'observed') {
+          throw new Error('无法在飞线重读后确认 PCB 内容；本批路由已取消。');
+        }
+        const afterTarget = await targetForSnapshot(afterSnapshot);
+        const after = await readDrcTarget(api);
+        if (!sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, afterSnapshot) ||
+          middleTarget.target_sha256 !== target.target_sha256 ||
+          afterTarget.target_sha256 !== target.target_sha256) {
+          throw new Error('飞线读取期间 PCB 内容或目标身份发生变化；本次结果已丢弃。');
+        }
+        if (pairResultAfter.status !== 'observed' ||
+          canonicalJson(ratlinesBefore.rows) !== canonicalJson(ratlinesAfter.rows) ||
+          canonicalJson(pairResultBefore.pairs) !== canonicalJson(pairResultAfter.pairs)) {
+          throw new Error('前后两次原生飞线捕获不一致或不完整；本批路由已取消。');
+        }
+        input.ratline_pairs = pairResultAfter.pairs;
+        input.ratline_capture = {
+          pcb_capture_sha256: target.documents[0].capture_sha256,
+          pair_set_sha256: await sha256Hex(canonicalJson(pairResultAfter.pairs)),
+        };
+      }
+      return input;
+    });
     byId('routing-ir-result').textContent = 'PCB-IR 路由任务 ' + task.taskId + ' 已' +
       (task.status === 'succeeded' ? '完成' : '接受') + '；正在自动读取结果。';
   } catch (error) {
@@ -7521,6 +7605,10 @@ async function submitRoutingIrTask() {
 
 async function submitRoutingIrRetryTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (routingIrRatlineOnly.checked) {
+    byId('routing-ir-result').textContent = '原生飞线限定目前仅用于单网格路由候选；有界网格重试尚未接入该模式，请先关闭复选框。';
+    return;
+  }
   if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
     byId('routing-ir-result').textContent = '请先读取当前 PCB 文档。';
     return;

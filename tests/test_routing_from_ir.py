@@ -1,6 +1,7 @@
 from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
+import hashlib
 import contextlib
 import io
 import json
@@ -125,6 +126,58 @@ def board_fixture(pad_positions=("2", "8")):
             "constraints": Coverage(CoverageStatus.COMPLETE, 0, 0),
         }, evidence_refs=(evidence("/board"),),
     )
+
+
+def board_with_two_nets():
+    board = board_fixture(("1", "2", "7", "8"))
+    components = []
+    net_members = {"net-1": [], "net-2": []}
+    for index, component in enumerate(board.components, start=1):
+        pad = component.pads[0]
+        net_id = "net-1" if index <= 2 else "net-2"
+        pad = replace(pad, net_id=observed(NetReference(net_id), f"/pads/{pad.pad_id}/net", pad.pad_id))
+        components.append(replace(component, pads=(pad,)))
+        net_members[net_id].append(NetMember(
+            NetMemberKind.PHYSICAL_PAD, component.component_id, pad.pad_id,
+            (evidence(f"/nets/{net_id}/{pad.pad_id}"),),
+        ))
+    first_net = replace(
+        board.nets[0], members=tuple(net_members["net-1"]),
+        member_coverage=Coverage(CoverageStatus.COMPLETE, 2, 2),
+    )
+    second_net = Net(
+        "net-2", NativeIdentity("synthetic", "net", "net-2"), observed("N2", "/nets/net-2/name"),
+        tuple(net_members["net-2"]), Coverage(CoverageStatus.COMPLETE, 2, 2),
+        (evidence("/nets/net-2"),),
+    )
+    return replace(board, components=tuple(components), nets=(first_net, second_net), coverage={
+        **board.coverage, "nets": Coverage(CoverageStatus.COMPLETE, 2, 2),
+    })
+
+
+def ratline_ready_board(board):
+    nets = []
+    for index, net in enumerate(board.nets):
+        source = evidence(f"/details/nets/{index}/name")
+        nets.append(replace(
+            net,
+            identity=NativeIdentity("lceda", "pcb_net_name", f"net:{net.name.value}"),
+            name=Fact(EvidenceStatus.OBSERVED, net.name.value, (source,), ()),
+            evidence_refs=(source,),
+        ))
+    return replace(
+        board,
+        pcb_document=observed(NativeIdentity("lceda", "pcb", "board-1"), "/board"),
+        nets=tuple(nets), evidence_refs=(evidence("/board"),),
+    )
+
+
+def ratline_capture_for(pairs):
+    canonical_pairs = json.dumps(pairs, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return {
+        "pcb_capture_sha256": "a" * 64,
+        "pair_set_sha256": hashlib.sha256(canonical_pairs.encode("utf-8")).hexdigest(),
+    }
 
 
 def global_rules():
@@ -1336,6 +1389,7 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertFalse(result["eda_written"])
         self.assertFalse(result["drc_verified"])
         self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertEqual(result["routing_scope"], "native_supported_nets")
         self.assertEqual(result["routes"][0]["net_id"], "net-1")
         self.assertEqual(result["routes"][0]["status"], "routed")
         self.assertTrue(result["rule_evidence"]["trace_width_mm"])
@@ -1347,6 +1401,245 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertTrue(all(operation["type"] == "track.create"
                             for operation in result["candidate_operations"]))
         self.assertEqual(result["candidate_operations"][0]["width_mm"], "0.10")
+
+    def test_ratline_pairs_select_only_the_exact_named_net(self):
+        pair = {
+            "ratline_id": "ratline-net-2",
+            "net_name": "N2",
+            "start_pad_id": "pad-3",
+            "end_pad_id": "pad-4",
+        }
+        board = ratline_ready_board(board_with_two_nets())
+        capture = ratline_capture_for([pair])
+
+        problem, provenance = build_routing_problem(
+            board, grid_pitch_mm="1", rules=global_rules(), ratline_pairs=[pair],
+            ratline_capture=capture, expected_capture_sha256="a" * 64,
+        )
+        result = route_board_ir(
+            board, grid_pitch_mm="1", rules=global_rules(), ratline_pairs=[pair],
+            ratline_capture=capture, expected_capture_sha256="a" * 64,
+        )
+
+        self.assertEqual([row["id"] for row in problem["nets"]], ["net-2"])
+        self.assertEqual(problem["nets"][0]["terminal_pad_ids"], ["pad-3", "pad-4"])
+        self.assertEqual(provenance["routing_scope"], "native_ratline_pairs")
+        self.assertEqual(result["routing_scope"], "native_ratline_pairs")
+        self.assertEqual(result["status"], "partial_candidate")
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertEqual(result["ratline_pair_count"], 1)
+        self.assertEqual(len(result["routes"]), 1)
+        self.assertEqual(result["routes"][0]["net_id"], "net-2")
+        self.assertEqual(result["routes"][0]["ratline_id"], "ratline-net-2")
+        self.assertEqual(result["routes"][0]["start_pad_id"], "pad-3")
+        self.assertEqual(result["routes"][0]["end_pad_id"], "pad-4")
+        self.assertEqual(result["ratline_pair_provenance"][0]["net_name"], "N2")
+        self.assertEqual(result["ratline_capture_provenance"], capture)
+        self.assertFalse(result["drc_verified"])
+        self.assertFalse(result["eda_written"])
+
+    def test_ratline_pairs_route_distinct_pairs_on_the_same_multi_terminal_net(self):
+        pairs = [
+            {"ratline_id": "pair-1", "net_name": "N1",
+             "start_pad_id": "pad-1", "end_pad_id": "pad-2"},
+            {"ratline_id": "pair-2", "net_name": "N1",
+             "start_pad_id": "pad-2", "end_pad_id": "pad-3"},
+        ]
+
+        result = route_board_ir(
+            ratline_ready_board(board_fixture(("2", "5", "8"))), grid_pitch_mm="1", rules=global_rules(),
+            ratline_pairs=pairs, ratline_capture=ratline_capture_for(pairs),
+            expected_capture_sha256="a" * 64,
+        )
+
+        self.assertEqual(result["status"], "partial_candidate")
+        self.assertEqual([row["ratline_id"] for row in result["routes"]], ["pair-1", "pair-2"])
+        self.assertEqual([(row["start_pad_id"], row["end_pad_id"]) for row in result["routes"]],
+                         [("pad-1", "pad-2"), ("pad-2", "pad-3")])
+        self.assertTrue(all(row["net_id"] == "net-1" for row in result["routes"]))
+
+    def test_ratline_pairs_reject_unobserved_net_name(self):
+        pair = {"ratline_id": "pair-1", "net_name": "N2",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(
+                ratline_ready_board(board_fixture()), grid_pitch_mm="1", rules=global_rules(),
+                ratline_pairs=[pair], ratline_capture=ratline_capture_for([pair]),
+                expected_capture_sha256="a" * 64,
+            )
+
+        self.assertEqual(error.exception.code, "routing_ir_ratline_net_not_observed")
+
+    def test_ratline_pairs_reject_ambiguous_observed_net_name(self):
+        board = ratline_ready_board(board_with_two_nets())
+        board = replace(board, nets=(board.nets[0], replace(
+            board.nets[1], name=observed("N1", "/details/nets/1/name"),
+        )))
+        pair = {"ratline_id": "pair-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(
+                board, grid_pitch_mm="1", rules=global_rules(), ratline_pairs=[pair],
+                ratline_capture=ratline_capture_for([pair]), expected_capture_sha256="a" * 64,
+            )
+
+        self.assertEqual(error.exception.code, "routing_ir_ratline_net_name_ambiguous")
+
+    def test_ratline_pairs_allow_partial_whole_net_coverage_with_exact_pad_net_facts(self):
+        board = ratline_ready_board(board_fixture())
+        net = replace(board.nets[0], member_coverage=Coverage(CoverageStatus.PARTIAL, 7, 2))
+        components = tuple(replace(
+            component,
+            coverage={**component.coverage, "pads": Coverage(CoverageStatus.PARTIAL, 1, 1)},
+        ) for component in board.components)
+        board = replace(board, nets=(net,), components=components)
+        pair = {"ratline_id": "pair-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+
+        result = route_board_ir(
+            board, grid_pitch_mm="1", rules=global_rules(), ratline_pairs=[pair],
+            ratline_capture=ratline_capture_for([pair]), expected_capture_sha256="a" * 64,
+        )
+
+        self.assertEqual(result["routing_scope"], "native_ratline_pairs")
+        self.assertEqual(result["status"], "partial_candidate")
+        self.assertIn("whole-net member coverage", result["limitations"][-1])
+
+    def test_ratline_pairs_reject_net_name_evidence_from_another_capture(self):
+        board = ratline_ready_board(board_fixture())
+        net = replace(board.nets[0], name=observed("N1", "/details/nets/0/name"))
+        foreign_ref = replace(evidence("/details/nets/0/name"), artifact_sha256="b" * 64,
+                              capture_id="other-capture")
+        net = replace(net, name=replace(net.name, evidence_refs=(foreign_ref,)))
+        board = replace(board, nets=(net,))
+        pair = {"ratline_id": "pair-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(
+                board, grid_pitch_mm="1", rules=global_rules(), ratline_pairs=[pair],
+                ratline_capture=ratline_capture_for([pair]), expected_capture_sha256="a" * 64,
+            )
+
+        self.assertEqual(error.exception.code, "routing_ir_ratline_capture_source_mismatch")
+
+    def test_ratline_pairs_bind_pair_digest_to_pcb_capture_sha(self):
+        board = ratline_ready_board(board_fixture())
+        pair = {"ratline_id": "pair-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+        capture = ratline_capture_for([pair])
+        capture["pair_set_sha256"] = "0" * 64
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(
+                board, grid_pitch_mm="1", rules=global_rules(), ratline_pairs=[pair],
+                ratline_capture=capture, expected_capture_sha256="a" * 64,
+            )
+
+        self.assertEqual(error.exception.code, "routing_ir_ratline_capture_digest_mismatch")
+        capture = ratline_capture_for([pair])
+        capture["pcb_capture_sha256"] = "b" * 64
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(
+                board, grid_pitch_mm="1", rules=global_rules(), ratline_pairs=[pair],
+                ratline_capture=capture, expected_capture_sha256="a" * 64,
+            )
+        self.assertEqual(error.exception.code, "routing_ir_ratline_capture_binding_mismatch")
+
+    def test_ratline_pairs_reject_pad_outside_selected_net_membership(self):
+        pair = {"ratline_id": "pair-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-3"}
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(
+                ratline_ready_board(board_with_two_nets()), grid_pitch_mm="1", rules=global_rules(),
+                ratline_pairs=[pair], ratline_capture=ratline_capture_for([pair]),
+                expected_capture_sha256="a" * 64,
+            )
+
+        self.assertEqual(error.exception.code, "routing_ir_ratline_pad_net_mismatch")
+
+    def test_ratline_pairs_reject_pad_net_reference_mismatch(self):
+        board = ratline_ready_board(board_fixture(("2", "8")))
+        component = board.components[1]
+        pad = replace(component.pads[0], net_id=observed(NetReference("net-foreign"), "/pads/pad-2/net"))
+        board = replace(board, components=(board.components[0], replace(component, pads=(pad,))))
+        pair = {"ratline_id": "pair-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(
+                board, grid_pitch_mm="1", rules=global_rules(), ratline_pairs=[pair],
+                ratline_capture=ratline_capture_for([pair]), expected_capture_sha256="a" * 64,
+            )
+
+        self.assertEqual(error.exception.code, "routing_ir_ratline_pad_net_mismatch")
+
+    def test_ratline_pairs_reject_duplicate_ids(self):
+        pair = {"ratline_id": "duplicate", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+        duplicate = {**pair, "start_pad_id": "pad-2", "end_pad_id": "pad-1"}
+
+        with self.assertRaises(RoutingIrError) as error:
+            build_routing_problem(
+                board_fixture(), grid_pitch_mm="1", rules=global_rules(),
+                ratline_pairs=[pair, duplicate],
+            )
+
+        self.assertEqual(error.exception.code, "routing_ir_ratline_id_duplicate")
+
+    def test_ratline_pairs_require_bounded_list_and_exact_pair_shape(self):
+        pair = {"ratline_id": "pair-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+        cases = (
+            ((), "routing_ir_ratline_pairs_invalid"),
+            ([], "routing_ir_ratline_pair_count_invalid"),
+            ([pair] * 1001, "routing_ir_ratline_pair_count_invalid"),
+            ([{**pair, "extra": "field"}], "routing_ir_ratline_pair_schema_invalid"),
+            ([{**pair, "ratline_id": ""}], "routing_ir_ratline_pair_schema_invalid"),
+            ([{**pair, "end_pad_id": "pad-1"}], "routing_ir_ratline_endpoints_not_distinct"),
+        )
+
+        for pairs, expected_code in cases:
+            with self.subTest(expected_code=expected_code):
+                with self.assertRaises(RoutingIrError) as error:
+                    build_routing_problem(
+                        board_fixture(), grid_pitch_mm="1", rules=global_rules(), ratline_pairs=pairs,
+                    )
+                self.assertEqual(error.exception.code, expected_code)
+
+    def test_ratline_pair_mode_retains_existing_track_obstacles(self):
+        board = ratline_ready_board(board_fixture())
+        track = BoardPrimitive(
+            "track-existing-1", PrimitiveKind.TRACK,
+            observed(Geometry(
+                ShapeKind.SEGMENT, "board-frame",
+                (Point2D(q("4"), q("3"), "board-frame"),
+                 Point2D(q("6"), q("3"), "board-frame")),
+                width=observed(q("0.2"), "/tracks/track-existing-1/width"),
+            )),
+            observed(("layer-fcu",), "/tracks/track-existing-1/layers"),
+            observed(NetReference("net-1"), "/tracks/track-existing-1/net"),
+            (evidence("/tracks/track-existing-1"),),
+        )
+        board = replace(board, primitives=(*board.primitives, track), coverage={
+            **board.coverage, "primitives": Coverage(CoverageStatus.COMPLETE, 2, 2),
+        })
+        pair = {"ratline_id": "pair-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+
+        problem, provenance = build_routing_problem(
+            board, grid_pitch_mm="1", rules=global_rules(), ratline_pairs=[pair],
+            ratline_capture=ratline_capture_for([pair]), expected_capture_sha256="a" * 64,
+        )
+
+        obstacle = next(row for row in problem["obstacles"]
+                        if row["id"] == "existing-track:track-existing-1")
+        self.assertEqual(obstacle["net_id"], "net-1")
+        self.assertTrue(any(row["id"] == "track-existing-1"
+                            for row in provenance["physical_obstacles"]))
 
     def test_observed_board_rules_feed_router_without_manual_rule_overrides(self):
         result = route_board_ir(constrained_board(), grid_pitch_mm="1")
