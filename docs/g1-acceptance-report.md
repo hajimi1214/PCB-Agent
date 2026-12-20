@@ -157,5 +157,6 @@ G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unk
 2026-12-20 Pair 顺序 attempt 隔离：每次 stable/constraint/longest 试验独立重置 Pair 障碍；单个 Pair endpoint 或 obstacle-limit 失败记为当前 trial 非 eligible，仍继续同次 trial 的其余 Pair 与普通 Net，随后仍运行其它顺序试验。多 Pair 回归确认首序失败而第二序完整通过时选择第二序，障碍上限回归确认两种顺序都保留各自 Pair failure 元数据而不抛出整个设计任务。当前未超过 3 种固定顺序且 Pair 数 >8 不启用 longest-first；这一切仍是软件候选证据，不等同原生 DRC。
 2026-12-20 自动设计面板现用摘要显示 Pair 间距独立网格状态及所选路由顺序/试验数。面板 `24/24` 定向回归通过；v0.1.23 SDK 候选双构建可复现、46 成员、260,280 bytes、SHA-256 `0bdbd3ad5e4484f7e77d9701f3498f55966d696536a43fe580d6c4d210f8d448`，manifest 校验通过；仍待对应 GitHub Actions artifact，且不证明真实 EDA 宿主运行。
 2026-12-20 无选中布局摘要补充：当自动设计未选中可行布局但各候选含 Pair 顺序 trial 时，面板仍汇总试验数与联合复核通过数，避免把缺失 selected result 误报为无尝试。`extension/iframe/panel.test.js` 24/24；v0.1.24 官方 SDK 1.6.31 候选双构建可复现、46 成员、260,396 bytes、SHA-256 `3100e335d3f4f900df0bbd4360fa0336c2aa7692c5d63b5eb2f6fee89ac5a9ec`，独立 manifest 校验通过。包仅为 ignored 本地候选；无 CI artifact 或真实宿主安装/运行/工程验收证据。
+后续 `0c0125a` 的 Actions run `50633785002` 页面确认 completed successfully，并显示官方 SDK artifact `pcb-agent-official-eext-0c0125ac8c535f413d960b5a77a2f0c7b195d0af`；这是包构建与软件 CI 证据，不是 EDA 宿主/真实工程验收。
 本切片定向验证 15 项 Python 回归通过：包含 Pair 顺序/失败隔离/障碍上限、PCB-IR→自动设计与 Pair 修复闭环，以及完整 `tests.test_design_repair` 8 项。工作树/新提交/历史公开审计零命中并按白名单提交；只包含源码、测试与跟踪文档。
 后续 Pair 搜索上限回归进一步确认：9 对输入只生成 stable 与 constraint 两种顺序，不启用 longest-first，策略输出保持确定。

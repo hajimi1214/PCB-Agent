@@ -10,6 +10,8 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 最近一次通过 CI 的 `v0.1.13` `.eext` 官方 SDK 候选包可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50517823126)下载：打开 Artifacts，选择名称前缀为 `pcb-agent-official-eext-` 的官方 SDK 包。当前源码已升至 `v0.1.24`；PCB 捕获在 Beta 差分对 API 返回完整清单时保留正/负 Net 并在 IR 中按当前 Net 唯一对账，清单缺失或映射不完整时 fail-closed。PCB-IR 路由及自动设计候选链现支持受限的两端差分对：每对显式中心距/容差，使用共用平移路径搜索，仅限共用单铜层、零过孔、每个正负 Net 两个物理端点且端点可平移对应；多 Pair 布局候选最多比较三种确定性顺序，摘要显示选择的顺序与试验数，并在无选中布局时汇总全部 Pair 试验与联合复核通过数。规则绑定当前捕获并在提交前重读清单；不表示阻抗、原生差分 DRC、铜导通或制造合规。原理图 Pin 上单独观测到的 pair class 若无法映射到完整 Board 差分对清单仍 fail-closed。真实 Pro 4.1.126 API 回传、安装/菜单/面板启动、工程捕获、写回、原生 DRC 和保存重开仍未验收；更新版本 artifact 需待分支 CI 成功后再替换下载链接。
 
+下载入口更新：`v0.1.24` 已通过 CI，官方 SDK artifact 为 `pcb-agent-official-eext-0c0125ac8c535f413d960b5a77a2f0c7b195d0af`，可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50633785002)的 Artifacts 下载。该 artifact 证明构建与自动化软件检查，不代表 EDA 安装、真实工程写回、保存重开或原生 DRC 通过。
+
 ## 5 分钟：安装并运行一个比较案例
 
 需要 Python 3.11 或更新版本。基础比较器不需要 EDA 客户端或账号；安装完整项目时会安装 IPC 服务使用的 `websockets` 依赖。以下命令在 PowerShell 中从仓库根目录运行：
