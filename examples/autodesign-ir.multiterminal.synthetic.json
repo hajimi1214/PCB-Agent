@@ -8,7 +8,7 @@
       "editor_version": "4.1.126",
       "sdk_version": "1.6.31"
     },
-    "payload_sha256": "989e24d04bd99388273357bfa9d69e6971df0815a2a8cb9a003148dd8b88a0d7",
+    "payload_sha256": "76a8b19b9824d460d259ed9c58d57867702c6c785169d2ccdf91520ea50af216",
     "project": {
       "boards": [
         {
@@ -1502,6 +1502,7 @@
             }
           ],
           "constraints": [],
+          "differential_pairs": [],
           "coverage": {
             "bindings": {
               "expected": 0,
@@ -1516,6 +1517,12 @@
               "status": "complete"
             },
             "constraints": {
+              "expected": 0,
+              "observed": 0,
+              "omitted_reason": null,
+              "status": "complete"
+            },
+            "differential_pairs": {
               "expected": 0,
               "observed": 0,
               "omitted_reason": null,
