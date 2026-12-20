@@ -7145,9 +7145,11 @@ export function renderTaskState(state) {
     const differentialPairOrderText = Array.isArray(pairOrderTrials) && pairOrderTrials.length
       ? selected
         ? ' · Pair 顺序 ' + (typeof pairOrder === 'string' ? pairOrder : '无完整通过试验') +
-          ' · 试验 ' + pairOrderTrials.length + ' 次'
+          ' · 试验 ' + pairOrderTrials.length + ' 次 · 不通过 ' +
+          pairOrderTrials.filter(row => row?.eligible !== true || row?.status !== 'pass').length + ' 次'
         : ' · Pair 顺序试验 ' + pairOrderTrials.length + ' 次 · 联合复核通过 ' +
-          pairOrderTrials.filter(row => row?.eligible === true && row?.status === 'pass').length + ' 次'
+          pairOrderTrials.filter(row => row?.eligible === true && row?.status === 'pass').length +
+          ' 次 · 不通过 ' + pairOrderTrials.filter(row => row?.eligible !== true || row?.status !== 'pass').length + ' 次'
       : '';
     const placementObjectives = selected?.placement_objectives;
     const metricText = (value) => (typeof value === 'string' && value.trim()) ||

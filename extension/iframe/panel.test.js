@@ -5027,8 +5027,8 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
           routing: { independent_verification: { status: 'pass' },
             differential_pair_verification: [{ pair_id: 'pair-usb', status: 'pass' }],
             differential_pair_routing_order_trials: [
-              { order: 'stable_pair_id', selected: false },
-              { order: 'constraint_first', selected: true },
+              { order: 'stable_pair_id', selected: false, eligible: false, status: 'partial' },
+              { order: 'constraint_first', selected: true, eligible: true, status: 'pass' },
             ],
             selected_differential_pair_routing_order: 'constraint_first',
             summary: { length_mm_estimate: '1.25', via_count: 0, bend_count: 2,
@@ -5052,7 +5052,8 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
       /软件候选估算：布局候选 2 个 · 可行 2 个 · Pareto 前沿 2 个 · 布线状态 routed · 预计走线 1\.25 mm · 过孔 0 个 · 转弯 2 次 · 拥塞搜索代价 40 · HPWL 1\.25 mm/);
     assert.match(nodes.get('autodesign-result').textContent, /独立网格复核 pass/);
     assert.match(nodes.get('autodesign-result').textContent, /差分对网格复核 pass \(1\)/);
-    assert.match(nodes.get('autodesign-result').textContent, /Pair 顺序 constraint_first · 试验 2 次/);
+    assert.match(nodes.get('autodesign-result').textContent,
+      /Pair 顺序 constraint_first · 试验 2 次 · 不通过 1 次/);
     const noSelectedPairCandidate = {
       ...active,
       result: {
@@ -5067,7 +5068,7 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
     renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null,
       active: noSelectedPairCandidate });
     assert.match(nodes.get('autodesign-result').textContent,
-      /Pair 顺序试验 2 次 · 联合复核通过 1 次/);
+      /Pair 顺序试验 2 次 · 联合复核通过 1 次 · 不通过 1 次/);
     assert.match(nodes.get('design-repair-status').textContent,
       /重新计算可行且独立复核通过 1 个；已自动选择独立网格复核通过的修复 repair-1/);
     assert.ok(nodes.get('design-repair-status').textContent.includes(

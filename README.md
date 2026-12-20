@@ -8,7 +8,7 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 ## 获取当前插件候选包
 
-最近一次通过 CI 的 `v0.1.13` `.eext` 官方 SDK 候选包可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50517823126)下载：打开 Artifacts，选择名称前缀为 `pcb-agent-official-eext-` 的官方 SDK 包。当前源码已升至 `v0.1.25`；PCB 捕获在 Beta 差分对 API 返回完整清单时保留正/负 Net 并在 IR 中按当前 Net 唯一对账，清单缺失或映射不完整时 fail-closed。PCB-IR 路由及自动设计候选链现支持受限的两端差分对：每对中心距/容差需由用户按已确认设计规则显式输入，工具不从 Pair/Net 名称猜值；共用平移路径搜索仅限共用单铜层、零过孔、每个正负 Net 两个物理端点且端点可平移对应。多 Pair 布局候选最多比较三种确定性顺序，摘要显示选择顺序/试验数；无选中布局时汇总全部 Pair 试验与联合复核通过数。规则绑定当前捕获并在提交前重读清单；不表示阻抗、原生差分 DRC、铜导通或制造合规。原理图 Pin 上单独观测到的 pair class 若无法映射到完整 Board 差分对清单仍 fail-closed。真实 Pro 4.1.126 API 回传、安装/菜单/面板启动、工程捕获、写回、原生 DRC 和保存重开仍未验收；最新通过 CI 的包链接见下面的下载入口更新。
+最近一次通过 CI 的 `v0.1.13` `.eext` 官方 SDK 候选包可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50517823126)下载：打开 Artifacts，选择名称前缀为 `pcb-agent-official-eext-` 的官方 SDK 包。当前源码已升至 `v0.1.26`；PCB 捕获在 Beta 差分对 API 返回完整清单时保留正/负 Net 并在 IR 中按当前 Net 唯一对账，清单缺失或映射不完整时 fail-closed。PCB-IR 路由及自动设计候选链现支持受限的两端差分对：每对中心距/容差需由用户按已确认设计规则显式输入，工具不从 Pair/Net 名称猜值；共用平移路径搜索仅限共用单铜层、零过孔、每个正负 Net 两个物理端点且端点可平移对应。多 Pair 布局候选最多比较三种确定性顺序，摘要显示选择顺序、试验数与不通过数；无选中布局时汇总全部 Pair 试验、联合复核通过数与不通过数。规则绑定当前捕获并在提交前重读清单；不表示阻抗、原生差分 DRC、铜导通或制造合规。原理图 Pin 上单独观测到的 pair class 若无法映射到完整 Board 差分对清单仍 fail-closed。真实 Pro 4.1.126 API 回传、安装/菜单/面板启动、工程捕获、写回、原生 DRC 和保存重开仍未验收；最新通过 CI 的包链接见下面的下载入口更新。
 
 下载入口更新：`v0.1.25` 已通过 CI，官方 SDK artifact 为 `pcb-agent-official-eext-a318018730eb9e777985a4b11022f88f5f8b1c12`，可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50639880357)的 Artifacts 下载。该 artifact 证明构建与自动化软件检查，不代表 EDA 安装、真实工程写回、保存重开或原生 DRC 通过。
 
