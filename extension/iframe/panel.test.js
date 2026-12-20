@@ -5051,6 +5051,21 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
     assert.match(nodes.get('autodesign-result').textContent, /独立网格复核 pass/);
     assert.match(nodes.get('autodesign-result').textContent, /差分对网格复核 pass \(1\)/);
     assert.match(nodes.get('autodesign-result').textContent, /Pair 顺序 constraint_first · 试验 2 次/);
+    const noSelectedPairCandidate = {
+      ...active,
+      result: {
+        ...active.result,
+        selected: null,
+        candidates: [{ routing: { differential_pair_routing_order_trials: [
+          { eligible: false, status: 'fail' },
+          { eligible: true, status: 'pass' },
+        ] } }],
+      },
+    };
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null,
+      active: noSelectedPairCandidate });
+    assert.match(nodes.get('autodesign-result').textContent,
+      /Pair 顺序试验 2 次 · 联合复核通过 1 次/);
     assert.match(nodes.get('design-repair-status').textContent,
       /重新计算可行且独立复核通过 1 个；已自动选择独立网格复核通过的修复 repair-1/);
     assert.ok(nodes.get('design-repair-status').textContent.includes(

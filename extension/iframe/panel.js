@@ -7136,11 +7136,19 @@ export function renderTaskState(state) {
       ? ' · 差分对网格复核 ' +
         (differentialPairVerification.every(row => row?.status === 'pass') ? 'pass' : 'fail') +
         ' (' + differentialPairVerification.length + ')' : '';
-    const pairOrderTrials = selected?.routing?.differential_pair_routing_order_trials;
+    const selectedPairOrderTrials = selected?.routing?.differential_pair_routing_order_trials;
+    const pairOrderTrials = Array.isArray(selectedPairOrderTrials) ? selectedPairOrderTrials :
+      Array.isArray(result?.candidates) ? result.candidates.flatMap(candidate =>
+        Array.isArray(candidate?.routing?.differential_pair_routing_order_trials)
+          ? candidate.routing.differential_pair_routing_order_trials : []) : [];
     const pairOrder = selected?.routing?.selected_differential_pair_routing_order;
     const differentialPairOrderText = Array.isArray(pairOrderTrials) && pairOrderTrials.length
-      ? ' · Pair 顺序 ' + (typeof pairOrder === 'string' ? pairOrder : '无完整通过试验') +
-        ' · 试验 ' + pairOrderTrials.length + ' 次' : '';
+      ? selected
+        ? ' · Pair 顺序 ' + (typeof pairOrder === 'string' ? pairOrder : '无完整通过试验') +
+          ' · 试验 ' + pairOrderTrials.length + ' 次'
+        : ' · Pair 顺序试验 ' + pairOrderTrials.length + ' 次 · 联合复核通过 ' +
+          pairOrderTrials.filter(row => row?.eligible === true && row?.status === 'pass').length + ' 次'
+      : '';
     const placementObjectives = selected?.placement_objectives;
     const metricText = (value) => (typeof value === 'string' && value.trim()) ||
       (typeof value === 'number' && Number.isFinite(value)) ? String(value) : '未知';
