@@ -8300,12 +8300,28 @@ async function applyCurrentDesignCandidate() {
       task_id: applyTaskId, attempt_id: result.attempt_id, plan_sha256: result.plan_sha256,
       status: result.status, operation_count: result.created.length,
       readback_status: result.readback.status, persistence: result.persistence,
+      native_ratlines: { status: 'pending', complete: false, total: null },
       native_drc: { status: 'pending', state: 'unknown' },
     };
     await readCurrentDocument();
     let drcMessage = '写后 PCB 捕获不可用，原生 DRC 状态未知；请勿重复应用。';
     let drcReceipt = { status: 'unknown', state: 'unknown', total_count: null, failed_items: null };
+    let ratlineMessage = '写后原生飞线状态未知。';
+    let ratlineReceipt = { status: 'unknown', complete: false, total: null };
     if (lastSnapshot?.status === 'observed' && isCapturedPcbTarget(lastSnapshot)) {
+      await readCurrentPcbRatlines();
+      const ratlineCapture = currentRatlineSnapshot === lastSnapshot ? currentRatlineExport?.result : null;
+      ratlineReceipt = ratlineCapture?.status === 'observed'
+        ? { status: 'observed', complete: ratlineCapture.complete === true,
+          total: ratlineCapture.complete === true && ratlineCapture.truncated !== true
+            ? ratlineCapture.total : null }
+        : ratlineReceipt;
+      ratlineMessage = ratlineCapture?.status === 'observed' && ratlineCapture.complete === true &&
+        ratlineCapture.truncated !== true
+        ? ratlineCapture.total === 0
+          ? '原生 API 完整读取并报告 0 条未连飞线（不代表原生 DRC/电气/制造通过）。'
+          : '原生 API 完整读取并报告 ' + ratlineCapture.total + ' 条未连飞线。'
+        : '原生飞线读取不完整或未知，不能得出零飞线结论。';
       await runCurrentPcbDrc();
       const drc = currentDrcSnapshot === lastSnapshot ? currentDrcResult : null;
       drcReceipt = drc
@@ -8320,8 +8336,9 @@ async function applyCurrentDesignCandidate() {
             ? '写后原生 DRC 检查不完整（' + drc.failedItems + '/' + drc.totalCount + ' 项未能完整判定）。'
             : '写后原生 DRC 未得到可确认结果，状态未知。';
     }
-    currentDesignApplyReceipt = { ...currentDesignApplyReceipt, native_drc: drcReceipt };
-    finalMessage = '写入、保存与同会话原生读回已通过；' + drcMessage +
+    currentDesignApplyReceipt = { ...currentDesignApplyReceipt,
+      native_ratlines: ratlineReceipt, native_drc: drcReceipt };
+    finalMessage = '写入、保存与同会话原生读回已通过；' + ratlineMessage + drcMessage +
       '未关闭并独立重开，也未完成电气、CAM/DFM 或实物验证；不能据此宣布可生产。';
     if (result.persistence !== 'not_independently_verified') {
       finalMessage = '原生 API 未提供预期的持久化状态；不得据本次写回认定生产就绪。';
@@ -8333,7 +8350,9 @@ async function applyCurrentDesignCandidate() {
       task_id: applyTaskId, attempt_id: error?.attempt_id || null, plan_sha256: plan.plan_sha256,
       status: error?.status || 'failed_before_write', operation_count: Array.isArray(error?.created)
         ? error.created.length : 0, error_code: error?.code || 'unknown_error',
-      rollback: error?.rollback || 'not_reported', native_drc: { status: 'not_run', state: 'unknown' },
+      rollback: error?.rollback || 'not_reported',
+      native_ratlines: { status: 'not_run', complete: false, total: null },
+      native_drc: { status: 'not_run', state: 'unknown' },
     };
     finalMessage = error?.status === 'rolled_back'
       ? '原生操作已回滚并读回确认；请重新捕获后再评估。'
@@ -8626,6 +8645,7 @@ function exportDesignReport() {
         : nativeWriteback?.status === 'outcome_unknown' ? null : 0,
       design_write_attempts: nativeWriteback?.operation_count ?? 0,
       design_write_status: nativeWriteback?.status || 'not_performed',
+      native_ratlines: nativeWriteback?.native_ratlines || { status: 'not_performed', complete: false, total: null },
       native_drc: nativeWriteback?.native_drc?.state || 'not_performed',
       electrical_connectivity: 'not_performed', manufacturing_validation: 'not_performed',
       save_reopen: nativeWriteback?.persistence || 'not_performed',
@@ -9540,7 +9560,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.42',
+      extensionVersion: '0.1.43',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });
