@@ -45,6 +45,26 @@ def failed_result(route_status: str, *, candidate_id: str = "candidate-a",
 
 
 class DesignRepairTests(unittest.TestCase):
+    def test_differential_pair_spacing_feedback_targets_both_pair_nets(self):
+        source = problem()
+        source["routing"]["differential_pairs"] = [{
+            "pair_id": "pair-usb", "positive_net_id": "signal",
+            "negative_net_id": "bias", "pair_spacing_mm": "0.2",
+            "pair_spacing_tolerance_mm": "0.02",
+        }]
+        result = failed_result("routed", net_ids=("signal", "bias"))
+        result["candidates"][0]["routing"]["differential_pair_verification"] = [{
+            "pair_id": "pair-usb", "status": "fail",
+            "diagnostics": [{"code": "differential_pair_spacing_violation",
+                              "pair_id": "pair-usb"}],
+        }]
+
+        repairs = generate_design_repair_candidates(source, result)
+
+        self.assertEqual(repairs["problem_classification"]["categories"], ["net_clearance"])
+        self.assertEqual(repairs["problem_classification"]["net_clearance_net_ids"], ["bias", "signal"])
+        self.assertEqual(repairs["problem_classification"]["affected_net_ids"], ["bias", "signal"])
+
     def test_tht_pad_contact_diagnostic_targets_only_its_net(self):
         source = problem()
         result = failed_result("routed", net_ids=("signal", "bias"))

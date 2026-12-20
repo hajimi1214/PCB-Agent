@@ -98,7 +98,8 @@ def _diagnostics(value: Any):
                 if isinstance(row, dict):
                     yield row
         for key in ("independent_verification", "pad_obstacle_verification", "pad_contact_verification",
-                    "terminal_tree_verification", "routing_order_trials"):
+                    "terminal_tree_verification", "routing_order_trials",
+                    "differential_pair_verification"):
             nested = value.get(key)
             if isinstance(nested, list):
                 for item in nested:
@@ -120,7 +121,7 @@ def _route_id(row: dict, net_ids: set[str]) -> str | None:
     return None
 
 
-def _analyze_candidate(candidate: dict, net_ids: list[str]) -> dict:
+def _analyze_candidate(candidate: dict, net_ids: list[str], differential_pairs: Any = None) -> dict:
     known_net_ids = set(net_ids)
     routing = candidate.get("routing")
     unrouted: set[str] = set()
@@ -132,6 +133,20 @@ def _analyze_candidate(candidate: dict, net_ids: list[str]) -> dict:
     classified_net_ids = {category: set() for category in _CATEGORY_ORDER}
 
     if isinstance(routing, dict):
+        pair_net_ids = {}
+        pair_rows = differential_pairs
+        if isinstance(pair_rows, list):
+            for pair in pair_rows:
+                if not isinstance(pair, dict):
+                    continue
+                pair_id = pair.get("pair_id")
+                positive_id = pair.get("positive_net_id")
+                negative_id = pair.get("negative_net_id")
+                if (isinstance(pair_id, str) and pair_id and
+                        isinstance(positive_id, str) and positive_id in known_net_ids and
+                        isinstance(negative_id, str) and negative_id in known_net_ids and
+                        positive_id != negative_id):
+                    pair_net_ids[pair_id] = (positive_id, negative_id)
         routes = routing.get("routes", [])
         if isinstance(routes, list):
             for row in routes:
@@ -171,6 +186,12 @@ def _analyze_candidate(candidate: dict, net_ids: list[str]) -> dict:
                     classified_net_ids[category].update(known_net_ids)
                 else:
                     classified_net_ids[category].add(identifier)
+            if code == "differential_pair_spacing_violation":
+                pair_ids = pair_net_ids.get(row.get("pair_id"))
+                if pair_ids is None:
+                    classified_net_ids["route_integrity"].update(known_net_ids)
+                else:
+                    classified_net_ids["net_clearance"].update(pair_ids)
             if ("congest" in code or "negotiation" in code) and identifier is not None:
                 congested.add(identifier)
             elif ("unrouted" in code or "terminal_tree_incomplete" in code or
@@ -432,8 +453,10 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
             isinstance(selected_verification, dict) and selected_verification.get("status") == "pass"):
         rows = [selected]
     analyses: list[dict] = []
+    routing_problem = original.get("routing")
+    differential_pairs = routing_problem.get("differential_pairs") if isinstance(routing_problem, dict) else None
     for index, candidate in _source_order(rows, autodesign_result.get("selected")):
-        analysis = _analyze_candidate(candidate, net_ids)
+        analysis = _analyze_candidate(candidate, net_ids, differential_pairs)
         if analysis["categories"]:
             analyses.append({
                 "candidate": candidate,
