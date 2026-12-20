@@ -48,6 +48,8 @@
 
 ## 当前 G1 开发状态
 
+2026-12-20 隔离导入工程树兼容性：按本地锁定 SDK Board 示例确认 schematic/pcb 均可选；导入门禁现在要求所有 Board 属于导入项目且至少一个 Board 有 PCB，不再要求每块板都有原理图。新增多板含 SCH-only Board 用例，isolated-copy/design-apply 定向回归 28/28。此为 API 合同软件验证，真实导入与 Board 树回读仍未验证。v0.1.44 固定 SDK 1.6.31 官方构建器双构建可复现，47 成员、271,112 bytes、SHA-256 ea58c2d5cef60e7ed02bd09018886724c908ab1279ff63488bd09c7a877773fe，候选成员校验通过。
+
 2026-12-20 隔离副本写回软件路径：面板新增用户确认的离线本地归档导入，不覆盖已有目录、不上传或改写源归档；只接受 Pro 桌面离线模式和本地驱动器路径，导入结果歧义时锁定重试。返回的项目身份与当前捕获 PCB 用进程内对象绑定；仅对新生成、计划摘要有效且仍在同一项目/文档的操作开放官方 Track/Via/器件 API，写前逐项重新断言目标，写后保存并读取实际几何。用户可逐次拒绝；提交后状态未知时 fail-closed。计划摘要绑定同时涵盖 incremental ratline metadata；写后允许捕获 digest 因原生对象变化而变化，但要求稳定项目、Board、PCB 文档身份。定向 design-apply 与 isolated-copy 测试 23/23、面板无宿主绑定回归 1/1、panel.js 语法和 git diff --check 通过；v0.1.36 官方 SDK 1.6.31 本地双构建及 47 成员包校验通过。**尚未真实调用 EDA 本地导入或写回，未证明目标身份绑定可在宿主使用，未保存重开、未运行 DRC/CAM/DFM；此为软件功能证据，不是生产验收。**
 
 2026-12-20 宿主确认门禁修正：导入和写回不再依赖浏览器 confirm，而改用锁定 SDK 类型定义的 sys_Dialog.showConfirmationMessage 回调，取消/缺 API 均 fail-closed；离线导入按钮也要求原生确认能力。isolated-copy 与 design-apply 定向回归 27/27、面板无可信绑定回归 1/1、panel.js 语法检查通过。Context7 查询服务因月配额耗尽不可用；此处 API 签名依据仓库安装锁定的 Pro API Types 0.4.29 声明和其内置示例，不是当前宿主运行时证据。修正后包版本升至 v0.1.37，真实 Pro 对话框、导入、写入、重开和 DRC 均仍未验证。

@@ -4,7 +4,9 @@ import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCop
   requestEdaConfirmation } from './isolated-copy.js';
 
 function apiFixture({ online = false, halfOffline = false, projectOpen = false, targetExists = false, importFailure = false,
-  sourcePath = 'C:/source/board.epro2', targetParent = 'D:/isolated-copies' } = {}) {
+  sourcePath = 'C:/source/board.epro2', targetParent = 'D:/isolated-copies', boards = [{
+    parentProjectUuid: 'local-project', pcb: { uuid: 'pcb-document' }, schematic: { uuid: 'sch-document' },
+  }] } = {}) {
   let openedProject = projectOpen ? { uuid: 'source-project' } : undefined;
   let importCalls = 0;
   const selectedFile = {
@@ -24,11 +26,7 @@ function apiFixture({ online = false, halfOffline = false, projectOpen = false, 
       openProject: async projectUuid => { openedProject = { uuid: projectUuid }; return true; },
       waitForReady: async () => true,
     },
-    dmt_Board: { getAllBoardsInfo: async () => [{
-      parentProjectUuid: 'local-project',
-      pcb: { uuid: 'pcb-document' },
-      schematic: { uuid: 'sch-document' },
-    }] },
+    dmt_Board: { getAllBoardsInfo: async () => boards },
     sys_FileSystem: {
       openReadFilePathDialog: async () => sourcePath,
       openReadFolderPathDialog: async () => targetParent,
@@ -116,6 +114,16 @@ test('does not retry an import with an unknown post-dispatch result', async () =
     return true;
   });
   assert.equal(fixture.getImportCalls(), 1);
+});
+
+test('accepts a same-project PCB without requiring a schematic on every board', async () => {
+  const fixture = apiFixture({ boards: [
+    { parentProjectUuid: 'local-project', schematic: { uuid: 'sch-only' } },
+    { parentProjectUuid: 'local-project', pcb: { uuid: 'pcb-document' } },
+  ] });
+  const copy = await createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true });
+  assert.equal(copy.status, 'local_copy_ready');
+  assert.equal(copy.board_count, 2);
 });
 
 test('rejects UNC source and destination paths before importing', async t => {
