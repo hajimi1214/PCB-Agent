@@ -39,14 +39,16 @@
 | 4 | 插件展示真实工程数据 | 未完成 | 尚无由插件产生并可核对的真实器件、Pin、Pad、Net 统计及 unknown 状态界面 |
 | 5 | 插件与工程计算内核实际通信 | 未完成（软件 loopback 已验证；真实宿主未验证） | `extension/iframe/live-ipc.test.js` 以当前项目的 `KernelConnection`、`ModelValidationTasks` 和实际运行的 Python `KernelServer` 完成 `model.validate` 请求/结果往返；1 个合成 PCB 和 1 个合成原理图结果均有效，四类库存计数各为 1。仍缺嘉立创 EDA 原生 IFrame 中的 `SYS_WebSocket` 实际通信与真实工程输入，因此本门槛未通过 |
 | 6 | PCB 统一数据模型 V1 建立并校验 | **PASS（Schema/软件语义范围）** | PCB-IR V1 dataclass 与 107,833-byte JSON Schema、严格 decoder、unknown/coverage/evidence 与输入目标声明匹配已实现；`Geometry.holes` 现使用 evidence-backed typed polygon holes，并由 `ir_geometry_to_polygon` 转换到确定性几何 `Polygon`；`tests.test_pcb_ir_v1` 定向测试 47/47。当前 EDA 捕获适配器仍不生成洞环字段，因此实际工程未读取到的洞环事实仍为 unknown；没有任何 real EDA 工程的 V1 全对象捕获声明。目标 `identity_sha256` 未重新认证，真实工程捕获范围仍有限；详见架构与适用范围 |
-| 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成 | 当前官方 API 证据没有可信宿主 session/path attestation；手填绑定入口、服务端登记 RPC 和未打包的历史模拟执行器均已移除。真实写入保持 fail-closed，待可信官方绑定能力或负责人解决该限制后再验收 |
-| 8 | 修改后保存并独立会话重新打开验证 | 未完成 | G0 原项目保存/重开证据不能证明本次 G1 修改闭环；需对 G1 写后隔离工程重新保存、重开和比较 |
+| 7 | 隔离工程中完成器件几何与铜图元修改 | 未完成（新增软件闭环，宿主未验证） | extension/iframe/isolated-copy.js 仅允许 Pro 桌面离线模式、空白会话、用户选定本地归档、本地新建且不存在的目标；拒绝 UNC 路径和歧义导入结果。插件仅将本次 API 导入返回的 project UUID 与随后当前捕获的唯一 PCB 绑定于内存，并在计划仍匹配时开放固定原生写回和逐次用户确认。定向 Node 回归 23/23、官方 SDK 1.6.31 本地双构建成功；v0.1.36 artifact 47 成员、269,757 bytes，SHA-256 59fef2111fe982fc2a02b7eb0a2a326a02a0d240dc0641615adf417f124eb3ed。这些软件/API合同证据不证明当前 Pro 能导入、IFrame 生命周期、真实目标绑定或任何真实工程写回；真实门槛仍未完成 |
+| 8 | 修改后保存并独立会话重新打开验证 | 未完成 | 代码具备保存后原生逐操作读回，并明确将结果标为 not_independently_verified；本片未在 EDA 执行。尚无 G1 写后隔离工程的独立新会话重开和比较证据 |
 | 9 | G0 回归核心门槛保持通过 | **PASS（冻结证据 + 本地软件回归）** | 精确基线 CI run 47910697464 两平台成功；G1 分支当前 Windows Python 268 通过、1 合理 skip 和 Node 固定动作 235/235。G0 真实工程 14/84/96/19/8、原生保存、独立重开和 19 文件完整性仍见[G0 报告](g0-acceptance-report.md)，本轮未写原板。G1 双平台 CI run [48030333819](https://github.com/hajimi1214/PCB-Agent/actions/runs/48030333819) 已 SUCCESS（Windows、Ubuntu）；G0 真实工程门槛仍按冻结报告证据 |
 | 10 | 至少两个新增、特征不同的真实工程读取与范围验收 | 未完成（样本已准备） | 已取得 Adafruit MacroPad RP2040 rev D（CC BY-SA 3.0）和 SparkFun Thing Plus RP2040（硬件 CC BY-SA 4.0）的 EAGLE `.sch/.brd` 文件，固定来源提交、许可副本、文件 SHA-256 和 `known-development` 盲测排除状态记录在本机忽略目录 `local/g1-samples/`。Python 标准库 XML 静态解析分别得到 board element/signal 99/79 与 134/62；这只证明输入 XML 可解析，不是 Pro 导入、插件读取或适用范围验收。尚缺 Pro 4.1.126 隔离工程导入、插件读取回执及字段范围核对，因此门槛未通过；CAD 不进入 Git、扩展包或盲测集。 |
 | 11 | Windows 和 Ubuntu G1 软件 CI 通过 | **PASS（`70a618d` 基线；后续代码需各自 CI）** | [run 48875135945](https://github.com/hajimi1214/PCB-Agent/actions/runs/48875135945) 精确绑定 `70a618d8b6d3ddfe2a566dab5302182022910ace`；公开运行页显示 Success，Windows、Ubuntu 与 Official SDK install package 三项作业全部成功，生成三份扩展包产物。此后代码变更不能借用该结果。此前失败记录保留 |
 | 12 | 真实插件演示、安装包和工程证据 | 未完成 | 已交付本地 Windows 便携 ZIP、源码预览 ZIP 和 `.eext`，使用入口见[预览包快速开始](preview-quickstart.md)；尚无真实 EDA 插件运行截图/视频或完整写后工程验证证据，离线启动器演示不替代真实宿主演示 |
 
 ## 当前 G1 开发状态
+
+2026-12-20 隔离副本写回软件路径：面板新增用户确认的离线本地归档导入，不覆盖已有目录、不上传或改写源归档；只接受 Pro 桌面离线模式和本地驱动器路径，导入结果歧义时锁定重试。返回的项目身份与当前捕获 PCB 用进程内对象绑定；仅对新生成、计划摘要有效且仍在同一项目/文档的操作开放官方 Track/Via/器件 API，写前逐项重新断言目标，写后保存并读取实际几何。用户可逐次拒绝；提交后状态未知时 fail-closed。计划摘要绑定同时涵盖 incremental ratline metadata；写后允许捕获 digest 因原生对象变化而变化，但要求稳定项目、Board、PCB 文档身份。定向 design-apply 与 isolated-copy 测试 23/23、面板无宿主绑定回归 1/1、panel.js 语法和 git diff --check 通过；v0.1.36 官方 SDK 1.6.31 本地双构建及 47 成员包校验通过。**尚未真实调用 EDA 本地导入或写回，未证明目标身份绑定可在宿主使用，未保存重开、未运行 DRC/CAM/DFM；此为软件功能证据，不是生产验收。**
 
 2026-12-18 软件路由增量：PCB-IR 现将具有同板来源、ROUND 原生孔事实与 typed 孔径一致、零孔偏移、可用铜层信息且网络事实明确为 NetReference(net_id=None) 的 NPTH Pad 转为全活动铜层障碍；几何坐标经所属 Footprint frame 变换，障碍按外包 AABB 进入布线与独立网格验证，不加入网络终端列表。Plated THT 仍要求已观测零偏移与既有环形 Pad 条件。8 个不同定向测试通过，覆盖路由绕障、无网/已连接区分、偏移证据字段绑定与既有 Pad 来源校验；这仅是软件证据，不证明真实 EDA 捕获、原生 DRC、工程写入或保存重开，强制验收状态不变。
 

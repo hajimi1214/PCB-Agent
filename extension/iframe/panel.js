@@ -36,7 +36,9 @@ import { buildBomCostCsv } from './bom-cost-csv.js';
 import { buildBomCostInputCsv, parseBomCostInputCsv } from './bom-cost-input-csv.js';
 import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
-import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan, createDesignApplyController } from './design-apply.js';
+import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan,
+  createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
+import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCopyBinding } from './isolated-copy.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -190,6 +192,7 @@ const exportDesignReportButton = byId('export-design-report');
 const buildDesignApplyPlanButton = byId('build-design-apply-plan');
 const exportDesignApplyPlanButton = byId('export-design-apply-plan');
 const applyDesignCandidateButton = byId('apply-design-candidate');
+const prepareIsolatedCopyButton = byId('prepare-isolated-copy');
 const retryDesignRepairButton = byId('retry-design-repair');
 const geometryModeSelect = byId('geometry-mode');
 const geometryTrackASelect = byId('geometry-track-a');
@@ -244,6 +247,11 @@ let currentGeometryRun = null;
 let currentAutodesignResult = null;
 let currentAutodesignResultSource = null;
 let currentDesignApplyPlan = null;
+let trustedIsolatedCopy = null;
+let trustedIsolatedBinding = null;
+let isolatedCopyInProgress = false;
+let isolatedCopyOutcomeUnknown = false;
+let designWriteOutcomeUnknown = false;
 let currentAutodesignResultTaskId = null;
 let currentRoutingIrResult = null;
 let currentRoutingIrResultTaskId = null;
@@ -4449,6 +4457,7 @@ function renderSnapshot(snapshot) {
     snapshot.currentDocument.value?.documentType === 1 && candidateSchematicSnapshot !== null;
   if (invalidatedSchematic) clearStagedSchematicCandidates();
   lastSnapshot = snapshot;
+  trustedIsolatedBinding = null;
   routingIrDifferentialPairRulesBoundSnapshot = null;
   currentDesignApplyPlan = null;
   currentAutodesignResultTaskId = null;
@@ -4465,12 +4474,21 @@ function renderSnapshot(snapshot) {
   void targetForSnapshot(snapshot).then(target => {
     if (generation !== snapshotTargetGeneration || lastSnapshot !== snapshot) return;
     lastSnapshotTarget = target;
+    trustedIsolatedBinding = trustedIsolatedCopy ? bindIsolatedCopyToTarget(trustedIsolatedCopy, target) : null;
+    if (trustedIsolatedBinding && isTrustedIsolatedCopyBinding(trustedIsolatedBinding)) {
+      byId('isolated-copy-status').textContent = '已将当前捕获 PCB 绑定到本插件本次导入的本地副本；请基于此副本重新生成候选，再审核并单独授权写回。保存/同会话读回不等于独立重开或 DRC。';
+    } else if (trustedIsolatedCopy) {
+      byId('isolated-copy-status').textContent = '本地副本已导入，但当前捕获不是该副本内唯一可绑定的 PCB；请在 EDA 打开该副本中的 PCB 后重新读取。';
+    }
+    updateIsolatedCopyControls();
     if (!canRenderPanelState()) return;
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
       error: modelTasks?.error ?? null });
   }).catch(() => {
     if (generation !== snapshotTargetGeneration || lastSnapshot !== snapshot) return;
     lastSnapshotTarget = null;
+    trustedIsolatedBinding = null;
+    updateIsolatedCopyControls();
     if (!canRenderPanelState()) return;
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
       error: modelTasks?.error ?? null });
@@ -5164,6 +5182,7 @@ function clearCapturedSnapshot(message) {
   currentComponentSnapshotDiffMetadata = null;
   lastSnapshotCapturedAt = null;
   lastSnapshotTarget = null;
+  trustedIsolatedBinding = null;
   snapshotTargetGeneration += 1;
   clearStagedSchematicCandidates();
   updatePinPadCandidateControls(null);
@@ -8107,6 +8126,76 @@ function capturedNativeCopperLayerIds(snapshot) {
   return new Map(Array.from(counts).filter(([, ids]) => ids.length === 1).map(([name, ids]) => [name, ids[0]]));
 }
 
+function updateIsolatedCopyControls() {
+  const api = globalThis.eda;
+  const available = typeof api?.sys_Environment?.isOfflineMode === 'function' &&
+    typeof api?.sys_FileManager?.importProjectByProjectFile === 'function';
+  prepareIsolatedCopyButton.disabled = !available || isolatedCopyInProgress || isolatedCopyOutcomeUnknown ||
+    Boolean(trustedIsolatedCopy) || Boolean(modelTasks?.busy) || refreshButton.getAttribute('aria-busy') === 'true';
+}
+
+function isolatedCopyErrorMessage(error) {
+  if (error?.retry_allowed === false) {
+    return '导入结果不确定，目标副本可能已创建；不要重试或覆盖。请先在 EDA 中检查新目标目录和当前项目，再重新打开面板。';
+  }
+  const messages = {
+    isolated_copy_api_unavailable: '当前 EDA API 不完整；请检查嘉立创 EDA Pro 版本和扩展外部交互权限。',
+    isolated_copy_pro_desktop_required: '此导入只支持嘉立创 EDA Pro 桌面版。',
+    isolated_copy_requires_offline_mode: '本地副本导入只支持 EDA 离线模式；请手动切换模式后重试，本插件不会自动切换。',
+    isolated_copy_eda_mode_unknown: '无法确认 EDA 在线模式；没有导入任何文件。',
+    isolated_copy_requires_blank_session: '请先在空白 EDA 会话中运行导入；当前工程不会被覆盖。',
+    isolated_copy_cancelled: '已取消；没有导入副本。',
+    isolated_copy_target_already_exists: '目标目录已存在；请改选一个新的目标父目录，不会覆盖旧内容。',
+    isolated_copy_project_tree_incomplete: '导入后未能确认完整工程/Board 树；可能已创建副本，请先手动检查，勿再次导入。',
+    isolated_copy_confirmation_unavailable: '无法显示导入确认框；没有发出导入请求。',
+  };
+  return messages[error?.code] || '本地副本导入未完成（' + (error?.code || 'unknown_error') + '）；未确认前不要继续写回。';
+}
+
+async function prepareIsolatedCopy() {
+  if (isolatedCopyInProgress || isolatedCopyOutcomeUnknown || trustedIsolatedCopy) return;
+  const api = globalThis.eda;
+  if (!api || typeof globalThis.confirm !== 'function') {
+    byId('isolated-copy-status').textContent = '当前面板没有可用的用户确认能力或 EDA API；没有导入任何文件。';
+    return;
+  }
+  isolatedCopyInProgress = true;
+  trustedIsolatedBinding = null;
+  currentDesignApplyPlan = null;
+  currentAutodesignResultTaskId = null;
+  currentRoutingIrResultTaskId = null;
+  byId('design-apply-plan-json').textContent = '导入隔离副本后需基于副本重新生成候选。';
+  byId('isolated-copy-status').textContent = '等待选择本地归档和新目标目录；确认前不会导入。';
+  updateIsolatedCopyControls();
+  try {
+    const copy = await createIsolatedLocalCopy({
+      api,
+      confirm: details => globalThis.confirm('将本地归档「' + details.archive_name + '」导入到新的目标目录「' +
+        details.destination_name + '」。仅限离线本地导入，不覆盖、不上传、不修改源归档。继续吗？'),
+    });
+    trustedIsolatedCopy = copy;
+    byId('isolated-copy-status').textContent = '副本已导入并打开；正在只读捕获当前 PCB。候选必须在这个副本内重新生成。';
+    await readCurrentDocument();
+    if (lastSnapshot?.status === 'observed') {
+      const target = await targetForSnapshot(lastSnapshot);
+      trustedIsolatedBinding = bindIsolatedCopyToTarget(copy, target);
+    }
+    if (trustedIsolatedBinding && isTrustedIsolatedCopyBinding(trustedIsolatedBinding)) {
+      byId('isolated-copy-status').textContent = '本次导入副本已绑定到当前 PCB；请重新生成候选。原始归档保持未写入，保存/同会话读回仍不等于独立重开或 DRC。';
+    } else {
+      byId('isolated-copy-status').textContent = '副本已打开，但当前焦点文档未能绑定为该副本中的 PCB；请在 EDA 打开副本 PCB 后点击“读取当前文档”。';
+    }
+  } catch (error) {
+    if (error?.retry_allowed === false) isolatedCopyOutcomeUnknown = true;
+    byId('isolated-copy-status').textContent = isolatedCopyErrorMessage(error);
+  } finally {
+    isolatedCopyInProgress = false;
+    updateIsolatedCopyControls();
+    renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
+      error: modelTasks?.error ?? null });
+  }
+}
+
 function updateDesignApplyControls() {
   const active = modelTasks?.active;
   const currentTaskResult = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
@@ -8137,7 +8226,12 @@ function updateDesignApplyControls() {
   buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult ||
     currentIncrementalRatlineTaskResult) || Boolean(modelTasks?.busy);
   exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan || Boolean(modelTasks?.busy);
-  applyDesignCandidateButton.disabled = true;
+  const bindingReady = isTrustedIsolatedCopyBinding(trustedIsolatedBinding) && lastSnapshotTarget &&
+    trustedIsolatedBinding.target.target_sha256 === lastSnapshotTarget.target_sha256;
+  const planMatchesBinding = currentDesignApplyPlan && bindingReady &&
+    currentDesignApplyPlan.target?.target_sha256 === trustedIsolatedBinding.target.target_sha256;
+  applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) || designWriteOutcomeUnknown;
+  updateIsolatedCopyControls();
   if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格复核；可生成仅追加审核计划，不代表整板完成。';
   else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选已通过软件复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。';
@@ -8148,7 +8242,62 @@ function updateDesignApplyControls() {
       ? `；重试择优 ${retryPlan.selected_grid_pitch_mm} mm（${retryPlan.selected_trial_index + 1}/${retryPlan.trials.length}）`
       : '';
     const scopeNote = incrementalPlan ? `；仅追加 ${incrementalPlan.pair_count} 对当前原生飞线，不代表整板完成` : '';
-    byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条操作${scopeNote}${retryNote}，计划摘要 ${currentDesignApplyPlan.plan_sha256.slice(0, 16)}…；宿主绑定能力未提供，执行按钮保持关闭。`;
+    const bindingNote = designWriteOutcomeUnknown ? '之前写回结果不确定，禁止重复执行'
+      : bindingReady ? '当前目标绑定到本插件导入的隔离副本，执行仍需用户明确授权'
+        : '执行关闭：需在隔离副本内重新捕获 PCB';
+    byId('design-apply-status').textContent = '写回计划已生成：' + currentDesignApplyPlan.operation_count +
+      ' 条操作' + scopeNote + retryNote + '，计划摘要 ' + currentDesignApplyPlan.plan_sha256.slice(0, 16) +
+      '…；' + bindingNote + '。';
+  }
+}
+
+async function applyCurrentDesignCandidate() {
+  const plan = currentDesignApplyPlan;
+  const binding = trustedIsolatedBinding;
+  if (!plan || !isTrustedIsolatedCopyBinding(binding) ||
+    plan.target?.target_sha256 !== binding.target.target_sha256 ||
+    plan.target?.target_sha256 !== lastSnapshotTarget?.target_sha256 || designWriteOutcomeUnknown) {
+    byId('design-apply-status').textContent = '写回已拒绝：当前计划与本插件导入的隔离 PCB 绑定不一致，未执行任何操作。';
+    return;
+  }
+  let host;
+  try {
+    host = createOfficialEdaWriteHost(globalThis.eda, () => trustedIsolatedBinding);
+  } catch (error) {
+    byId('design-apply-status').textContent = '当前 EDA 缺少所需的原生写回 API（' +
+      (error?.code || 'unknown_error') + '）；计划未执行。';
+    return;
+  }
+  applyDesignCandidateButton.disabled = true;
+  let finalMessage = '写回未执行。';
+  byId('design-apply-status').textContent = '正在重新捕获并核对 PCB 身份；尚未请求写入。';
+  try {
+    const controller = createDesignApplyController({
+      host,
+      getSnapshot: () => captureCurrentScope(globalThis.eda),
+      authorize: pending => typeof globalThis.confirm === 'function' && globalThis.confirm(
+        '即将向本地隔离 PCB 写入 ' + pending.operation_count + ' 条原生操作，候选「' + pending.candidate_id +
+        '」，计划摘要 ' + pending.plan_sha256.slice(0, 16) + '。原始工程不会写入。确认执行？'),
+    });
+    const result = await controller.apply(plan);
+    await readCurrentDocument();
+    finalMessage = lastSnapshot?.status === 'observed'
+      ? '写入、保存与同会话原生读回已通过；当前面板已重新捕获。未关闭并独立重开、未运行原生 DRC，也未完成制造验收。'
+      : '写入、保存与同会话原生读回已通过，但写后面板捕获失败；请勿重复应用。独立重开、原生 DRC 与制造验收仍未完成。';
+    if (result.persistence !== 'not_independently_verified') {
+      finalMessage = '原生 API 未提供预期的持久化状态；不得据本次写回认定生产就绪。';
+    }
+  } catch (error) {
+    if (error?.status === 'outcome_unknown') designWriteOutcomeUnknown = true;
+    finalMessage = error?.status === 'rolled_back'
+      ? '原生操作已回滚并读回确认；请重新捕获后再评估。'
+      : error?.status === 'outcome_unknown'
+        ? '写回结果不确定；不要重试，先手动检查隔离工程。'
+        : '安全门禁拒绝写入；没有确认可提交的写入结果。';
+    finalMessage += '（' + (error?.code || 'unknown_error') + '）';
+  } finally {
+    updateDesignApplyControls();
+    byId('design-apply-status').textContent = finalMessage;
   }
 }
 
@@ -9332,7 +9481,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.3',
+      extensionVersion: '0.1.36',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });
@@ -9749,9 +9898,8 @@ byId('export-geometry-result').addEventListener('click', exportGeometryResult);
 byId('export-autodesign-result').addEventListener('click', exportAutodesignResult);
 exportDesignApplyPlanButton.addEventListener('click', exportDesignApplyPlan);
 buildDesignApplyPlanButton.addEventListener('click', buildCurrentDesignApplyPlan);
-applyDesignCandidateButton.addEventListener('click', () => {
-  byId('design-apply-status').textContent = '当前宿主未提供可信隔离工程写入 capability；执行已拒绝。';
-});
+prepareIsolatedCopyButton.addEventListener('click', prepareIsolatedCopy);
+applyDesignCandidateButton.addEventListener('click', applyCurrentDesignCandidate);
 exportBomCostCsvButton.addEventListener('click', exportBomCostScenarios);
 byId('disconnect-kernel').addEventListener('click', () => {
   kernel?.disconnect();

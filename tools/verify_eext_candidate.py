@@ -24,6 +24,8 @@ def verify(package: Path, manifest_path: Path, sdk_commit: str | None) -> dict:
             raise ValueError("eext_candidate_directory_contract")
         if "dist/index.js" not in files or "iframe/autodesign-review.js" not in files:
             raise ValueError("eext_candidate_review_module_missing")
+        if "iframe/isolated-copy.js" not in files:
+            raise ValueError("eext_candidate_isolated_copy_module_missing")
         try:
             extension_manifest = json.loads(archive.read("extension.json"))
         except (KeyError, UnicodeDecodeError, json.JSONDecodeError) as error:

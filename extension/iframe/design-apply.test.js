@@ -24,7 +24,7 @@ function unlockedSnapshot() {
   return snapshot;
 }
 
-async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan } = {}) {
+async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan, afterSnapshot } = {}) {
   const snapshot = unlockedSnapshot();
   const target = await targetForSnapshot(snapshot);
   const plan = suppliedPlan || await buildDesignApplyPlan({
@@ -64,7 +64,11 @@ async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan } = {
     return { status: bindingReads === failTargetCheck ? 'unbound' : 'bound',
       isolated: true, original_read_only: true, target };
   });
-  const controller = createDesignApplyController({ host, authorize: async () => true, getSnapshot: async () => snapshot });
+  let snapshotReadCount = 0;
+  const controller = createDesignApplyController({ host, authorize: async () => true, getSnapshot: async () => {
+    snapshotReadCount += 1;
+    return snapshotReadCount > 1 && afterSnapshot ? afterSnapshot : snapshot;
+  } });
   return { calls, controller, plan };
 }
 
@@ -194,6 +198,11 @@ test('builds a target-bound append-only plan for verified locked native ratlines
         candidate_operations: alteredOperations } }] } }, target, snapshot,
   netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1], ['B.Cu', 2]]) }),
   error => error.code === 'design_apply_ratline_operation_path_mismatch');
+  const tamperedPlan = { ...plan, incremental_ratline_route: { ...plan.incremental_ratline_route, pair_count: 2 } };
+  const tamperedHarness = await applyHarness({ plan: tamperedPlan });
+  await assert.rejects(tamperedHarness.controller.apply(tamperedPlan),
+    error => error.code === 'design_apply_plan_digest_invalid');
+  assert.deepEqual(tamperedHarness.calls, []);
 });
 
 test('binds a verified routing retry selection into the writeback plan digest', async () => {
@@ -296,6 +305,27 @@ test('accepts the retry provenance digest and carries its plan into the write tr
   await assert.rejects(tamperedHarness.controller.apply(tamperedPlan),
     error => error.code === 'design_apply_plan_digest_invalid');
   assert.deepEqual(tamperedHarness.calls, []);
+});
+
+test('accepts post-write capture changes when the isolated PCB identity remains stable', async () => {
+  const snapshot = unlockedSnapshot();
+  const afterSnapshot = unlockedSnapshot();
+  afterSnapshot.details.components[0].primitiveLock = observed(true);
+  const originalTarget = await targetForSnapshot(snapshot);
+  const afterTarget = await targetForSnapshot(afterSnapshot);
+  assert.notEqual(afterTarget.target_sha256, originalTarget.target_sha256);
+  assert.equal(afterTarget.project.native_id, originalTarget.project.native_id);
+  assert.equal(afterTarget.documents[0].native_id, originalTarget.documents[0].native_id);
+  const plan = await buildDesignApplyPlan({
+    snapshot, target: originalTarget, netNames: new Map([['net:GND', 'GND']]),
+    layerIds: new Map([['F.Cu', 1]]),
+    result: result([{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+      start_mm: { x: 1, y: 2 }, end_mm: { x: 3, y: 4 }, width_mm: 0.254 }]),
+  });
+  const harness = await applyHarness({ plan, afterSnapshot });
+  const applied = await harness.controller.apply(plan);
+  assert.equal(applied.status, 'save_requested');
+  assert.equal(applied.persistence, 'not_independently_verified');
 });
 
 test('does not execute a plan when trusted native host binding is absent', async () => {

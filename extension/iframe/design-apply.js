@@ -37,6 +37,15 @@ function sameTarget(left, right) {
   return typeof left?.target_sha256 === 'string' && left.target_sha256 === right?.target_sha256;
 }
 
+function sameTargetIdentity(left, right) {
+  const leftDocuments = Array.isArray(left?.documents) ? left.documents.filter(row => row?.kind === 'pcb') : [];
+  const rightDocuments = Array.isArray(right?.documents) ? right.documents.filter(row => row?.kind === 'pcb') : [];
+  return typeof left?.project?.native_id === 'string' && left.project.native_id === right?.project?.native_id &&
+    typeof left?.board?.native_id === 'string' && left.board.native_id === right?.board?.native_id &&
+    leftDocuments.length === 1 && rightDocuments.length === 1 &&
+    typeof leftDocuments[0]?.native_id === 'string' && leftDocuments[0].native_id === rightDocuments[0]?.native_id;
+}
+
 function digestValue(value) {
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw fail('design_apply_digest_value_invalid');
@@ -45,6 +54,12 @@ function digestValue(value) {
   if (Array.isArray(value)) return value.map(digestValue);
   if (record(value)) return Object.fromEntries(Object.keys(value).sort().map(key => [key, digestValue(value[key])]));
   return value;
+}
+
+function planDigestInput(plan) {
+  return { target: plan.target, candidate_id: plan.candidate_id, operations: plan.operations,
+    ...(plan.routing_retry ? { routing_retry: plan.routing_retry } : {}),
+    ...(plan.incremental_ratline_route ? { incremental_ratline_route: plan.incremental_ratline_route } : {}) };
 }
 
 function verifiedCandidate(result) {
@@ -231,12 +246,10 @@ export async function buildDesignApplyPlan({ result, target, snapshot, netNames,
   const planExtras = record(planMetadata) &&
     (Object.hasOwn(planMetadata, 'routing_retry') || Object.hasOwn(planMetadata, 'incremental_ratline_route'))
     ? planMetadata : planMetadata ? { routing_retry: planMetadata } : {};
-  const digestInput = { target, candidate_id: selected.placement_candidate_id, operations,
-    ...planExtras };
-  return { schema: PLAN_SCHEMA, target: JSON.parse(JSON.stringify(target)),
+  const plan = { schema: PLAN_SCHEMA, target: JSON.parse(JSON.stringify(target)),
     candidate_id: text(selected.placement_candidate_id, 'design_apply_candidate_id_invalid'), operations,
-    operation_count: operations.length, ...planExtras,
-    plan_sha256: await sha256Hex(canonicalJson(digestValue(digestInput))) };
+    operation_count: operations.length, ...planExtras };
+  return { ...plan, plan_sha256: await sha256Hex(canonicalJson(digestValue(planDigestInput(plan)))) };
 }
 
 export async function buildRoutingApplyPlan({ result, target, snapshot, netNames, layerIds }) {
@@ -559,9 +572,7 @@ export function createDesignApplyController({ host, authorize = async () => fals
       abortIfRequested(signal);
       const currentTarget = await targetForSnapshot(await getSnapshot());
       if (!sameTarget(plan.target, currentTarget)) throw fail('design_apply_target_changed');
-      const digestInput = { target: plan.target, candidate_id: plan.candidate_id, operations: plan.operations,
-        ...(plan.routing_retry ? { routing_retry: plan.routing_retry } : {}) };
-      const digest = await sha256Hex(canonicalJson(digestValue(digestInput)));
+      const digest = await sha256Hex(canonicalJson(digestValue(planDigestInput(plan))));
       if (digest !== plan.plan_sha256) throw fail('design_apply_plan_digest_invalid');
       const binding = await nativeHost.getBinding();
       if (!record(binding) || binding.status !== 'bound' || binding.isolated !== true || binding.original_read_only !== true || !sameTarget(plan.target, binding.target)) throw fail('design_apply_binding_untrusted');
@@ -603,7 +614,7 @@ export function createDesignApplyController({ host, authorize = async () => fals
         if (!record(readback) || readback.status !== 'pass') throw fail('design_apply_readback_failed');
         if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_after_readback');
         const afterTarget = await targetForSnapshot(await getSnapshot());
-        if (!sameTarget(plan.target, afterTarget)) throw fail('design_apply_target_changed_after_write');
+        if (!sameTargetIdentity(plan.target, afterTarget)) throw fail('design_apply_target_changed_after_write');
         return { status: 'save_requested', persistence: 'not_independently_verified', plan_sha256: plan.plan_sha256, attempt_id: attemptId, created, readback };
       } catch (error) {
         let rollback = commitAttempted ? 'not_attempted_after_commit' : 'unknown';

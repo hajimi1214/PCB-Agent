@@ -38,6 +38,7 @@ PACKAGE_FILES = (
     "iframe/pcb-ir.js",
     "iframe/tasks.js",
     "iframe/design-apply.js",
+    "iframe/isolated-copy.js",
     "iframe/drc.js",
     "iframe/ratlines.js",
     "iframe/ratline-endpoint-selection.js",
