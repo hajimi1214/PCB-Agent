@@ -1054,6 +1054,34 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertTrue(result["repair_feedback"]["baseline_retained_in_result"])
         self.assertEqual(result["repair_feedback"]["attempted_repair_count"], 0)
 
+    def test_decoded_autodesign_ir_preserves_differential_pair_rules(self):
+        board, rules = ir_board_and_rules(source_board=differential_pair_board())
+        rules["differential_pair_rules"] = {
+            "pair-usb": {"pair_spacing_mm": "2", "pair_spacing_tolerance_mm": "0"},
+        }
+        ir = build_ir(replace(project_fixture(), boards=(board,)),
+                      AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
+        raw_rules = {key: _canonical(value) for key, value in rules.items()
+                     if key in {"trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
+                                "edge_clearance_mm"}}
+        raw_rules.update({
+            "footprint_envelopes": {identity: {
+                "width": _canonical(envelope.width), "height": _canonical(envelope.height),
+            } for identity, envelope in rules["footprint_envelopes"].items()},
+            "allowed_rotations": rules["allowed_rotations"],
+            "pad_kinds_by_id": {key: _canonical(value) for key, value in rules["pad_kinds_by_id"].items()},
+            "allowed_layers_by_net": rules["allowed_layers_by_net"],
+            "max_vias_by_net": rules["max_vias_by_net"],
+            "differential_pair_rules": rules["differential_pair_rules"],
+        })
+        request = {"pcb_ir": to_dict(ir), "board_id": board.board_id,
+                   "grid_pitch_mm": "0.25", "rules": raw_rules}
+
+        decoded_board, decoded_rules, grid_pitch = decode_autodesign_ir_request(request)
+        problem = build_autodesign_problem(decoded_board, decoded_rules, grid_pitch)
+
+        self.assertEqual(problem["routing"]["differential_pairs"][0]["pair_id"], "pair-usb")
+
     def test_pair_spacing_failure_targets_both_nets_in_autodesign_repair_loop(self):
         board, rules = ir_board_and_rules(source_board=differential_pair_board())
         rules["differential_pair_rules"] = {

@@ -53,7 +53,7 @@ def decode_autodesign_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
     required_keys = {"trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
                      "edge_clearance_mm", "footprint_envelopes", "allowed_rotations", "pad_kinds_by_id",
                      "allowed_layers_by_net", "max_vias_by_net"}
-    allowed_keys = required_keys | set(_OPTIONAL_ROUTE_RULES)
+    allowed_keys = required_keys | set(_OPTIONAL_ROUTE_RULES) | {"differential_pair_rules"}
     if not required_keys <= set(raw_rules) or not set(raw_rules) <= allowed_keys:
         raise AutodesignIrError("autodesign_ir_rules_invalid")
     try:
@@ -80,6 +80,10 @@ def decode_autodesign_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
                       "pad_kinds_by_id": pad_kinds,
                       "allowed_layers_by_net": raw_rules["allowed_layers_by_net"],
                       "max_vias_by_net": raw_rules["max_vias_by_net"]})
+        if "differential_pair_rules" in raw_rules:
+            if not isinstance(raw_rules["differential_pair_rules"], dict):
+                raise ValueError("differential_pair_rules_invalid")
+            rules["differential_pair_rules"] = raw_rules["differential_pair_rules"]
         return matches[0], rules, Decimal(value["grid_pitch_mm"])
     except (KeyError, TypeError, ValueError, InvalidOperation):
         raise AutodesignIrError("autodesign_ir_rules_invalid") from None
