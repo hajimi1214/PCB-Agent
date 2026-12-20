@@ -409,6 +409,8 @@ test('authentication failure state callback immediately disables the real task c
     try {
       differentialPairRows = [{ name: 'USB-A', positiveNet: 'USB_A_P', negativeNet: 'USB_A_N' }];
       await nodes.get('refresh').click();
+      assert.ok(nodes.get('routing-ir-differential-pair-guide').textContent.includes(
+        '中心距/容差是用户按已确认规则显式提供，Pair/Net 名称不用于推导'));
       nodes.get('routing-ir-differential-pair-rules').value = JSON.stringify({
         'differential-pair:0': { pair_spacing_mm: '0.20', pair_spacing_tolerance_mm: '0.02' },
       });

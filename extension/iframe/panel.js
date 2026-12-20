@@ -6916,7 +6916,7 @@ export function renderTaskState(state) {
     : capturedPairs.length
       ? '本次捕获差分对：' + capturedPairs.map((row, index) => 'differential-pair:' + index + ' ' + row.name + '（+' + row.positiveNet + ' / −' + row.negativeNet + '）').join('；') + '。规则必须逐对填写。' +
         (differentialRulesBound ? '' : ' 当前输入来自旧捕获；请重新编辑并确认规则。') +
-        '只验证平面网格中心线，不是阻抗/原生 DRC 结论。'
+        '中心距/容差是用户按已确认规则显式提供，Pair/Net 名称不用于推导；仅验证平面网格中心线，不是阻抗/原生 DRC 结论。'
       : '本次捕获确认没有差分对（complete 0/0）；普通网格路由不使用差分间距规则。' +
         (differentialRulesBound ? '' : ' 当前输入来自旧捕获；请清除或重新确认。');
   renderTaskInventory(active, result, state.busy, state.error);

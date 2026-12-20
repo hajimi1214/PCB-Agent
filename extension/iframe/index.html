@@ -539,8 +539,8 @@
           <p id="autodesign-result" class="message" role="status">连接本地内核并读取 PCB 后可运行；当前还没有自动设计输入。</p>
           <label for="routing-ir-rules">PCB-IR 路由规则 Fact JSON（可留空；仅使用当前 PCB-IR 已含的完整同源规则）</label>
           <textarea id="routing-ir-rules" class="task-result" spellcheck="false" placeholder="可粘贴同一 PCB-IR 文档中的 trace_width_mm、clearance_mm、via_diameter_mm、via_clearance_mm 证据事实；留空时只使用 IR 内完整规则，绝不猜默认值。"></textarea>
-          <label for="routing-ir-differential-pair-rules">差分对中心距规则（仅已观测差分对；JSON 按 pair_id 配置，单位 mm）</label>
-          <textarea id="routing-ir-differential-pair-rules" class="task-result" spellcheck="false" placeholder="示例：{&quot;differential-pair:0&quot;:{&quot;pair_spacing_mm&quot;:&quot;0.20&quot;,&quot;pair_spacing_tolerance_mm&quot;:&quot;0.02&quot;}}；需要每个已观测 pair 都有明确规则。仅验证 PCB 网格中心线间距，不代表阻抗或原生 DRC。"></textarea>
+          <label for="routing-ir-differential-pair-rules">差分对中心距规则（用户按已确认设计规则填写；仅已观测 Pair，单位 mm）</label>
+          <textarea id="routing-ir-differential-pair-rules" class="task-result" spellcheck="false" placeholder="示例：{&quot;differential-pair:0&quot;:{&quot;pair_spacing_mm&quot;:&quot;0.20&quot;,&quot;pair_spacing_tolerance_mm&quot;:&quot;0.02&quot;}}；Pair/Net 名称不会自动推导中心距；每对须有明确规则来源。仅验证 PCB 网格中心线间距，不代表阻抗或原生 DRC。"></textarea>
           <p id="routing-ir-differential-pair-guide" class="message" role="status" aria-live="polite">读取 PCB 后显示当前差分对 pair_id 与正负 Net；网格间距规则按本次读取版本绑定。</p>
           <div class="task-controls"><label for="routing-ir-grid-pitch">PCB-IR 试布线网格间距（mm）</label><input id="routing-ir-grid-pitch" type="number" min="0.000001" step="any" value="0.25"><button id="submit-routing-ir" type="button" class="secondary" disabled>运行 PCB-IR 只读路由候选</button></div>
           <label class="inline-check"><input id="routing-ir-ratline-only" type="checkbox">仅路由本 PCB 当前完整原生飞线（每条端点必须唯一匹配 PCB-IR Pad；任务提交前会重新读取）</label>
