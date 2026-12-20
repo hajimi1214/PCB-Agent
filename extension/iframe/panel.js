@@ -5671,6 +5671,8 @@ function taskFailureSummary(active) {
       '自动设计已停止：未确认器件归属的 Pad 仍绑定网络。请先完成 Pin/Pad 与器件归属映射；本次没有生成候选。',
     autodesign_ir_differential_pair_unsupported:
       '自动设计已停止：PCB-IR 含已观测差分对类；差分间距和耦合走线器尚未实现，未生成普通独立走线候选。',
+    autodesign_ir_differential_pair_inventory_incomplete:
+      '自动设计已停止：差分对清单未完整捕获或无法与当前 Net 唯一对账。请刷新 PCB 并确认差分对库存完整；本次没有生成候选。',
     autodesign_ir_unassigned_pad_obstacle_missing:
       '自动设计已停止：未分配 Pad 缺少可用于阻挡布线的几何障碍。请重新捕获位置、形状与层信息。',
     autodesign_ir_unassigned_pad_obstacle_invalid:
@@ -7009,6 +7011,7 @@ export function renderTaskState(state) {
       routing_ir_ratline_pad_net_mismatch: '飞线端点 Pad 的 observed Net 与网络成员冲突',
       routing_ir_ratline_plated_pad_layer_span_incomplete: '镀通孔 Pad 未观测到完整有效铜层跨度；本批飞线路由已拒绝',
       routing_ir_differential_pair_unsupported: 'PCB-IR 含已观测差分对类；差分约束尚未进入受控布线器，已拒绝普通独立走线候选',
+      routing_ir_differential_pair_inventory_incomplete: '差分对清单未完整捕获或无法与当前 Net 唯一对账；已拒绝普通独立走线候选，请刷新 PCB 捕获',
     })[routeErrorCode] || '当前 PCB-IR、规则或图元不满足只读路由范围';
     const retrySummary = routingIrRetryTask && retryMetadata
       ? ' · 重试 ' + (Array.isArray(retryMetadata.candidate_grid_pitch_mm)

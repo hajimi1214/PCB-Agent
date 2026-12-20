@@ -8,7 +8,7 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 ## 获取当前插件候选包
 
-最近一次通过 CI 的 `v0.1.13` `.eext` 官方 SDK 候选包可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50517823126)下载：打开 Artifacts，选择名称前缀为 `pcb-agent-official-eext-` 的官方 SDK 包。当前源码已升至 `v0.1.18`，路由候选区可导出飞线候选审核报告；原理图捕获会在现有网表 Pin 身份匹配成功时保留非空差分对类并显示在 Pin 列表。该字段没有锁定公开类型定义或真实 Pro 4.1.126 payload 证据；PCB 组件 Pin/Pad 映射尚不完整，因此不能声称 live PCB 路由已识别差分对，耦合布线也尚未实现。新版本 artifact 需待对应分支 CI 成功后再替换此链接。导入安装、菜单/面板启动、真实工程捕获、写回、原生 DRC 及保存重开仍未完成验收；artifact 通过不等于宿主验证通过。
+最近一次通过 CI 的 `v0.1.13` `.eext` 官方 SDK 候选包可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50517823126)下载：打开 Artifacts，选择名称前缀为 `pcb-agent-official-eext-` 的官方 SDK 包。当前源码已升至 `v0.1.19`；PCB 捕获会在 Beta 差分对 API 返回完整清单时保留正/负 Net 并在 IR 中按当前 Net 唯一对账，清单缺失或映射不完整时拒绝普通独立路由候选。原理图捕获仍保留非空差分对类并显示在 Pin 列表。字段和 API 的真实 Pro 4.1.126 回传仍未验证，耦合布线尚未实现。新版本 artifact 需待对应分支 CI 成功后再替换此链接。导入安装、菜单/面板启动、真实工程捕获、写回、原生 DRC 及保存重开仍未完成验收；artifact 通过不等于宿主验证通过。
 
 ## 5 分钟：安装并运行一个比较案例
 

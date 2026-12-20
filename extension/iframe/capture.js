@@ -6,6 +6,8 @@ const PCB_PRIMITIVE_TYPES = Object.freeze([
 ]);
 const MAX_PRIMITIVE_INVENTORY_ROWS = 100000;
 const MAX_PRIMITIVE_INVENTORY_PAGES = 500;
+const MAX_DIFFERENTIAL_PAIR_ROWS = 4096;
+const MAX_DIFFERENTIAL_PAIR_STRING_LENGTH = 256;
 
 function read(object, getter) {
   if (!object || typeof object[getter] !== 'function') return unknown(`api_missing:${getter}`);
@@ -152,6 +154,68 @@ function hasApi(api, group, method) {
   return typeof api?.[group]?.[method] === 'function';
 }
 
+function normalizeDifferentialPairs(value) {
+  let entries;
+  try {
+    if (Array.isArray(value)) {
+      if (value.length > MAX_DIFFERENTIAL_PAIR_ROWS) {
+        return { rows: [], reason: 'differential_pair_inventory_exceeds_limit' };
+      }
+      entries = Array.from({ length: value.length }, (_, index) =>
+        Object.hasOwn(value, index) ? value[index] : undefined);
+    } else if (value && typeof value === 'object') {
+      if (['name', 'positiveNet', 'negativeNet'].some(key => Object.hasOwn(value, key))) {
+        entries = [value];
+      } else {
+        const keys = Object.keys(value);
+        if (keys.length > MAX_DIFFERENTIAL_PAIR_ROWS) {
+          return { rows: [], reason: 'differential_pair_inventory_exceeds_limit' };
+        }
+        entries = keys.map(key => value[key]);
+      }
+    } else {
+      return { rows: [], reason: 'differential_pair_inventory_invalid' };
+    }
+  } catch {
+    return { rows: [], reason: 'differential_pair_inventory_invalid' };
+  }
+
+  const rows = [];
+  const names = new Set();
+  const pairs = new Set();
+  const nets = new Set();
+  let reason = null;
+  for (const entry of entries) {
+    try {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        reason ??= 'differential_pair_inventory_invalid';
+        continue;
+      }
+      const { name, positiveNet, negativeNet } = entry;
+      const validString = item => typeof item === 'string' && item.trim().length > 0 &&
+        item.length <= MAX_DIFFERENTIAL_PAIR_STRING_LENGTH;
+      if (!validString(name) || !validString(positiveNet) || !validString(negativeNet) ||
+        positiveNet === negativeNet) {
+        reason ??= 'differential_pair_inventory_invalid';
+        continue;
+      }
+      const pairKey = JSON.stringify([positiveNet, negativeNet].sort());
+      if (names.has(name) || pairs.has(pairKey) || nets.has(positiveNet) || nets.has(negativeNet)) {
+        reason ??= 'differential_pair_inventory_duplicate';
+        continue;
+      }
+      names.add(name);
+      pairs.add(pairKey);
+      nets.add(positiveNet);
+      nets.add(negativeNet);
+      rows.push({ name, positiveNet, negativeNet });
+    } catch {
+      reason ??= 'differential_pair_inventory_invalid';
+    }
+  }
+  return { rows, reason };
+}
+
 function failure(reason, project = unknown(reason), document = unknown(reason)) {
   const field = unknown(reason);
   return {
@@ -174,9 +238,11 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       constraintRegions: { ...field, scope: 'current_document' },
       primitiveInventory: { ...field, scope: 'current_document' },
       physicalStackup: { ...field },
+      differentialPairs: { ...field, scope: 'current_document' },
     },
     details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown(reason),
-      copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], boardInventory: field },
+      copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [],
+      boardInventory: field },
     diagnostics: [reason],
   };
 }
@@ -616,7 +682,8 @@ async function captureSchematic(api, projectUuid, pageUuid, schematicUuid) {
       constraintRegions: unknown('not_applicable_without_pcb_document'),
       primitiveInventory: unknown('not_applicable_without_pcb_document'),
       physicalStackup: unknown('not_applicable_without_pcb_document'),
-      details: { components, pins, pads: [], nets: schematicNets, layers: [], stackup: unknown('not_applicable_without_pcb_document'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [] },
+      differentialPairs: unknown('not_applicable_without_pcb_document'),
+      details: { components, pins, pads: [], nets: schematicNets, layers: [], stackup: unknown('not_applicable_without_pcb_document'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
     };
   } catch {
     return unavailable('schematic_capture_failed');
@@ -773,8 +840,20 @@ async function capturePcb(api) {
     pouredCopperRegions: unknown('api_missing:pcb_PrimitivePoured.getAll'),
     constraintRegions: unknown('api_missing:pcb_PrimitiveRegion.getAll'),
     primitiveInventory: unknown('api_missing:pcb_Primitive.findPrimitives'),
-    details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [] },
+    differentialPairs: unknown('api_missing:pcb_Drc.getAllDifferentialPairs'),
+    details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
   };
+  if (hasApi(api, 'pcb_Drc', 'getAllDifferentialPairs')) {
+    try {
+      const normalized = normalizeDifferentialPairs(await api.pcb_Drc.getAllDifferentialPairs());
+      result.details.differentialPairs = normalized.rows;
+      result.differentialPairs = normalized.reason
+        ? unknown(normalized.reason)
+        : observed({ count: normalized.rows.length, scope: 'current_pcb_document' });
+    } catch {
+      result.differentialPairs = unknown('differential_pair_inventory_read_failed');
+    }
+  }
   let nativeComponents = null;
   const componentIds = new Set();
   const padsById = new Map();
@@ -1160,8 +1239,9 @@ export async function captureCurrentScope(api) {
         primitiveInventory: none,
         physicalStackup: none,
         explicitNoConnects: none,
+        differentialPairs: unknown('not_applicable_without_pcb_document'),
         details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: none,
-          copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], boardInventory },
+          copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [], boardInventory },
       };
     }
     facts.details.boardInventory = boardInventory;
@@ -1194,6 +1274,7 @@ export async function captureCurrentScope(api) {
         primitiveInventory: facts.primitiveInventory ?? unknown('not_applicable_without_pcb_document'),
         physicalStackup: facts.physicalStackup ?? unknown('not_applicable_without_pcb_document'),
         explicitNoConnects: facts.explicitNoConnects ?? unknown('only_available_on_current_schematic_page'),
+        differentialPairs: facts.differentialPairs ?? unknown('not_applicable_without_pcb_document'),
       },
       details: facts.details,
       diagnostics: association.reason ? [association.reason] : [],

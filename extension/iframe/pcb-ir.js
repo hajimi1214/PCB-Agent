@@ -1697,6 +1697,49 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     }] : []),
     ...mappedFootprintDefinitions.flatMap(footprint => footprint.frame ? [footprint.frame] : []),
   ];
+  const differentialPairRows = Array.isArray(snapshot.details?.differentialPairs)
+    ? snapshot.details.differentialPairs : [];
+  const differentialPairs = [];
+  const netByName = new Map();
+  const duplicateNetNamesForPairs = new Set();
+  for (const net of nets) {
+    const name = net.name?.status === 'observed' && typeof net.name.value === 'string' ? net.name.value : null;
+    if (!name || netByName.has(name)) {
+      if (name) duplicateNetNamesForPairs.add(name);
+      continue;
+    }
+    netByName.set(name, net);
+  }
+  let differentialPairMappingComplete = snapshot.statistics?.differentialPairs?.status === 'observed' &&
+    Number.isSafeInteger(snapshot.statistics.differentialPairs.value?.count) &&
+    snapshot.statistics.differentialPairs.value.count === differentialPairRows.length;
+  const differentialPairNames = new Set();
+  const differentialPairNetKeys = new Set();
+  for (const [index, row] of differentialPairRows.entries()) {
+    const field = key => evidence(documentType, documentInfo.uuid, "/details/differentialPairs/" + index + "/" + key);
+    const validString = value => typeof value === 'string' && value.length > 0 && value.length <= 256;
+    const name = validString(row?.name) ? row.name : null;
+    const positiveName = validString(row?.positiveNet) ? row.positiveNet : null;
+    const negativeName = validString(row?.negativeNet) ? row.negativeNet : null;
+    const positive = positiveName && !duplicateNetNamesForPairs.has(positiveName) ? netByName.get(positiveName) : null;
+    const negative = negativeName && !duplicateNetNamesForPairs.has(negativeName) ? netByName.get(negativeName) : null;
+    const pairKey = positive && negative ? [positive.net_id, negative.net_id].sort().join('|') : null;
+    if (!name || !positive || !negative || positive === negative || differentialPairNames.has(name) ||
+      !pairKey || differentialPairNetKeys.has(pairKey)) differentialPairMappingComplete = false;
+    if (name) differentialPairNames.add(name);
+    if (pairKey) differentialPairNetKeys.add(pairKey);
+    differentialPairs.push({
+      pair_id: 'differential-pair:' + index,
+      name: name ? factObserved(name, field('name')) : factUnknown('differential_pair_name_invalid', field('name')),
+      positive_net_id: positive ? factObserved({ net_id: positive.net_id }, field('positiveNet')) : factUnknown('differential_pair_positive_net_unmapped', field('positiveNet')),
+      negative_net_id: negative ? factObserved({ net_id: negative.net_id }, field('negativeNet')) : factUnknown('differential_pair_negative_net_unmapped', field('negativeNet')),
+      evidence_refs: [field('name'), field('positiveNet'), field('negativeNet')],
+    });
+  }
+  const differentialPairCoverage = differentialPairMappingComplete
+    ? { status: 'complete', expected: differentialPairs.length, observed: differentialPairs.length }
+    : { status: 'partial', expected: snapshot.statistics?.differentialPairs?.value?.count ?? null,
+      observed: differentialPairs.length, omitted_reason: 'differential_pair_net_or_identity_mapping_incomplete' };
 
   const board = {
     board_id: boardId,
@@ -1713,6 +1756,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     ...(isPcb ? { unassigned_pads: unassignedPads } : {}),
     no_connects: schematicNoConnects,
     constraints: uniqueRegionRows,
+    differential_pairs: differentialPairs,
     coverage: {
       frames: boardFrames.length
         ? partialCoverage(null, boardFrames.length,
@@ -1729,6 +1773,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       no_connects: noConnectCoverage,
       constraints: constraintsCoverage,
       pads: boardPadCoverage,
+      differential_pairs: differentialPairCoverage,
     },
     evidence_refs: [boardEvidence],
     ...(physicalStackup ? { physical_stackup: physicalStackup } : {}),

@@ -16,7 +16,7 @@ from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, Board, BoardPrimitive, Component, Constraint, ConstraintKind, CoordinateFrame, Coverage,
     CoverageStatus, EvidenceRef, Fact, FrameKind, Geometry, Handedness, Layer,
-    LengthUnit, Net, NetMember, NetMemberKind, NativeIdentity, NetReference, Pin,
+    DifferentialPair, LengthUnit, Net, NetMember, NetMemberKind, NativeIdentity, NetReference, Pin,
     PadShape, PhysicalPad, Point2D, Pose2D, PrimitiveKind, Quantity, ShapeKind, Side, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import (
@@ -124,7 +124,8 @@ def board_fixture(pad_positions=("2", "8")):
             "bindings": Coverage(CoverageStatus.COMPLETE, 0, 0),
             "no_connects": Coverage(CoverageStatus.COMPLETE, 0, 0),
             "constraints": Coverage(CoverageStatus.COMPLETE, 0, 0),
-        }, evidence_refs=(evidence("/board"),),
+            "differential_pairs": Coverage(CoverageStatus.COMPLETE, 0, 0),
+        }, evidence_refs=(evidence("/board"),), differential_pairs=(),
     )
 
 
@@ -1745,6 +1746,26 @@ class RoutingFromIrTests(unittest.TestCase):
             build_routing_problem(board, grid_pitch_mm="1", rules=global_rules())
 
         self.assertEqual(error.exception.code, "routing_ir_differential_pair_unsupported")
+
+    def test_differential_pair_inventory_is_required_and_nonempty_inventory_is_not_routed(self):
+        board = board_fixture()
+        with self.assertRaises(RoutingIrError) as missing:
+            build_routing_problem(replace(board, differential_pairs=None,
+                                          coverage={key: value for key, value in board.coverage.items()
+                                                    if key != "differential_pairs"}),
+                                  grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(missing.exception.code, "routing_ir_differential_pair_inventory_incomplete")
+
+        pair_board = board_with_two_nets()
+        pair = DifferentialPair(
+            "pair-usb", observed("USB"), observed(NetReference("net-1")),
+            observed(NetReference("net-2")), (evidence("/differential_pairs/0"),),
+        )
+        with self.assertRaises(RoutingIrError) as unsupported:
+            build_routing_problem(replace(pair_board, differential_pairs=(pair,), coverage={
+                **pair_board.coverage, "differential_pairs": Coverage(CoverageStatus.COMPLETE, 1, 1),
+            }), grid_pitch_mm="1", rules=global_rules())
+        self.assertEqual(unsupported.exception.code, "routing_ir_differential_pair_unsupported")
 
     def test_multi_terminal_inventory_is_separate_and_default_router_never_collapses_it(self):
         board = board_fixture(("2", "5", "8"))

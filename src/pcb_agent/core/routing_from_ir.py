@@ -22,7 +22,7 @@ from pcb_agent.core.ir_geometry import ir_geometry_to_polygon
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
     Board, CoordinateFrame, Fact, FrameKind, Geometry, LengthUnit, NativeIdentity, Net, NetMemberKind, NetReference,
-    PhysicalPad, Point2D, PrimitiveKind, Quantity, ShapeKind, _decode, decode_ir,
+    PhysicalPad, Point2D, PrimitiveKind, Quantity, ShapeKind, CoverageStatus, _decode, decode_ir,
 )
 from pcb_agent.core.routing import ALGORITHM, route_board
 from pcb_agent.core.route_verifier import verify_route_candidate
@@ -90,6 +90,12 @@ def _validate_ratline_capture(pairs, capture, expected_capture_sha256):
 
 
 def _reject_unsupported_differential_pairs(board: Board) -> None:
+    pairs = board.differential_pairs
+    coverage = board.coverage.get("differential_pairs")
+    if pairs is None or coverage is None or coverage.status is not CoverageStatus.COMPLETE or +            coverage.expected != len(pairs) or coverage.observed != len(pairs):
+        raise RoutingIrError("routing_ir_differential_pair_inventory_incomplete")
+    if pairs:
+        raise RoutingIrError("routing_ir_differential_pair_unsupported")
     for component in board.components:
         for pin in component.pins:
             differential_class = pin.differential_pair_class

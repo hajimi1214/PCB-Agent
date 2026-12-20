@@ -260,11 +260,12 @@ def capture_payload_to_ir(payload: dict, *, editor_version: str = "unknown") -> 
         nets=_coverage(len(nets), "net_names_collected_from_declared_terminals_only"),
         bindings=_unread("pin_pad_crosswalk_not_proven"),
         no_connects=_coverage(len(markers), "captured_schematic_pin_nc_markers_only"),
+        differential_pairs=Coverage(CoverageStatus.UNKNOWN, omitted_reason="differential_pair_inventory_not_in_capture_payload"),
     )
     board = Board(
         board_id, identity("capture_local_board", board_id), _unknown("native_pcb_document_identity_not_captured"),
         (schematic_id,), (), tuple(components), nets, (), (), (), (), tuple(markers), (),
-        board_coverage, (root_evidence,), unassigned_pads=tuple(unassigned),
+        board_coverage, (root_evidence,), unassigned_pads=tuple(unassigned), differential_pairs=(),
     )
     project = Project(
         project_id, identity("project", project_native_id), _unknown("project_title_not_captured"),

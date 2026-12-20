@@ -2,6 +2,10 @@
 
 2026-12-19：现有原理图网表捕获路径可将匹配 Pin 的 `pinDifferentialPairClass` 条件式保留到 PCB-IR 并显示于 Pin 清单；缺失、空白或非字符串保持 UNKNOWN。字段契约及 Pro 宿主回传未验证；PCB 快照仍无逻辑 Pin/Pad crosswalk，live PCB 路由尚不保证差分对识别。独立算法在 Board Pin Fact 明确观测到差分对时 fail closed；成对耦合路由未实现。
 
+2026-12-20：PCB 只读捕获新增 Beta 差分对库存：有效空数组保留 complete 0/0，异常/无效/缺字段/重复 Net 保留 unknown；PCB-IR 按当前唯一 Net 名生成 DifferentialPair 与字段级证据，无法完整对账时为 partial。route/autodesign 对旧或不完整库存 fail closed，对完整非空库存明确报告耦合差分布线尚未实现。该切片是离线软件/合同证据，真实 EDA API 返回、耦合布线、原生 DRC、写回和保存重开仍 NOT VERIFIED。
+
+`v0.1.19` 忽略目录候选包已生成并校验（46 成员，256,321 bytes，SHA-256 `a7b3e1c5b7ca76d60ddc75be3475c2337cf5504449923c2d029b42df4c3e09d5`）；候选包可交付下载但尚未在真实 Pro 中安装/启动。
+
 2026-12-19：面板新增 routing.ir.retry 有界离线路由重试入口，用户显式提供最多 3 个网格间距；内核逐 trial 重建 PCB-IR 路由问题和路由器状态，保留完整 trial metadata，只选择独立网格复核通过的完整 candidate。结果仍为 candidate-only，不执行 EDA 写入、原生 DRC 或保存重开；公开 IPC schema、任务白名单与官方包构建合同已同步。
 
 2026-12-19：原生扩展入口对 `openDashboard` 注册增加有界启动重试（每个激活生命周期最多 4 次：立即尝试及 250/500/1000 ms 重试）；计时器运行期间及注册成功后重复 activate 不重复注册，四次耗尽后仅在 deactivate/reactivate 才重置。TypeScript 检查、扩展构建和受控 mock 时序验证通过。此为软件级启动恢复能力，真实 Pro 注册、菜单显示、IFrame 运行与内核通信仍 NOT VERIFIED。

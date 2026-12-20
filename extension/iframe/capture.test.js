@@ -128,6 +128,69 @@ function schematicApi(netsApi = null, netlistApi = null, pinNumbers = ['1'], com
   return api;
 }
 
+test('captures differential pairs with explicit complete, unknown, and not-applicable coverage', async () => {
+  const makePcbApi = getAllDifferentialPairs => Object.assign(pcbApi(-90), {
+    pcb_Drc: { getAllDifferentialPairs },
+  });
+  const emptySnapshot = await captureCurrentScope(makePcbApi(async () => []));
+  assert.deepEqual(emptySnapshot.statistics.differentialPairs, observedFact({
+    count: 0, scope: 'current_pcb_document',
+  }));
+  assert.deepEqual(emptySnapshot.details.differentialPairs, []);
+
+  const pair = { name: 'USB', positiveNet: 'USB_DP', negativeNet: 'USB_DM' };
+  const pairSnapshot = await captureCurrentScope(makePcbApi(async () => ({ first: pair })));
+  assert.deepEqual(pairSnapshot.statistics.differentialPairs, observedFact({
+    count: 1, scope: 'current_pcb_document',
+  }));
+  assert.deepEqual(pairSnapshot.details.differentialPairs, [pair]);
+
+  const unknownCases = [
+    { api: pcbApi(-90), reason: 'api_missing:pcb_Drc.getAllDifferentialPairs' },
+    {
+      api: makePcbApi(async () => [{ name: 'USB', positiveNet: 'USB_DP', negativeNet: 'USB_DP' }]),
+      reason: 'differential_pair_inventory_invalid',
+    },
+    {
+      api: makePcbApi(async () => { throw new Error('unavailable'); }),
+      reason: 'differential_pair_inventory_read_failed',
+    },
+    {
+      api: makePcbApi(async () => [
+        { name: 'USB', positiveNet: 'USB_DP', negativeNet: 'USB_DM' },
+        { name: 'UART', positiveNet: 'USB_DP', negativeNet: 'UART_RX' },
+      ]),
+      reason: 'differential_pair_inventory_duplicate',
+    },
+    {
+      api: makePcbApi(async () => Array.from({ length: 4097 }, (_, index) => ({
+        name: `PAIR_${index}`, positiveNet: `P_${index}`, negativeNet: `N_${index}`,
+      }))),
+      reason: 'differential_pair_inventory_exceeds_limit',
+    },
+  ];
+  for (const { api, reason } of unknownCases) {
+    const snapshot = await captureCurrentScope(api);
+    assert.deepEqual(snapshot.statistics.differentialPairs, { status: 'unknown', value: null, reason });
+  }
+
+  const schematic = await captureCurrentScope(schematicApi());
+  assert.deepEqual(schematic.statistics.differentialPairs, {
+    status: 'unknown', value: null, reason: 'not_applicable_without_pcb_document',
+  });
+  assert.deepEqual(schematic.details.differentialPairs, []);
+
+  const nonPcbApi = schematicApi();
+  nonPcbApi.dmt_SelectControl.getCurrentDocumentInfo = async () => ({
+    uuid: 'other-document', documentType: 2, parentProjectUuid: 'project',
+  });
+  const nonPcb = await captureCurrentScope(nonPcbApi);
+  assert.deepEqual(nonPcb.statistics.differentialPairs, {
+    status: 'unknown', value: null, reason: 'not_applicable_without_pcb_document',
+  });
+  assert.deepEqual(nonPcb.details.differentialPairs, []);
+});
+
 test('capture preserves the native Add into BOM flag and unknowns missing getters', async () => {
   for (const [value, expected] of [[true, true], [false, false]]) {
     const snapshot = await captureCurrentScope(schematicApi(null, null, ['1'], { addIntoBom: value }));

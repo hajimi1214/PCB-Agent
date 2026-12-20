@@ -187,6 +187,19 @@
               "type": "null"
             }
           ]
+        },
+        "differential_pairs": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DifferentialPair"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -688,6 +701,37 @@
         "footprints",
         "attributes",
         "coverage",
+        "evidence_refs"
+      ]
+    },
+    "DifferentialPair": {
+      "type": "object",
+      "properties": {
+        "pair_id": {
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/Fact_str"
+        },
+        "positive_net_id": {
+          "$ref": "#/$defs/Fact_NetReference"
+        },
+        "negative_net_id": {
+          "$ref": "#/$defs/Fact_NetReference"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pair_id",
+        "name",
+        "positive_net_id",
+        "negative_net_id",
         "evidence_refs"
       ]
     },
@@ -4898,6 +4942,16 @@
           "items": {
             "$ref": "#/$defs/EvidenceRef"
           }
+        },
+        "differential_pair_class": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

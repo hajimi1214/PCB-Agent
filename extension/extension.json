@@ -3,7 +3,7 @@
   "uuid": "fc2772281b9343f9ad5a1fdcf366c810",
   "displayName": "PCB-Agent",
   "description": "在嘉立创 EDA 中读取当前工程状态并连接 PCB-Agent 本地计算内核。",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "publisher": "hajimi1214",
   "engines": {
     "eda": "^4.1.0"

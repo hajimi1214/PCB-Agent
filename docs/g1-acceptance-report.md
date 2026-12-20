@@ -141,3 +141,7 @@ G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unk
 2026-12-19 差分对事实边界：PCB-IR 为 Pin 增加向后兼容的可选差分对类 Fact；Python 适配器处理原理图/PCB 声明网表，插件原理图采集路径复用现有 `getNetlistFile` 与 Pin 唯一匹配尝试保留字段，并在 Pin 列表显示非空观测值；缺失保持 UNKNOWN。新增插件捕获/IR 合同 2/2、Python 捕获 1/1、IR 往返 1/1 通过，路由/自动设计拒绝用例沿用此前通过记录未重跑。官方类型和真实宿主均未确认 JSON 字段；当前 PCB `Component.pins` 为空，因此 live PCB 路由尚不保证识别差分对。Board Pin Fact 已知时的软件路由/自动设计会拒绝普通独立候选；耦合布线未实现。`v0.1.17` 本地候选（46 成员、254,715 bytes、SHA-256 `db4cdfa63531cdea06af34a578103704b54dfb4b84c6283abb72b3de928b7b18`）仅是前一片软件包证据；本片 `v0.1.18` 尚待固定 SDK 构建与 CI。真实宿主、工程写回、原生 DRC、保存重开仍 NOT VERIFIED。
 
 2026-12-19 `v0.1.18` 官方 SDK 候选已在忽略目录双次可复现构建并经清单校验：46 成员、254,982 bytes、SHA-256 `f9c256483826a85f12e58419e79128a76b9251ebfdd50bf6ae6cac5c03220759`。本地候选包与软件窄验证不代表 CI artifact 已上传、真实 Pro 安装/面板调用、PCB 差分对识别、工程写回、原生 DRC 或保存重开通过。
+
+2026-12-20 差分对库存门禁：PCB 捕获通过 Beta pcb_Drc.getAllDifferentialPairs 读取并校验清单；只有 observed count 与 retained rows 一致的空清单才为 complete-empty。PCB-IR 新增可选向后兼容 DifferentialPair/Board inventory，按当前唯一 observed Net 名映射正负端并绑定字段证据；旧 IR、UNKNOWN/PARTIAL、计数不一致或重复/未知 Net 均在 route/autodesign 前返回稳定 incomplete 错误，完整非空清单返回 unsupported。定向 Python 158 项、扩展 JS 合同 37 项（含新增 PCB pair mapping）、capture/contract/panel 受影响回归通过；官方包尚待本片重建，真实 Pro、耦合布线、写回、DRC、保存重开仍 NOT VERIFIED。
+
+`v0.1.19` 官方 SDK 1.6.31 候选已双次可复现构建并经成员清单校验：46 成员、256,321 bytes、SHA-256 `a7b3e1c5b7ca76d60ddc75be3475c2337cf5504449923c2d029b42df4c3e09d5`。包校验和离线合同不证明真实 Pro 安装、Beta API 回传或 PCB 工程闭环。

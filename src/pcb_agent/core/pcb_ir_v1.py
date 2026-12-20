@@ -413,6 +413,15 @@ class Net:
 
 
 @dataclass(frozen=True)
+class DifferentialPair:
+    pair_id: str
+    name: Fact[str]
+    positive_net_id: Fact[NetReference]
+    negative_net_id: Fact[NetReference]
+    evidence_refs: tuple[EvidenceRef, ...]
+
+
+@dataclass(frozen=True)
 class PinPadBinding:
     binding_id: str
     schematic_document_id: str
@@ -548,6 +557,8 @@ class Board:
     physical_stackup: Fact[PhysicalStackup] | None = field(default=None, metadata={"omit_none": True})
     # Optional for backwards compatibility with earlier PCB-IR V1 payload hashes.
     unassigned_pads: tuple[UnassignedPad, ...] | None = field(default=None, metadata={"omit_none": True})
+    # Optional for backwards compatibility; absent means the inventory was not captured.
+    differential_pairs: tuple[DifferentialPair, ...] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1420,6 +1431,31 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
             sum(len(component.pads) for component in board.components) + len(unassigned_pads),
             f"board[{board.board_id}]",
         )
+        if board.differential_pairs is not None:
+            _require_coverage(out, board.coverage, ("differential_pairs",), f"board[{board.board_id}]")
+            _collection_coverage(out, board.coverage, "differential_pairs",
+                                 len(board.differential_pairs), f"board[{board.board_id}]")
+            pair_names = set()
+            pair_nets = set()
+            known_net_ids = {net.net_id for net in board.nets}
+            for pair in board.differential_pairs:
+                _fact(out, pair.name, "differential_pair", pair.pair_id, "name")
+                _fact(out, pair.positive_net_id, "differential_pair", pair.pair_id, "positive_net_id")
+                _fact(out, pair.negative_net_id, "differential_pair", pair.pair_id, "negative_net_id")
+                if pair.name.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) and isinstance(pair.name.value, str):
+                    if pair.name.value in pair_names:
+                        _add(out, DiagnosticLevel.ERROR, "differential_pair_name_duplicate", "Differential-pair names must be unique.", "differential_pair", pair.pair_id)
+                    pair_names.add(pair.name.value)
+                positive = pair.positive_net_id.value if pair.positive_net_id.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) else None
+                negative = pair.negative_net_id.value if pair.negative_net_id.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) else None
+                positive_id = positive.net_id if isinstance(positive, NetReference) else None
+                negative_id = negative.net_id if isinstance(negative, NetReference) else None
+                if positive_id is None or negative_id is None or positive_id == negative_id or positive_id not in known_net_ids or negative_id not in known_net_ids:
+                    _add(out, DiagnosticLevel.ERROR, "differential_pair_net_reference_invalid", "Differential pairs must reference two distinct known board nets.", "differential_pair", pair.pair_id)
+                pair_key = tuple(sorted((positive_id or "", negative_id or "")))
+                if pair_key in pair_nets:
+                    _add(out, DiagnosticLevel.ERROR, "differential_pair_net_duplicate", "Differential-pair net combinations must be unique.", "differential_pair", pair.pair_id)
+                pair_nets.add(pair_key)
 
         physical_stackup = board.physical_stackup
         if physical_stackup is not None:

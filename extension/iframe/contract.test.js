@@ -1250,6 +1250,31 @@ test('schematic differential-pair class flows from capture into PCB-IR with fiel
   }
 });
 
+test('PCB differential-pair inventory stays complete only with unique Net mappings', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.statistics.differentialPairs = observed({ count: 0, scope: 'current_pcb_document' });
+  snapshot.details.differentialPairs = [];
+  const emptyIr = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const emptyBoard = emptyIr.project.boards[0];
+  assert.deepEqual(emptyBoard.differential_pairs, []);
+  assert.deepEqual(emptyBoard.coverage.differential_pairs, { status: 'complete', expected: 0, observed: 0 });
+
+  snapshot.statistics.differentialPairs = observed({ count: 1, scope: 'current_pcb_document' });
+  snapshot.details.differentialPairs = [{ name: 'USB', positiveNet: 'GND', negativeNet: 'CLK' }];
+  const incompleteIr = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  assert.equal(incompleteIr.project.boards[0].coverage.differential_pairs.status, 'partial');
+  assert.equal(incompleteIr.project.boards[0].differential_pairs[0].positive_net_id.status, 'observed');
+  assert.equal(incompleteIr.project.boards[0].differential_pairs[0].negative_net_id.status, 'unknown');
+
+  snapshot.details.nets = [{ name: observed('GND'), length: unknown('length_not_read') },
+    { name: observed('CLK'), length: unknown('length_not_read') }];
+  const mappedIr = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const mappedBoard = mappedIr.project.boards[0];
+  assert.deepEqual(mappedBoard.coverage.differential_pairs, { status: 'complete', expected: 1, observed: 1 });
+  assert.equal(mappedBoard.differential_pairs[0].positive_net_id.value.net_id, 'net:GND');
+  assert.equal(mappedBoard.differential_pairs[0].negative_net_id.value.net_id, 'net:CLK');
+});
+
 test('unobserved schematic pin nets stay unknown and mark net coverage partial', async () => {
   const snapshot = captureSnapshot('schematic');
   snapshot.details.pins[0].net = unknown('schematic_pin_net_match_incomplete');

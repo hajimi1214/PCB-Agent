@@ -11,7 +11,7 @@ from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, Coverage, CoverageStatus, Geometry,
-    FrameKind, Handedness, LengthUnit, NativeIdentity, NetMember, NetMemberKind, NetReference,
+    DifferentialPair, FrameKind, Handedness, LengthUnit, NativeIdentity, NetMember, NetMemberKind, NetReference,
     PadShape, Pin, PinPadBinding, Point2D, PrimitiveKind, ShapeKind, UnassignedPad, _canonical, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import build_routing_problem
@@ -1006,6 +1006,15 @@ class AutodesignFromIrTests(unittest.TestCase):
             build_autodesign_problem(board, rules, Decimal("0.5"))
 
         self.assertEqual(error.exception.code, "autodesign_ir_differential_pair_unsupported")
+
+    def test_autodesign_requires_complete_differential_pair_inventory(self):
+        board, rules = ir_board_and_rules()
+        board = replace(board, differential_pairs=None,
+                        coverage={key: value for key, value in board.coverage.items()
+                                  if key != "differential_pairs"})
+        with self.assertRaises(AutodesignIrError) as error:
+            build_autodesign_problem(board, rules, Decimal("0.5"))
+        self.assertEqual(error.exception.code, "autodesign_ir_differential_pair_inventory_incomplete")
 
     def test_footprint_envelope_dimensions_must_share_board_capture(self):
         board, rules = ir_board_and_rules()
