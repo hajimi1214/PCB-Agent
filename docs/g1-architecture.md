@@ -33,6 +33,8 @@ flowchart LR
 
 更新 2026-12-18：上段路由对象范围为较早的软件状态。现 standalone PCB-IR 路由可将观测到的 Track、Arc、Via、Copper region 外环和 Keepout 变成保守障碍；未建模铜层对象或未完整盘点的图元库存仍阻断自动路由。design.autoplan 对既有铜依然 fail-closed；实际宿主目录 API、插件采集、原生 DRC 和写回仍 NOT VERIFIED。
 
+更新 2026-12-21：`design.autoplan` 的完整布局路径仍要求空铜板。另有显式 `incremental_locked_route` 模式复用 PCB-IR ratline pair 路由器，不调用布局器；要求完整当前捕获哈希、完整原生飞线对、所有组件同源 `locked=true`，并将现有铜作为障碍，输出仅追加的路由候选。它不证明全 Net 连通、与既有铜的连接、原生 DRC 或制造合规，真实宿主捕获/执行仍未验收。
+
 ### 模块划分与依赖方向
 
 | 模块 | 职责与接口 | 依赖 / 当前状态 |

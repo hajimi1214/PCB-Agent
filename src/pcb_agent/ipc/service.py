@@ -253,10 +253,31 @@ def default_task_registry() -> TaskRegistry:
             from pcb_agent.core.autodesign import AutodesignError
             from pcb_agent.core.autodesign_from_ir import (
                 AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
+                route_locked_board_from_ir,
             )
             from pcb_agent.core.autodesign_repair_loop import run_autodesign_repair_loop
+            from pcb_agent.core.routing_retry import decode_routing_retry_request
+            from pcb_agent.core.routing_from_ir import RoutingIrError
 
             try:
+                if isinstance(value, dict) and value.get("mode") == "incremental_locked_route":
+                    expected_keys = {"mode", "pcb_ir", "board_id", "grid_pitch_mm_candidates",
+                                     "rules", "ratline_pairs", "ratline_capture"}
+                    if set(value) != expected_keys:
+                        raise KernelTaskError("autodesign_input_invalid")
+                    request = {key: item for key, item in value.items() if key != "mode"}
+                    board, rules, pitches, ratline_pairs, ratline_capture = decode_routing_retry_request(request)
+                    pcb_document = board.pcb_document.value if board.pcb_document.status.value in {"observed", "derived"} else None
+                    expected_capture_sha256 = documents[0].get("capture_sha256")
+                    if (board.identity.native_id != target.get("board", {}).get("native_id") or
+                            pcb_document is None or pcb_document.native_id != documents[0].get("native_id") or
+                            not isinstance(expected_capture_sha256, str) or
+                            not isinstance(ratline_capture, dict) or
+                            ratline_capture.get("pcb_capture_sha256") != expected_capture_sha256):
+                        raise KernelTaskError("target_mismatch")
+                    return route_locked_board_from_ir(
+                        board, rules, pitches, ratline_pairs, ratline_capture, expected_capture_sha256,
+                    )
                 if "pcb_ir" in value:
                     board, rules, grid_pitch = decode_autodesign_ir_request(value)
                     pcb_document = board.pcb_document.value if board.pcb_document.status.value in {"observed", "derived"} else None
@@ -275,6 +296,8 @@ def default_task_registry() -> TaskRegistry:
                 raise
             except AutodesignIrError as error:
                 raise KernelTaskError(_safe_autodesign_error_code(error.code)) from None
+            except RoutingIrError as error:
+                raise KernelTaskError(_safe_routing_error_code(error.code)) from None
             except AutodesignError as error:
                 raise KernelTaskError(_safe_autodesign_error_code(error.code)) from None
             except (ValueError, TypeError, ArithmeticError):

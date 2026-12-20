@@ -174,6 +174,7 @@ const compareNetNamesButton = byId('compare-net-names');
 const exportNetNameComparisonCsvButton = byId('export-net-name-comparison-csv');
 const submitGeometryButton = byId('submit-geometry');
 const submitAutodesignButton = byId('submit-autodesign');
+const submitIncrementalRouteButton = byId('submit-incremental-route');
 const submitRoutingIrButton = byId('submit-routing-ir');
 const submitRoutingIrRetryButton = byId('submit-routing-ir-retry');
 const routingIrGridPitch = byId('routing-ir-grid-pitch');
@@ -248,6 +249,7 @@ let currentRoutingIrResult = null;
 let currentRoutingIrResultTaskId = null;
 let currentDesignRepairResult = null;
 let trustedAutodesignTaskId = null;
+let incrementalLockedRouteTaskId = null;
 let currentBomCostResult = null;
 let currentManufacturingCostResult = null;
 let currentManufacturingCostTaskId = null;
@@ -4452,6 +4454,7 @@ function renderSnapshot(snapshot) {
   currentAutodesignResultTaskId = null;
   currentDesignRepairResult = null;
   trustedAutodesignTaskId = null;
+  incrementalLockedRouteTaskId = null;
   retryDesignRepairButton.disabled = true;
   byId('design-apply-plan-json').textContent = '当前没有可审查的写回计划。';
   lastSnapshotCapturedAt = capturedAt;
@@ -5643,6 +5646,12 @@ function taskFailureSummary(active) {
   const messages = {
     autodesign_empty_copper_required:
       '自动设计已停止：当前 PCB 已有铜，但完整自动布局/布线尚未建模现有铜的网络连续性与拆线重布；本次没有生成候选。请保留现有板设计。若只需规划缺失线路，可运行独立 PCB-IR 路由候选，但它不证明旧铜或新铜连通，也不代表 DRC 通过。',
+    autodesign_incremental_component_not_locked:
+      '增量飞线路由已停止：当前 PCB 中至少一个器件未明确锁定；为避免位姿变化造成旧铜断连，本次没有生成路线候选。请在 EDA 锁定所有当前器件后重新捕获。',
+    autodesign_incremental_component_evidence_target_mismatch:
+      '增量飞线路由已停止：器件锁定或位姿事实未绑定到同一当前 PCB 捕获；请刷新 PCB 捕获，本次没有生成候选。',
+    autodesign_incremental_board_invalid:
+      '增量飞线路由已停止：当前 PCB 板或器件清单为空/无效；本次没有生成候选。',
     autodesign_ir_primitive_inventory_api_unavailable:
       '自动设计已停止：当前 EDA API 未提供完整 PCB 图元目录查询。请更新至支持该只读目录接口的版本、重读 PCB 后重试；本次没有生成设计候选。',
     autodesign_ir_primitive_inventory_unreadable:
@@ -6928,8 +6937,15 @@ export function renderTaskState(state) {
   const conclusion = byId('task-conclusion');
   const geometryTask = active?.taskType === 'geometry.evaluate';
   const autodesignTask = active?.taskType === 'design.autoplan';
+  const incrementalLockedRouteTask = autodesignTask && (
+    active.taskId === incrementalLockedRouteTaskId ||
+    result?.incremental_mode === 'locked_native_ratline_routing' ||
+    (typeof active?.error?.code === 'string' &&
+      active.error.code.startsWith('autodesign_incremental_'))
+  );
   const routingIrRetryTask = active?.taskType === 'routing.ir.retry';
-  const routingIrTask = active?.taskType === 'routing.ir.plan' || routingIrRetryTask;
+  const routingIrTask = active?.taskType === 'routing.ir.plan' || routingIrRetryTask ||
+    incrementalLockedRouteTask;
   const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';
   const geometryDistanceResult = geometryTask && typeof result?.distance === 'string' && typeof result.distance_unit === 'string';
   const capturedOutlineAreaResult = geometryAreaResult && currentGeometryRun?.task_id === active.taskId &&
@@ -6940,7 +6956,7 @@ export function renderTaskState(state) {
     byId('manufacturing-cost-message').textContent = '需要先读取当前 PCB 并连接认证的本地内核；BoardSpec 与报价仍由用户输入，未自动从工程推断。';
     byId('manufacturing-cost-result').textContent = '尚无制造报价比较结果。';
   }
-  if (autodesignTask) {
+  if (autodesignTask && !incrementalLockedRouteTask) {
     renderAutodesignPreview(byId('autodesign-preview'), result);
     byId('autodesign-preview-source').textContent = '来源：本次内核任务返回的候选；未写入 EDA。';
     currentAutodesignResult = result?.schema === 'pcb-agent-autodesign/1' ? result : null;
@@ -7124,7 +7140,7 @@ export function renderTaskState(state) {
     conclusion.textContent = hasComparison ? '制造报价方案已比较' : active?.error?.code ? '制造报价比较失败' : '等待制造报价比较';
     conclusion.className = hasComparison ? 'pill neutral' : active?.error?.code ? 'pill bad' : 'pill neutral';
     renderManufacturingCostTask(active, result);
-  } else if (autodesignTask) {
+  } else if (autodesignTask && !incrementalLockedRouteTask) {
     const selected = result?.selected;
     const routingStatus = result?.chosen?.routing_status ?? selected?.routing?.status ?? '未知';
     const verificationStatus = selected?.routing?.independent_verification?.status ??
@@ -7191,7 +7207,7 @@ export function renderTaskState(state) {
     conclusion.textContent = '尚无可判定结果';
     conclusion.className = 'pill neutral';
   }
-  byId('task-conclusion-note').textContent = autodesignTask
+  byId('task-conclusion-note').textContent = autodesignTask && !incrementalLockedRouteTask
     ? '候选由确定性布局/布线内核根据本次提交的显式 JSON 事实生成；独立网格复核只覆盖模型内障碍与间距约束，不认证这些事实来自当前工程，也不替代嘉立创 EDA DRC、电气连通、制造验证或工程写入。'
     : routingIrTask
       ? '路由结果是使用本次重新捕获 PCB-IR 与其已观测规则计算的软件候选；仅支持的两端网络可能被路由，多端网络与不支持实体会明确列入部分结果。独立网格复核不是原生 DRC、电气连通、制造或宿主验收；不修改 EDA。'
@@ -7242,9 +7258,14 @@ export function renderTaskState(state) {
   submitGeometryButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || Boolean(active && !isFinishedTask(active.status));
-  submitAutodesignButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+  const autodesignUnavailable = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || !autodesignInput.value.trim() ||
+    Boolean(active && !isFinishedTask(active.status));
+  submitAutodesignButton.disabled = autodesignUnavailable;
+  submitIncrementalRouteButton.disabled = state.busy || state.ready === false || !state.storageAvailable ||
+    !kernel?.connected || refreshButton.getAttribute('aria-busy') === 'true' ||
+    !snapshotIdentityIsObserved(lastSnapshot) || lastSnapshot?.currentDocument?.value?.documentType !== 3 ||
     Boolean(active && !isFinishedTask(active.status));
   submitRoutingIrButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
@@ -7937,14 +7958,14 @@ function parseDifferentialPairRulesForSnapshot(snapshot) {
   return { inventory, rules: hasRules ? rules : null };
 }
 
-async function submitAutodesignTask() {
+async function submitAutodesignTask(inputOverride) {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
     byId('autodesign-result').textContent = '请先读取当前 PCB 文档。';
     return;
   }
   let input;
-  try { input = JSON.parse(autodesignInput.value); }
+  try { input = inputOverride === undefined ? JSON.parse(autodesignInput.value) : inputOverride; }
   catch {
     byId('autodesign-result').textContent = 'JSON 格式错误；没有提交自动设计任务。';
     return;
@@ -7953,9 +7974,35 @@ async function submitAutodesignTask() {
     byId('autodesign-result').textContent = '自动设计输入必须是 JSON 对象。';
     return;
   }
+  const usesIncrementalLockedRoute = input.mode === 'incremental_locked_route';
+  if (input.mode !== undefined && !usesIncrementalLockedRoute) {
+    byId('autodesign-result').textContent = '自动设计 mode 不受支持；没有提交任务。';
+    return;
+  }
+  if (usesIncrementalLockedRoute) {
+    const expectedKeys = ['grid_pitch_mm_candidates', 'mode', 'rules'];
+    const actualKeys = Object.keys(input).sort();
+    if (JSON.stringify(actualKeys) !== JSON.stringify(expectedKeys) ||
+        !Array.isArray(input.grid_pitch_mm_candidates) || input.grid_pitch_mm_candidates.length < 1 ||
+        input.grid_pitch_mm_candidates.length > 3 || input.grid_pitch_mm_candidates.some(value =>
+          typeof value !== 'string' || !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(value) || Number(value) <= 0) ||
+        !input.rules || typeof input.rules !== 'object' || Array.isArray(input.rules)) {
+      byId('autodesign-result').textContent = '增量路由输入需严格包含 1–3 个正网格间距和 rules 对象；没有提交任务。';
+      return;
+    }
+  }
   const usesFreshCapturedPcbIr = Object.hasOwn(input, 'pcb_ir');
   const submittedSnapshot = lastSnapshot;
   let pairBinding = null;
+  if (usesIncrementalLockedRoute) {
+    const inventory = capturedDifferentialPairInventory(submittedSnapshot);
+    if (!inventory || inventory.rows.length) {
+      byId('autodesign-result').textContent = inventory
+        ? '首版增量飞线路由暂不支持 PCB 差分对；本次没有提交。'
+        : '差分对清单未知或不完整；增量飞线路由未提交。';
+      return;
+    }
+  }
   if (usesFreshCapturedPcbIr) {
     try {
       const parsed = parseDifferentialPairRulesForSnapshot(submittedSnapshot);
@@ -7971,16 +8018,36 @@ async function submitAutodesignTask() {
     }
   }
   byId('autodesign-result').textContent = '正在重新捕获当前 PCB 身份并提交布局/布线任务…';
+  incrementalLockedRouteTaskId = null;
   currentDesignApplyPlan = null;
   currentAutodesignResultTaskId = null;
   byId('design-apply-plan-json').textContent = '正在生成新候选，旧写回计划已作废。';
   currentDesignRepairResult = null;
+  if (usesIncrementalLockedRoute) {
+    currentAutodesignResult = null;
+    currentAutodesignResultSource = null;
+    currentRoutingIrResult = null;
+    currentRoutingIrResultTaskId = null;
+  }
   retryDesignRepairButton.disabled = true;
   byId('design-repair-status').textContent = '正在运行自主布局与布线；完成后内核会根据失败网络生成并评估修复候选。';
   updateDesignApplyControls();
   try {
     const task = await modelTasks.submitInput(submittedSnapshot, 'design.autoplan', async (fresh, target) => {
       const submitted = JSON.parse(JSON.stringify(input));
+      if (usesIncrementalLockedRoute) {
+        const freshInventory = capturedDifferentialPairInventory(fresh);
+        if (!freshInventory || freshInventory.rows.length) {
+          throw new Error('PCB 差分对清单在增量路由提交前发生变化或不完整；请重新捕获，本次未提交。');
+        }
+        const ratlineInput = await buildStableRatlineRoutingInput(globalThis.eda, fresh, target);
+        return {
+          ...submitted,
+          board_id: target.board.native_id,
+          pcb_ir: await buildCapturePcbIrV1(fresh, target),
+          ...ratlineInput,
+        };
+      }
       if (Object.hasOwn(submitted, 'pcb_ir')) {
         const freshInventory = capturedDifferentialPairInventory(fresh);
         if (!freshInventory || await hashDifferentialPairInventory(freshInventory) !== pairBinding.inventorySha256) {
@@ -8004,6 +8071,7 @@ async function submitAutodesignTask() {
       submitted.placement.board.board_id = target.board.native_id;
       return submitted;
     });
+    incrementalLockedRouteTaskId = usesIncrementalLockedRoute ? task.taskId : null;
     trustedAutodesignTaskId = usesFreshCapturedPcbIr ? task.taskId : null;
     byId('autodesign-result').textContent = `自动设计任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；正在自动读取结果。`;
   } catch (error) {
@@ -9678,6 +9746,21 @@ byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTa
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
 submitGeometryButton.addEventListener('click', submitGeometryTask);
 submitAutodesignButton.addEventListener('click', () => runTaskAction(submitAutodesignTask));
+submitIncrementalRouteButton.addEventListener('click', () => runTaskAction(async () => {
+  let rules;
+  try { rules = JSON.parse(routingIrRules.value || '{}'); }
+  catch {
+    byId('autodesign-result').textContent = '路由规则 JSON 格式错误；未提交增量路由任务。';
+    return;
+  }
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
+    byId('autodesign-result').textContent = '路由规则必须是 JSON 对象；未提交增量路由任务。';
+    return;
+  }
+  await submitAutodesignTask({
+    mode: 'incremental_locked_route', grid_pitch_mm_candidates: [routingIrGridPitch.value.trim()], rules,
+  });
+}));
 submitRoutingIrButton.addEventListener('click', () => runTaskAction(submitRoutingIrTask));
 submitRoutingIrRetryButton.addEventListener('click', () => runTaskAction(submitRoutingIrRetryTask));
 submitManufacturingCostButton.addEventListener('click', () => runTaskAction(submitManufacturingCostTask));

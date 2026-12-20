@@ -8,6 +8,7 @@ from pcb_agent.core.autodesign import AutodesignError, run_autodesign
 from pcb_agent.core.autodesign_repair_loop import run_autodesign_repair_loop
 from pcb_agent.core.autodesign_from_ir import (
     AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
+    route_locked_board_from_ir,
 )
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
@@ -19,7 +20,7 @@ from pcb_agent.core.pcb_ir_v1 import (
 from pcb_agent.core.routing_from_ir import build_routing_problem
 from pcb_agent.core.routing import RoutingError
 from tests.test_routing_from_ir import (
-    board_fixture, differential_pair_board, evidence, global_rules, observed, q, ratline_capture_for,
+    board_fixture, board_with_two_nets, differential_pair_board, evidence, global_rules, observed, q, ratline_capture_for,
     ratline_ready_board, unknown,
 )
 from tests.test_pcb_ir_v1 import project_fixture
@@ -1081,6 +1082,155 @@ class AutodesignFromIrTests(unittest.TestCase):
         problem = build_autodesign_problem(decoded_board, decoded_rules, grid_pitch)
 
         self.assertEqual(problem["routing"]["differential_pairs"][0]["pair_id"], "pair-usb")
+
+    def test_locked_incremental_route_respects_existing_copper_obstacle(self):
+        board = ratline_ready_board(board_with_two_nets())
+        board = replace(board, components=tuple(replace(
+            component, locked=observed(True, f"/components/{component.component_id}/primitiveLock"),
+        ) for component in board.components))
+        track = BoardPrimitive(
+            "track-existing", PrimitiveKind.TRACK,
+            observed(Geometry(
+                ShapeKind.SEGMENT, "board-frame",
+                (Point2D(q("7.3"), q("3"), "board-frame"),
+                 Point2D(q("7.7"), q("3"), "board-frame")),
+                width=observed(q("0.2"), "/tracks/track-existing/width"),
+            ), "/tracks/track-existing/geometry"),
+            observed(("layer-fcu",), "/tracks/track-existing/layers"),
+            observed(NetReference("net-1"), "/tracks/track-existing/net"),
+            (evidence("/tracks/track-existing"),),
+        )
+        primitives = (*board.primitives, track)
+        board = replace(board, primitives=primitives, coverage={
+            **board.coverage,
+            "primitives": Coverage(CoverageStatus.COMPLETE, len(primitives), len(primitives)),
+        })
+        pairs = [{"ratline_id": "pair-1", "net_name": "N2",
+                  "start_pad_id": "pad-3", "end_pad_id": "pad-4"}]
+        capture = ratline_capture_for(pairs)
+        unobstructed_board = replace(board, primitives=board.primitives[:-1], coverage={
+            **board.coverage,
+            "primitives": Coverage(
+                CoverageStatus.COMPLETE, len(board.primitives) - 1, len(board.primitives) - 1,
+            ),
+        })
+
+        unobstructed = route_locked_board_from_ir(
+            unobstructed_board, global_rules(), ["0.5"], pairs, capture, "a" * 64,
+        )
+        result = route_locked_board_from_ir(
+            board, global_rules(), ["0.5"], pairs, capture, "a" * 64,
+        )
+
+        self.assertEqual(result["status"], "partial_candidate")
+        self.assertEqual(result["routing_scope"], "native_ratline_pairs")
+        self.assertEqual(result["ratline_pair_count"], 1)
+        self.assertEqual(result["ratline_pair_provenance"][0]["ratline_id"], "pair-1")
+        self.assertEqual(result["incremental_mode"], "locked_native_ratline_routing")
+        self.assertEqual(result["existing_geometry_policy"], "preserve_and_block")
+        self.assertTrue(result["eda_written"] is False)
+        self.assertEqual(result["design_writes"], 0)
+        self.assertEqual(result["independent_grid_verification"], "partial")
+        self.assertEqual(result["routes"][0]["status"], "unrouted")
+        self.assertEqual(unobstructed["independent_grid_verification"], "pass")
+
+    def test_locked_incremental_route_rejects_unlocked_component(self):
+        board = ratline_ready_board(board_with_two_nets())
+        component = board.components[0]
+        board = replace(board, components=(
+            replace(component, locked=observed(False, f"/components/{component.component_id}/primitiveLock")),
+            *board.components[1:],
+        ))
+        pairs = [{"ratline_id": "pair-1", "net_name": "N1",
+                  "start_pad_id": "pad-1", "end_pad_id": "pad-2"}]
+
+        with self.assertRaises(AutodesignIrError) as error:
+            route_locked_board_from_ir(
+                board, global_rules(), ["0.5"], pairs, ratline_capture_for(pairs), "a" * 64,
+            )
+
+        self.assertEqual(error.exception.code, "autodesign_incremental_component_not_locked")
+
+    def test_locked_incremental_route_requires_primitive_lock_field_evidence(self):
+        board = ratline_ready_board(board_with_two_nets())
+        component = board.components[0]
+        board = replace(board, components=(
+            replace(
+                component,
+                locked=observed(True, f"/components/{component.component_id}/reference"),
+            ),
+            *board.components[1:],
+        ))
+        pairs = [{"ratline_id": "pair-1", "net_name": "N1",
+                  "start_pad_id": "pad-1", "end_pad_id": "pad-2"}]
+
+        with self.assertRaises(AutodesignIrError) as error:
+            route_locked_board_from_ir(
+                board, global_rules(), ["0.5"], pairs, ratline_capture_for(pairs), "a" * 64,
+            )
+
+        self.assertEqual(
+            error.exception.code,
+            "autodesign_incremental_component_evidence_target_mismatch",
+        )
+
+    def test_locked_incremental_route_rejects_stale_pair_capture(self):
+        board = ratline_ready_board(board_with_two_nets())
+        board = replace(board, components=tuple(replace(
+            component, locked=observed(True, f"/components/{component.component_id}/primitiveLock"),
+        ) for component in board.components))
+        pairs = [{"ratline_id": "pair-1", "net_name": "N1",
+                  "start_pad_id": "pad-1", "end_pad_id": "pad-2"}]
+        capture = ratline_capture_for(pairs)
+        capture["pcb_capture_sha256"] = "b" * 64
+
+        result = route_locked_board_from_ir(
+            board, global_rules(), ["0.5"], pairs, capture, "a" * 64,
+        )
+
+        self.assertIsNone(result["selected_grid_pitch_mm"])
+        self.assertEqual(
+            result["grid_retry"]["trials"][0]["error_code"],
+            "routing_ir_ratline_capture_binding_mismatch",
+        )
+
+    def test_locked_incremental_route_runs_through_design_autoplan_ipc_target_binding(self):
+        from pcb_agent.ipc.service import KernelTaskError, default_task_registry
+
+        board = ratline_ready_board(board_with_two_nets())
+        board = replace(board, components=tuple(replace(
+            component, locked=observed(True, f"/components/{component.component_id}/primitiveLock"),
+        ) for component in board.components))
+        ir = build_ir(replace(project_fixture(), boards=(board,)),
+                      AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
+        pairs = [{"ratline_id": "pair-1", "net_name": "N1",
+                  "start_pad_id": "pad-1", "end_pad_id": "pad-2"}]
+        request = {
+            "mode": "incremental_locked_route",
+            "pcb_ir": to_dict(ir),
+            "board_id": board.board_id,
+            "grid_pitch_mm_candidates": ["0.5"],
+            "rules": {key: _canonical(value) for key, value in global_rules().items()},
+            "ratline_pairs": pairs,
+            "ratline_capture": ratline_capture_for(pairs),
+        }
+        target = {
+            "board": {"native_id": board.identity.native_id},
+            "documents": [{"kind": "pcb", "native_id": board.pcb_document.value.native_id,
+                             "capture_sha256": "a" * 64}],
+        }
+
+        result = asyncio.run(default_task_registry().run("design.autoplan", request, target))
+
+        self.assertEqual(result["incremental_mode"], "locked_native_ratline_routing")
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertEqual(result["design_writes"], 0)
+        self.assertFalse(result["eda_written"])
+
+        target["documents"][0]["capture_sha256"] = "b" * 64
+        with self.assertRaises(KernelTaskError) as error:
+            asyncio.run(default_task_registry().run("design.autoplan", request, target))
+        self.assertEqual(error.exception.code, "target_mismatch")
 
     def test_pair_spacing_failure_targets_both_nets_in_autodesign_repair_loop(self):
         board, rules = ir_board_and_rules(source_board=differential_pair_board())

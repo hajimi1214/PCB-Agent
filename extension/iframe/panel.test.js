@@ -455,6 +455,11 @@ test('authentication failure state callback immediately disables the real task c
       nodes.get('routing-ir-differential-pair-rules').listeners.get('input')?.();
       differentialPairRows = [];
       await nodes.get('refresh').click();
+      const incrementalTaskCount = submittedTasks.length;
+      await nodes.get('submit-incremental-route').click();
+      assert.equal(submittedTasks.length, incrementalTaskCount,
+        'An empty native ratline inventory must not submit an incremental design task.');
+      assert.match(nodes.get('autodesign-result').textContent, /不能安全用于增量路由/);
     } finally {
       ModelValidationTasks.prototype.submitInput = previousSubmitInput;
     }
@@ -5246,6 +5251,43 @@ test('PCB-IR route task displays partial software results without implying DRC',
   } finally {
     URL.createObjectURL = previousCreateObjectURL;
     URL.revokeObjectURL = previousRevokeObjectURL;
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
+test('incremental autoplan result is presented as a ratline-only route candidate', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    const { renderTaskState } = await import('./panel.js?incremental-autoplan-display');
+    const result = {
+      schema: 'pcb-agent-routing-ir/1', status: 'partial_candidate', candidate_only: true,
+      routing_scope: 'native_ratline_pairs', ratline_pair_count: 1,
+      incremental_mode: 'locked_native_ratline_routing', locked_component_count: 4,
+      existing_geometry_policy: 'preserve_and_block',
+      independent_grid_verification: 'pass', eda_written: false, drc_verified: false,
+      board: { width_cells: 20, height_cells: 12, grid_pitch_mm: '0.5', layers: ['F.Cu'] },
+      routes: [{ status: 'routed', ratline_id: 'pair-1',
+        path: [{ x: 2, y: 6, layer: 'F.Cu' }, { x: 3, y: 6, layer: 'F.Cu' }] }],
+      candidate_operations: [{ type: 'track.create' }],
+      omitted_nets: [], selected_grid_pitch_mm: '0.5',
+    };
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'incremental-route-task', taskType: 'design.autoplan', status: 'succeeded', result,
+      target: { target_sha256: 'c'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.equal(nodes.get('task-conclusion').textContent,
+      '受限原生飞线对候选已通过独立网格复核（不是整板完成）');
+    assert.match(nodes.get('routing-ir-result').textContent, /仅覆盖原生飞线 1 对/);
+    assert.match(nodes.get('routing-ir-result').textContent, /未写入 EDA，未运行原生 DRC/);
+    assert.match(nodes.get('task-conclusion-note').textContent, /独立网格复核不是原生 DRC/);
+    assert.equal(nodes.get('export-routing-ir-report').disabled, false);
+  } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
   }

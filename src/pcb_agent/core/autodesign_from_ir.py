@@ -17,6 +17,7 @@ from pcb_agent.core.routing_from_ir import (
     _identity_scope, _point_to_board, _require_sources_bound_to_pad,
     build_routing_problem,
 )
+from pcb_agent.core.routing_retry import route_board_ir_with_grid_retries
 from pcb_agent.core.design_constraints import extract_design_constraints
 
 
@@ -786,3 +787,52 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                     "grid_obstacles": [*board_outline_grid_obstacles, *physical_polygon_grid_obstacles]},
         "pads": list(pad_facts.values()), "nets": nets,
     }
+
+
+def route_locked_board_from_ir(
+    board: Board, rules: Mapping[str, Fact], grid_pitch_mm_candidates: Sequence[str | int | Decimal],
+    ratline_pairs: list[dict], ratline_capture: Mapping, expected_capture_sha256: str,
+) -> dict:
+    """Route captured native ratlines without moving components or replacing copper.
+
+    This route-only path requires an explicitly observed locked state for every
+    component, and delegates complete primitive/Pad/Net validation and
+    bounded fresh-state attempts to the existing PCB-IR route retry pipeline.
+    """
+    if not isinstance(board, Board) or not board.components:
+        raise AutodesignIrError("autodesign_incremental_board_invalid")
+    for component in board.components:
+        if (not isinstance(component.locked, Fact) or component.locked.status not in _USABLE or
+                component.locked.value is not True):
+            raise AutodesignIrError("autodesign_incremental_component_not_locked")
+        component_scope = _identity_scope(
+            component.evidence_refs, "component", component.component_id,
+            "autodesign_incremental_component_evidence_target_mismatch",
+        )[0]
+        lock_field_path = f"{component_scope}/primitiveLock"
+        if (len(component.locked.evidence_refs) != 1 or
+                component.locked.evidence_refs[0].field_path != lock_field_path):
+            raise AutodesignIrError("autodesign_incremental_component_evidence_target_mismatch")
+        _require_board_sources(
+            board, (component.locked, component.pose), (component.evidence_refs,),
+            "autodesign_incremental_component_evidence_target_mismatch",
+            component=component, scoped_facts=(component.locked, component.pose),
+        )
+    try:
+        result = route_board_ir_with_grid_retries(
+            board, grid_pitch_mm_candidates=grid_pitch_mm_candidates, rules=rules,
+            ratline_pairs=ratline_pairs, ratline_capture=ratline_capture,
+            expected_capture_sha256=expected_capture_sha256,
+        )
+    except RoutingIrError as error:
+        raise AutodesignIrError("autodesign_incremental_" +
+                                error.code.removeprefix("routing_ir_")) from None
+    result["incremental_mode"] = "locked_native_ratline_routing"
+    result["existing_geometry_policy"] = "preserve_and_block"
+    result["locked_component_count"] = len(board.components)
+    result["eda_access"] = False
+    result["design_writes"] = 0
+    result["eda_written"] = False
+    result["drc_verified"] = False
+    result["manufacturing_verified"] = False
+    return result
