@@ -10,12 +10,12 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping, Sequence
 
-from pcb_agent.core.geometry import GeometryError
+from pcb_agent.core.geometry import Frame, FrameGraph, GeometryError, Point, Transform
 from pcb_agent.core.ir_geometry import ir_geometry_to_polygon
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.placement import PlacementError, optimize_placement
 from pcb_agent.core.pcb_ir_v1 import (
-    Board, CoverageStatus, Fact, FrameKind, Geometry, LengthUnit,
+    AffineTransform2D, Board, CoordinateFrame, CoverageStatus, Fact, FrameKind, Geometry, LengthUnit,
     PcbProjectIRV1, Point2D,
     PrimitiveKind, Quantity, ShapeKind, validate_ir,
 )
@@ -179,9 +179,176 @@ def _obstacle_bounds_mm(
     raise IRPlacementError("placement_internal_obstacle_unsupported")
 
 
-def _keepouts(board: Board, frame_id: str, unit: LengthUnit) -> list[dict[str, Any]]:
+def _copper_frame_graph(
+    board: Board, board_frame: CoordinateFrame, source_frame_id: str,
+) -> tuple[FrameGraph, CoordinateFrame]:
+    frames = {frame.frame_id: frame for frame in board.frames}
+    if len(frames) != len(board.frames) or source_frame_id not in frames:
+        raise IRPlacementError("placement_copper_frame_unknown")
+    if not _usable(board_frame.handedness):
+        raise IRPlacementError("placement_copper_frame_unknown")
+    source_frame = frames[source_frame_id]
+    if source_frame.unit not in _UNIT_TO_MM or board_frame.unit not in _UNIT_TO_MM:
+        raise IRPlacementError("placement_copper_frame_unit_unknown")
+
+    chain = []
+    visited = set()
+    current = source_frame
+    while current.frame_id != board_frame.frame_id:
+        if current.frame_id in visited or current.parent_id is None:
+            raise IRPlacementError("placement_copper_frame_transform_unknown")
+        visited.add(current.frame_id)
+        parent = frames.get(current.parent_id)
+        if parent is None or not _usable(current.handedness) or not _usable(current.to_parent):
+            raise IRPlacementError("placement_copper_frame_transform_unknown")
+        transform = current.to_parent.value
+        if not isinstance(transform, AffineTransform2D) or \
+                transform.offset_x.unit != parent.unit or transform.offset_y.unit != parent.unit:
+            raise IRPlacementError("placement_copper_frame_transform_invalid")
+        chain.append((current, transform))
+        current = parent
+
+    graph_frames = [Frame(board_frame.frame_id, board.board_id, board_frame.unit.value)]
+    try:
+        for child, transform in chain:
+            graph_frames.append(Frame(
+                child.frame_id, board.board_id, child.unit.value, child.parent_id,
+                Transform(*transform.matrix, transform.offset_x.value, transform.offset_y.value),
+            ))
+        return FrameGraph(tuple(graph_frames)), source_frame
+    except GeometryError:
+        raise IRPlacementError("placement_copper_frame_transform_invalid") from None
+
+
+def _local_copper_point(point: Point2D, frame: CoordinateFrame) -> tuple[Decimal, Decimal]:
+    if not isinstance(point, Point2D) or point.frame_id != frame.frame_id or \
+            point.x.unit != frame.unit or point.y.unit != frame.unit:
+        raise IRPlacementError("placement_copper_geometry_frame_mismatch")
+    return (_as_decimal(point.x.value, "placement_copper_geometry_invalid"),
+            _as_decimal(point.y.value, "placement_copper_geometry_invalid"))
+
+
+def _local_copper_bounds(
+    primitive: Any, geometry: Geometry, frame: CoordinateFrame,
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    if primitive.kind == PrimitiveKind.TRACK:
+        if geometry.kind != ShapeKind.SEGMENT or len(geometry.points) != 2 or not _usable(geometry.width):
+            raise IRPlacementError("placement_copper_geometry_unsupported")
+        width = _as_decimal(_length_value(geometry.width.value, frame.unit),
+                            "placement_copper_geometry_invalid")
+        if width <= 0:
+            raise IRPlacementError("placement_copper_geometry_invalid")
+        points = [_local_copper_point(point, frame) for point in geometry.points]
+        half_width = width / 2
+        return (min(point[0] for point in points) - half_width,
+                min(point[1] for point in points) - half_width,
+                max(point[0] for point in points) + half_width,
+                max(point[1] for point in points) + half_width)
+
+    if primitive.kind == PrimitiveKind.ARC:
+        if geometry.kind != ShapeKind.ARC or len(geometry.points) != 2 or \
+                not _usable(geometry.center) or not _usable(geometry.radius) or not _usable(geometry.width):
+            raise IRPlacementError("placement_copper_geometry_unsupported")
+        center_x, center_y = _local_copper_point(geometry.center.value, frame)
+        radius = _as_decimal(_length_value(geometry.radius.value, frame.unit),
+                             "placement_copper_geometry_invalid")
+        width = _as_decimal(_length_value(geometry.width.value, frame.unit),
+                            "placement_copper_geometry_invalid")
+        if radius <= 0 or width <= 0:
+            raise IRPlacementError("placement_copper_geometry_invalid")
+        extent = radius + width / 2
+        for point in geometry.points:
+            _local_copper_point(point, frame)
+        return center_x - extent, center_y - extent, center_x + extent, center_y + extent
+
+    if primitive.kind == PrimitiveKind.VIA:
+        if geometry.kind not in {ShapeKind.VIA, ShapeKind.CIRCLE} or \
+                not _usable(geometry.center) or not _usable(geometry.radius):
+            raise IRPlacementError("placement_copper_geometry_unsupported")
+        center_x, center_y = _local_copper_point(geometry.center.value, frame)
+        radius = _as_decimal(_length_value(geometry.radius.value, frame.unit),
+                             "placement_copper_geometry_invalid")
+        if radius <= 0:
+            raise IRPlacementError("placement_copper_geometry_invalid")
+        return center_x - radius, center_y - radius, center_x + radius, center_y + radius
+
+    if primitive.kind == PrimitiveKind.COPPER_REGION:
+        if geometry.kind not in {ShapeKind.POLYGON, ShapeKind.COPPER_REGION} or len(geometry.points) < 3:
+            raise IRPlacementError("placement_copper_geometry_unsupported")
+        points = [_local_copper_point(point, frame) for point in geometry.points]
+        x0 = min(point[0] for point in points)
+        y0 = min(point[1] for point in points)
+        x1 = max(point[0] for point in points)
+        y1 = max(point[1] for point in points)
+        if x0 >= x1 or y0 >= y1:
+            raise IRPlacementError("placement_copper_geometry_invalid")
+        return x0, y0, x1, y1
+
+    raise IRPlacementError("placement_copper_geometry_unsupported")
+
+
+def _copper_bounds_mm(
+    bounds: tuple[Decimal, Decimal, Decimal, Decimal], graph: FrameGraph,
+    board: Board, source_frame: CoordinateFrame, board_frame: CoordinateFrame,
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    x0, y0, x1, y1 = bounds
+    transformed = []
+    for x, y in ((x0, y0), (x0, y1), (x1, y0), (x1, y1)):
+        try:
+            point = graph.transform_point(
+                Point(x, y, source_frame.frame_id, board.board_id, source_frame.unit.value),
+                board_frame.frame_id,
+            )
+        except GeometryError:
+            raise IRPlacementError("placement_copper_frame_transform_invalid") from None
+        board_x = _length_value(Quantity(point.x, board_frame.unit), LengthUnit.MM)
+        board_y = _length_value(Quantity(point.y, board_frame.unit), LengthUnit.MM)
+        error = _length_value(Quantity(point.error, board_frame.unit), LengthUnit.MM)
+        transformed.append((board_x, board_y, error))
+    return (min(x - error for x, _, error in transformed),
+            min(y - error for _, y, error in transformed),
+            max(x + error for x, _, error in transformed),
+            max(y + error for _, y, error in transformed))
+
+
+def _primitive_has_copper_layer(board: Board, primitive: Any) -> bool:
+    layer_ids = primitive.layer_ids
+    if not _usable(layer_ids) or not isinstance(layer_ids.value, tuple) or not layer_ids.value:
+        raise IRPlacementError("placement_copper_layer_unknown")
+    layers_by_id: dict[str, list[Any]] = {}
+    for layer in board.layers:
+        layers_by_id.setdefault(layer.layer_id, []).append(layer)
+    has_copper = False
+    for layer_id in layer_ids.value:
+        matches = layers_by_id.get(layer_id, [])
+        if len(matches) != 1 or not _usable(matches[0].copper) or type(matches[0].copper.value) is not bool:
+            raise IRPlacementError("placement_copper_layer_unknown")
+        has_copper = has_copper or matches[0].copper.value
+    return has_copper
+
+
+def _keepouts(board: Board, board_frame: CoordinateFrame, unit: LengthUnit) -> list[dict[str, Any]]:
+    frame_id = board_frame.frame_id
     values: list[dict[str, Any]] = []
+    copper_kinds = {PrimitiveKind.TRACK, PrimitiveKind.ARC, PrimitiveKind.VIA, PrimitiveKind.COPPER_REGION}
+    frame_graphs: dict[str, tuple[FrameGraph, CoordinateFrame]] = {}
     for primitive in board.primitives:
+        if primitive.kind in copper_kinds:
+            if not _primitive_has_copper_layer(board, primitive):
+                continue
+            if not _usable(primitive.geometry):
+                raise IRPlacementError("placement_copper_geometry_unknown")
+            geometry = primitive.geometry.value
+            graph_and_frame = frame_graphs.get(geometry.frame_id)
+            if graph_and_frame is None:
+                graph_and_frame = _copper_frame_graph(board, board_frame, geometry.frame_id)
+                frame_graphs[geometry.frame_id] = graph_and_frame
+            graph, source_frame = graph_and_frame
+            local_bounds = _local_copper_bounds(primitive, geometry, source_frame)
+            bounds_mm = _copper_bounds_mm(local_bounds, graph, board, source_frame, board_frame)
+            values.append({"bounds_mm": {"min_x": str(bounds_mm[0]), "min_y": str(bounds_mm[1]),
+                                             "max_x": str(bounds_mm[2]), "max_y": str(bounds_mm[3])}})
+            continue
         if primitive.kind in {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE}:
             if not _usable(primitive.geometry):
                 raise IRPlacementError("placement_internal_obstacle_unsupported")
@@ -288,7 +455,7 @@ def optimize_ir_placement(
     frame_id = frame.frame_id
     try:
         x0, y0, x1, y1 = _board_bounds(board, frame_id, unit)
-        keepouts = _keepouts(board, frame_id, unit)
+        keepouts = _keepouts(board, frame, unit)
     except IRPlacementError as exc:
         return _blocked(ir, board_id, exc.code)
 
@@ -420,7 +587,7 @@ def optimize_ir_placement(
             "候选仅覆盖已观测矩形板框及矩形 keepout；不执行 EDA 写入、原生 DRC 或制造验证。",
             "器件外形来自 footprint_envelopes 的独立观测证据，不以焊盘尺寸推算封装本体。",
             "clearance、edge_clearance、grid_pitch 和允许旋转由调用方明确提供，不代表已读取嘉立创设计规则。",
-            "已观测且受支持的 HOLE/CUTOUT 仅以外包 AABB 禁布；走线、铜区和未映射规则不参与合法化。",
+            "已观测且受支持的 HOLE/CUTOUT 与铜层 TRACK/ARC/VIA/COPPER_REGION 以保守 AABB 禁布；未知图层或几何 fail-closed。",
         ],
         "candidate": candidate,
         "input_project_identity_authenticated": False,

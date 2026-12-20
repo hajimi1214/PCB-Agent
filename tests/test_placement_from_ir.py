@@ -5,7 +5,8 @@ import unittest
 from tests.test_pcb_ir_v1 import ADAPTER, observed, project_fixture, quantity, unknown
 
 from pcb_agent.core.pcb_ir_v1 import (
-    AdapterVersion, Coverage, CoverageStatus, Geometry, Point2D, PrimitiveKind, ShapeKind, build_ir,
+    AdapterVersion, AffineTransform2D, CoordinateFrame, Coverage, CoverageStatus, FrameKind,
+    Geometry, Handedness, LengthUnit, Point2D, PrimitiveKind, ShapeKind, build_ir,
 )
 from pcb_agent.core.placement_from_ir import FootprintEnvelope, optimize_ir_placement
 
@@ -31,8 +32,8 @@ def rectangle_board_ir():
     return build_ir(replace(project, boards=(board,)), AdapterVersion(ADAPTER, "4.1.126", "4.1.126", "1.6.31"))
 
 
-def board_ir_with_obstacles(*obstacles):
-    ir = rectangle_board_ir()
+def board_ir_with_obstacles(*obstacles, base_ir=None):
+    ir = base_ir or rectangle_board_ir()
     board = ir.project.boards[0]
     primitives = (board.primitives[0], *obstacles)
     board = replace(board, primitives=primitives, coverage={
@@ -181,6 +182,110 @@ class PlacementFromIrTests(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["reason_code"], "placement_internal_obstacle_unsupported")
         self.assertEqual(result["design_writes"], 0)
+
+    def test_observed_copper_shapes_block_conservative_bounds(self):
+        base_ir = rectangle_board_ir()
+        outline = base_ir.project.boards[0].primitives[0]
+
+        def copper_primitive(primitive_id, kind, geometry):
+            return replace(
+                outline, primitive_id=primitive_id, kind=kind, geometry=observed(geometry),
+                layer_ids=observed(("TOP-CU",)),
+            )
+
+        cases = (
+            (copper_primitive(
+                "TRACK-1", PrimitiveKind.TRACK,
+                Geometry(ShapeKind.SEGMENT, "BOARD-FRAME",
+                         (Point2D(quantity("3"), quantity("5"), "BOARD-FRAME"),
+                          Point2D(quantity("9"), quantity("5"), "BOARD-FRAME")),
+                         width=observed(quantity("1"))),
+            ), ("2.5", "4.5", "9.5", "5.5")),
+            (copper_primitive(
+                "ARC-1", PrimitiveKind.ARC,
+                Geometry(ShapeKind.ARC, "BOARD-FRAME",
+                         (Point2D(quantity("11.5"), quantity("5"), "BOARD-FRAME"),
+                          Point2D(quantity("10"), quantity("6.5"), "BOARD-FRAME")),
+                         center=observed(Point2D(quantity("10"), quantity("5"), "BOARD-FRAME")),
+                         width=observed(quantity("1")), radius=observed(quantity("1.5"))),
+            ), ("8", "3", "12", "7")),
+            (copper_primitive(
+                "VIA-1", PrimitiveKind.VIA,
+                Geometry(ShapeKind.VIA, "BOARD-FRAME",
+                         center=observed(Point2D(quantity("4"), quantity("3"), "BOARD-FRAME")),
+                         radius=observed(quantity("1"))),
+            ), ("3", "2", "5", "4")),
+            (copper_primitive(
+                "COPPER-1", PrimitiveKind.COPPER_REGION,
+                Geometry(ShapeKind.POLYGON, "BOARD-FRAME",
+                         (Point2D(quantity("14"), quantity("2"), "BOARD-FRAME"),
+                          Point2D(quantity("17"), quantity("2"), "BOARD-FRAME"),
+                          Point2D(quantity("17"), quantity("6"), "BOARD-FRAME"),
+                          Point2D(quantity("14"), quantity("6"), "BOARD-FRAME")),
+                         holes=observed(())),
+            ), ("14", "2", "17", "6")),
+        )
+        for primitive, bounds in cases:
+            with self.subTest(primitive=primitive.kind.value):
+                result = self._optimize(board_ir_with_obstacles(primitive))
+                self._assert_placement_avoids_bounds(result, bounds)
+
+    def test_copper_geometry_in_observed_child_frame_transforms_to_board(self):
+        base_ir = rectangle_board_ir()
+        board = base_ir.project.boards[0]
+        local_frame = CoordinateFrame(
+            "COPPER-FRAME", FrameKind.FOOTPRINT_LOCAL, LengthUnit.MM, observed(Handedness.RIGHT),
+            "BOARD-FRAME", observed(AffineTransform2D(
+                (Decimal("1"), Decimal("0"), Decimal("0"), Decimal("1")),
+                quantity("5"), quantity("0"),
+            )), board.frames[0].evidence_refs,
+        )
+        board = replace(board, frames=(*board.frames, local_frame), coverage={
+            **board.coverage, "frames": Coverage(CoverageStatus.COMPLETE, 3, 3),
+        })
+        transformed_ir = build_ir(replace(base_ir.project, boards=(board,)), base_ir.adapter)
+        outline = board.primitives[0]
+        track = replace(
+            outline, primitive_id="TRACK-LOCAL", kind=PrimitiveKind.TRACK,
+            layer_ids=observed(("TOP-CU",)),
+            geometry=observed(Geometry(
+                ShapeKind.SEGMENT, "COPPER-FRAME",
+                (Point2D(quantity("0"), quantity("5"), "COPPER-FRAME"),
+                 Point2D(quantity("10"), quantity("5"), "COPPER-FRAME")),
+                width=observed(quantity("1")),
+            )),
+        )
+
+        result = self._optimize(board_ir_with_obstacles(track, base_ir=transformed_ir))
+
+        self._assert_placement_avoids_bounds(result, ("4.5", "4.5", "15.5", "5.5"))
+
+    def test_known_non_copper_layer_is_ignored_and_unknown_layer_blocks(self):
+        base_ir = rectangle_board_ir()
+        board = base_ir.project.boards[0]
+        silkscreen = replace(
+            board.layers[0], layer_id="TOP-SILK", name=observed("Top silkscreen"),
+            kind=observed("silkscreen"), copper=observed(False),
+        )
+        board = replace(board, layers=(*board.layers, silkscreen), coverage={
+            **board.coverage, "layers": Coverage(CoverageStatus.COMPLETE, 2, 2),
+        })
+        non_copper_ir = build_ir(replace(base_ir.project, boards=(board,)), base_ir.adapter)
+        outline = board.primitives[0]
+        non_copper_track = replace(
+            outline, primitive_id="SILK-TRACK", kind=PrimitiveKind.TRACK,
+            layer_ids=observed(("TOP-SILK",)), geometry=unknown("geometry_not_captured"),
+        )
+        skipped = self._optimize(board_ir_with_obstacles(non_copper_track, base_ir=non_copper_ir))
+        self.assertEqual(skipped["status"], "candidate")
+
+        copper_track = replace(
+            non_copper_track, primitive_id="COPPER-LAYER-UNKNOWN",
+            layer_ids=unknown("layer_mapping_unavailable"),
+        )
+        blocked = self._optimize(board_ir_with_obstacles(copper_track))
+        self.assertEqual(blocked["status"], "blocked")
+        self.assertEqual(blocked["reason_code"], "placement_copper_layer_unknown")
 
 
 if __name__ == "__main__":
