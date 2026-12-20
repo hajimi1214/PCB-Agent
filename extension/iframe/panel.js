@@ -248,6 +248,7 @@ let currentGeometryRun = null;
 let currentAutodesignResult = null;
 let currentAutodesignResultSource = null;
 let currentDesignApplyPlan = null;
+let currentDesignApplyReceipt = null;
 let trustedIsolatedCopy = null;
 let trustedIsolatedBinding = null;
 let isolatedCopyInProgress = false;
@@ -8264,6 +8265,7 @@ function updateDesignApplyControls() {
 async function applyCurrentDesignCandidate() {
   const plan = currentDesignApplyPlan;
   const binding = trustedIsolatedBinding;
+  const applyTaskId = modelTasks?.active?.taskId || null;
   if (!plan || !isTrustedIsolatedCopyBinding(binding) ||
     plan.target?.target_sha256 !== binding.target.target_sha256 ||
     plan.target?.target_sha256 !== lastSnapshotTarget?.target_sha256 || isolatedCopyInProgress ||
@@ -8293,15 +8295,46 @@ async function applyCurrentDesignCandidate() {
       }),
     });
     const result = await controller.apply(plan);
+    currentDesignApplyReceipt = {
+      schema: 'pcb-agent-native-writeback-receipt/1', candidate_id: plan.candidate_id,
+      task_id: applyTaskId, attempt_id: result.attempt_id, plan_sha256: result.plan_sha256,
+      status: result.status, operation_count: result.created.length,
+      readback_status: result.readback.status, persistence: result.persistence,
+      native_drc: { status: 'pending', state: 'unknown' },
+    };
     await readCurrentDocument();
-    finalMessage = lastSnapshot?.status === 'observed'
-      ? '写入、保存与同会话原生读回已通过；当前面板已重新捕获。未关闭并独立重开、未运行原生 DRC，也未完成制造验收。'
-      : '写入、保存与同会话原生读回已通过，但写后面板捕获失败；请勿重复应用。独立重开、原生 DRC 与制造验收仍未完成。';
+    let drcMessage = '写后 PCB 捕获不可用，原生 DRC 状态未知；请勿重复应用。';
+    let drcReceipt = { status: 'unknown', state: 'unknown', total_count: null, failed_items: null };
+    if (lastSnapshot?.status === 'observed' && isCapturedPcbTarget(lastSnapshot)) {
+      await runCurrentPcbDrc();
+      const drc = currentDrcSnapshot === lastSnapshot ? currentDrcResult : null;
+      drcReceipt = drc
+        ? { status: 'observed', state: drc.state, total_count: drc.totalCount,
+          failed_items: drc.failedItems, checked_at: drc.checkedAt ?? null }
+        : drcReceipt;
+      drcMessage = drc?.state === 'passed'
+        ? '写后原生 DRC 报告通过（' + drc.totalCount + ' 项）。'
+        : drc?.state === 'failed'
+          ? '写后原生 DRC 报告存在违规（' + drc.failedItems + '/' + drc.totalCount + '）；请查看明细。'
+          : drc?.state === 'incomplete'
+            ? '写后原生 DRC 检查不完整（' + drc.failedItems + '/' + drc.totalCount + ' 项未能完整判定）。'
+            : '写后原生 DRC 未得到可确认结果，状态未知。';
+    }
+    currentDesignApplyReceipt = { ...currentDesignApplyReceipt, native_drc: drcReceipt };
+    finalMessage = '写入、保存与同会话原生读回已通过；' + drcMessage +
+      '未关闭并独立重开，也未完成电气、CAM/DFM 或实物验证；不能据此宣布可生产。';
     if (result.persistence !== 'not_independently_verified') {
       finalMessage = '原生 API 未提供预期的持久化状态；不得据本次写回认定生产就绪。';
     }
   } catch (error) {
     if (error?.status === 'outcome_unknown') designWriteOutcomeUnknown = true;
+    currentDesignApplyReceipt = {
+      schema: 'pcb-agent-native-writeback-receipt/1', candidate_id: plan.candidate_id,
+      task_id: applyTaskId, attempt_id: error?.attempt_id || null, plan_sha256: plan.plan_sha256,
+      status: error?.status || 'failed_before_write', operation_count: Array.isArray(error?.created)
+        ? error.created.length : 0, error_code: error?.code || 'unknown_error',
+      rollback: error?.rollback || 'not_reported', native_drc: { status: 'not_run', state: 'unknown' },
+    };
     finalMessage = error?.status === 'rolled_back'
       ? '原生操作已回滚并读回确认；请重新捕获后再评估。'
       : error?.status === 'outcome_unknown'
@@ -8573,6 +8606,10 @@ function exportDesignReport() {
   const selected = currentAutodesignResult.selected;
   const verification = selected?.routing?.independent_verification?.status ||
     selected?.independent_verification?.status || currentAutodesignResult.chosen?.independent_verification_status || 'unknown';
+  const nativeWriteback = currentDesignApplyReceipt && receipt &&
+    currentDesignApplyReceipt.task_id === receipt.task_id &&
+    currentDesignApplyReceipt.candidate_id === selected?.placement_candidate_id
+    ? currentDesignApplyReceipt : null;
   const report = {
     schema: 'pcb-agent-design-report/1',
     generated_at: new Date().toISOString(),
@@ -8581,15 +8618,23 @@ function exportDesignReport() {
     candidate_result: currentAutodesignResult,
     manufacturing_cost_comparison: currentManufacturingCostResult && currentManufacturingCostTaskId
       ? { task_id: currentManufacturingCostTaskId, result: currentManufacturingCostResult } : null,
+    native_writeback: nativeWriteback,
     evidence: {
       software_independent_verification: verification,
-      eda_access: false, design_writes: 0, native_drc: 'not_performed',
+      eda_access: Boolean(nativeWriteback?.attempt_id),
+      design_writes: nativeWriteback?.status === 'save_requested' ? nativeWriteback.operation_count
+        : nativeWriteback?.status === 'outcome_unknown' ? null : 0,
+      design_write_attempts: nativeWriteback?.operation_count ?? 0,
+      design_write_status: nativeWriteback?.status || 'not_performed',
+      native_drc: nativeWriteback?.native_drc?.state || 'not_performed',
       electrical_connectivity: 'not_performed', manufacturing_validation: 'not_performed',
-      save_reopen: 'not_performed',
+      save_reopen: nativeWriteback?.persistence || 'not_performed',
     },
     limitations: [
       '这是 PCB-Agent 软件候选报告，不是嘉立创 EDA 原生验收报告。',
-      '候选没有写入 EDA；未执行原生 DRC、电气连通、制造验证、保存或独立会话重开。',
+      ...(nativeWriteback
+        ? ['写回回执仅表示当前宿主事务和同会话读回；未证明独立会话重开、电气连通或制造验证。']
+        : ['候选没有写入 EDA；未执行原生 DRC、电气连通、制造验证、保存或独立会话重开。']),
       '制造报价比较只使用用户提供的 BoardSpec/报价，未认证供应商；unknown 不参与价格承诺。',
       '真实工程身份绑定、隔离副本授权和宿主回调仍需独立验证。',
     ],
@@ -8605,7 +8650,8 @@ function exportDesignReport() {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     byId('autodesign-result-export-status').textContent =
-      '已导出候选设计报告；包含任务摘要、候选、制造报价比较和未完成的原生验收边界。';
+      (nativeWriteback ? '已导出候选与原生写回/DRC 摘要；' : '已导出候选设计报告；') +
+      '报告仍明确保留未完成的独立重开、电气和制造验收边界。';
   } catch {
     byId('autodesign-result-export-status').textContent = '候选设计报告导出失败；当前自动设计结果仍保留。';
   }
@@ -9494,7 +9540,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.39',
+      extensionVersion: '0.1.42',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });

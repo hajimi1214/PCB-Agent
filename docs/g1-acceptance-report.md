@@ -54,6 +54,12 @@
 
 2026-12-20 隔离写回并发门禁与包更新：启动任何 PCB 刷新时立刻撤销旧内存绑定，刷新期间及 EDA 原生确认 API 缺失时禁用写回；执行回调再检查刷新状态。定向 design-apply/isolated-copy 27/27、面板宿主门禁 1/1、语法检查通过。固定 SDK 1.6.31 官方构建器双构建可复现，v0.1.39 eext 47 成员、270,084 bytes、SHA-256 071f13358e3230e0b3e45d27af5d0ba2618cec4c55911e329862c25a2a7e18f4，离线候选成员校验通过。真实宿主确认/导入/写入/重开/DRC 与制造仍未验证。
 
+2026-12-20 写后 DRC 闭环接线：受控写入、保存和同会话逐项读回成功后，面板刷新当前 PCB 并自动调用既有原生 DRC 捕获流程，分别显示 passed、failed、incomplete 或 unknown；DRC 违规不会被隐藏或把候选称为生产通过。面板宿主门禁定向回归 1/1 和 panel.js 语法检查通过；这是代码路径接线，尚无真实写回后 DRC 运行证据。固定 SDK 1.6.31 官方构建器双构建可复现，v0.1.40 eext 47 成员、270,297 bytes、SHA-256 a6f619c3203addc3fdcde0cc094e96cebdb27171c8a67b53b9ebf56d0ce0a15f，候选成员校验通过。
+
+2026-12-20 条件式原生写回报告：设计报告仅在写回 receipt 的 task ID 与当前候选任务、candidate ID 与当前选择同时匹配时附带脱敏事务摘要；包括 attempt/plan 摘要、操作数、原生读回、save/reopen 状态和 DRC 汇总，不导出具体原生对象 ID。目标变更或文件导入结果不会错误继承旧回执。定向 design-apply/isolated-copy 27/27、面板宿主门禁 1/1、panel.js 语法通过。v0.1.41 固定 SDK 1.6.31 官方构建器双构建可复现，47 成员、270,804 bytes，SHA-256 9fa32964274a00c7eb8e673c89722628b54c84cc7989a72bc6705bd13ab40b57，候选成员校验通过。全部为软件/离线包证据，真实写回回执仍未产生。
+
+2026-12-20 写回报告未知状态语义与包更新：报告将 outcome_unknown 写入数置为 null，并单独给出尝试操作数/事务状态；rolled_back 记为零当前写入，避免把失败或回滚冒充完成。面板宿主门禁回归 1/1 与语法检查通过。v0.1.42 固定 SDK 1.6.31 双构建可复现，官方 eext 47 成员、270,849 bytes、SHA-256 4cbf261c1c96c1f61dcde676678fb77708ff75bc70294cdef6e043a81520e770，包成员校验通过。仍未在真实 Pro 中运行写入或 DRC。
+
 2026-12-18 软件路由增量：PCB-IR 现将具有同板来源、ROUND 原生孔事实与 typed 孔径一致、零孔偏移、可用铜层信息且网络事实明确为 NetReference(net_id=None) 的 NPTH Pad 转为全活动铜层障碍；几何坐标经所属 Footprint frame 变换，障碍按外包 AABB 进入布线与独立网格验证，不加入网络终端列表。Plated THT 仍要求已观测零偏移与既有环形 Pad 条件。8 个不同定向测试通过，覆盖路由绕障、无网/已连接区分、偏移证据字段绑定与既有 Pad 来源校验；这仅是软件证据，不证明真实 EDA 捕获、原生 DRC、工程写入或保存重开，强制验收状态不变。
 
 后续增量：拥有归属未知但来源/几何完整的 Pad 若网络显式为空，作为静态物理 keepout 进入自动设计；网络 unknown 或实际绑定网络则 fail-closed，避免丢失终端或铜约束。该门槛保持用户电气和机械边界，不推测未分配 Pad 的器件/网络关系。tests.test_autodesign_from_ir 18/18 通过，覆盖三种 Pad-kind 推导、NPTH 随组件位姿移动、未分配 Pad keepout 绕行、未知/有网拒绝及 THT/切除区既有边界；另 iframe/panel.test.js 对应失败诊断回归 1/1、iframe/contract.test.js 空网络事实合同 1/1 通过。均为离线软件/合成 PCB-IR 证据，不是真实 PCB 捕获或宿主验收。
