@@ -252,7 +252,8 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
         raise AutodesignIrError("autodesign_ir_board_required")
     pairs = board.differential_pairs
     pair_coverage = board.coverage.get("differential_pairs")
-    if pairs is None or pair_coverage is None or pair_coverage.status is not CoverageStatus.COMPLETE or +            pair_coverage.expected != len(pairs) or pair_coverage.observed != len(pairs):
+    if (pairs is None or pair_coverage is None or pair_coverage.status is not CoverageStatus.COMPLETE or
+            pair_coverage.expected != len(pairs) or pair_coverage.observed != len(pairs)):
         raise AutodesignIrError("autodesign_ir_differential_pair_inventory_incomplete")
     if pairs:
         raise AutodesignIrError("autodesign_ir_differential_pair_unsupported")

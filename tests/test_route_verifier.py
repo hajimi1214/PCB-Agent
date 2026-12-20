@@ -14,6 +14,41 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples/routing-plan.synthetic
 
 
 class RouteVerifierTests(unittest.TestCase):
+    def test_differential_pair_spacing_is_checked_independently(self):
+        request, candidate = self._clearance_case([
+            [(3, 3, "F.Cu"), (4, 3, "F.Cu"), (5, 3, "F.Cu"), (6, 3, "F.Cu")],
+            [(3, 4, "F.Cu"), (4, 4, "F.Cu"), (5, 4, "F.Cu"), (6, 4, "F.Cu")],
+        ], trace_width="0.1", clearance="0")
+        request["differential_pairs"] = [{
+            "pair_id": "USB-FS", "positive_net_id": "one", "negative_net_id": "two",
+            "pair_spacing_mm": "1", "pair_spacing_tolerance_mm": "0",
+        }]
+        verification = verify_route_candidate(request, candidate)
+        self.assertEqual(verification["status"], "pass")
+        self.assertEqual(verification["differential_pair_count"], 1)
+
+        candidate["routes"][1]["path"] = [
+            {"x": x, "y": 5, "layer": "F.Cu"} for x in range(3, 7)
+        ]
+        verification = verify_route_candidate(request, candidate)
+        self.assertEqual(verification["status"], "fail")
+        self.assertIn("differential_pair_spacing_violation",
+                      {row["code"] for row in verification["diagnostics"]})
+
+        request, candidate = self._clearance_case([
+            [(3, 3, "F.Cu"), (4, 4, "F.Cu"), (5, 3, "F.Cu")],
+            [(3, 4, "F.Cu"), (4, 3, "F.Cu"), (5, 4, "F.Cu")],
+        ], trace_width="0.1", clearance="0")
+        request["differential_pairs"] = [{
+            "pair_id": "USB-FS", "positive_net_id": "one", "negative_net_id": "two",
+            "pair_spacing_mm": "1", "pair_spacing_tolerance_mm": "0",
+        }]
+        verification = verify_route_candidate(request, candidate,
+                                              branch_owners={"one": "USB-FS", "two": "USB-FS"})
+        self.assertEqual(verification["status"], "fail")
+        self.assertIn("differential_pair_spacing_violation",
+                      {row["code"] for row in verification["diagnostics"]})
+
     def test_through_via_clearance_includes_middle_copper_layer(self):
         layers = ["F.Cu", "In1.Cu", "B.Cu"]
         request = {

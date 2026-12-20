@@ -24,7 +24,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     Board, CoordinateFrame, Fact, FrameKind, Geometry, LengthUnit, NativeIdentity, Net, NetMemberKind, NetReference,
     PhysicalPad, Point2D, PrimitiveKind, Quantity, ShapeKind, CoverageStatus, _decode, decode_ir,
 )
-from pcb_agent.core.routing import ALGORITHM, route_board
+from pcb_agent.core.routing import ALGORITHM, RoutingError, route_board, route_differential_pair
 from pcb_agent.core.route_verifier import verify_route_candidate
 
 
@@ -89,12 +89,13 @@ def _validate_ratline_capture(pairs, capture, expected_capture_sha256):
     return {"pcb_capture_sha256": expected_capture_sha256, "pair_set_sha256": pair_set_sha256}
 
 
-def _reject_unsupported_differential_pairs(board: Board) -> None:
+def _reject_unsupported_differential_pairs(board: Board, *, allow_nonempty: bool = False) -> None:
     pairs = board.differential_pairs
     coverage = board.coverage.get("differential_pairs")
-    if pairs is None or coverage is None or coverage.status is not CoverageStatus.COMPLETE or +            coverage.expected != len(pairs) or coverage.observed != len(pairs):
+    if (pairs is None or coverage is None or coverage.status is not CoverageStatus.COMPLETE or
+            coverage.expected != len(pairs) or coverage.observed != len(pairs)):
         raise RoutingIrError("routing_ir_differential_pair_inventory_incomplete")
-    if pairs:
+    if pairs and not allow_nonempty:
         raise RoutingIrError("routing_ir_differential_pair_unsupported")
     for component in board.components:
         for pin in component.pins:
@@ -106,8 +107,9 @@ def _reject_unsupported_differential_pairs(board: Board) -> None:
 
 
 def decode_routing_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
-    if (not isinstance(value, dict) or set(value) !=
-            {"pcb_ir", "board_id", "grid_pitch_mm", "rules"} or
+    if (not isinstance(value, dict) or
+            set(value) not in ({"pcb_ir", "board_id", "grid_pitch_mm", "rules"},
+                               {"pcb_ir", "board_id", "grid_pitch_mm", "rules", "differential_pair_rules"}) or
             not isinstance(value.get("pcb_ir"), dict) or
             not isinstance(value.get("board_id"), str) or
             not isinstance(value.get("grid_pitch_mm"), str) or
@@ -1168,7 +1170,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                           allow_annular_pad_terminals: bool = False,
                           ratline_pairs: list[dict] | None = None,
                           ratline_capture: Mapping | None = None,
-                          expected_capture_sha256: str | None = None) -> tuple[dict, dict]:
+                          expected_capture_sha256: str | None = None,
+                          differential_pair_rules: Mapping[str, Mapping] | None = None) -> tuple[dict, dict]:
     """Return `(problem, provenance)` for the strict, supported PCB-IR subset.
 
     `include_multi_terminal_nets` exposes complete physical-pad membership as
@@ -1183,7 +1186,41 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
     """
     if not isinstance(board, Board):
         raise RoutingIrError("routing_ir_board_required")
-    _reject_unsupported_differential_pairs(board)
+    _reject_unsupported_differential_pairs(board, allow_nonempty=True)
+    differential_pairs = board.differential_pairs or ()
+    if differential_pairs:
+        pair_ids = {pair.pair_id for pair in differential_pairs}
+        if (len(differential_pairs) > 64 or not isinstance(differential_pair_rules, Mapping) or
+                set(differential_pair_rules) != pair_ids):
+            raise RoutingIrError("routing_ir_differential_pair_rules_required")
+        pair_specs = []
+        for pair in differential_pairs:
+            rule = differential_pair_rules.get(pair.pair_id)
+            if (not isinstance(rule, Mapping) or set(rule) != {"pair_spacing_mm", "pair_spacing_tolerance_mm"} or
+                    any(not isinstance(rule[key], str) or len(rule[key]) > 128
+                        for key in ("pair_spacing_mm", "pair_spacing_tolerance_mm"))):
+                raise RoutingIrError("routing_ir_differential_pair_rules_invalid")
+            try:
+                spacing = Decimal(str(rule["pair_spacing_mm"]))
+                tolerance = Decimal(str(rule["pair_spacing_tolerance_mm"]))
+            except (InvalidOperation, ValueError, TypeError):
+                raise RoutingIrError("routing_ir_differential_pair_rules_invalid") from None
+            if not spacing.is_finite() or not tolerance.is_finite() or spacing <= 0 or tolerance < 0 or tolerance >= spacing:
+                raise RoutingIrError("routing_ir_differential_pair_rules_invalid")
+            positive = pair.positive_net_id.value if pair.positive_net_id.status in _VALUE_STATUSES else None
+            negative = pair.negative_net_id.value if pair.negative_net_id.status in _VALUE_STATUSES else None
+            if (not isinstance(positive, NetReference) or not isinstance(negative, NetReference) or
+                    not positive.net_id or not negative.net_id or positive.net_id == negative.net_id):
+                raise RoutingIrError("routing_ir_differential_pair_net_invalid")
+            pair_specs.append({
+                "pair_id": pair.pair_id, "positive_net_id": positive.net_id,
+                "negative_net_id": negative.net_id, "pair_spacing_mm": str(spacing),
+                "pair_spacing_tolerance_mm": str(tolerance),
+            })
+    else:
+        if differential_pair_rules not in (None, {}):
+            raise RoutingIrError("routing_ir_differential_pair_rules_invalid")
+        pair_specs = []
     ratline_specs = _validate_ratline_pair_specs(ratline_pairs)
     ratline_capture_provenance = _validate_ratline_capture(
         ratline_specs, ratline_capture, expected_capture_sha256,
@@ -1982,6 +2019,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         "obstacles": obstacles,
         "nets": supported_nets,
     }
+    if pair_specs:
+        problem["differential_pairs"] = pair_specs
     if include_multi_terminal_nets:
         problem["multi_terminal_nets"] = multi_terminal_nets
     limitations = []
@@ -2095,32 +2134,108 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                    rules: Mapping[str, Fact] | None = None,
                    ratline_pairs: list[dict] | None = None,
                    ratline_capture: Mapping | None = None,
-                   expected_capture_sha256: str | None = None) -> dict:
+                   expected_capture_sha256: str | None = None,
+                   differential_pair_rules: Mapping[str, Mapping] | None = None) -> dict:
     """Route the supported PCB-IR subset; report partial/unsupported nets."""
     problem, provenance = build_routing_problem(
         board, grid_pitch_mm=grid_pitch_mm, rules=rules, ratline_pairs=ratline_pairs,
         ratline_capture=ratline_capture, expected_capture_sha256=expected_capture_sha256,
+        differential_pair_rules=differential_pair_rules,
     )
     rows = []
     grid_checks = []
+    route_specs = [dict(row) for row in problem["nets"]]
     route_nets = problem.pop("nets")
     pad_obstacles = provenance.pop("pad_obstacles")
     ratline_pair_provenance = provenance.pop("ratline_pairs", None)
     ratline_capture_provenance = provenance.pop("ratline_capture", None)
     routed_obstacles = []
+    pair_specs = problem.get("differential_pairs", [])
+    if pair_specs and ratline_pair_provenance is not None:
+        raise RoutingIrError("routing_ir_differential_pair_ratline_mode_unsupported")
+    pair_owner_by_net = {net_id: pair["pair_id"] for pair in pair_specs
+                         for net_id in (pair["positive_net_id"], pair["negative_net_id"])}
+    route_spec_by_net = {row["id"]: row for row in route_nets}
+    pair_terminal_ids = {}
+    for pair in pair_specs:
+        positive = route_spec_by_net.get(pair["positive_net_id"])
+        negative = route_spec_by_net.get(pair["negative_net_id"])
+        if (not isinstance(positive, dict) or not isinstance(negative, dict) or
+                len(positive.get("terminal_pad_ids", ())) != 2 or
+                len(negative.get("terminal_pad_ids", ())) != 2):
+            raise RoutingIrError("routing_ir_differential_pair_two_terminal_support_required")
+        pair_terminal_ids[pair["pair_id"]] = set(positive["terminal_pad_ids"] + negative["terminal_pad_ids"])
+    processed_pairs = set()
     for row in sorted(route_nets, key=lambda item: (item["id"], item.get("ratline_id", ""))):
+        current_pair = pair_owner_by_net.get(row["id"])
+        if current_pair:
+            if current_pair in processed_pairs:
+                continue
+            processed_pairs.add(current_pair)
+            pair = next(item for item in pair_specs if item["pair_id"] == current_pair)
+            positive = route_spec_by_net[pair["positive_net_id"]]
+            negative = route_spec_by_net[pair["negative_net_id"]]
+            terminals = pair_terminal_ids[current_pair]
+            net_obstacles = list(problem["obstacles"])
+            for obstacle in routed_obstacles:
+                if obstacle.get("_differential_pair_id") == current_pair:
+                    continue
+                net_obstacles.append({key: value for key, value in obstacle.items()
+                                      if key != "_differential_pair_id"})
+            net_obstacles.extend(obstacle for pad_id, obstacle in pad_obstacles.items()
+                                 if pad_id not in terminals)
+            pair_payload = {**{key: value for key, value in problem.items()
+                               if key != "differential_pairs"},
+                            "obstacles": net_obstacles, "nets": [positive, negative]}
+            try:
+                pair_result = route_differential_pair(
+                    pair_payload, pair_id=current_pair,
+                    positive_net_id=pair["positive_net_id"], negative_net_id=pair["negative_net_id"],
+                    pair_spacing_mm=pair["pair_spacing_mm"],
+                    pair_spacing_tolerance_mm=pair["pair_spacing_tolerance_mm"],
+                )
+            except RoutingError as error:
+                raise RoutingIrError("routing_ir_" + str(error)) from None
+            pair_routes = pair_result["routes"]
+            for pair_route in pair_routes:
+                single_payload = {**pair_payload, "nets": [
+                    positive if pair_route["net_id"] == positive["id"] else negative,
+                ]}
+                single_check = verify_route_candidate(
+                    single_payload, {"routes": [pair_route]},
+                )
+                grid_checks.append(single_check)
+                rows.append({**pair_route, "differential_pair_id": current_pair,
+                             "independent_grid_verification": single_check["status"]})
+                if pair_route["status"] == "routed":
+                    for index, point in enumerate(pair_route["path"]):
+                        routed_obstacles.append({
+                            "id": f"routed:{current_pair}:{pair_route['net_id']}:{index}",
+                            "min_x": point["x"], "min_y": point["y"],
+                            "max_x": point["x"], "max_y": point["y"],
+                            "layers": [point["layer"]],
+                            "_differential_pair_id": current_pair,
+                        })
+            continue
         pair_metadata = {
             key: row.pop(key)
             for key in ("ratline_id", "start_pad_id", "end_pad_id")
             if key in row
         }
         terminal_ids = set(row.pop("terminal_pad_ids"))
-        net_obstacles = [*problem["obstacles"], *routed_obstacles]
+        net_obstacles = [*problem["obstacles"]]
+        for obstacle in routed_obstacles:
+            obstacle_pair = obstacle.get("_differential_pair_id")
+            if current_pair and obstacle_pair == current_pair:
+                continue
+            net_obstacles.append({key: value for key, value in obstacle.items()
+                                  if key != "_differential_pair_id"})
         for pad_id, obstacle in pad_obstacles.items():
             if pad_id in terminal_ids:
                 continue
             net_obstacles.append(obstacle)
-        payload = {**problem, "obstacles": net_obstacles, "nets": [row]}
+        payload = {**{key: value for key, value in problem.items() if key != "differential_pairs"},
+                   "obstacles": net_obstacles, "nets": [row]}
         result = route_board(payload)
         grid_check = verify_route_candidate(payload, result)
         grid_checks.append(grid_check)
@@ -2140,7 +2255,18 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                     "id": obstacle_id, "min_x": point["x"], "min_y": point["y"],
                     "max_x": point["x"], "max_y": point["y"], "layers": [point["layer"]],
                     **({"net_id": row["id"]} if pair_metadata else {}),
+                    **({"_differential_pair_id": current_pair} if current_pair else {}),
                 })
+    if pair_specs and ratline_pair_provenance is None:
+        branch_owners = {row["net_id"]: row["net_id"] for row in rows}
+        for spec in pair_specs:
+            branch_owners[spec["positive_net_id"]] = spec["pair_id"]
+            branch_owners[spec["negative_net_id"]] = spec["pair_id"]
+        joint = verify_route_candidate(
+            {**problem, "nets": route_specs}, {"routes": rows},
+            branch_owners=branch_owners,
+        )
+        grid_checks.append(joint)
     verification_status = ("fail" if any(item["status"] == "fail" for item in grid_checks) else
                            "partial" if any(item["status"] != "pass" for item in grid_checks) else "pass")
     complete = (ratline_pair_provenance is None and not provenance["omitted_nets"] and
@@ -2172,5 +2298,18 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         result["ratline_capture_provenance"] = ratline_capture_provenance
         result["limitations"].append(
             "This candidate routes only the supplied observed ratline endpoint pairs; endpoint Pad Net facts match the current Board capture, while whole-net member coverage and connectivity to existing copper beyond selected pads remain unverified."
+        )
+    if pair_specs and ratline_pair_provenance is None:
+        pair_check = grid_checks[-1]
+        result["differential_pair_verification"] = {
+            "status": "pass" if pair_check["status"] == "pass" else "fail",
+            "pair_count": len(pair_specs),
+            "diagnostics": [row for row in pair_check.get("diagnostics", [])
+                            if str(row.get("code", "")).startswith("differential_pair_")],
+            "scope": "software_grid_centerline_spacing_only",
+            "native_impedance_drc": "not_performed",
+        }
+        result["limitations"].append(
+            "Differential legs share one translated path search and are retained only when the joint continuous grid verifier proves the supplied centerline spacing; impedance and native differential DRC remain unverified."
         )
     return result

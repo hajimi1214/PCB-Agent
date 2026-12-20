@@ -149,3 +149,5 @@ G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unk
 `v0.1.20` 官方 SDK 候选纳入差分对库存统计卡，双次构建可复现并通过成员清单校验：46 成员、256,372 bytes、SHA-256 `d3c0b81ba09947ba1e262671011888de285ba6037b1ef670fa0850066a5906ad`。
 
 2026-12-20 只读宿主观察：固定 `pcb_eda_inspect` 在显式用户 EDA session 返回 Pro `4.1.126.e878aa07`、ONLINE、传输与业务观察成功；`pcb_Drc`、网表、Pad/Track/Via、保存和 DRC 方法均显示存在，但 `current_document=null`，`inspect_project` 明确返回 `No current project is selected in EDA`。这是环境/API 可见性证据，不是插件加载、真实工程读取、写回、保存重开或原生 DRC 通过证据。
+
+2026-12-20 差分对候选与面板绑定增量：在 complete differential-pair inventory、两端 Net 各两个物理 Pad、端点恒定平移且明确输入每对中心距/容差时，PCB-IR 路由器通过一次共用路径搜索生成同层、零过孔的成对候选；独立连续网格验证检查全程中心距，并保守使用两腿较大线宽/净空搜索障碍。面板规则在任意重新捕获后失效，只有用户重新编辑确认后才可提交；提交前再次核对差分对清单摘要，且将清单对账置于 IR 构造前；额外 JSON 字段、UNKNOWN 清单、缺规则和不支持拓扑均 fail-closed。差分阻抗/原生 DRC、真实 Beta API 字段、自动设计集成、多层差分对与偏斜优化未实现或未验证。定向证据：`extension/iframe/panel.test.js` 24/24；三个既有差分路由/间距测试 3/3（复用无需重跑的其他布线套件）。固定 EasyEDA SDK 1.6.31 官方构建器产出 v0.1.21 候选 46 成员、258,918 bytes、SHA-256 `7be358e13f2d5ff9211e823ab0aa2992804de846a7aa5530a98be32f1c183cce`，独立成员清单校验通过；包为忽略目录本地证据，尚未 CI 发布。真实 Pro 安装/面板启动/工程捕获/写回/保存重开/原生 DRC 仍 **NOT VERIFIED**。

@@ -59,6 +59,104 @@ def _segment_distance_squared(start: tuple[int, int], end: tuple[int, int],
                _point_segment_distance_squared(other_end, start, end))
 
 
+def _verify_differential_pairs(request: dict, route_by_net: dict[str, dict],
+                               diagnostics: list[dict[str, str]]) -> int:
+    pairs = request.get("differential_pairs")
+    if pairs is None:
+        return 0
+    if not isinstance(pairs, list):
+        diagnostics.append({"code": "differential_pair_inventory_invalid"})
+        return 0
+    board = request.get("board")
+    pitch = _decimal(board.get("grid_pitch_mm")) if isinstance(board, dict) else None
+    if pitch is None or pitch <= 0:
+        diagnostics.append({"code": "differential_pair_grid_pitch_invalid"})
+        return len(pairs)
+    for pair in pairs:
+        if not isinstance(pair, dict):
+            diagnostics.append({"code": "differential_pair_spec_invalid"})
+            continue
+        pair_id = pair.get("pair_id")
+        positive_id = pair.get("positive_net_id")
+        negative_id = pair.get("negative_net_id")
+        spacing = _decimal(pair.get("pair_spacing_mm"))
+        tolerance = _decimal(pair.get("pair_spacing_tolerance_mm"))
+        if (not isinstance(pair_id, str) or not pair_id or
+                not isinstance(positive_id, str) or not isinstance(negative_id, str) or
+                positive_id == negative_id or spacing is None or spacing <= 0 or
+                tolerance is None or tolerance < 0):
+            diagnostics.append({"code": "differential_pair_spec_invalid", "pair_id": str(pair_id)})
+            continue
+        positive = route_by_net.get(positive_id)
+        negative = route_by_net.get(negative_id)
+        if (not isinstance(positive, dict) or not isinstance(negative, dict) or
+                positive.get("status") != "routed" or negative.get("status") != "routed"):
+            diagnostics.append({"code": "differential_pair_route_missing", "pair_id": pair_id})
+            continue
+        positive_path, negative_path = positive.get("path"), negative.get("path")
+        if (not isinstance(positive_path, list) or not isinstance(negative_path, list) or
+                len(positive_path) != len(negative_path) or not positive_path):
+            diagnostics.append({"code": "differential_pair_path_alignment_invalid", "pair_id": pair_id})
+            continue
+        if positive.get("vias") or negative.get("vias"):
+            diagnostics.append({"code": "differential_pair_via_alignment_unsupported", "pair_id": pair_id})
+            continue
+        valid = True
+        minimum = Fraction(max(Decimal(0), spacing - tolerance))
+        maximum = Fraction(spacing + tolerance)
+        pitch_fraction = Fraction(pitch)
+        def sampled_spacing_valid(rail):
+            return all(
+                isinstance(left, dict) and isinstance(right, dict) and
+                left.get("layer") == right.get("layer") and
+                type(left.get("x")) is int and type(left.get("y")) is int and
+                type(right.get("x")) is int and type(right.get("y")) is int and
+                minimum ** 2 <= ((left["x"] - right["x"]) ** 2 +
+                                 (left["y"] - right["y"]) ** 2) * pitch_fraction ** 2 <= maximum ** 2
+                for left, right in zip(positive_path, rail)
+            )
+        reversed_negative_path = list(reversed(negative_path))
+        if not sampled_spacing_valid(negative_path) and sampled_spacing_valid(reversed_negative_path):
+            negative_path = reversed_negative_path
+        for left, right in zip(positive_path, negative_path):
+            if (not isinstance(left, dict) or not isinstance(right, dict) or
+                    left.get("layer") != right.get("layer") or
+                    type(left.get("x")) is not int or type(left.get("y")) is not int or
+                    type(right.get("x")) is not int or type(right.get("y")) is not int):
+                valid = False
+                break
+            distance_squared_mm = ((left["x"] - right["x"]) ** 2 +
+                                   (left["y"] - right["y"]) ** 2) * pitch_fraction ** 2
+            if distance_squared_mm < minimum ** 2 or distance_squared_mm > maximum ** 2:
+                valid = False
+                break
+        if valid:
+            for left_start, left_end, right_start, right_end in zip(
+                    positive_path, positive_path[1:], negative_path, negative_path[1:]):
+                if (left_start.get("layer") != left_end.get("layer") or
+                        right_start.get("layer") != right_end.get("layer") or
+                        left_start.get("layer") != right_start.get("layer")):
+                    valid = False
+                    break
+                relative_start = (left_start["x"] - right_start["x"],
+                                  left_start["y"] - right_start["y"])
+                relative_end = (left_end["x"] - right_end["x"],
+                                left_end["y"] - right_end["y"])
+                minimum_distance_squared = _point_segment_distance_squared(
+                    (0, 0), relative_start, relative_end,
+                ) * pitch_fraction ** 2
+                maximum_distance_squared = max(
+                    Fraction(relative_start[0] ** 2 + relative_start[1] ** 2),
+                    Fraction(relative_end[0] ** 2 + relative_end[1] ** 2),
+                ) * pitch_fraction ** 2
+                if minimum_distance_squared < minimum ** 2 or maximum_distance_squared > maximum ** 2:
+                    valid = False
+                    break
+        if not valid:
+            diagnostics.append({"code": "differential_pair_spacing_violation", "pair_id": pair_id})
+    return len(pairs)
+
+
 def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dict[str, str] | None = None) -> dict:
     """Check route path integrity, layer/via use and conservative grid clearance.
 
@@ -283,6 +381,7 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
                 occupied_cells_by_layer.setdefault(layer, set()).add((cell_x, cell_y))
         max_radius_by_layer[layer] = max(previous_radius, radius_mm)
 
+    differential_pair_count = _verify_differential_pairs(request, route_by_net, diagnostics)
     if diagnostics:
         status = "fail"
     elif unrouted or congested:
@@ -296,6 +395,7 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
         "routed_count": len(result_rows) - unrouted - congested,
         "unrouted_count": unrouted,
         "congested_count": congested,
+        "differential_pair_count": differential_pair_count,
         "native_drc": "not_performed",
         "electrical_connectivity": "not_performed",
         "manufacturing_validation": "not_performed",

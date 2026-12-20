@@ -179,6 +179,7 @@ const submitRoutingIrRetryButton = byId('submit-routing-ir-retry');
 const routingIrGridPitch = byId('routing-ir-grid-pitch');
 const routingIrRetryPitches = byId('routing-ir-retry-pitches');
 const routingIrRules = byId('routing-ir-rules');
+const routingIrDifferentialPairRules = byId('routing-ir-differential-pair-rules');
 const routingIrRatlineOnly = byId('routing-ir-ratline-only');
 const exportRoutingIrReportButton = byId('export-routing-ir-report');
 const autodesignInput = byId('autodesign-input');
@@ -211,6 +212,7 @@ let lastSuccessfulPcbSnapshot = null;
 let lastSuccessfulPcbCapturedAt = null;
 let lastSnapshotCapturedAt = null;
 let lastSnapshotTarget = null;
+let routingIrDifferentialPairRulesBoundSnapshot = null;
 const footprintRenderObjectUrls = new Set();
 let snapshotTargetGeneration = 0;
 let currentCopperPrimitives;
@@ -4445,6 +4447,7 @@ function renderSnapshot(snapshot) {
     snapshot.currentDocument.value?.documentType === 1 && candidateSchematicSnapshot !== null;
   if (invalidatedSchematic) clearStagedSchematicCandidates();
   lastSnapshot = snapshot;
+  routingIrDifferentialPairRulesBoundSnapshot = null;
   currentDesignApplyPlan = null;
   currentAutodesignResultTaskId = null;
   currentDesignRepairResult = null;
@@ -6885,6 +6888,21 @@ export function renderTaskState(state) {
   renderTaskEventTimeline(active);
   const result = !state.busy && !state.error && active?.status === 'succeeded' && active.result
     ? active.result : null;
+  const capturedPairs = lastSnapshot?.statistics?.differentialPairs?.status === 'observed' &&
+    Array.isArray(lastSnapshot.details?.differentialPairs) &&
+    lastSnapshot.statistics.differentialPairs.value?.count === lastSnapshot.details.differentialPairs.length
+    ? lastSnapshot.details.differentialPairs : null;
+  const differentialRulesEntered = routingIrDifferentialPairRules.value.trim().length > 0;
+  const differentialRulesBound = !differentialRulesEntered ||
+    routingIrDifferentialPairRulesBoundSnapshot === lastSnapshot;
+  byId('routing-ir-differential-pair-guide').textContent = capturedPairs === null
+    ? '当前 PCB 差分对清单未知或不完整；不得将空输入当作无差分对。请刷新 PCB 捕获。'
+    : capturedPairs.length
+      ? '本次捕获差分对：' + capturedPairs.map((row, index) => 'differential-pair:' + index + ' ' + row.name + '（+' + row.positiveNet + ' / −' + row.negativeNet + '）').join('；') + '。规则必须逐对填写。' +
+        (differentialRulesBound ? '' : ' 当前输入来自旧捕获；请重新编辑并确认规则。') +
+        '只验证平面网格中心线，不是阻抗/原生 DRC 结论。'
+      : '本次捕获确认没有差分对（complete 0/0）；普通网格路由不使用差分间距规则。' +
+        (differentialRulesBound ? '' : ' 当前输入来自旧捕获；请清除或重新确认。');
   renderTaskInventory(active, result, state.busy, state.error);
   const taskInventoryButton = byId('export-task-inventory-csv');
   currentTaskInventory = active?.taskType === 'model.validate' && active.status === 'succeeded' &&
@@ -7013,17 +7031,28 @@ export function renderTaskState(state) {
       routing_ir_ratline_plated_pad_layer_span_incomplete: '镀通孔 Pad 未观测到完整有效铜层跨度；本批飞线路由已拒绝',
       routing_ir_differential_pair_unsupported: 'PCB-IR 含已观测差分对类；差分约束尚未进入受控布线器，已拒绝普通独立走线候选',
       routing_ir_differential_pair_inventory_incomplete: '差分对清单未完整捕获或无法与当前 Net 唯一对账；已拒绝普通独立走线候选，请刷新 PCB 捕获',
+      routing_ir_differential_pair_rules_required: 'PCB 含差分对；请按当前 PCB-IR pair_id 明确填写每对中心距与容差，未给间距前不会生成普通候选',
+      routing_ir_differential_pair_rules_invalid: '差分对中心距规则输入无效；需为每个 pair_id 提供正中心距和非负容差',
+      routing_ir_differential_pair_two_terminal_support_required: '当前差分对首版只支持正负 Net 各有两个物理端点；该对拓扑超出范围，未生成完整候选',
+      routing_ir_differential_pair_spacing_below_trace_clearance: '输入差分间距小于线宽与净空所需值；按该规则无法安全布线',
+      routing_ir_differential_pair_endpoint_spacing_mismatch: '当前正负焊盘端点间距与输入差分中心距不符；未生成候选',
+      routing_ir_differential_pair_endpoint_alignment_unsupported: '当前正负焊盘两端不能以恒定偏移对应；超出成对平移布线范围',
+      differential_pair_spacing_violation: '成对布线未能满足输入中心距；该结果未通过差分对网格复核',
     })[routeErrorCode] || '当前 PCB-IR、规则或图元不满足只读路由范围';
     const retrySummary = routingIrRetryTask && retryMetadata
       ? ' · 重试 ' + (Array.isArray(retryMetadata.candidate_grid_pitch_mm)
         ? retryMetadata.candidate_grid_pitch_mm.length : '未知') + ' 个网格 · 选择 ' +
         (retryMetadata.selected_grid_pitch_mm || '无通过候选') : '';
+    const differentialPairSummary = result?.differential_pair_verification
+      ? ' · 差分对中心距网格复核 ' + result.differential_pair_verification.status +
+        ' · Pair ' + result.differential_pair_verification.pair_count +
+        ' · 阻抗/原生差分 DRC 未执行' : '';
     byId('routing-ir-result').textContent = result
       ? 'PCB-IR 软件候选：' + (ratlinePairScoped && gridStatus === 'pass' ? '限定飞线对已复核（不代表整板完成）'
         : complete ? '支持范围内完整' : '部分或失败') +
         routeCountSummary +
         ' · 候选操作 ' + operationCount + ' 条 · 坐标 ' + coordinateStatus +
-        ' · 独立网格复核 ' + gridStatus + retrySummary + ratlineScope + '。未写入 EDA，未运行原生 DRC。'
+        ' · 独立网格复核 ' + gridStatus + differentialPairSummary + retrySummary + ratlineScope + '。未写入 EDA，未运行原生 DRC。'
       : routeErrorCode ? routeErrorHint + '（' + routeErrorCode + '）；未生成候选，也未写入 EDA。'
         : '路由任务状态：' + (taskStatusText[status] || '等待操作') + '；没有 EDA 写入。';
     byId('routing-ir-result-json').textContent = result ? JSON.stringify(result, null, 2)
@@ -7621,7 +7650,13 @@ async function submitRoutingIrTask() {
     byId('routing-ir-result').textContent = '请先读取当前 PCB 文档。';
     return;
   }
+  const submittedSnapshot = lastSnapshot;
   const pitch = routingIrGridPitch.value.trim();
+  const currentPairStatistic = submittedSnapshot?.statistics?.differentialPairs;
+  const capturedPairs = currentPairStatistic?.status === 'observed' &&
+    Array.isArray(submittedSnapshot?.details?.differentialPairs) &&
+    currentPairStatistic.value?.count === submittedSnapshot.details.differentialPairs.length
+    ? submittedSnapshot.details.differentialPairs : null;
   if (!/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(pitch) || Number(pitch) <= 0) {
     byId('routing-ir-result').textContent = '请输入正数网格间距（mm）；未提交路由任务。';
     return;
@@ -7637,7 +7672,70 @@ async function submitRoutingIrTask() {
     byId('routing-ir-result').textContent = '路由规则必须是 JSON 对象；未提交路由任务。';
     return;
   }
+  let differentialPairRules;
+  try {
+    differentialPairRules = JSON.parse(routingIrDifferentialPairRules.value || '{}');
+  } catch {
+    byId('routing-ir-result').textContent = '差分对中心距 JSON 格式错误；未提交路由任务。';
+    return;
+  }
+  if (!differentialPairRules || typeof differentialPairRules !== 'object' || Array.isArray(differentialPairRules)) {
+    byId('routing-ir-result').textContent = '差分对中心距规则必须是 JSON 对象；未提交路由任务。';
+    return;
+  }
+  const hasDifferentialPairRules = Object.keys(differentialPairRules).length > 0;
+  if (hasDifferentialPairRules && routingIrDifferentialPairRulesBoundSnapshot !== submittedSnapshot) {
+    byId('routing-ir-result').textContent = '差分规则来自旧 PCB 捕获或尚未由本次捕获确认；请重新编辑规则后提交，未提交路由任务。';
+    return;
+  }
+  if (capturedPairs === null) {
+    byId('routing-ir-result').textContent = '当前 PCB 差分对清单未知或不完整；请刷新捕获后再提交，未提交路由任务。';
+    return;
+  }
+  if (capturedPairs.length > 0 && !hasDifferentialPairRules) {
+    byId('routing-ir-result').textContent = '当前 PCB 已观测到差分对；请为每一对填写中心距和容差，未提交路由任务。';
+    return;
+  }
+  const pairSetDigest = (rows) => canonicalJson(rows.map(row => ({
+    name: row.name, positiveNet: row.positiveNet, negativeNet: row.negativeNet,
+  })));
+  const pairInventoryDigest = async (statistic, rows, valid) => sha256Hex(canonicalJson({
+    status: statistic?.status || 'unknown', count: statistic?.value?.count ?? null,
+    rows: valid ? pairSetDigest(rows) : null,
+  }));
+  const submittedPairDigest = await pairInventoryDigest(currentPairStatistic, capturedPairs, true);
+  if (lastSnapshot !== submittedSnapshot) {
+    byId('routing-ir-result').textContent = 'PCB 捕获在路由输入校验期间已刷新；请核对新捕获并重新确认规则，未提交任务。';
+    return;
+  }
+  if (hasDifferentialPairRules) {
+    if (!capturedPairs.length) {
+      byId('routing-ir-result').textContent = '当前捕获没有可配置的完整差分对清单；已拒绝差分规则，未提交路由。';
+      return;
+    }
+    const expectedPairIds = capturedPairs.map((_row, index) => 'differential-pair:' + index).sort();
+    const validRules = JSON.stringify(Object.keys(differentialPairRules).sort()) === JSON.stringify(expectedPairIds) &&
+      Object.values(differentialPairRules).every(rule => {
+        if (!rule || typeof rule !== 'object' || Array.isArray(rule) ||
+          Object.keys(rule).length !== 2 ||
+          typeof rule.pair_spacing_mm !== 'string' || typeof rule.pair_spacing_tolerance_mm !== 'string' ||
+          !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(rule.pair_spacing_mm) ||
+          !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(rule.pair_spacing_tolerance_mm)) return false;
+        const spacing = Number(rule.pair_spacing_mm);
+        const tolerance = Number(rule.pair_spacing_tolerance_mm);
+        return Number.isFinite(spacing) && Number.isFinite(tolerance) && spacing > 0 &&
+          tolerance >= 0 && tolerance < spacing;
+      });
+    if (!validRules) {
+      byId('routing-ir-result').textContent = '差分规则必须逐对提供当前 pair_id、正中心距字符串与小于中心距的非负容差；未提交路由。';
+      return;
+    }
+  }
   const useRatlinePairs = routingIrRatlineOnly.checked;
+  if (hasDifferentialPairRules && useRatlinePairs) {
+    byId('routing-ir-result').textContent = '首版差分对联动路由暂不与独立飞线模式组合；请关闭“仅路由飞线”或先执行普通双腿差分候选。';
+    return;
+  }
   if (useRatlinePairs && (!ratlineCaptureMatchesCurrentPcb() ||
     currentRatlineExport?.result?.complete !== true || currentRatlineExport.result.truncated !== false ||
     !Array.isArray(currentRatlineExport.result.rows) || currentRatlineExport.result.rows.length === 0)) {
@@ -7651,13 +7749,24 @@ async function submitRoutingIrTask() {
   currentDesignApplyPlan = null;
   byId('design-apply-plan-json').textContent = '正在生成新路由候选，旧写回计划已作废。';
   try {
-    const task = await modelTasks.submitInput(lastSnapshot, 'routing.ir.plan', async (fresh, target) => {
+    const task = await modelTasks.submitInput(submittedSnapshot, 'routing.ir.plan', async (fresh, target) => {
+      const freshPairs = fresh?.statistics?.differentialPairs?.status === 'observed' &&
+        Array.isArray(fresh.details?.differentialPairs) &&
+        fresh.statistics.differentialPairs.value?.count === fresh.details.differentialPairs.length
+        ? fresh.details.differentialPairs : null;
+      if (await pairInventoryDigest(fresh?.statistics?.differentialPairs, freshPairs || [], freshPairs !== null) !== submittedPairDigest) {
+        throw new Error('PCB 差分对清单在规则输入后发生变化或读取不完整；请刷新清单并重新填写中心距，旧规则不会套用新捕获。');
+      }
       const input = {
         pcb_ir: await buildCapturePcbIrV1(fresh, target),
         board_id: target.board.native_id,
         grid_pitch_mm: pitch,
         rules,
       };
+      if (Object.keys(differentialPairRules).length) {
+        input.differential_pair_rules = differentialPairRules;
+        routingIrDifferentialPairRulesBoundSnapshot = fresh;
+      }
       if (useRatlinePairs) {
         Object.assign(input, await buildStableRatlineRoutingInput(globalThis.eda, fresh, target));
       }
@@ -7674,6 +7783,12 @@ async function submitRoutingIrRetryTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
     byId('routing-ir-result').textContent = '请先读取当前 PCB 文档。';
+    return;
+  }
+  if (lastSnapshot.statistics?.differentialPairs?.status === 'observed' &&
+      Number.isSafeInteger(lastSnapshot.statistics.differentialPairs.value?.count) &&
+      lastSnapshot.statistics.differentialPairs.value.count > 0) {
+    byId('routing-ir-result').textContent = '当前 PCB 含差分对；有界重试暂不支持差分耦合成对路径，因此拒绝该重试。请在 PCB-IR 规则输入中使用差分对候选模式。';
     return;
   }
   const useRatlinePairs = routingIrRatlineOnly.checked;
@@ -9433,6 +9548,10 @@ routingIrRetryPitches.addEventListener('input', () => renderTaskState({
 routingIrRules.addEventListener('input', () => renderTaskState({
   busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
 }));
+routingIrDifferentialPairRules.addEventListener('input', () => {
+  routingIrDifferentialPairRulesBoundSnapshot = lastSnapshot;
+  renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
+});
 retryDesignRepairButton.addEventListener('click', selectBestDesignRepairCandidate);
 autodesignInput.addEventListener('input', () => renderTaskState({
   busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,

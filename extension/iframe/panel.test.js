@@ -148,6 +148,7 @@ test('authentication failure state callback immediately disables the real task c
   let geometryTracks = [];
   let geometryViaX = 21;
   let geometryVias = [];
+  let differentialPairRows = [];
   const emitResponse = async (request, status, result) => {
     const response = {
       protocol: 'pcb-agent-ipc/1', kind: 'response',
@@ -196,6 +197,7 @@ test('authentication failure state callback immediately disables the real task c
         kind: 'copper', material: 'Copper', thickness: '0.035', permittivity: '4.2',
         lossTangent: '0.02', isKeepIsland: false, zIndex: 0 }],
     }; } },
+    pcb_Drc: { async getAllDifferentialPairs() { return structuredClone(differentialPairRows); } },
     pcb_Document: { async getRatlines() { return { items: [], hasMore: false, total: 0 }; } },
     sys_Storage: {
       async getExtensionUserConfig(key) { return structuredClone(storageValues.get(key)); },
@@ -401,6 +403,47 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('submit-ir').disabled, false);
     assert.equal(nodes.get('submit-geometry').disabled, false);
     assert.equal(nodes.get('submit-routing-ir').disabled, false);
+    const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
+    const routingInputs = [];
+    try {
+      differentialPairRows = [{ name: 'USB-A', positiveNet: 'USB_A_P', negativeNet: 'USB_A_N' }];
+      await nodes.get('refresh').click();
+      nodes.get('routing-ir-differential-pair-rules').value = JSON.stringify({
+        'differential-pair:0': { pair_spacing_mm: '0.20', pair_spacing_tolerance_mm: '0.02' },
+      });
+      nodes.get('routing-ir-differential-pair-rules').listeners.get('input')?.();
+      differentialPairRows = [{ name: 'USB-A', positiveNet: 'USB_A_P', negativeNet: 'USB_A_N' }];
+      await nodes.get('refresh').click();
+      const submissionsBeforeStaleRules = submittedTasks.length;
+      await nodes.get('submit-routing-ir').click();
+      assert.equal(submittedTasks.length, submissionsBeforeStaleRules,
+        'Rules entered for an earlier capture must not reach the kernel after refresh.');
+      assert.match(nodes.get('routing-ir-result').textContent, /来自旧 PCB 捕获/);
+      assert.match(nodes.get('routing-ir-differential-pair-guide').textContent, /来自旧捕获/);
+
+      nodes.get('routing-ir-differential-pair-rules').value = JSON.stringify({
+        'differential-pair:0': { pair_spacing_mm: '0.25', pair_spacing_tolerance_mm: '0.01' },
+      });
+      nodes.get('routing-ir-differential-pair-rules').listeners.get('input')?.();
+      ModelValidationTasks.prototype.submitInput = async function (snapshot, taskType, buildInput) {
+        assert.equal(taskType, 'routing.ir.plan');
+        const fresh = await this.capture();
+        this.onCapture(fresh);
+        const { targetForSnapshot } = await import('./ipc.js');
+        routingInputs.push(await buildInput(fresh, await targetForSnapshot(fresh)));
+        return { taskId: 'panel-differential-pair-task', taskType, status: 'accepted' };
+      };
+      await nodes.get('submit-routing-ir').click();
+      assert.deepEqual(routingInputs[0].differential_pair_rules, {
+        'differential-pair:0': { pair_spacing_mm: '0.25', pair_spacing_tolerance_mm: '0.01' },
+      }, 'Only the newly confirmed rules for the current captured pair inventory are submitted.');
+      nodes.get('routing-ir-differential-pair-rules').value = '{}';
+      nodes.get('routing-ir-differential-pair-rules').listeners.get('input')?.();
+      differentialPairRows = [];
+      await nodes.get('refresh').click();
+    } finally {
+      ModelValidationTasks.prototype.submitInput = previousSubmitInput;
+    }
     const taskCountBeforeUnverifiedRatlines = submittedTasks.length;
     nodes.get('routing-ir-ratline-only').checked = true;
     nodes.get('routing-ir-rules').value = '{}';

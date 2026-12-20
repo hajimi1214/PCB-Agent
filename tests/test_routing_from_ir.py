@@ -156,6 +156,53 @@ def board_with_two_nets():
     })
 
 
+def differential_pair_board(negative_y="4", negative_reversed=False):
+    board = board_with_two_nets()
+    positions = {
+        "footprint-1": ("2", "2"),
+        "footprint-2": ("8", "2"),
+        "footprint-3": ("2", negative_y),
+        "footprint-4": ("8", negative_y),
+    }
+    frames = []
+    for frame in board.frames:
+        if frame.frame_id not in positions:
+            frames.append(frame)
+            continue
+        x, y = positions[frame.frame_id]
+        frames.append(replace(
+            frame,
+            to_parent=observed(
+                AffineTransform2D((Decimal(1), Decimal(0), Decimal(0), Decimal(1)),
+                                  q(x), q(y)),
+                f"/frames/{frame.frame_id}/transform",
+            ),
+        ))
+    components = []
+    for index, component in enumerate(board.components, start=1):
+        x, y = positions[f"footprint-{index}"]
+        components.append(replace(
+            component,
+            pose=observed(
+                replace(component.pose.value, position=Point2D(q(x), q(y), "board-frame")),
+                f"/components/{component.component_id}/pose", component.component_id,
+            ),
+        ))
+    pair = DifferentialPair(
+        "pair-usb", observed("USB", "/differential_pairs/pair-usb/name"),
+        observed(NetReference("net-1"), "/differential_pairs/pair-usb/positive_net_id"),
+        observed(NetReference("net-2"), "/differential_pairs/pair-usb/negative_net_id"),
+        (evidence("/differential_pairs/pair-usb"),),
+    )
+    nets = board.nets
+    if negative_reversed:
+        nets = (nets[0], replace(nets[1], members=tuple(reversed(nets[1].members))))
+    return replace(board, frames=tuple(frames), components=tuple(components), nets=nets,
+                   differential_pairs=(pair,), coverage={
+        **board.coverage, "differential_pairs": Coverage(CoverageStatus.COMPLETE, 1, 1),
+    })
+
+
 def ratline_ready_board(board):
     nets = []
     for index, net in enumerate(board.nets):
@@ -1765,7 +1812,64 @@ class RoutingFromIrTests(unittest.TestCase):
             build_routing_problem(replace(pair_board, differential_pairs=(pair,), coverage={
                 **pair_board.coverage, "differential_pairs": Coverage(CoverageStatus.COMPLETE, 1, 1),
             }), grid_pitch_mm="1", rules=global_rules())
-        self.assertEqual(unsupported.exception.code, "routing_ir_differential_pair_unsupported")
+        self.assertEqual(unsupported.exception.code, "routing_ir_differential_pair_rules_required")
+
+    def test_matching_differential_pair_routes_on_one_layer_without_vias(self):
+        result = route_board_ir(
+            differential_pair_board(), grid_pitch_mm="0.25", rules=global_rules(),
+            differential_pair_rules={
+                "pair-usb": {"pair_spacing_mm": "2", "pair_spacing_tolerance_mm": "0"},
+            },
+        )
+
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        verification = result["differential_pair_verification"]
+        self.assertEqual(verification["status"], "pass")
+        self.assertEqual(verification["pair_count"], 1)
+        self.assertEqual(len(result["routes"]), 2)
+        self.assertTrue(all(route["status"] == "routed" for route in result["routes"]))
+        self.assertTrue(all(route["vias"] == [] for route in result["routes"]))
+        route_layers = [{point["layer"] for point in route["path"]} for route in result["routes"]]
+        self.assertEqual(route_layers[0], route_layers[1])
+        self.assertEqual(len(route_layers[0]), 1)
+        for positive_point, negative_point in zip(result["routes"][0]["path"],
+                                                 result["routes"][1]["path"]):
+            self.assertEqual(positive_point["layer"], negative_point["layer"])
+            self.assertEqual(negative_point["x"] - positive_point["x"], 0)
+            self.assertEqual(negative_point["y"] - positive_point["y"], 8)
+
+    def test_differential_pair_route_requires_explicit_center_distance_facts(self):
+        board = differential_pair_board()
+        with self.assertRaises(RoutingIrError) as missing:
+            route_board_ir(board, grid_pitch_mm="0.25", rules=global_rules())
+        self.assertEqual(missing.exception.code, "routing_ir_differential_pair_rules_required")
+        with self.assertRaises(RoutingIrError) as invalid:
+            route_board_ir(board, grid_pitch_mm="0.25", rules=global_rules(), differential_pair_rules={
+                "pair-usb": {"pair_spacing_mm": "2", "pair_spacing_tolerance_mm": "2"},
+            })
+        self.assertEqual(invalid.exception.code, "routing_ir_differential_pair_rules_invalid")
+
+    def test_differential_pair_aligns_reversed_net_terminal_order(self):
+        result = route_board_ir(
+            differential_pair_board(negative_reversed=True), grid_pitch_mm="0.25", rules=global_rules(),
+            differential_pair_rules={
+                "pair-usb": {"pair_spacing_mm": "2", "pair_spacing_tolerance_mm": "0"},
+            },
+        )
+        self.assertEqual(result["differential_pair_verification"]["status"], "pass")
+        negative = next(row for row in result["routes"] if row["net_id"] == "net-2")
+        self.assertEqual(negative["path"][0]["x"], 32)
+        self.assertEqual(negative["path"][-1]["x"], 8)
+
+    def test_differential_pair_rejects_wrong_parallel_rail_spacing(self):
+        with self.assertRaises(RoutingIrError) as error:
+            route_board_ir(
+                differential_pair_board("3.75"), grid_pitch_mm="0.25", rules=global_rules(),
+                differential_pair_rules={
+                    "pair-usb": {"pair_spacing_mm": "2", "pair_spacing_tolerance_mm": "0"},
+                },
+            )
+        self.assertEqual(error.exception.code, "routing_ir_differential_pair_endpoint_spacing_mismatch")
 
     def test_multi_terminal_inventory_is_separate_and_default_router_never_collapses_it(self):
         board = board_fixture(("2", "5", "8"))

@@ -7,7 +7,9 @@ must be supplied by the caller; the router does not infer missing board facts.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from copy import deepcopy
 from decimal import Decimal, ROUND_CEILING
+from fractions import Fraction
 from heapq import heappop, heappush
 from itertools import count
 from typing import Any
@@ -477,6 +479,114 @@ def _same_cell_segments(routes: dict[str, dict]) -> dict[tuple[str, int, int, in
 
 def _route_length(route: dict) -> int:
     return route["cost"]["grid_steps"] + route["cost"]["via_count"] * 100
+
+
+def route_differential_pair(payload: dict, *, pair_id: str, positive_net_id: str,
+                            negative_net_id: str, pair_spacing_mm: str | int | Decimal,
+                            pair_spacing_tolerance_mm: str | int | Decimal = "0") -> dict:
+    """Route a translated two-leg pair using one shared path search.
+
+    This bounded implementation requires a constant endpoint vector, a common
+    copper layer, and zero vias. It never reports full native differential DRC.
+    """
+    board, pitch, all_layers, obstacles, nets, costs = _parse(payload)
+    if (not isinstance(pair_id, str) or not pair_id or
+            not isinstance(positive_net_id, str) or not isinstance(negative_net_id, str) or
+            positive_net_id == negative_net_id):
+        raise RoutingError("differential_pair_spec_invalid")
+    try:
+        spacing = number(pair_spacing_mm)
+        tolerance = number(pair_spacing_tolerance_mm)
+    except GeometryError:
+        raise RoutingError("differential_pair_spacing_invalid") from None
+    if spacing <= 0 or tolerance < 0 or tolerance >= spacing:
+        raise RoutingError("differential_pair_spacing_invalid")
+    by_id = {net.net_id: net for net in nets}
+    positive, negative = by_id.get(positive_net_id), by_id.get(negative_net_id)
+    if positive is None or negative is None:
+        raise RoutingError("differential_pair_net_missing")
+
+    def aligned(negative_start, negative_end):
+        return ((negative_start[0] - positive.start[0], negative_start[1] - positive.start[1]) ==
+                (negative_end[0] - positive.end[0], negative_end[1] - positive.end[1]))
+
+    swapped = False
+    if not aligned(negative.start, negative.end):
+        if aligned(negative.end, negative.start):
+            swapped = True
+        else:
+            raise RoutingError("differential_pair_endpoint_alignment_unsupported")
+    negative_start = negative.end if swapped else negative.start
+    negative_end = negative.start if swapped else negative.end
+    dx, dy = negative_start[0] - positive.start[0], negative_start[1] - positive.start[1]
+    actual_squared = Fraction(dx * dx + dy * dy) * Fraction(pitch) ** 2
+    low = max(Fraction(0), Fraction(spacing) - Fraction(tolerance))
+    high = Fraction(spacing) + Fraction(tolerance)
+    if actual_squared < low ** 2 or actual_squared > high ** 2:
+        raise RoutingError("differential_pair_endpoint_spacing_mismatch")
+    common_layers = tuple(layer for layer in positive.layers
+                          if layer in negative.layers and layer in positive.start_layers and
+                          layer in positive.end_layers and layer in negative.start_layers and
+                          layer in negative.end_layers)
+    if not common_layers:
+        raise RoutingError("differential_pair_common_layer_unavailable")
+    min_x, max_x = max(0, -dx), min(board["width"] - 1, board["width"] - 1 - dx)
+    min_y, max_y = max(0, -dy), min(board["height"] - 1, board["height"] - 1 - dy)
+    if min_x > max_x or min_y > max_y:
+        raise RoutingError("differential_pair_translation_outside_board")
+    if low < Fraction(positive.width / 2 + positive.clearance + negative.width / 2 + negative.clearance):
+        raise RoutingError("differential_pair_spacing_below_trace_clearance")
+
+    transformed_obstacles = []
+    for obstacle in obstacles:
+        for offset_x, offset_y, suffix in ((0, 0, "positive"), (-dx, -dy, "negative")):
+            x0 = max(min_x, obstacle.min_x + offset_x)
+            x1 = min(max_x, obstacle.max_x + offset_x)
+            y0 = max(min_y, obstacle.min_y + offset_y)
+            y1 = min(max_y, obstacle.max_y + offset_y)
+            if x0 > x1 or y0 > y1:
+                continue
+            obstacle_net_id = (positive_net_id if obstacle.net_id in {positive_net_id, negative_net_id}
+                               else obstacle.net_id)
+            transformed_obstacles.append(_Obstacle(
+                obstacle.obstacle_id + ":" + suffix, x0 - min_x, y0 - min_y,
+                x1 - min_x, y1 - min_y, obstacle.layers, obstacle_net_id,
+            ))
+            if len(transformed_obstacles) > _MAX_OBSTACLES:
+                raise RoutingError("differential_pair_obstacle_limit_exceeded")
+    shifted_positive = _Net(
+        positive.net_id, (positive.start[0] - min_x, positive.start[1] - min_y),
+        (positive.end[0] - min_x, positive.end[1] - min_y),
+        frozenset(common_layers), frozenset(common_layers), common_layers,
+        max(positive.width, negative.width), max(positive.clearance, negative.clearance), 0,
+    )
+    route = _route_net(shifted_positive, {"width": max_x - min_x + 1,
+                                          "height": max_y - min_y + 1,
+                                          "via_diameter": board["via_diameter"],
+                                          "via_clearance": board["via_clearance"]},
+                       all_layers, transformed_obstacles, pitch, costs["via_cost"],
+                       costs["bend_cost"], costs["congestion_cost"], {}, {},
+                       costs["max_expansions"])
+    if route is None or route.get("_failure_reason"):
+        return {"status": "unrouted", "pair_id": pair_id,
+                "routes": [{"net_id": positive_net_id, "status": "unrouted", "path": [], "vias": []},
+                           {"net_id": negative_net_id, "status": "unrouted", "path": [], "vias": []}]}
+
+    def expand(path, shift_x, shift_y, identity):
+        translated = [{**point, "x": point["x"] + min_x + shift_x,
+                       "y": point["y"] + min_y + shift_y} for point in path]
+        return {key: value for key, value in {
+            "net_id": identity, "status": "routed", "path": translated, "vias": [],
+            "cost": deepcopy(route["cost"]),
+            "_usage_entries": {(point["x"], point["y"], point["layer"],
+                                positive.width / 2 + positive.clearance) for point in translated},
+        }.items() if key != "_usage_entries"}
+
+    first = expand(route["path"], 0, 0, positive_net_id)
+    negative_path = list(reversed(route["path"])) if swapped else route["path"]
+    second = expand(negative_path, dx, dy, negative_net_id)
+    return {"status": "routed", "pair_id": pair_id, "routes": [first, second],
+            "spacing_mm": str(spacing), "translated_common_path": True, "swapped_negative_endpoint_order": swapped}
 
 
 def route_board(payload: dict) -> dict:

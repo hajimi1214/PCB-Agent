@@ -298,14 +298,15 @@ def default_task_registry() -> TaskRegistry:
             )
 
             try:
-                request = {key: value[key] for key in ("pcb_ir", "board_id", "grid_pitch_mm", "rules")
+                request = {key: value[key] for key in ("pcb_ir", "board_id", "grid_pitch_mm", "rules",
+                                                       "differential_pair_rules")
                            if isinstance(value, dict) and key in value}
                 board, rules, grid_pitch = decode_routing_ir_request(request)
                 pcb_document = board.pcb_document.value if board.pcb_document.status.value in {"observed", "derived"} else None
                 if (board.identity.native_id != target_board.get("native_id") or
                         pcb_document is None or pcb_document.native_id != documents[0].get("native_id")):
                     raise KernelTaskError("target_mismatch")
-                allowed_keys = {"pcb_ir", "board_id", "grid_pitch_mm", "rules", "ratline_pairs",
+                allowed_keys = {"pcb_ir", "board_id", "grid_pitch_mm", "rules", "differential_pair_rules", "ratline_pairs",
                                 "ratline_capture"}
                 if not isinstance(value, dict) or set(value) - allowed_keys:
                     raise RoutingIrError("routing_ir_request_invalid")
@@ -321,6 +322,7 @@ def default_task_registry() -> TaskRegistry:
                     ratline_pairs=value.get("ratline_pairs"),
                     ratline_capture=value.get("ratline_capture"),
                     expected_capture_sha256=expected_capture_sha256,
+                    differential_pair_rules=value.get("differential_pair_rules"),
                 )
             except KernelTaskError:
                 raise
