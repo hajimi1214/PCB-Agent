@@ -325,6 +325,9 @@ async function incrementalRatlineMetadata(result, target) {
       throw fail('design_apply_ratline_route_pair_mismatch');
     }
   }
+  if (!incrementalRouteOperationsMatch(result)) {
+    throw fail('design_apply_ratline_operation_path_mismatch');
+  }
   if (routesById.size !== pairIds.size || operations.some(operation =>
     !record(operation) || !['track.create', 'via.candidate'].includes(operation.type) ||
     !netIds.has(operation.net_id))) {
@@ -338,6 +341,62 @@ async function incrementalRatlineMetadata(result, target) {
     pcb_capture_sha256: capture.pcb_capture_sha256,
     pairs: pairRows,
   };
+}
+
+function incrementalRouteOperationsMatch(result) {
+  const transform = result.grid_transform;
+  const pitch = Number(transform?.pitch_mm);
+  const originX = Number(transform?.origin_mm?.x);
+  const originY = Number(transform?.origin_mm?.y);
+  if (!record(transform) || transform.coordinate_status !== 'board_frame_grid_cell_centers' ||
+    typeof transform.frame_id !== 'string' || !Number.isFinite(pitch) || pitch <= 0 ||
+    !Number.isFinite(originX) || !Number.isFinite(originY) ||
+    result.board?.grid_pitch_mm !== transform.pitch_mm) return false;
+  const operations = result.candidate_operations;
+  let operationIndex = 0;
+  const pointMillimeters = point => ({ x: originX + pitch * point.x, y: originY + pitch * point.y });
+  const coordinateMatches = (actual, expected) => {
+    const x = Number(actual?.x);
+    const y = Number(actual?.y);
+    return Number.isFinite(x) && Number.isFinite(y) &&
+      Math.abs(x - expected.x) <= Math.max(1e-8, Math.abs(expected.x) * 1e-10) &&
+      Math.abs(y - expected.y) <= Math.max(1e-8, Math.abs(expected.y) * 1e-10);
+  };
+  for (const route of result.routes) {
+    const path = route.path;
+    if (!Array.isArray(path) || path.length < 2 || !Array.isArray(route.vias)) return false;
+    const expectedTracks = [];
+    const expectedVias = [];
+    for (let index = 0; index < path.length - 1; index += 1) {
+      const start = path[index];
+      const end = path[index + 1];
+      if (!record(start) || !record(end) || !Number.isSafeInteger(start.x) || !Number.isSafeInteger(start.y) ||
+        !Number.isSafeInteger(end.x) || !Number.isSafeInteger(end.y) ||
+        typeof start.layer !== 'string' || typeof end.layer !== 'string') return false;
+      const samePoint = start.x === end.x && start.y === end.y;
+      if (start.layer !== end.layer) {
+        if (!samePoint) return false;
+        expectedVias.push({ x: end.x, y: end.y, from_layer: start.layer, to_layer: end.layer });
+        continue;
+      }
+      if (samePoint || Math.abs(start.x - end.x) > 1 || Math.abs(start.y - end.y) > 1) return false;
+      expectedTracks.push({ start, end });
+    }
+    for (const track of expectedTracks) {
+      const operation = operations[operationIndex++];
+      if (!record(operation) || operation.type !== 'track.create' || operation.net_id !== route.net_id ||
+        operation.layer !== track.start.layer || !coordinateMatches(operation.start_mm, pointMillimeters(track.start)) ||
+        !coordinateMatches(operation.end_mm, pointMillimeters(track.end))) return false;
+    }
+    if (canonicalJson(route.vias) !== canonicalJson(expectedVias)) return false;
+    for (const via of expectedVias) {
+      const operation = operations[operationIndex++];
+      if (!record(operation) || operation.type !== 'via.candidate' || operation.net_id !== route.net_id ||
+        operation.from_layer !== via.from_layer || operation.to_layer !== via.to_layer ||
+        operation.via_type !== 'through' || !coordinateMatches(operation.center_mm, pointMillimeters(via))) return false;
+    }
+  }
+  return operationIndex === operations.length;
 }
 
 export async function buildIncrementalRatlineApplyPlan({ result, target, snapshot, netNames, layerIds }) {

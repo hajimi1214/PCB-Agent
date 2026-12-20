@@ -140,16 +140,27 @@ test('builds a target-bound append-only plan for verified locked native ratlines
   const pair = { ...pairSpec, net_id: 'net:GND' };
   const capture = { pcb_capture_sha256: target.documents[0].capture_sha256,
     pair_set_sha256: await sha256Hex(canonicalJson([pairSpec])) };
-  const operations = [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
-    start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }];
+  const operations = [
+    { type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+      start_mm: { x: '1', y: '2' }, end_mm: { x: '1.25', y: '2' }, width_mm: '0.254' },
+    { type: 'track.create', net_id: 'net:GND', layer: 'B.Cu',
+      start_mm: { x: '1.25', y: '2' }, end_mm: { x: '1.5', y: '2' }, width_mm: '0.254' },
+    { type: 'via.candidate', net_id: 'net:GND', center_mm: { x: '1.25', y: '2' },
+      from_layer: 'F.Cu', to_layer: 'B.Cu', via_type: 'through', diameter_mm: '0.6', drill_mm: '0.3' },
+  ];
   const route = { status: 'routed', ratline_id: pair.ratline_id, net_id: pair.net_id,
     start_pad_id: pair.start_pad_id, end_pad_id: pair.end_pad_id,
-    independent_grid_verification: 'pass', path: [{ x: 1, y: 2, layer: 'F.Cu' }, { x: 3, y: 4, layer: 'F.Cu' }] };
+    independent_grid_verification: 'pass',
+    path: [{ x: 4, y: 8, layer: 'F.Cu' }, { x: 5, y: 8, layer: 'F.Cu' },
+      { x: 5, y: 8, layer: 'B.Cu' }, { x: 6, y: 8, layer: 'B.Cu' }],
+    vias: [{ x: 5, y: 8, from_layer: 'F.Cu', to_layer: 'B.Cu' }] };
   const selectedResult = { schema: 'pcb-agent-routing-ir/1', status: 'partial_candidate',
     candidate_only: true, eda_written: false, drc_verified: false,
     independent_grid_verification: 'pass', routing_scope: 'native_ratline_pairs',
     ratline_pair_count: 1, ratline_pair_provenance: [pair], ratline_capture_provenance: capture,
-    omitted_nets: [], board: { grid_pitch_mm: '0.25' }, grid_transform: { pitch_mm: '0.25' },
+    omitted_nets: [], board: { grid_pitch_mm: '0.25' },
+    grid_transform: { frame_id: 'board-frame', coordinate_status: 'board_frame_grid_cell_centers',
+      origin_mm: { x: '0', y: '0' }, pitch_mm: '0.25' },
     candidate_operations: operations, routes: [route] };
   const result = { ...selectedResult, incremental_mode: 'locked_native_ratline_routing',
     existing_geometry_policy: 'preserve_and_block', eda_access: false, design_writes: 0,
@@ -161,10 +172,11 @@ test('builds a target-bound append-only plan for verified locked native ratlines
         fresh_problem: true, fresh_router_state: true, status: 'partial_candidate',
         complete: false, eligible: true, independent_grid_verification: 'pass', result: selectedResult }] } };
   const plan = await buildIncrementalRatlineApplyPlan({ result, target, snapshot,
-    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]) });
+    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1], ['B.Cu', 2]]) });
 
-  assert.equal(plan.operation_count, 1);
+  assert.equal(plan.operation_count, 3);
   assert.equal(plan.operations[0].net, 'GND');
+  assert.equal(plan.operations[2].type, 'via.create');
   assert.equal(plan.incremental_ratline_route.mode, 'append_only_native_ratline_pairs');
   assert.equal(plan.incremental_ratline_route.pair_count, 1);
   assert.equal(plan.incremental_ratline_route.locked_component_count, 4);
@@ -172,8 +184,16 @@ test('builds a target-bound append-only plan for verified locked native ratlines
   assert.match(plan.plan_sha256, /^[0-9a-f]{64}$/);
   await assert.rejects(buildIncrementalRatlineApplyPlan({ result: { ...result,
     ratline_pair_provenance: [{ ...pair, start_pad_id: 'stale-pad' }] }, target, snapshot,
-  netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]) }),
+  netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1], ['B.Cu', 2]]) }),
   error => error.code === 'design_apply_ratline_pair_set_mismatch');
+  const alteredOperations = operations.map((operation, index) => index === 0
+    ? { ...operation, end_mm: { x: '1.5', y: '2' } } : operation);
+  await assert.rejects(buildIncrementalRatlineApplyPlan({ result: { ...result,
+    candidate_operations: alteredOperations, grid_retry: { ...result.grid_retry,
+      trials: [{ ...result.grid_retry.trials[0], result: { ...selectedResult,
+        candidate_operations: alteredOperations } }] } }, target, snapshot,
+  netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1], ['B.Cu', 2]]) }),
+  error => error.code === 'design_apply_ratline_operation_path_mismatch');
 });
 
 test('binds a verified routing retry selection into the writeback plan digest', async () => {
