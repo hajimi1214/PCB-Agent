@@ -893,11 +893,16 @@ def _route_net_spec(pads, net):
 
 
 def _differential_pair_route_failure(nets, pair, error_code):
-    diagnostic_code = ("differential_pair_spacing_violation" if error_code in {
+    if error_code in {
         "differential_pair_endpoint_alignment_unsupported",
         "differential_pair_endpoint_spacing_mismatch",
         "differential_pair_translation_outside_board",
-    } else "differential_pair_route_invalid")
+    }:
+        diagnostic_code = "differential_pair_spacing_violation"
+    elif error_code == "differential_pair_obstacle_limit_exceeded":
+        diagnostic_code = "differential_pair_obstacle_limit_exceeded"
+    else:
+        diagnostic_code = "differential_pair_route_invalid"
     diagnostic = {"code": diagnostic_code, "pair_id": pair["pair_id"],
                   "reason": error_code}
     routes = [{
@@ -929,13 +934,46 @@ def _differential_pair_route_failure(nets, pair, error_code):
     }
 
 
-def _route_layout_differential_pairs(pads, nets, request, pad_obstacles):
-    pairs = request["differential_pairs"]
+def _differential_pair_route_orders(pads, nets, pairs):
+    nets_by_id = {row["id"]: row for row in nets}
+    pair_by_id = {row["pair_id"]: row for row in pairs}
+
+    def route_facts(pair):
+        pair_nets = [_route_net_spec(pads, nets_by_id[identity])
+                     for identity in (pair["positive_net_id"], pair["negative_net_id"])]
+        distance = sum(abs(row["start"][axis] - row["end"][axis])
+                       for row in pair_nets for axis in ("x", "y"))
+        common_layers = set(pair_nets[0]["allowed_layers"]) & set(pair_nets[1]["allowed_layers"])
+        for row in pair_nets:
+            common_layers.intersection_update(row["start"]["layers"])
+            common_layers.intersection_update(row["end"]["layers"])
+        via_budget = min(row["max_vias"] for row in pair_nets)
+        return distance, len(common_layers), via_budget
+
+    stable = sorted(pairs, key=lambda row: row["pair_id"])
+    constraint_first = sorted(stable, key=lambda pair: (
+        route_facts(pair)[1], route_facts(pair)[2], -route_facts(pair)[0], pair["pair_id"],
+    ))
+    orders = [("stable_pair_id", stable), ("constraint_first", constraint_first)]
+    if len(pairs) <= 8:
+        longest_first = sorted(stable, key=lambda pair: (-route_facts(pair)[0], pair["pair_id"]))
+        orders.append(("longest_first", longest_first))
+
+    result, seen = [], set()
+    for name, ordered in orders:
+        pair_ids = tuple(row["pair_id"] for row in ordered)
+        if pair_ids not in seen:
+            result.append((name, tuple(pair_by_id[identity] for identity in pair_ids)))
+            seen.add(pair_ids)
+    return result
+
+
+def _route_layout_differential_pair_attempt(pads, nets, request, pad_obstacles, pairs):
     nets_by_id = {row["id"]: row for row in nets}
     paired_net_ids = {net_id for pair in pairs
                       for net_id in (pair["positive_net_id"], pair["negative_net_id"])}
     pair_routes, pair_checks, routed_obstacles = [], [], []
-    for pair_index, pair in enumerate(sorted(pairs, key=lambda row: row["pair_id"])):
+    for pair_index, pair in enumerate(pairs):
         positive_id, negative_id = pair["positive_net_id"], pair["negative_net_id"]
         pair_nets = [_route_net_spec(pads, nets_by_id[identity])
                      for identity in (positive_id, negative_id)]
@@ -949,7 +987,12 @@ def _route_layout_differential_pairs(pads, nets, request, pad_obstacles):
               if identity not in pair_pad_ids),
         ]
         if len(obstacles) > MAX_OBSTACLES:
-            raise AutodesignError("autodesign_differential_pair_obstacle_limit_exceeded")
+            failed = _differential_pair_route_failure(
+                nets, pair, "differential_pair_obstacle_limit_exceeded",
+            )
+            pair_routes.extend(failed["routes"])
+            pair_checks.extend(failed["differential_pair_verification"])
+            continue
         pair_request = {**request, "obstacles": obstacles, "nets": pair_nets,
                         "differential_pairs": [pair]}
         try:
@@ -1061,7 +1104,8 @@ def _route_layout_differential_pairs(pads, nets, request, pad_obstacles):
     summary = {
         "total_nets": len(nets),
         "routed_nets": ordinary_summary.get("routed_nets", 0) +
-                       2 * sum(row["status"] == "pass" for row in pair_checks),
+                       sum(row["net_id"] in paired_net_ids and row["status"] == "routed"
+                           for row in pair_routes),
         "via_count": sum(len(row.get("vias", [])) for row in routes),
         "length_mm_estimate": str(sum(
             (Decimal(row["cost"]["length_mm_estimate"]) for row in routes if row.get("cost")),
@@ -1087,6 +1131,42 @@ def _route_layout_differential_pairs(pads, nets, request, pad_obstacles):
         "summary": summary,
     })
     return result
+
+
+def _route_layout_differential_pairs(pads, nets, request, pad_obstacles):
+    pairs = request["differential_pairs"]
+    attempts, candidates = [], []
+    for order_name, ordered_pairs in _differential_pair_route_orders(pads, nets, pairs):
+        result = _route_layout_differential_pair_attempt(
+            pads, nets, request, pad_obstacles, ordered_pairs,
+        )
+        result["differential_pair_routing_order"] = order_name
+        result["differential_pair_ids"] = [row["pair_id"] for row in ordered_pairs]
+        candidates.append(result)
+        attempts.append({
+            "order": order_name,
+            "pair_ids": list(result["differential_pair_ids"]),
+            "status": result["independent_verification"]["status"],
+            "eligible": result["eligible"],
+            "via_count": result["summary"]["via_count"],
+            "length_mm_estimate": result["summary"]["length_mm_estimate"],
+            "differential_pair_verification": deepcopy(result["differential_pair_verification"]),
+        })
+    passing_index = min(
+        (index for index, row in enumerate(attempts)
+         if row["eligible"] and row["status"] == "pass"),
+        key=lambda index: (attempts[index]["via_count"],
+                           Decimal(attempts[index]["length_mm_estimate"]), index),
+        default=None,
+    )
+    for index, row in enumerate(attempts):
+        row["selected"] = index == passing_index
+    chosen_index = 0 if passing_index is None else passing_index
+    chosen = candidates[chosen_index]
+    chosen["differential_pair_routing_order_trials"] = attempts
+    chosen["selected_differential_pair_routing_order"] = (
+        None if passing_index is None else attempts[passing_index]["order"])
+    return chosen
 
 
 def _route_layout(pads, nets, request, pad_obstacles):

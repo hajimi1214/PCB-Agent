@@ -95,9 +95,9 @@ class AutodesignTests(unittest.TestCase):
         pads, nets, request = differential_pair_route_inputs()
         pads.update({
             "P3": {"x": 2, "y": 10, "layer": "F.Cu", "net_id": "positive-2"},
-            "P4": {"x": 22, "y": 10, "layer": "F.Cu", "net_id": "positive-2"},
+            "P4": {"x": 24, "y": 10, "layer": "F.Cu", "net_id": "positive-2"},
             "N3": {"x": 2, "y": 12, "layer": "F.Cu", "net_id": "negative-2"},
-            "N4": {"x": 22, "y": 12, "layer": "F.Cu", "net_id": "negative-2"},
+            "N4": {"x": 24, "y": 12, "layer": "F.Cu", "net_id": "negative-2"},
         })
         nets.extend([
             {"id": "positive-2", "pad_ids": ["P3", "P4"],
@@ -111,24 +111,70 @@ class AutodesignTests(unittest.TestCase):
             "pair_spacing_tolerance_mm": "0",
         })
         calls = []
+        failed_first_pair = False
 
         def fail_first_pair(payload, **kwargs):
+            nonlocal failed_first_pair
             calls.append(kwargs["pair_id"])
-            if kwargs["pair_id"] == "pair-1":
+            if kwargs["pair_id"] == "pair-1" and not failed_first_pair:
+                failed_first_pair = True
                 raise RoutingError("differential_pair_endpoint_spacing_mismatch")
             return route_differential_pair(payload, **kwargs)
 
         with patch("pcb_agent.core.autodesign.route_differential_pair", side_effect=fail_first_pair):
             result = _route_layout(pads, nets, request, {})
 
-        self.assertEqual(calls, ["pair-1", "pair-2"])
-        self.assertFalse(result["eligible"])
+        self.assertEqual(calls, ["pair-1", "pair-2", "pair-2", "pair-1"])
+        self.assertTrue(result["eligible"])
         checks = {row["pair_id"]: row["status"] for row in result["differential_pair_verification"]}
-        self.assertEqual(checks, {"pair-1": "fail", "pair-2": "pass"})
+        self.assertEqual(checks, {"pair-1": "pass", "pair-2": "pass"})
         route_status = {row["net_id"]: row["status"] for row in result["routes"]}
         self.assertEqual(route_status["positive-2"], "routed")
         self.assertEqual(route_status["negative-2"], "routed")
         self.assertEqual(route_status["single"], "routed")
+        order_trials = result["differential_pair_routing_order_trials"]
+        self.assertEqual([row["order"] for row in order_trials],
+                         ["stable_pair_id", "constraint_first"])
+        self.assertEqual(order_trials[0]["pair_ids"], ["pair-1", "pair-2"])
+        self.assertEqual(order_trials[1]["pair_ids"], ["pair-2", "pair-1"])
+        first_checks = {row["pair_id"]: row["status"]
+                        for row in order_trials[0]["differential_pair_verification"]}
+        self.assertEqual(first_checks, {"pair-1": "fail", "pair-2": "pass"})
+        self.assertEqual(result["selected_differential_pair_routing_order"], "constraint_first")
+        self.assertEqual([row["selected"] for row in order_trials], [False, True])
+
+    def test_pair_obstacle_limit_rejection_keeps_attempt_and_other_order(self):
+        pads, nets, request = differential_pair_route_inputs()
+        pads.update({
+            "P3": {"x": 2, "y": 10, "layer": "F.Cu", "net_id": "positive-2"},
+            "P4": {"x": 24, "y": 10, "layer": "F.Cu", "net_id": "positive-2"},
+            "N3": {"x": 2, "y": 12, "layer": "F.Cu", "net_id": "negative-2"},
+            "N4": {"x": 24, "y": 12, "layer": "F.Cu", "net_id": "negative-2"},
+        })
+        nets.extend([
+            {"id": "positive-2", "pad_ids": ["P3", "P4"],
+             "allowed_layers": ["F.Cu"], "max_vias": 0},
+            {"id": "negative-2", "pad_ids": ["N3", "N4"],
+             "allowed_layers": ["F.Cu"], "max_vias": 0},
+        ])
+        request["differential_pairs"].append({
+            "pair_id": "pair-2", "positive_net_id": "positive-2",
+            "negative_net_id": "negative-2", "pair_spacing_mm": "2",
+            "pair_spacing_tolerance_mm": "0",
+        })
+        with patch("pcb_agent.core.autodesign.MAX_OBSTACLES", 1):
+            result = _route_layout(pads, nets, request, {})
+
+        self.assertFalse(result["eligible"])
+        attempts = result["differential_pair_routing_order_trials"]
+        self.assertEqual(len(attempts), 2)
+        self.assertTrue(all(row["eligible"] is False for row in attempts))
+        failed_pair_ids = [{
+            row["pair_id"] for row in trial["differential_pair_verification"]
+            if any(item.get("code") == "differential_pair_obstacle_limit_exceeded"
+                   for item in row["diagnostics"])
+        } for trial in attempts]
+        self.assertEqual(failed_pair_ids, [{"pair-2"}, {"pair-1"}])
 
     def test_candidate_specific_differential_endpoint_failure_is_ineligible_not_fatal(self):
         pads, nets, request = differential_pair_route_inputs()
