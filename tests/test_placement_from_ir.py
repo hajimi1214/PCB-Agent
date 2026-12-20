@@ -310,6 +310,25 @@ class PlacementFromIrTests(unittest.TestCase):
 
         self._assert_placement_avoids_bounds(result, ("7.62", "2.54", "12.7", "7.62"))
 
+    def test_observed_polygon_keepout_blocks_its_conservative_outer_bounds(self):
+        base_ir = rectangle_board_ir()
+        outline = base_ir.project.boards[0].primitives[0]
+        keepout = replace(
+            outline, primitive_id="KEEPOUT-1", kind=PrimitiveKind.KEEPOUT,
+            geometry=observed(Geometry(
+                ShapeKind.POLYGON, "BOARD-FRAME",
+                (Point2D(quantity("7.62"), quantity("2.54"), "BOARD-FRAME"),
+                 Point2D(quantity("12.7"), quantity("2.54"), "BOARD-FRAME"),
+                 Point2D(quantity("12.7"), quantity("7.62"), "BOARD-FRAME"),
+                 Point2D(quantity("7.62"), quantity("7.62"), "BOARD-FRAME")),
+                holes=observed(()),
+            )),
+        )
+
+        result = self._optimize(board_ir_with_obstacles(keepout))
+
+        self._assert_placement_avoids_bounds(result, ("7.62", "2.54", "12.7", "7.62"))
+
     def test_unknown_internal_obstacle_still_blocks(self):
         base_ir = rectangle_board_ir()
         outline = base_ir.project.boards[0].primitives[0]

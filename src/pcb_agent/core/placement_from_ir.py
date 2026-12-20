@@ -405,22 +405,18 @@ def _keepouts(board: Board, board_frame: CoordinateFrame, unit: LengthUnit) -> l
             values.append({"bounds_mm": {"min_x": str(bounds_mm[0]), "min_y": str(bounds_mm[1]),
                                              "max_x": str(bounds_mm[2]), "max_y": str(bounds_mm[3])}})
             continue
-        if primitive.kind in {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE}:
+        if primitive.kind in {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE, PrimitiveKind.KEEPOUT}:
             if not _usable(primitive.geometry):
-                raise IRPlacementError("placement_internal_obstacle_unsupported")
+                raise IRPlacementError(
+                    "placement_keepout_unknown" if primitive.kind == PrimitiveKind.KEEPOUT else
+                    "placement_internal_obstacle_unsupported",
+                )
             x0, y0, x1, y1 = _obstacle_bounds_mm(primitive.geometry.value, frame_id, board.board_id)
             values.append({"bounds_mm": {"min_x": str(x0), "min_y": str(y0),
                                              "max_x": str(x1), "max_y": str(y1)}})
             continue
         if primitive.kind == PrimitiveKind.MECHANICAL_BOUNDARY:
             raise IRPlacementError("placement_internal_obstacle_unsupported")
-        if primitive.kind != PrimitiveKind.KEEPOUT:
-            continue
-        if not _usable(primitive.geometry):
-            raise IRPlacementError("placement_keepout_unknown")
-        x0, y0, x1, y1 = _rectangle_from_geometry(primitive.geometry.value, frame_id, unit)
-        values.append({"x": str(x0), "y": str(y0),
-                       "width": str(x1 - x0), "height": str(y1 - y0)})
     return values
 
 
