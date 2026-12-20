@@ -159,5 +159,6 @@ G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unk
 2026-12-20 无选中布局摘要补充：当自动设计未选中可行布局但各候选含 Pair 顺序 trial 时，面板仍汇总试验数与联合复核通过数，避免把缺失 selected result 误报为无尝试。`extension/iframe/panel.test.js` 24/24；v0.1.24 官方 SDK 1.6.31 候选双构建可复现、46 成员、260,396 bytes、SHA-256 `3100e335d3f4f900df0bbd4360fa0336c2aa7692c5d63b5eb2f6fee89ac5a9ec`，独立 manifest 校验通过。包仅为 ignored 本地候选；无 CI artifact 或真实宿主安装/运行/工程验收证据。
 2026-12-20 Pair 规则来源提示：面板明确中心距/容差须由用户按已确认设计规则显式提供，不从 Pair/Net 名称推导；旧捕获规则与清单仍 fail-closed。`extension/iframe/panel.test.js` 24/24；v0.1.25 SDK 1.6.31 候选双构建可复现、46 成员、260,452 bytes、SHA-256 `136f235d381b3aeaece962b373a28507c18346fc6653d6453a8520f12f8c6723`，manifest 校验通过。包保存在 ignored 本地目录，仍待对应 CI artifact；不证明真实 EDA 或规则来源审查通过。
 后续 `0c0125a` 的 Actions run `50633785002` 页面确认 completed successfully，并显示官方 SDK artifact `pcb-agent-official-eext-0c0125ac8c535f413d960b5a77a2f0c7b195d0af`；这是包构建与软件 CI 证据，不是 EDA 宿主/真实工程验收。
+Pair 规则来源提示提交 `a318018` 的 Actions run `50639880357` 也已从公开 Actions 页面确认完成成功，并提供官方 SDK artifact `pcb-agent-official-eext-a318018730eb9e777985a4b11022f88f5f8b1c12`。此 CI/artifact 只证明软件检查和打包成功；EDA 安装、真实 Pair API 回传、工程写入/重开与原生 DRC 仍 **NOT VERIFIED**。
 本切片定向验证 15 项 Python 回归通过：包含 Pair 顺序/失败隔离/障碍上限、PCB-IR→自动设计与 Pair 修复闭环，以及完整 `tests.test_design_repair` 8 项。工作树/新提交/历史公开审计零命中并按白名单提交；只包含源码、测试与跟踪文档。
 后续 Pair 搜索上限回归进一步确认：9 对输入只生成 stable 与 constraint 两种顺序，不启用 longest-first，策略输出保持确定。
