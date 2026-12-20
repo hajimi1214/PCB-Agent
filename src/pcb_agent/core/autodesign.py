@@ -950,13 +950,16 @@ def _differential_pair_route_orders(pads, nets, pairs):
         via_budget = min(row["max_vias"] for row in pair_nets)
         return distance, len(common_layers), via_budget
 
+    facts_by_id = {pair["pair_id"]: route_facts(pair) for pair in pairs}
     stable = sorted(pairs, key=lambda row: row["pair_id"])
     constraint_first = sorted(stable, key=lambda pair: (
-        route_facts(pair)[1], route_facts(pair)[2], -route_facts(pair)[0], pair["pair_id"],
+        facts_by_id[pair["pair_id"]][1], facts_by_id[pair["pair_id"]][2],
+        -facts_by_id[pair["pair_id"]][0], pair["pair_id"],
     ))
     orders = [("stable_pair_id", stable), ("constraint_first", constraint_first)]
     if len(pairs) <= 8:
-        longest_first = sorted(stable, key=lambda pair: (-route_facts(pair)[0], pair["pair_id"]))
+        longest_first = sorted(stable, key=lambda pair: (-facts_by_id[pair["pair_id"]][0],
+                                                         pair["pair_id"]))
         orders.append(("longest_first", longest_first))
 
     result, seen = [], set()

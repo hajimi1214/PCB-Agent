@@ -9,7 +9,8 @@ import unittest
 
 from pcb_agent.core.autodesign import (
     AutodesignError, _branch_obstacles, _compress_track_operations, _minimum_spanning_branches,
-    _prepare, _rectangle, _tht_attach_cell, _transformed_pads, _verify_pad_contacts,
+    _differential_pair_route_orders, _prepare, _rectangle, _tht_attach_cell, _transformed_pads,
+    _verify_pad_contacts,
     _route_layout, _route_layout_terminal_trees, _route_terminal_tree_attempt,
     _preview_geometry, _terminal_tree_route_orders, run_autodesign,
 )
@@ -91,6 +92,34 @@ def differential_pair_route_inputs():
 
 
 class AutodesignTests(unittest.TestCase):
+    def test_differential_pair_order_heuristics_are_bounded_deterministic_and_distinct(self):
+        pads, nets, pairs = {}, [], []
+        definitions = (("pair-a-long", 10, ["F.Cu", "B.Cu"]),
+                       ("pair-b-narrow", 2, ["F.Cu"]),
+                       ("pair-c-mid", 6, ["F.Cu", "B.Cu"]))
+        for pair_index, (pair_id, distance, layers) in enumerate(definitions):
+            positive_id, negative_id = f"{pair_id}-p", f"{pair_id}-n"
+            pads[f"{pair_id}-p1"] = {"x": 0, "y": pair_index * 3, "layers": layers}
+            pads[f"{pair_id}-p2"] = {"x": distance, "y": pair_index * 3, "layers": layers}
+            pads[f"{pair_id}-n1"] = {"x": 0, "y": pair_index * 3 + 1, "layers": layers}
+            pads[f"{pair_id}-n2"] = {"x": distance, "y": pair_index * 3 + 1, "layers": layers}
+            nets.extend([
+                {"id": positive_id, "pad_ids": [f"{pair_id}-p1", f"{pair_id}-p2"],
+                 "allowed_layers": layers, "max_vias": 0},
+                {"id": negative_id, "pad_ids": [f"{pair_id}-n1", f"{pair_id}-n2"],
+                 "allowed_layers": layers, "max_vias": 0},
+            ])
+            pairs.append({"pair_id": pair_id, "positive_net_id": positive_id,
+                          "negative_net_id": negative_id})
+
+        first = _differential_pair_route_orders(pads, nets, pairs)
+        second = _differential_pair_route_orders(pads, nets, pairs)
+        self.assertEqual([(name, tuple(pair["pair_id"] for pair in rows)) for name, rows in first],
+                         [("stable_pair_id", ("pair-a-long", "pair-b-narrow", "pair-c-mid")),
+                          ("constraint_first", ("pair-b-narrow", "pair-a-long", "pair-c-mid")),
+                          ("longest_first", ("pair-a-long", "pair-c-mid", "pair-b-narrow"))])
+        self.assertEqual(first, second)
+
     def test_failed_pair_does_not_skip_other_pairs_or_unpaired_nets(self):
         pads, nets, request = differential_pair_route_inputs()
         pads.update({
