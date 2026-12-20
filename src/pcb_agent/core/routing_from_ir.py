@@ -2274,7 +2274,7 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                 verification_status == "pass")
     grid_transform, candidate_operations = _route_candidate_operations(rows, problem, provenance)
     limitations = provenance["known_limitations"] + [
-        "Only observed straight tracks are modeled as width-expanded AABB obstacles; arcs, vias and copper regions remain unsupported.",
+        "Observed tracks, arcs, vias and copper regions are included as conservative obstacles; missing geometry or layer facts fail closed, and unresolved net ownership may block all nets.",
         "Same-net obstacle overlap is permitted for candidate routing, but copper connectivity to prior track geometry is not independently proven.",
         "Candidate operations use Board-frame grid-cell centers and require native net/layer crosswalk plus user authorization before any writeback.",
         "Native DRC, electrical connectivity, and manufacturing checks are required before any use.",

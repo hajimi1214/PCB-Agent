@@ -1094,6 +1094,10 @@ class RoutingFromIrTests(unittest.TestCase):
         result = route_board_ir(board, grid_pitch_mm="1", rules=global_rules())
         self.assertEqual(result["routes"][0]["status"], "routed")
         self.assertNotIn("existing_tracks_blocked_by_conservative_width_aabb", result["limitations"])
+        self.assertIn(
+            "Observed tracks, arcs, vias and copper regions are included as conservative obstacles; missing geometry or layer facts fail closed, and unresolved net ownership may block all nets.",
+            result["limitations"],
+        )
 
     def test_board_frame_diagonal_track_uses_width_capsule_supercover(self):
         board = board_fixture()
