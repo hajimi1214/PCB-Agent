@@ -9538,19 +9538,22 @@ function summarizeRunMode(api) {
   } catch { return { status: 'unknown', reason: 'mode_probe_failed' }; }
 }
 
-function hostDiagnosticsNextStep(hostTransport, capture) {
+function hostDiagnosticsNextStep(hostTransport, capture, runMode) {
+  const modeNote = runMode.status === 'observed' && runMode.mode === 'online'
+    ? '当前在线模式不支持本地离线副本导入；如需该流程，须由用户在合适的离线隔离环境处理，插件不会切换全局模式。'
+    : '';
   if (hostTransport.status === 'connected') {
-    return capture.status === 'observed'
+    return modeNote + (capture.status === 'observed'
       ? '下一步：核对当前文档只读摘要；这不认证工程身份，设计写入仍保持关闭。'
-      : '下一步：先在 EDA 打开并选中工程，再刷新当前文档只读捕获。';
+      : '下一步：先在 EDA 打开并选中工程，再刷新当前文档只读捕获。');
   }
   if (hostTransport.status === 'unavailable') {
-    return '下一步：确认在支持 SYS_WebSocket 的 EDA Pro 插件面板中运行，然后重试只读联调检查。';
+    return modeNote + '下一步：确认在支持 SYS_WebSocket 的 EDA Pro 插件面板中运行，然后重试只读联调检查。';
   }
   if (hostTransport.reason === 'kernel_transport_not_established') {
-    return '下一步：点击“连接本机内核”完成配对；认证往返成功前状态保持 unknown。';
+    return modeNote + '下一步：点击“连接本机内核”完成配对；认证往返成功前状态保持 unknown。';
   }
-  return '下一步：导出脱敏联调回执，检查当前 IFrame API 与内核连接状态后重试。';
+  return modeNote + '下一步：导出脱敏联调回执，检查当前 IFrame API 与内核连接状态后重试。';
 }
 
 async function runHostDiagnostics() {
@@ -9602,12 +9605,16 @@ async function runHostDiagnostics() {
   const captureText = capture.status === 'observed'
     ? `当前文档 ${capture.document_type} 已读取`
     : '当前工程尚未读取或读取不可用';
+  const runMode = currentHostDiagnostics.run_mode;
+  const runModeText = runMode.status === 'observed'
+    ? `运行模式 ${({ online: '在线', half_offline: '半离线', offline: '离线' })[runMode.mode]}`
+    : '运行模式未知';
   const transportText = hostTransport.status === 'connected'
     ? '插件→内核链路 connected（SYS_WebSocket 已认证）'
     : hostTransport.status === 'unavailable'
       ? '插件→内核链路 unavailable' : '插件→内核链路 unknown';
-  message.textContent = `${transportText}；${captureText}；CLI ${cli.status === 'observed' ? '已查询' : '未知'}；扩展注册 ${extension.status === 'observed' ? '已查询' : '未知'}。` +
-    `回执仅含计数与连接状态，不含工程标识；不证明工程身份授权，也不执行设计写入。${hostDiagnosticsNextStep(hostTransport, capture)}`;
+  message.textContent = `${transportText}；${captureText}；${runModeText}；CLI ${cli.status === 'observed' ? '已查询' : '未知'}；扩展注册 ${extension.status === 'observed' ? '已查询' : '未知'}。` +
+    `回执仅含计数、连接和模式状态，不含工程标识；不证明工程身份授权，也不执行设计写入。${hostDiagnosticsNextStep(hostTransport, capture, runMode)}`;
   button.removeAttribute('aria-busy');
   button.disabled = false;
 }

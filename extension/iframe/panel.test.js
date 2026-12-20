@@ -562,6 +562,7 @@ test('authentication failure state callback immediately disables the real task c
     await nodes.get('run-host-diagnostics').click();
     hostDiagnostics = JSON.parse(nodes.get('host-diagnostics-result').textContent);
     assert.deepEqual(hostDiagnostics.run_mode, { status: 'observed', mode: 'half_offline' });
+    assert.match(nodes.get('host-diagnostics-message').textContent, /运行模式 半离线/);
     api.sys_Environment.isOnlineMode = () => true;
     api.sys_Environment.isHalfOfflineMode = () => false;
     assert.equal(hostDiagnostics.kernel.authenticated, true);
