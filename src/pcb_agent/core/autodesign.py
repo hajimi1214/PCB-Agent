@@ -966,7 +966,10 @@ def _route_layout_differential_pairs(pads, nets, request, pad_obstacles):
             if code in {"differential_pair_spec_invalid", "differential_pair_spacing_invalid",
                         "differential_pair_net_missing"}:
                 raise AutodesignError("autodesign_differential_pair_route_invalid") from None
-            return _differential_pair_route_failure(nets, pair, code)
+            failed = _differential_pair_route_failure(nets, pair, code)
+            pair_routes.extend(failed["routes"])
+            pair_checks.extend(failed["differential_pair_verification"])
+            continue
         pair_check = verify_route_candidate(pair_request, paired)
         pair_routes.extend(paired["routes"])
         pair_checks.append({"pair_id": pair["pair_id"], "status": pair_check["status"],

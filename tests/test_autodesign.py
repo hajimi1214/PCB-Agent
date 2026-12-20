@@ -91,6 +91,45 @@ def differential_pair_route_inputs():
 
 
 class AutodesignTests(unittest.TestCase):
+    def test_failed_pair_does_not_skip_other_pairs_or_unpaired_nets(self):
+        pads, nets, request = differential_pair_route_inputs()
+        pads.update({
+            "P3": {"x": 2, "y": 10, "layer": "F.Cu", "net_id": "positive-2"},
+            "P4": {"x": 22, "y": 10, "layer": "F.Cu", "net_id": "positive-2"},
+            "N3": {"x": 2, "y": 12, "layer": "F.Cu", "net_id": "negative-2"},
+            "N4": {"x": 22, "y": 12, "layer": "F.Cu", "net_id": "negative-2"},
+        })
+        nets.extend([
+            {"id": "positive-2", "pad_ids": ["P3", "P4"],
+             "allowed_layers": ["F.Cu"], "max_vias": 0},
+            {"id": "negative-2", "pad_ids": ["N3", "N4"],
+             "allowed_layers": ["F.Cu"], "max_vias": 0},
+        ])
+        request["differential_pairs"].append({
+            "pair_id": "pair-2", "positive_net_id": "positive-2",
+            "negative_net_id": "negative-2", "pair_spacing_mm": "2",
+            "pair_spacing_tolerance_mm": "0",
+        })
+        calls = []
+
+        def fail_first_pair(payload, **kwargs):
+            calls.append(kwargs["pair_id"])
+            if kwargs["pair_id"] == "pair-1":
+                raise RoutingError("differential_pair_endpoint_spacing_mismatch")
+            return route_differential_pair(payload, **kwargs)
+
+        with patch("pcb_agent.core.autodesign.route_differential_pair", side_effect=fail_first_pair):
+            result = _route_layout(pads, nets, request, {})
+
+        self.assertEqual(calls, ["pair-1", "pair-2"])
+        self.assertFalse(result["eligible"])
+        checks = {row["pair_id"]: row["status"] for row in result["differential_pair_verification"]}
+        self.assertEqual(checks, {"pair-1": "fail", "pair-2": "pass"})
+        route_status = {row["net_id"]: row["status"] for row in result["routes"]}
+        self.assertEqual(route_status["positive-2"], "routed")
+        self.assertEqual(route_status["negative-2"], "routed")
+        self.assertEqual(route_status["single"], "routed")
+
     def test_candidate_specific_differential_endpoint_failure_is_ineligible_not_fatal(self):
         pads, nets, request = differential_pair_route_inputs()
         with patch("pcb_agent.core.autodesign.route_differential_pair",
@@ -98,11 +137,12 @@ class AutodesignTests(unittest.TestCase):
             result = _route_layout(pads, nets, request, {})
 
         self.assertFalse(result["eligible"])
-        self.assertEqual([row["status"] for row in result["routes"]], ["unrouted", "unrouted"])
-        diagnostic = result["independent_verification"]["diagnostics"][0]
-        self.assertEqual(diagnostic["code"], "differential_pair_spacing_violation")
+        self.assertEqual([row["status"] for row in result["routes"]],
+                         ["unrouted", "unrouted", "routed"])
+        self.assertEqual(result["routes"][2]["net_id"], "single")
+        diagnostic = next(row for row in result["independent_verification"]["diagnostics"]
+                          if row.get("code") == "differential_pair_spacing_violation")
         self.assertEqual(diagnostic["pair_id"], "pair-1")
-        self.assertEqual(diagnostic["reason"], "differential_pair_endpoint_spacing_mismatch")
 
     def test_differential_pair_routes_jointly_with_unpaired_net(self):
         pads, nets, request = differential_pair_route_inputs()
