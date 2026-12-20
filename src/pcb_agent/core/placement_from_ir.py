@@ -16,7 +16,7 @@ from pcb_agent.core.ir_geometry import ir_geometry_to_polygon
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.placement import PlacementError, optimize_placement
 from pcb_agent.core.pcb_ir_v1 import (
-    AffineTransform2D, Board, CoordinateFrame, CoverageStatus, Fact, FrameKind, Geometry, LengthUnit,
+    AffineTransform2D, Board, CoordinateFrame, CoverageStatus, EvidenceRef, Fact, FrameKind, Geometry, LengthUnit,
     PcbProjectIRV1, Point2D,
     PrimitiveKind, Quantity, ShapeKind, validate_ir,
 )
@@ -80,16 +80,20 @@ def _length_value(value: Quantity, unit: LengthUnit) -> Decimal:
         raise IRPlacementError("placement_coordinate_unit_unknown") from None
 
 
-def _evidence_summary(facts: Sequence[Fact]) -> list[dict[str, str]]:
+def _evidence_summary(
+    facts: Sequence[Fact], additional_refs: Sequence[EvidenceRef] = (),
+) -> list[dict[str, str]]:
     refs: dict[tuple[str, str, str], dict[str, str]] = {}
+    evidence_refs = list(additional_refs)
     for fact in facts:
         if not isinstance(fact, Fact):
             continue
-        for ref in fact.evidence_refs:
-            key = (ref.artifact_sha256, ref.field_path, ref.native_object_id or "")
-            refs[key] = {"artifact_sha256": ref.artifact_sha256,
-                         "field_path": ref.field_path,
-                         "native_object_id": ref.native_object_id or ""}
+        evidence_refs.extend(fact.evidence_refs)
+    for ref in evidence_refs:
+        key = (ref.artifact_sha256, ref.field_path, ref.native_object_id or "")
+        refs[key] = {"artifact_sha256": ref.artifact_sha256,
+                     "field_path": ref.field_path,
+                     "native_object_id": ref.native_object_id or ""}
     return [refs[key] for key in sorted(refs)]
 
 
@@ -237,7 +241,7 @@ def _obstacle_bounds_mm(
 
 def _copper_frame_graph(
     board: Board, board_frame: CoordinateFrame, source_frame_id: str,
-) -> tuple[FrameGraph, CoordinateFrame]:
+) -> tuple[FrameGraph, CoordinateFrame, tuple[EvidenceRef, ...]]:
     frames = {frame.frame_id: frame for frame in board.frames}
     if len(frames) != len(board.frames) or source_frame_id not in frames:
         raise IRPlacementError("placement_copper_frame_unknown")
@@ -248,6 +252,7 @@ def _copper_frame_graph(
         raise IRPlacementError("placement_copper_frame_unit_unknown")
 
     chain = []
+    frame_evidence_refs = [*board_frame.evidence_refs, *board_frame.handedness.evidence_refs]
     visited = set()
     current = source_frame
     while current.frame_id != board_frame.frame_id:
@@ -262,6 +267,9 @@ def _copper_frame_graph(
                 transform.offset_x.unit != parent.unit or transform.offset_y.unit != parent.unit:
             raise IRPlacementError("placement_copper_frame_transform_invalid")
         chain.append((current, transform))
+        frame_evidence_refs.extend(current.evidence_refs)
+        frame_evidence_refs.extend(current.handedness.evidence_refs)
+        frame_evidence_refs.extend(current.to_parent.evidence_refs)
         current = parent
 
     graph_frames = [Frame(board_frame.frame_id, board.board_id, board_frame.unit.value)]
@@ -271,7 +279,7 @@ def _copper_frame_graph(
                 child.frame_id, board.board_id, child.unit.value, child.parent_id,
                 Transform(*transform.matrix, transform.offset_x.value, transform.offset_y.value),
             ))
-        return FrameGraph(tuple(graph_frames)), source_frame
+        return FrameGraph(tuple(graph_frames)), source_frame, tuple(frame_evidence_refs)
     except GeometryError:
         raise IRPlacementError("placement_copper_frame_transform_invalid") from None
 
@@ -383,11 +391,14 @@ def _primitive_has_copper_layer(board: Board, primitive: Any) -> bool:
     return has_copper
 
 
-def _keepouts(board: Board, board_frame: CoordinateFrame, unit: LengthUnit) -> list[dict[str, Any]]:
+def _keepouts(
+    board: Board, board_frame: CoordinateFrame, unit: LengthUnit,
+) -> tuple[list[dict[str, Any]], tuple[EvidenceRef, ...]]:
     frame_id = board_frame.frame_id
     values: list[dict[str, Any]] = []
     copper_kinds = {PrimitiveKind.TRACK, PrimitiveKind.ARC, PrimitiveKind.VIA, PrimitiveKind.COPPER_REGION}
-    frame_graphs: dict[str, tuple[FrameGraph, CoordinateFrame]] = {}
+    frame_graphs: dict[str, tuple[FrameGraph, CoordinateFrame, tuple[EvidenceRef, ...]]] = {}
+    frame_evidence_refs: list[EvidenceRef] = []
     for primitive in board.primitives:
         if primitive.kind in copper_kinds:
             if not _primitive_has_copper_layer(board, primitive):
@@ -399,7 +410,8 @@ def _keepouts(board: Board, board_frame: CoordinateFrame, unit: LengthUnit) -> l
             if graph_and_frame is None:
                 graph_and_frame = _copper_frame_graph(board, board_frame, geometry.frame_id)
                 frame_graphs[geometry.frame_id] = graph_and_frame
-            graph, source_frame = graph_and_frame
+            graph, source_frame, used_frame_evidence_refs = graph_and_frame
+            frame_evidence_refs.extend(used_frame_evidence_refs)
             local_bounds = _local_copper_bounds(primitive, geometry, source_frame)
             bounds_mm = _copper_bounds_mm(local_bounds, graph, board, source_frame, board_frame)
             values.append({"bounds_mm": {"min_x": str(bounds_mm[0]), "min_y": str(bounds_mm[1]),
@@ -411,13 +423,24 @@ def _keepouts(board: Board, board_frame: CoordinateFrame, unit: LengthUnit) -> l
                     "placement_keepout_unknown" if primitive.kind == PrimitiveKind.KEEPOUT else
                     "placement_internal_obstacle_unsupported",
                 )
-            x0, y0, x1, y1 = _obstacle_bounds_mm(primitive.geometry.value, frame_id, board.board_id)
-            values.append({"bounds_mm": {"min_x": str(x0), "min_y": str(y0),
-                                             "max_x": str(x1), "max_y": str(y1)}})
+            geometry = primitive.geometry.value
+            graph_and_frame = frame_graphs.get(geometry.frame_id)
+            if graph_and_frame is None:
+                graph_and_frame = _copper_frame_graph(board, board_frame, geometry.frame_id)
+                frame_graphs[geometry.frame_id] = graph_and_frame
+            graph, source_frame, used_frame_evidence_refs = graph_and_frame
+            frame_evidence_refs.extend(used_frame_evidence_refs)
+            local_mm = _obstacle_bounds_mm(geometry, source_frame.frame_id, board.board_id)
+            local_bounds = tuple(
+                _length_value(Quantity(value, LengthUnit.MM), source_frame.unit) for value in local_mm
+            )
+            bounds_mm = _copper_bounds_mm(local_bounds, graph, board, source_frame, board_frame)
+            values.append({"bounds_mm": {"min_x": str(bounds_mm[0]), "min_y": str(bounds_mm[1]),
+                                             "max_x": str(bounds_mm[2]), "max_y": str(bounds_mm[3])}})
             continue
         if primitive.kind == PrimitiveKind.MECHANICAL_BOUNDARY:
             raise IRPlacementError("placement_internal_obstacle_unsupported")
-    return values
+    return values, tuple(frame_evidence_refs)
 
 
 def _placement_source_facts(board: Board) -> list[Fact]:
@@ -531,7 +554,7 @@ def optimize_ir_placement(
     frame_id = frame.frame_id
     try:
         (x0, y0, x1, y1), board_outline = _board_bounds(board, frame_id, unit)
-        keepouts = _keepouts(board, frame, unit)
+        keepouts, frame_evidence_refs = _keepouts(board, frame, unit)
     except IRPlacementError as exc:
         return _blocked(ir, board_id, exc.code)
 
@@ -660,7 +683,7 @@ def optimize_ir_placement(
         "input_ir_sha256": ir.payload_sha256,
         "board_id": board.board_id,
         "frame_id": frame_id,
-        "source_evidence": _evidence_summary(evidence_facts),
+        "source_evidence": _evidence_summary(evidence_facts, frame_evidence_refs),
         "skipped_nets": skipped_nets,
         "limitations": [
             "候选覆盖已观测矩形或完整 Polygon 板框及矩形 keepout；不执行 EDA 写入、原生 DRC 或制造验证。",

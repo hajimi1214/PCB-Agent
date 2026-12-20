@@ -1,6 +1,7 @@
 from dataclasses import replace
 from decimal import Decimal
 import unittest
+from unittest.mock import patch
 
 from tests.test_pcb_ir_v1 import ADAPTER, evidence, observed, project_fixture, quantity, unknown
 
@@ -8,6 +9,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, CoordinateFrame, Coverage, CoverageStatus, FrameKind,
     Geometry, Handedness, LengthUnit, Point2D, PrimitiveKind, ShapeKind, build_ir,
 )
+from pcb_agent.core.placement import optimize_placement
 from pcb_agent.core.placement_from_ir import FootprintEnvelope, optimize_ir_placement
 
 
@@ -419,6 +421,80 @@ class PlacementFromIrTests(unittest.TestCase):
         result = self._optimize(board_ir_with_obstacles(track, base_ir=transformed_ir))
 
         self._assert_placement_avoids_bounds(result, ("4.5", "4.5", "15.5", "5.5"))
+
+    def test_polygon_keepout_in_child_frame_transforms_to_board(self):
+        base_ir = rectangle_board_ir()
+        board = base_ir.project.boards[0]
+        board_frame_path = "/boards/BOARD-1/frames/BOARD-FRAME"
+        board_frame = replace(
+            board.frames[0],
+            handedness=observed(
+                Handedness.RIGHT,
+                evidence("PCB", "BOARD-FRAME", f"{board_frame_path}/handedness"),
+            ),
+            evidence_refs=(evidence("PCB", "BOARD-FRAME", board_frame_path),),
+        )
+        frame_path = "/boards/BOARD-1/frames/REGION-FRAME"
+        parent_path = "/boards/BOARD-1/frames/REGION-PARENT"
+        parent_frame = CoordinateFrame(
+            "REGION-PARENT", FrameKind.FOOTPRINT_LOCAL, LengthUnit.MM,
+            observed(Handedness.RIGHT, evidence("PCB", "REGION-PARENT", f"{parent_path}/handedness")),
+            "BOARD-FRAME", observed(AffineTransform2D(
+                (Decimal("1"), Decimal("0"), Decimal("0"), Decimal("1")),
+                quantity("2"), quantity("0"),
+            ), evidence("PCB", "REGION-PARENT", f"{parent_path}/to_parent")),
+            (evidence("PCB", "REGION-PARENT", parent_path),),
+        )
+        local_frame = CoordinateFrame(
+            "REGION-FRAME", FrameKind.FOOTPRINT_LOCAL, LengthUnit.MM,
+            observed(Handedness.RIGHT, evidence("PCB", "REGION-FRAME", f"{frame_path}/handedness")),
+            "REGION-PARENT", observed(AffineTransform2D(
+                (Decimal("1"), Decimal("0"), Decimal("0"), Decimal("1")),
+                quantity("5"), quantity("0"),
+            ), evidence("PCB", "REGION-FRAME", f"{frame_path}/to_parent")),
+            (evidence("PCB", "REGION-FRAME", frame_path),),
+        )
+        board = replace(board, frames=(board_frame, *board.frames[1:], parent_frame, local_frame), coverage={
+            **board.coverage, "frames": Coverage(CoverageStatus.COMPLETE, 4, 4),
+        })
+        local_ir = build_ir(replace(base_ir.project, boards=(board,)), base_ir.adapter)
+        primitive = replace(
+            board.primitives[0], primitive_id="KEEPOUT-LOCAL", kind=PrimitiveKind.KEEPOUT,
+            geometry=observed(Geometry(
+                ShapeKind.POLYGON, "REGION-FRAME",
+                (Point2D(quantity("2"), quantity("2"), "REGION-FRAME"),
+                 Point2D(quantity("4"), quantity("2"), "REGION-FRAME"),
+                 Point2D(quantity("4"), quantity("4"), "REGION-FRAME"),
+                 Point2D(quantity("2"), quantity("4"), "REGION-FRAME")),
+                holes=observed(()),
+            )),
+        )
+
+        with patch(
+            "pcb_agent.core.placement_from_ir.optimize_placement", wraps=optimize_placement,
+        ) as placement_optimizer:
+            result = self._optimize(board_ir_with_obstacles(primitive, base_ir=local_ir))
+
+        self._assert_placement_avoids_bounds(result, ("9", "2", "11", "4"))
+        keepouts = placement_optimizer.call_args.args[0]["keepouts"]
+        self.assertEqual(len(keepouts), 1)
+        bounds = keepouts[0]["bounds_mm"]
+        self.assertEqual(
+            {key: Decimal(value) for key, value in bounds.items()},
+            {"min_x": Decimal("9"), "min_y": Decimal("2"),
+             "max_x": Decimal("11"), "max_y": Decimal("4")},
+        )
+        source_fields = {item["field_path"] for item in result["source_evidence"]}
+        self.assertTrue({
+            board_frame_path,
+            f"{board_frame_path}/handedness",
+            parent_path,
+            f"{parent_path}/handedness",
+            f"{parent_path}/to_parent",
+            frame_path,
+            f"{frame_path}/handedness",
+            f"{frame_path}/to_parent",
+        }.issubset(source_fields))
 
     def test_known_non_copper_layer_is_ignored_and_unknown_layer_blocks(self):
         base_ir = rectangle_board_ir()
