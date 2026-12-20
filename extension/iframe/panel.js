@@ -7071,7 +7071,7 @@ export function renderTaskState(state) {
       routing_ir_differential_pair_endpoint_alignment_unsupported: '当前正负焊盘两端不能以恒定偏移对应；超出成对平移布线范围',
       differential_pair_spacing_violation: '成对布线未能满足输入中心距；该结果未通过差分对网格复核',
     })[routeErrorCode] || '当前 PCB-IR、规则或图元不满足只读路由范围';
-    const retrySummary = routingIrRetryTask && retryMetadata
+    const retrySummary = (routingIrRetryTask || incrementalLockedRouteTask) && retryMetadata
       ? ' · 重试 ' + (Array.isArray(retryMetadata.candidate_grid_pitch_mm)
         ? retryMetadata.candidate_grid_pitch_mm.length : '未知') + ' 个网格 · 选择 ' +
         (retryMetadata.selected_grid_pitch_mm || '无通过候选') : '';
@@ -7084,7 +7084,8 @@ export function renderTaskState(state) {
         : complete ? '支持范围内完整' : '部分或失败') +
         routeCountSummary +
         ' · 候选操作 ' + operationCount + ' 条 · 坐标 ' + coordinateStatus +
-        ' · 独立网格复核 ' + gridStatus + differentialPairSummary + retrySummary + ratlineScope + '。未写入 EDA，未运行原生 DRC。'
+        ' · 独立网格复核 ' + gridStatus + differentialPairSummary + retrySummary + ratlineScope +
+        '。未写入 EDA，未运行原生 DRC。'
       : routeErrorCode ? routeErrorHint + '（' + routeErrorCode + '）；未生成候选，也未写入 EDA。'
         : '路由任务状态：' + (taskStatusText[status] || '等待操作') + '；没有 EDA 写入。';
     byId('routing-ir-result-json').textContent = result ? JSON.stringify(result, null, 2)
@@ -9747,6 +9748,12 @@ byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTas
 submitGeometryButton.addEventListener('click', submitGeometryTask);
 submitAutodesignButton.addEventListener('click', () => runTaskAction(submitAutodesignTask));
 submitIncrementalRouteButton.addEventListener('click', () => runTaskAction(async () => {
+  const pitches = routingIrRetryPitches.value.split(',').map(value => value.trim()).filter(Boolean);
+  if (pitches.length < 1 || pitches.length > 3 || pitches.some(value =>
+    !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(value) || Number(value) <= 0)) {
+    byId('autodesign-result').textContent = '增量飞线路由需输入 1–3 个有限正数网格间距（mm）；未提交任务。';
+    return;
+  }
   let rules;
   try { rules = JSON.parse(routingIrRules.value || '{}'); }
   catch {
@@ -9758,7 +9765,7 @@ submitIncrementalRouteButton.addEventListener('click', () => runTaskAction(async
     return;
   }
   await submitAutodesignTask({
-    mode: 'incremental_locked_route', grid_pitch_mm_candidates: [routingIrGridPitch.value.trim()], rules,
+    mode: 'incremental_locked_route', grid_pitch_mm_candidates: pitches, rules,
   });
 }));
 submitRoutingIrButton.addEventListener('click', () => runTaskAction(submitRoutingIrTask));

@@ -456,6 +456,7 @@ test('authentication failure state callback immediately disables the real task c
       differentialPairRows = [];
       await nodes.get('refresh').click();
       const incrementalTaskCount = submittedTasks.length;
+      nodes.get('routing-ir-retry-pitches').value = '0.125,0.25,0.5';
       await nodes.get('submit-incremental-route').click();
       assert.equal(submittedTasks.length, incrementalTaskCount,
         'An empty native ratline inventory must not submit an incremental design task.');
@@ -5275,7 +5276,9 @@ test('incremental autoplan result is presented as a ratline-only route candidate
       routes: [{ status: 'routed', ratline_id: 'pair-1',
         path: [{ x: 2, y: 6, layer: 'F.Cu' }, { x: 3, y: 6, layer: 'F.Cu' }] }],
       candidate_operations: [{ type: 'track.create' }],
-      omitted_nets: [], selected_grid_pitch_mm: '0.5',
+      omitted_nets: [], selected_grid_pitch_mm: '0.25',
+      grid_retry: { candidate_grid_pitch_mm: ['0.125', '0.25', '0.5'],
+        selected_grid_pitch_mm: '0.25', selected_trial_index: 1 },
     };
     renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
       taskId: 'incremental-route-task', taskType: 'design.autoplan', status: 'succeeded', result,
@@ -5285,6 +5288,7 @@ test('incremental autoplan result is presented as a ratline-only route candidate
       '受限原生飞线对候选已通过独立网格复核（不是整板完成）');
     assert.match(nodes.get('routing-ir-result').textContent, /仅覆盖原生飞线 1 对/);
     assert.match(nodes.get('routing-ir-result').textContent, /未写入 EDA，未运行原生 DRC/);
+    assert.match(nodes.get('routing-ir-result').textContent, /重试 3 个网格 · 选择 0.25/);
     assert.match(nodes.get('task-conclusion-note').textContent, /独立网格复核不是原生 DRC/);
     assert.equal(nodes.get('export-routing-ir-report').disabled, false);
   } finally {
