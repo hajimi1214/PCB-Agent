@@ -131,6 +131,107 @@ class PlacementEngineTests(unittest.TestCase):
         left, right = float(placement["center"]["x"]) - 1, float(placement["center"]["x"]) + 1
         self.assertTrue(right <= 4 or left >= 6)
 
+    def test_concave_outline_rejects_a_box_crossed_by_the_board_edge(self):
+        source = {
+            "board": {"board_id": "b", "frame_id": "f", "unit": "mm",
+                      "x": "0", "y": "0", "width": "10", "height": "10",
+                      "outline": {"frame_id": "f", "unit": "mm",
+                                   "outer": [["0", "0"], ["10", "0"], ["10", "4"],
+                                              ["6", "4"], ["6", "6"], ["10", "6"],
+                                              ["10", "10"], ["0", "10"]],
+                                   "holes": []}},
+            "grid_pitch": "1",
+            "components": [{"reference": "U1", "width": "2", "height": "4",
+                              "pose": {"x": "6", "y": "5"}, "locked": True}],
+        }
+
+        with self.assertRaises(PlacementError) as error:
+            optimize_placement(source)
+
+        self.assertEqual(error.exception.code, "placement_locked_component_out_of_bounds")
+
+    def test_polygon_hole_contact_is_rejected_and_edge_clearance_is_applied(self):
+        source = {
+            "board": {"board_id": "b", "frame_id": "f", "unit": "mm",
+                      "x": "0", "y": "0", "width": "10", "height": "10",
+                      "outline": {"frame_id": "f", "unit": "mm",
+                                   "outer": [["0", "0"], ["10", "0"],
+                                              ["10", "10"], ["0", "10"]],
+                                   "holes": [[["4", "4"], ["6", "4"],
+                                                ["6", "6"], ["4", "6"]]]}},
+            "grid_pitch": "1",
+            "components": [{"reference": "U1", "width": "2", "height": "2",
+                              "pose": {"x": "3", "y": "5"}, "locked": True}],
+        }
+
+        with self.assertRaises(PlacementError) as error:
+            optimize_placement(source)
+
+        self.assertEqual(error.exception.code, "placement_locked_component_out_of_bounds")
+        source["board"]["outline"]["holes"] = []
+        source["components"][0]["pose"]["x"] = "2"
+        source["edge_clearance"] = "1"
+        result = optimize_placement(source)
+        self.assertTrue(result["feasible"])
+        self.assertEqual(result["placements"][0]["center"]["x"], "2")
+
+    def test_rectangular_edge_clearance_is_applied_once(self):
+        source = {
+            "board": {"board_id": "b", "frame_id": "f", "unit": "mm",
+                      "x": "0", "y": "0", "width": "10", "height": "10"},
+            "grid_pitch": "1",
+            "edge_clearance": "1",
+            "components": [{"reference": "U1", "width": "2", "height": "2",
+                              "pose": {"x": "2", "y": "2"}, "locked": True}],
+        }
+
+        result = optimize_placement(source)
+
+        self.assertTrue(result["feasible"])
+        self.assertEqual(result["placements"][0]["center"]["x"], "2")
+        self.assertEqual(result["placements"][0]["center"]["y"], "2")
+
+    def test_polygon_outline_rejects_incomplete_or_invalid_contract_facts(self):
+        source = {
+            "board": {"board_id": "b", "frame_id": "f", "unit": "mm",
+                      "x": "0", "y": "0", "width": "10", "height": "10",
+                      "outline": {"frame_id": "f", "unit": "mm",
+                                   "outer": [["0", "0"], ["10", "10"],
+                                              ["0", "10"], ["10", "0"]],
+                                   "holes": []}},
+            "grid_pitch": "1",
+            "components": [{"reference": "U1", "width": "1", "height": "1"}],
+        }
+        with self.assertRaises(PlacementError) as self_intersection:
+            _parse_problem(source)
+        self.assertEqual(self_intersection.exception.code, "placement_outline_invalid")
+
+        source["board"]["outline"]["outer"] = [["0", "0"], ["10", "0"],
+                                                     ["10", "10"], ["0", "10"]]
+        source["board"]["outline"]["frame_id"] = "other"
+        with self.assertRaises(PlacementError) as frame_mismatch:
+            _parse_problem(source)
+        self.assertEqual(frame_mismatch.exception.code, "placement_outline_frame_mismatch")
+
+        source["board"]["outline"]["frame_id"] = "f"
+        source["board"]["outline"]["unit"] = "mil"
+        with self.assertRaises(PlacementError) as unit_mismatch:
+            _parse_problem(source)
+        self.assertEqual(unit_mismatch.exception.code, "placement_outline_unit_mismatch")
+
+        source["board"]["outline"]["unit"] = "mm"
+        del source["board"]["outline"]["holes"]
+        with self.assertRaises(PlacementError) as missing_holes:
+            _parse_problem(source)
+        self.assertEqual(missing_holes.exception.code, "placement_outline_invalid")
+
+        source["board"]["outline"]["holes"] = [
+            [["9", "4"], ["11", "4"], ["11", "6"], ["9", "6"]],
+        ]
+        with self.assertRaises(PlacementError) as hole_outside_outer:
+            _parse_problem(source)
+        self.assertEqual(hole_outside_outer.exception.code, "placement_outline_invalid")
+
     def test_exact_keepout_bounds_preserve_sub_precision_width(self):
         source = {
             "board": {"board_id": "b", "frame_id": "f", "unit": "mm",

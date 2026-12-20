@@ -19,6 +19,9 @@ from pcb_agent.core.geometry import UNITS
 ALGORITHM = "pcb-agent-placement/1"
 _MAX_COMPONENTS = 500
 _MAX_GRID_CELLS = 50_000
+_MAX_OUTER_VERTICES = 1024
+_MAX_HOLE_RINGS = 32
+_MAX_HOLE_VERTICES = 2048
 _D = Decimal
 
 
@@ -52,6 +55,132 @@ def _text(value: Any, code: str = "placement_identity_invalid") -> str:
     return value
 
 
+_Point = tuple[Fraction, Fraction]
+_Ring = tuple[_Point, ...]
+
+
+@dataclass(frozen=True)
+class _Outline:
+    outer: _Ring
+    holes: tuple[_Ring, ...]
+
+
+def _cross(a: _Point, b: _Point, c: _Point) -> Fraction:
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def _on_segment(point: _Point, start: _Point, end: _Point) -> bool:
+    return (_cross(start, end, point) == 0 and
+            min(start[0], end[0]) <= point[0] <= max(start[0], end[0]) and
+            min(start[1], end[1]) <= point[1] <= max(start[1], end[1]))
+
+
+def _segments_intersect(a: _Point, b: _Point, c: _Point, d: _Point) -> bool:
+    ab_c, ab_d = _cross(a, b, c), _cross(a, b, d)
+    cd_a, cd_b = _cross(c, d, a), _cross(c, d, b)
+    if ab_c * ab_d < 0 and cd_a * cd_b < 0:
+        return True
+    return ((ab_c == 0 and _on_segment(c, a, b)) or
+            (ab_d == 0 and _on_segment(d, a, b)) or
+            (cd_a == 0 and _on_segment(a, c, d)) or
+            (cd_b == 0 and _on_segment(b, c, d)))
+
+
+def _ring_edges(ring: _Ring):
+    return zip(ring, ring[1:] + ring[:1])
+
+
+def _point_in_ring(point: _Point, ring: _Ring) -> int:
+    inside = False
+    for start, end in _ring_edges(ring):
+        if _on_segment(point, start, end):
+            return 0
+        if (start[1] > point[1]) != (end[1] > point[1]):
+            crossing_x = start[0] + (point[1] - start[1]) * (end[0] - start[0]) / (end[1] - start[1])
+            if crossing_x > point[0]:
+                inside = not inside
+    return 1 if inside else -1
+
+
+def _ring_is_simple(ring: _Ring) -> bool:
+    if len(ring) < 3 or len(set(ring)) != len(ring):
+        return False
+    if sum(start[0] * end[1] - end[0] * start[1] for start, end in _ring_edges(ring)) == 0:
+        return False
+    for index, current in enumerate(ring):
+        previous, following = ring[index - 1], ring[(index + 1) % len(ring)]
+        if (_cross(previous, current, following) == 0 and
+                (previous[0] - current[0]) * (following[0] - current[0]) +
+                (previous[1] - current[1]) * (following[1] - current[1]) > 0):
+            return False
+    edges = tuple(_ring_edges(ring))
+    for first, (a, b) in enumerate(edges):
+        for second in range(first + 1, len(edges)):
+            if second == first + 1 or (first == 0 and second == len(edges) - 1):
+                continue
+            c, d = edges[second]
+            if _segments_intersect(a, b, c, d):
+                return False
+    return True
+
+
+def _parse_outline(board_value: dict, board: _Board) -> _Outline | None:
+    if "outline" not in board_value:
+        return None
+    raw = board_value["outline"]
+    if not isinstance(raw, dict):
+        raise PlacementError("placement_outline_invalid")
+    if raw.get("frame_id") != board.frame_id:
+        raise PlacementError("placement_outline_frame_mismatch")
+    if raw.get("unit") != board.unit:
+        raise PlacementError("placement_outline_unit_mismatch")
+
+    def parse_ring(value: Any, maximum: int) -> _Ring:
+        if not isinstance(value, (list, tuple)) or not 3 <= len(value) <= maximum + 1:
+            raise PlacementError("placement_outline_invalid")
+        points = []
+        for point in value:
+            if not isinstance(point, (list, tuple)) or len(point) != 2:
+                raise PlacementError("placement_outline_invalid")
+            x = _decimal(point[0], "placement_outline_invalid")
+            y = _decimal(point[1], "placement_outline_invalid")
+            points.append((Fraction(x), Fraction(y)))
+        if len(points) > 3 and points[0] == points[-1]:
+            points.pop()
+        ring = tuple(points)
+        if len(ring) > maximum or not _ring_is_simple(ring):
+            raise PlacementError("placement_outline_invalid")
+        return ring
+
+    outer = parse_ring(raw.get("outer"), _MAX_OUTER_VERTICES)
+    raw_holes = raw.get("holes")
+    if not isinstance(raw_holes, (list, tuple)) or len(raw_holes) > _MAX_HOLE_RINGS:
+        raise PlacementError("placement_outline_invalid")
+    holes = tuple(parse_ring(ring, _MAX_HOLE_VERTICES) for ring in raw_holes)
+    if sum(map(len, holes)) > _MAX_HOLE_VERTICES:
+        raise PlacementError("placement_outline_invalid")
+
+    for index, hole in enumerate(holes):
+        if _point_in_ring(hole[0], outer) != 1 or any(
+                _segments_intersect(a, b, c, d)
+                for a, b in _ring_edges(hole) for c, d in _ring_edges(outer)):
+            raise PlacementError("placement_outline_invalid")
+        for previous in holes[:index]:
+            if (_point_in_ring(hole[0], previous) != -1 or
+                    _point_in_ring(previous[0], hole) != -1 or any(
+                        _segments_intersect(a, b, c, d)
+                        for a, b in _ring_edges(hole) for c, d in _ring_edges(previous))):
+                raise PlacementError("placement_outline_invalid")
+
+    bounds = (Fraction(board.x), Fraction(board.y),
+              Fraction(board.x) + Fraction(board.width), Fraction(board.y) + Fraction(board.height))
+    outline_bounds = (min(point[0] for point in outer), min(point[1] for point in outer),
+                      max(point[0] for point in outer), max(point[1] for point in outer))
+    if bounds != outline_bounds:
+        raise PlacementError("placement_outline_bounds_mismatch")
+    return _Outline(outer, holes)
+
+
 @dataclass(frozen=True)
 class _Board:
     board_id: str
@@ -65,6 +194,7 @@ class _Board:
     clearance: Decimal
     edge_clearance: Decimal
     keepouts: tuple[tuple[Fraction, Fraction, Fraction, Fraction], ...]
+    outline: _Outline | None
 
 
 @dataclass(frozen=True)
@@ -115,6 +245,7 @@ def _parse_problem(problem: dict) -> tuple[_Board, list[_Component], list[tuple[
         clearance=_decimal(problem.get("clearance", "0"), "placement_clearance_invalid"),
         edge_clearance=_decimal(problem.get("edge_clearance", "0"), "placement_clearance_invalid"),
         keepouts=(),
+        outline=None,
     )
     if (board.width <= 0 or board.height <= 0 or board.pitch <= 0 or board.clearance < 0 or
             board.edge_clearance < 0):
@@ -151,9 +282,10 @@ def _parse_problem(problem: dict) -> tuple[_Board, list[_Component], list[tuple[
                 raise PlacementError("placement_keepout_invalid")
             keepouts.append((Fraction(x), Fraction(y), Fraction(x) + Fraction(width),
                              Fraction(y) + Fraction(height)))
+    outline = _parse_outline(board_value, board)
     board = _Board(board.board_id, board.frame_id, board.unit, board.x, board.y,
                    board.width, board.height, board.pitch, board.clearance,
-                   board.edge_clearance, tuple(keepouts))
+                   board.edge_clearance, tuple(keepouts), outline)
 
     raw_components = problem.get("components")
     if not isinstance(raw_components, list) or not raw_components or len(raw_components) > _MAX_COMPONENTS:
@@ -249,10 +381,69 @@ def _box(component: _Component, placed: _Placed, clearance: Decimal = Decimal(0)
 
 
 def _inside(board: _Board, component: _Component, placed: _Placed) -> bool:
-    x0, y0, x1, y1 = _box(component, placed)
-    return (x0 >= board.x + board.edge_clearance and y0 >= board.y + board.edge_clearance and
-            x1 <= board.x + board.width - board.edge_clearance and
-            y1 <= board.y + board.height - board.edge_clearance)
+    width, height = _dimensions(component, placed.rotation)
+    clearance = Fraction(board.edge_clearance)
+    half_width, half_height = Fraction(width) / 2, Fraction(height) / 2
+    box = (Fraction(placed.x) - half_width, Fraction(placed.y) - half_height,
+           Fraction(placed.x) + half_width, Fraction(placed.y) + half_height)
+    if board.outline is not None:
+        expanded_box = (box[0] - clearance, box[1] - clearance,
+                        box[2] + clearance, box[3] + clearance)
+        return _box_inside_outline(expanded_box, board.outline)
+    return (box[0] >= Fraction(board.x) + clearance and
+            box[1] >= Fraction(board.y) + clearance and
+            box[2] <= Fraction(board.x) + Fraction(board.width) - clearance and
+            box[3] <= Fraction(board.y) + Fraction(board.height) - clearance)
+
+
+def _point_in_box(point: _Point, box: tuple[Fraction, Fraction, Fraction, Fraction]) -> bool:
+    return box[0] <= point[0] <= box[2] and box[1] <= point[1] <= box[3]
+
+
+def _segment_enters_box(start: _Point, end: _Point,
+                        box: tuple[Fraction, Fraction, Fraction, Fraction]) -> bool:
+    def interval(origin: Fraction, delta: Fraction, lower: Fraction, upper: Fraction):
+        if delta == 0:
+            return (Fraction(-1), Fraction(2)) if lower < origin < upper else None
+        first, second = (lower - origin) / delta, (upper - origin) / delta
+        return min(first, second), max(first, second)
+
+    x_interval = interval(start[0], end[0] - start[0], box[0], box[2])
+    y_interval = interval(start[1], end[1] - start[1], box[1], box[3])
+    if x_interval is None or y_interval is None:
+        return False
+    return max(Fraction(0), x_interval[0], y_interval[0]) < min(
+        Fraction(1), x_interval[1], y_interval[1])
+
+
+def _segment_touches_box(start: _Point, end: _Point,
+                         box: tuple[Fraction, Fraction, Fraction, Fraction]) -> bool:
+    if _point_in_box(start, box) or _point_in_box(end, box):
+        return True
+    corners = ((box[0], box[1]), (box[2], box[1]),
+               (box[2], box[3]), (box[0], box[3]))
+    return any(_segments_intersect(start, end, corners[index], corners[(index + 1) % 4])
+               for index in range(4))
+
+
+def _box_inside_outline(box: tuple[Fraction, Fraction, Fraction, Fraction], outline: _Outline) -> bool:
+    corners = ((box[0], box[1]), (box[2], box[1]),
+               (box[2], box[3]), (box[0], box[3]))
+    center = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    if (_point_in_ring(center, outline.outer) != 1 or
+            any(_point_in_ring(point, outline.outer) < 0 for point in corners)):
+        return False
+    # Corner containment alone misses a concave boundary that crosses the box interior.
+    if any(_segment_enters_box(start, end, box) for start, end in _ring_edges(outline.outer)):
+        return False
+    for hole in outline.holes:
+        if any(_point_in_ring(point, hole) >= 0 for point in corners):
+            return False
+        if any(_point_in_box(point, box) for point in hole):
+            return False
+        if any(_segment_touches_box(start, end, box) for start, end in _ring_edges(hole)):
+            return False
+    return True
 
 
 def _overlap(a: tuple[Decimal | Fraction, Decimal | Fraction, Decimal | Fraction, Decimal | Fraction],
@@ -463,10 +654,12 @@ def optimize_placement(problem: dict) -> dict:
     Required input: ``board`` bounds, ``grid_pitch``, component ``width`` and
     ``height``. Optional net membership and functional groups guide closeness;
     existing poses influence movement cost and locked poses remain unchanged.
-    Optional ``keepouts`` are explicit board-frame axis-aligned rectangles with
+    Optional ``board.outline`` is an exact board-frame outer ring plus a
+    complete hole list; the whole envelope and edge-clearance expansion must
+    remain within it. Optional ``keepouts`` are explicit board-frame rectangles with
     lower-left x/y and dimensions; ``bounds_mm`` keepouts are converted to the
     declared board unit. ``clearance`` is applied around components, while
-    ``edge_clearance`` is applied to the rectangular board boundary.
+    ``edge_clearance`` is applied to the rectangular or polygonal board boundary.
     """
     with localcontext() as context:
         context.prec = 48
@@ -516,7 +709,7 @@ def optimize_placement(problem: dict) -> dict:
             "unweighted_metrics": {"unit": board.unit,
                                    **{key: str(value) for key, value in unweighted_metrics.items()}},
             "diagnostics": ["输入包络为调用方提供的矩形，不代表真实封装铜/阻焊/机械外形。",
-                            "硬约束检查矩形板框边距、显式矩形 keepout 和器件包络间距；不检查焊盘、铜、钻孔、其他规则区域或制造规则。"],
+                            "硬约束检查矩形或完整 Polygon 板框边距、显式矩形 keepout 和器件包络间距；不检查焊盘、铜、其他规则区域或制造规则。"],
             "eda_written": False,
             "drc_verified": False,
             "manufacturing_verified": False,

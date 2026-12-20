@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from typing import Any, Mapping, Sequence
 
 from pcb_agent.core.geometry import Frame, FrameGraph, GeometryError, Point, Transform
@@ -100,6 +101,23 @@ def _point(point: Point2D, frame_id: str, unit: LengthUnit) -> tuple[Decimal, De
     return _as_decimal(x, "placement_coordinate_invalid"), _as_decimal(y, "placement_coordinate_invalid")
 
 
+def _fraction_decimal(value: Fraction) -> Decimal:
+    numerator, denominator = value.numerator, value.denominator
+    twos = fives = 0
+    while denominator % 2 == 0:
+        twos += 1
+        denominator //= 2
+    while denominator % 5 == 0:
+        fives += 1
+        denominator //= 5
+    if denominator != 1:
+        raise IRPlacementError("placement_coordinate_unit_unknown")
+    scale = max(twos, fives)
+    coefficient = numerator * (2 ** (scale - twos)) * (5 ** (scale - fives))
+    digits = tuple(int(character) for character in str(abs(coefficient)))
+    return Decimal((int(coefficient < 0), digits, -scale))
+
+
 def _rectangle_from_geometry(geometry: Geometry, frame_id: str,
                              unit: LengthUnit) -> tuple[Decimal, Decimal, Decimal, Decimal]:
     """Return axis-aligned bounds only for an explicitly observed rectangle."""
@@ -137,14 +155,52 @@ def _rectangle_from_geometry(geometry: Geometry, frame_id: str,
     return x0, y0, x1, y1
 
 
-def _board_bounds(board: Board, frame_id: str, unit: LengthUnit) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+def _board_bounds(
+    board: Board, frame_id: str, unit: LengthUnit,
+) -> tuple[tuple[Decimal, Decimal, Decimal, Decimal], dict[str, Any] | None]:
     if board.coverage.get("primitives") is None or \
             board.coverage["primitives"].status != CoverageStatus.COMPLETE:
         raise IRPlacementError("placement_board_geometry_incomplete")
     outlines = [item for item in board.primitives if item.kind == PrimitiveKind.BOARD_OUTLINE]
     if len(outlines) != 1 or not _usable(outlines[0].geometry):
         raise IRPlacementError("placement_board_outline_unknown")
-    return _rectangle_from_geometry(outlines[0].geometry.value, frame_id, unit)
+    geometry = outlines[0].geometry.value
+    if geometry.frame_id != frame_id:
+        raise IRPlacementError("placement_geometry_frame_unknown")
+    if geometry.kind == ShapeKind.RECTANGLE:
+        return _rectangle_from_geometry(geometry, frame_id, unit), None
+    if geometry.kind != ShapeKind.POLYGON:
+        raise IRPlacementError("placement_geometry_shape_unsupported")
+    if not _usable(geometry.holes):
+        raise IRPlacementError("placement_board_outline_unknown")
+    try:
+        ir_geometry_to_polygon(geometry, board.board_id)
+    except GeometryError:
+        raise IRPlacementError("placement_board_outline_invalid") from None
+
+    def ring(points: tuple[Point2D, ...]) -> tuple[tuple[Decimal, Decimal], ...]:
+        converted = tuple(_point(point, frame_id, unit) for point in points)
+        if len(converted) > 1 and converted[0] == converted[-1]:
+            converted = converted[:-1]
+        return converted
+
+    outer = ring(geometry.points)
+    holes = tuple(ring(points) for points in geometry.holes.value)
+    bounds = (min(point[0] for point in outer), min(point[1] for point in outer),
+              max(point[0] for point in outer), max(point[1] for point in outer))
+    if not holes:
+        try:
+            return _rectangle_from_geometry(geometry, frame_id, unit), None
+        except IRPlacementError as exc:
+            if exc.code != "placement_rectangle_not_observed":
+                raise
+    outline = {
+        "frame_id": frame_id,
+        "unit": _UNIT_NAMES[unit],
+        "outer": [[str(x), str(y)] for x, y in outer],
+        "holes": [[[str(x), str(y)] for x, y in hole] for hole in holes],
+    }
+    return bounds, outline
 
 
 def _obstacle_bounds_mm(
@@ -368,6 +424,30 @@ def _keepouts(board: Board, board_frame: CoordinateFrame, unit: LengthUnit) -> l
     return values
 
 
+def _placement_source_facts(board: Board) -> list[Fact]:
+    facts: list[Fact] = []
+    copper_kinds = {PrimitiveKind.TRACK, PrimitiveKind.ARC, PrimitiveKind.VIA, PrimitiveKind.COPPER_REGION}
+    obstacle_kinds = {PrimitiveKind.HOLE, PrimitiveKind.CUTOUT, PrimitiveKind.KEEPOUT}
+    for primitive in board.primitives:
+        if primitive.kind == PrimitiveKind.BOARD_OUTLINE or primitive.kind in obstacle_kinds:
+            geometry_fact = primitive.geometry
+        elif primitive.kind in copper_kinds:
+            if isinstance(primitive.layer_ids, Fact):
+                facts.append(primitive.layer_ids)
+            if not _primitive_has_copper_layer(board, primitive):
+                continue
+            geometry_fact = primitive.geometry
+        else:
+            continue
+        if isinstance(geometry_fact, Fact):
+            facts.append(geometry_fact)
+            geometry = geometry_fact.value
+            holes_fact = getattr(geometry, "holes", None)
+            if isinstance(holes_fact, Fact):
+                facts.append(holes_fact)
+    return facts
+
+
 def _nets(board: Board, references: Mapping[str, str]) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     derived: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
@@ -454,7 +534,7 @@ def optimize_ir_placement(
     unit = frame.unit
     frame_id = frame.frame_id
     try:
-        x0, y0, x1, y1 = _board_bounds(board, frame_id, unit)
+        (x0, y0, x1, y1), board_outline = _board_bounds(board, frame_id, unit)
         keepouts = _keepouts(board, frame, unit)
     except IRPlacementError as exc:
         return _blocked(ir, board_id, exc.code)
@@ -466,7 +546,7 @@ def optimize_ir_placement(
 
     components = []
     ref_by_component_id: dict[str, str] = {}
-    evidence_facts: list[Fact] = []
+    evidence_facts = _placement_source_facts(board)
     unresolved: list[dict[str, str]] = []
     references_seen: set[str] = set()
     unit_name = _UNIT_NAMES[unit]
@@ -561,7 +641,10 @@ def optimize_ir_placement(
     try:
         problem = {
             "board": {"board_id": board.board_id, "frame_id": frame_id, "unit": unit_name,
-                      "x": str(x0), "y": str(y0), "width": str(x1 - x0), "height": str(y1 - y0)},
+                      "x": str(x0), "y": str(y0),
+                      "width": str(_fraction_decimal(Fraction(x1) - Fraction(x0))),
+                      "height": str(_fraction_decimal(Fraction(y1) - Fraction(y0))),
+                      **({"outline": board_outline} if board_outline is not None else {})},
             "grid_pitch": str(_as_decimal(grid_pitch, "placement_grid_pitch_invalid")),
             "clearance": str(_as_decimal(clearance, "placement_clearance_invalid")),
             "edge_clearance": str(_as_decimal(edge_clearance, "placement_edge_clearance_invalid")),
@@ -584,7 +667,7 @@ def optimize_ir_placement(
         "source_evidence": _evidence_summary(evidence_facts),
         "skipped_nets": skipped_nets,
         "limitations": [
-            "候选仅覆盖已观测矩形板框及矩形 keepout；不执行 EDA 写入、原生 DRC 或制造验证。",
+            "候选覆盖已观测矩形或完整 Polygon 板框及矩形 keepout；不执行 EDA 写入、原生 DRC 或制造验证。",
             "器件外形来自 footprint_envelopes 的独立观测证据，不以焊盘尺寸推算封装本体。",
             "clearance、edge_clearance、grid_pitch 和允许旋转由调用方明确提供，不代表已读取嘉立创设计规则。",
             "已观测且受支持的 HOLE/CUTOUT 与铜层 TRACK/ARC/VIA/COPPER_REGION 以保守 AABB 禁布；未知图层或几何 fail-closed。",

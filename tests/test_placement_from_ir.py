@@ -2,7 +2,7 @@ from dataclasses import replace
 from decimal import Decimal
 import unittest
 
-from tests.test_pcb_ir_v1 import ADAPTER, observed, project_fixture, quantity, unknown
+from tests.test_pcb_ir_v1 import ADAPTER, evidence, observed, project_fixture, quantity, unknown
 
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, CoordinateFrame, Coverage, CoverageStatus, FrameKind,
@@ -89,6 +89,147 @@ class PlacementFromIrTests(unittest.TestCase):
         self.assertEqual(placement["envelope"], {"width": "2.0", "height": "1.0", "unit": "mm"})
         self.assertEqual(placement["center"]["frame_id"], "BOARD-FRAME")
         self.assertGreater(len(result["source_evidence"]), 0)
+
+    def test_complete_concave_board_outline_and_holes_produce_a_safe_candidate(self):
+        ir = rectangle_board_ir()
+        board = ir.project.boards[0]
+        outline_geometry_evidence = evidence(
+            "PCB", "OUTLINE-1", "/boards/BOARD-1/primitives/OUTLINE-1/geometry",
+        )
+        outline_holes_evidence = evidence(
+            "PCB", "OUTLINE-1", "/boards/BOARD-1/primitives/OUTLINE-1/geometry/holes",
+        )
+        hole_rings = ((Point2D(quantity("15"), quantity("5"), "BOARD-FRAME"),
+                       Point2D(quantity("17"), quantity("5"), "BOARD-FRAME"),
+                       Point2D(quantity("17"), quantity("7"), "BOARD-FRAME"),
+                       Point2D(quantity("15"), quantity("7"), "BOARD-FRAME")),)
+        outline_geometry = Geometry(
+            ShapeKind.POLYGON, "BOARD-FRAME",
+            (Point2D(quantity("0"), quantity("0"), "BOARD-FRAME"),
+             Point2D(quantity("20"), quantity("0"), "BOARD-FRAME"),
+             Point2D(quantity("20"), quantity("10"), "BOARD-FRAME"),
+             Point2D(quantity("12"), quantity("10"), "BOARD-FRAME"),
+             Point2D(quantity("12"), quantity("4"), "BOARD-FRAME"),
+             Point2D(quantity("8"), quantity("4"), "BOARD-FRAME"),
+             Point2D(quantity("8"), quantity("10"), "BOARD-FRAME"),
+             Point2D(quantity("0"), quantity("10"), "BOARD-FRAME")),
+            holes=observed(hole_rings, outline_holes_evidence),
+        )
+        outline = replace(
+            board.primitives[0],
+            geometry=observed(outline_geometry, outline_geometry_evidence),
+        )
+        cutout_geometry_evidence = evidence(
+            "PCB", "CUTOUT-1", "/boards/BOARD-1/primitives/CUTOUT-1/geometry",
+        )
+        cutout_holes_evidence = evidence(
+            "PCB", "CUTOUT-1", "/boards/BOARD-1/primitives/CUTOUT-1/geometry/holes",
+        )
+        cutout_geometry = Geometry(
+            ShapeKind.POLYGON, "BOARD-FRAME",
+            (Point2D(quantity("2"), quantity("7"), "BOARD-FRAME"),
+             Point2D(quantity("3"), quantity("7"), "BOARD-FRAME"),
+             Point2D(quantity("3"), quantity("8"), "BOARD-FRAME"),
+             Point2D(quantity("2"), quantity("8"), "BOARD-FRAME")),
+            holes=observed((), cutout_holes_evidence),
+        )
+        cutout = replace(
+            board.primitives[0], primitive_id="CUTOUT-1", kind=PrimitiveKind.CUTOUT,
+            geometry=observed(cutout_geometry, cutout_geometry_evidence),
+        )
+        hole_geometry_evidence = evidence(
+            "PCB", "HOLE-1", "/boards/BOARD-1/primitives/HOLE-1/geometry",
+        )
+        hole = replace(
+            board.primitives[0], primitive_id="HOLE-1", kind=PrimitiveKind.HOLE,
+            geometry=observed(Geometry(
+                ShapeKind.CIRCLE, "BOARD-FRAME",
+                center=observed(Point2D(quantity("16"), quantity("8"), "BOARD-FRAME")),
+                radius=observed(quantity("0.4")),
+            ), hole_geometry_evidence),
+        )
+        track_geometry_evidence = evidence(
+            "PCB", "TRACK-1", "/boards/BOARD-1/primitives/TRACK-1/geometry",
+        )
+        track_layer_evidence = evidence(
+            "PCB", "TRACK-1", "/boards/BOARD-1/primitives/TRACK-1/layer_ids",
+        )
+        track = replace(
+            board.primitives[0], primitive_id="TRACK-1", kind=PrimitiveKind.TRACK,
+            geometry=observed(Geometry(
+                ShapeKind.SEGMENT, "BOARD-FRAME",
+                (Point2D(quantity("2"), quantity("2"), "BOARD-FRAME"),
+                 Point2D(quantity("5"), quantity("2"), "BOARD-FRAME")),
+                width=observed(quantity("0.2")),
+            ), track_geometry_evidence),
+            layer_ids=observed(("TOP-CU",), track_layer_evidence),
+        )
+        base_ir = build_ir(replace(ir.project, boards=(replace(board, primitives=(outline,)),)), ir.adapter)
+        ir = board_ir_with_obstacles(cutout, hole, track, base_ir=base_ir)
+
+        result = self._optimize(ir)
+
+        self.assertEqual(result["status"], "candidate")
+        placement = result["candidate"]["placements"][0]
+        center_x = Decimal(placement["center"]["x"])
+        center_y = Decimal(placement["center"]["y"])
+        half_width = Decimal(placement["envelope"]["width"]) / 2 + Decimal("0.5")
+        half_height = Decimal(placement["envelope"]["height"]) / 2 + Decimal("0.5")
+        left, right = center_x - half_width, center_x + half_width
+        bottom, top = center_y - half_height, center_y + half_height
+        self.assertTrue(right <= 8 or left >= 12 or top <= 4)
+        self.assertTrue(right < 15 or left > 17 or top < 5 or bottom > 7)
+        source_fields = {item["field_path"] for item in result["source_evidence"]}
+        self.assertTrue({
+            "/boards/BOARD-1/primitives/OUTLINE-1/geometry",
+            "/boards/BOARD-1/primitives/OUTLINE-1/geometry/holes",
+            "/boards/BOARD-1/primitives/CUTOUT-1/geometry",
+            "/boards/BOARD-1/primitives/CUTOUT-1/geometry/holes",
+            "/boards/BOARD-1/primitives/HOLE-1/geometry",
+            "/boards/BOARD-1/primitives/TRACK-1/geometry",
+            "/boards/BOARD-1/primitives/TRACK-1/layer_ids",
+        }.issubset(source_fields))
+
+    def test_incomplete_board_outline_holes_remain_blocked(self):
+        ir = rectangle_board_ir()
+        board = ir.project.boards[0]
+        outline = replace(board.primitives[0], geometry=observed(Geometry(
+            ShapeKind.POLYGON, "BOARD-FRAME",
+            (Point2D(quantity("0"), quantity("0"), "BOARD-FRAME"),
+             Point2D(quantity("20"), quantity("0"), "BOARD-FRAME"),
+             Point2D(quantity("20"), quantity("10"), "BOARD-FRAME"),
+             Point2D(quantity("0"), quantity("10"), "BOARD-FRAME")),
+            holes=unknown("holes_not_captured"),
+        )))
+        ir = build_ir(replace(ir.project, boards=(replace(board, primitives=(outline,)),)), ir.adapter)
+
+        result = self._optimize(ir)
+
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["reason_code"], "placement_ir_invalid")
+        self.assertEqual(result["design_writes"], 0)
+
+    def test_board_outline_hole_outside_outer_ring_remains_blocked(self):
+        ir = rectangle_board_ir()
+        board = ir.project.boards[0]
+        outline = replace(board.primitives[0], geometry=observed(Geometry(
+            ShapeKind.POLYGON, "BOARD-FRAME",
+            (Point2D(quantity("0"), quantity("0"), "BOARD-FRAME"),
+             Point2D(quantity("20"), quantity("0"), "BOARD-FRAME"),
+             Point2D(quantity("20"), quantity("10"), "BOARD-FRAME"),
+             Point2D(quantity("0"), quantity("10"), "BOARD-FRAME")),
+            holes=observed(((Point2D(quantity("19"), quantity("4"), "BOARD-FRAME"),
+                             Point2D(quantity("21"), quantity("4"), "BOARD-FRAME"),
+                             Point2D(quantity("21"), quantity("6"), "BOARD-FRAME"),
+                             Point2D(quantity("19"), quantity("6"), "BOARD-FRAME")),)),
+        )))
+        ir = build_ir(replace(ir.project, boards=(replace(board, primitives=(outline,)),)), ir.adapter)
+
+        result = self._optimize(ir)
+
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["reason_code"], "placement_ir_invalid")
+        self.assertEqual(result["design_writes"], 0)
 
     def test_missing_package_envelope_blocks_instead_of_using_pad_extents(self):
         result = optimize_ir_placement(
@@ -274,10 +415,16 @@ class PlacementFromIrTests(unittest.TestCase):
         outline = board.primitives[0]
         non_copper_track = replace(
             outline, primitive_id="SILK-TRACK", kind=PrimitiveKind.TRACK,
-            layer_ids=observed(("TOP-SILK",)), geometry=unknown("geometry_not_captured"),
+            layer_ids=observed(("TOP-SILK",), evidence(
+                "PCB", "SILK-TRACK", "/boards/BOARD-1/primitives/SILK-TRACK/layer_ids",
+            )), geometry=unknown("geometry_not_captured"),
         )
         skipped = self._optimize(board_ir_with_obstacles(non_copper_track, base_ir=non_copper_ir))
         self.assertEqual(skipped["status"], "candidate")
+        self.assertIn(
+            "/boards/BOARD-1/primitives/SILK-TRACK/layer_ids",
+            {item["field_path"] for item in skipped["source_evidence"]},
+        )
 
         copper_track = replace(
             non_copper_track, primitive_id="COPPER-LAYER-UNKNOWN",
