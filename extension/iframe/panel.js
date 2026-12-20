@@ -7136,6 +7136,11 @@ export function renderTaskState(state) {
       ? ' · 差分对网格复核 ' +
         (differentialPairVerification.every(row => row?.status === 'pass') ? 'pass' : 'fail') +
         ' (' + differentialPairVerification.length + ')' : '';
+    const pairOrderTrials = selected?.routing?.differential_pair_routing_order_trials;
+    const pairOrder = selected?.routing?.selected_differential_pair_routing_order;
+    const differentialPairOrderText = Array.isArray(pairOrderTrials) && pairOrderTrials.length
+      ? ' · Pair 顺序 ' + (typeof pairOrder === 'string' ? pairOrder : '无完整通过试验') +
+        ' · 试验 ' + pairOrderTrials.length + ' 次' : '';
     const placementObjectives = selected?.placement_objectives;
     const metricText = (value) => (typeof value === 'string' && value.trim()) ||
       (typeof value === 'number' && Number.isFinite(value)) ? String(value) : '未知';
@@ -7152,6 +7157,10 @@ export function renderTaskState(state) {
     byId('autodesign-result').textContent = result
       ? `软件候选估算：布局候选 ${layoutCandidateCount} 个 · 可行 ${result.eligible_candidate_count ?? '未知'} 个 · Pareto 前沿 ${paretoCount} 个 · 布线状态 ${routingStatus} · 预计走线 ${metricText(routeSummary?.length_mm_estimate)} mm · 过孔 ${metricText(routeSummary?.via_count)} 个 · 转弯 ${metricText(routeSummary?.bend_count)} 次 · 拥塞搜索代价 ${metricText(routeSummary?.negotiated_congestion_penalty)} · HPWL ${metricText(placementObjectives?.hpwl)} mm · 功能组跨度 ${metricText(placementObjectives?.functional_group_spread)} mm · 位姿移动 ${metricText(placementObjectives?.movement_from_current)} mm · 布局分散 ${metricText(placementObjectives?.placement_spread)}${differentialPairText}。独立网格复核 ${verificationStatus}。没有写入 EDA，未执行原生 DRC 或制造验证。`
       : '任务运行中；自动读取完成状态。';
+    if (result && differentialPairOrderText) {
+      byId('autodesign-result').textContent = byId('autodesign-result').textContent.replace(
+        '。独立网格复核', differentialPairOrderText + '。独立网格复核');
+    }
   } else if (routingIrTask) {
     const complete = result?.status === 'candidate' &&
       result?.independent_grid_verification === 'pass' && retrySelected;
