@@ -4,6 +4,7 @@ import asyncio
 import unittest
 
 from pcb_agent.core.autodesign import AutodesignError, run_autodesign
+from pcb_agent.core.autodesign_repair_loop import run_autodesign_repair_loop
 from pcb_agent.core.autodesign_from_ir import (
     AutodesignIrError, build_autodesign_problem, decode_autodesign_ir_request,
 )
@@ -84,7 +85,8 @@ class AutodesignFromIrTests(unittest.TestCase):
             result["selected"]["routing"]["differential_pair_verification"][0]["status"],
             "pass",
         )
-        self.assertFalse(result["selected"]["routing"]["independent_verification"]["native_drc"] != "not_performed")
+        self.assertEqual(result["selected"]["routing"]["independent_verification"]["native_drc"],
+                         "not_performed")
 
     def test_pcb_ir_net_topology_drives_soft_autodesign_placement_objective(self):
         board, rules = ir_board_and_rules()
@@ -1038,7 +1040,7 @@ class AutodesignFromIrTests(unittest.TestCase):
 
         problem = build_autodesign_problem(board, rules, Decimal("0.25"))
         self.assertEqual(problem["routing"]["differential_pairs"][0]["pair_id"], "pair-usb")
-        result = run_autodesign(problem)
+        result = run_autodesign_repair_loop(problem)
         self.assertIsNotNone(result["selected"])
         self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
         self.assertEqual(
@@ -1047,6 +1049,8 @@ class AutodesignFromIrTests(unittest.TestCase):
         )
         self.assertEqual(result["selected"]["routing"]["independent_verification"]["native_drc"],
                          "not_performed")
+        self.assertTrue(result["repair_feedback"]["baseline_retained_in_result"])
+        self.assertEqual(result["repair_feedback"]["attempted_repair_count"], 0)
 
     def test_autodesign_requires_complete_differential_pair_inventory(self):
         board, rules = ir_board_and_rules()
