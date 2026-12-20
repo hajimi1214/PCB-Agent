@@ -2191,6 +2191,7 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.ok(nodes.has('edit-message'));
     assert.match(nodes.get('inventory').children[0].children[0].textContent, /U1/);
     assert.equal(nodes.get('copper-layers').textContent, '2');
+    assert.equal(nodes.get('differential-pairs').textContent, '未知');
     assert.equal(nodes.get('track-primitives').textContent, '2');
     assert.equal(nodes.get('vias').textContent, '1');
     assert.equal(nodes.get('board-outlines').textContent, '2');

@@ -4534,6 +4534,7 @@ function renderSnapshot(snapshot) {
   setCount('pins', 'pins-scope', snapshot.statistics.logicalPins);
   setCount('pads', 'pads-scope', snapshot.statistics.physicalPads);
   setCount('nets', 'nets-scope', snapshot.statistics.nets);
+  setCount('differential-pairs', 'differential-pairs-scope', snapshot.statistics.differentialPairs);
   setCount('copper-layers', 'copper-layers-scope', snapshot.statistics.copperLayers);
   setCount('track-primitives', 'track-primitives-scope', snapshot.statistics.trackPrimitives);
   setCount('vias', 'vias-scope', snapshot.statistics.vias);

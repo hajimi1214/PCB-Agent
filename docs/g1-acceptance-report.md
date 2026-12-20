@@ -146,4 +146,6 @@ G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unk
 
 `v0.1.19` 官方 SDK 1.6.31 候选已双次可复现构建并经成员清单校验：46 成员、256,321 bytes、SHA-256 `a7b3e1c5b7ca76d60ddc75be3475c2337cf5504449923c2d029b42df4c3e09d5`。包校验和离线合同不证明真实 Pro 安装、Beta API 回传或 PCB 工程闭环。
 
+`v0.1.20` 官方 SDK 候选纳入差分对库存统计卡，双次构建可复现并通过成员清单校验：46 成员、256,372 bytes、SHA-256 `d3c0b81ba09947ba1e262671011888de285ba6037b1ef670fa0850066a5906ad`。
+
 2026-12-20 只读宿主观察：固定 `pcb_eda_inspect` 在显式用户 EDA session 返回 Pro `4.1.126.e878aa07`、ONLINE、传输与业务观察成功；`pcb_Drc`、网表、Pad/Track/Via、保存和 DRC 方法均显示存在，但 `current_document=null`，`inspect_project` 明确返回 `No current project is selected in EDA`。这是环境/API 可见性证据，不是插件加载、真实工程读取、写回、保存重开或原生 DRC 通过证据。
