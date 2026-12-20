@@ -24,7 +24,7 @@ from fractions import Fraction
 
 from pcb_agent.core.placement_candidates import generate_placement_candidates
 from pcb_agent.core.route_verifier import verify_route_candidate
-from pcb_agent.core.routing import MAX_OBSTACLES, route_board
+from pcb_agent.core.routing import MAX_OBSTACLES, RoutingError, route_board, route_differential_pair
 
 
 _MAX_PREVIEW_OBSTACLES = 1024
@@ -424,6 +424,61 @@ def _prepare(problem: dict):
         raise AutodesignError("autodesign_net_inventory_incomplete")
     if {row["reference"] for row in pads.values()} != set(components):
         raise AutodesignError("autodesign_component_pad_inventory_incomplete")
+    differential_pairs = None
+    if "differential_pairs" in routing:
+        raw_pairs = routing["differential_pairs"]
+        if not isinstance(raw_pairs, list):
+            raise AutodesignError("autodesign_differential_pair_inventory_invalid")
+        if len(raw_pairs) > 64:
+            raise AutodesignError("autodesign_differential_pair_count_invalid")
+        differential_pairs = []
+        pair_ids, paired_nets = set(), set()
+        nets_by_id = {row["id"]: row for row in nets}
+        trace_width = _number(routing["rules"].get("trace_width_mm"),
+                              "autodesign_differential_pair_rules_unsupported")
+        clearance = _number(routing["rules"].get("clearance_mm"),
+                            "autodesign_differential_pair_rules_unsupported")
+        if trace_width <= 0 or clearance < 0:
+            raise AutodesignError("autodesign_differential_pair_rules_unsupported")
+        required_spacing = trace_width + 2 * clearance
+        expected_pair_keys = {
+            "pair_id", "positive_net_id", "negative_net_id",
+            "pair_spacing_mm", "pair_spacing_tolerance_mm",
+        }
+        for pair in raw_pairs:
+            if not isinstance(pair, dict) or set(pair) != expected_pair_keys:
+                raise AutodesignError("autodesign_differential_pair_spec_invalid")
+            pair_id = pair["pair_id"]
+            positive_net_id = pair["positive_net_id"]
+            negative_net_id = pair["negative_net_id"]
+            if any(not isinstance(identity, str) or not identity or len(identity) > 128
+                   for identity in (pair_id, positive_net_id, negative_net_id)):
+                raise AutodesignError("autodesign_differential_pair_spec_invalid")
+            if (positive_net_id == negative_net_id or pair_id in pair_ids or
+                    positive_net_id in paired_nets or negative_net_id in paired_nets):
+                raise AutodesignError("autodesign_differential_pair_membership_invalid")
+            positive_net, negative_net = nets_by_id.get(positive_net_id), nets_by_id.get(negative_net_id)
+            if positive_net is None or negative_net is None:
+                raise AutodesignError("autodesign_differential_pair_net_unknown")
+            if len(positive_net["pad_ids"]) != 2 or len(negative_net["pad_ids"]) != 2:
+                raise AutodesignError("autodesign_differential_pair_topology_unsupported")
+            spacing = _number(pair["pair_spacing_mm"],
+                              "autodesign_differential_pair_spacing_invalid")
+            tolerance = _number(pair["pair_spacing_tolerance_mm"],
+                                "autodesign_differential_pair_spacing_invalid")
+            if spacing <= 0 or tolerance < 0 or tolerance >= spacing:
+                raise AutodesignError("autodesign_differential_pair_spacing_invalid")
+            if spacing - tolerance < required_spacing:
+                raise AutodesignError("autodesign_differential_pair_rules_unsupported")
+            pair_ids.add(pair_id)
+            paired_nets.update((positive_net_id, negative_net_id))
+            differential_pairs.append({
+                "pair_id": pair_id,
+                "positive_net_id": positive_net_id,
+                "negative_net_id": negative_net_id,
+                "pair_spacing_mm": str(spacing),
+                "pair_spacing_tolerance_mm": str(tolerance),
+            })
     placement["nets"] = placement_nets
     obstacles = []
     raw_obstacles = routing.get("obstacles")
@@ -503,6 +558,8 @@ def _prepare(problem: dict):
                          "grid_pitch_mm": str(pitch), "layers": list(layers)},
                "rules": deepcopy(routing["rules"]), "obstacles": obstacles,
                "_autodesign_grid_origin_mm": [str(origin[0]), str(origin[1])]}
+    if differential_pairs is not None:
+        request["differential_pairs"] = differential_pairs
     return placement, pads, nets, origin, pitch, request
 
 
@@ -824,7 +881,181 @@ def _verify_pad_contacts(pads, nets, routes, request):
             "checked_terminal_count": len(reached), "diagnostics": diagnostics}
 
 
+def _route_net_spec(pads, net):
+    endpoints = [pads[identity] for identity in net["pad_ids"]]
+    return {"id": net["id"],
+            "start": {"x": endpoints[0]["x"], "y": endpoints[0]["y"],
+                      "layers": _endpoint_layers(endpoints[0])},
+            "end": {"x": endpoints[1]["x"], "y": endpoints[1]["y"],
+                    "layers": _endpoint_layers(endpoints[1])},
+            "allowed_layers": list(net["allowed_layers"]),
+            "max_vias": net["max_vias"]}
+
+
+def _route_layout_differential_pairs(pads, nets, request, pad_obstacles):
+    pairs = request["differential_pairs"]
+    nets_by_id = {row["id"]: row for row in nets}
+    paired_net_ids = {net_id for pair in pairs
+                      for net_id in (pair["positive_net_id"], pair["negative_net_id"])}
+    pair_routes, pair_checks, routed_obstacles = [], [], []
+    for pair_index, pair in enumerate(sorted(pairs, key=lambda row: row["pair_id"])):
+        positive_id, negative_id = pair["positive_net_id"], pair["negative_net_id"]
+        pair_nets = [_route_net_spec(pads, nets_by_id[identity])
+                     for identity in (positive_id, negative_id)]
+        pair_pad_ids = set(nets_by_id[positive_id]["pad_ids"] +
+                           nets_by_id[negative_id]["pad_ids"])
+        obstacles = [
+            *request["obstacles"],
+            *(obstacle for owner, obstacle in routed_obstacles
+              if owner not in {positive_id, negative_id}),
+            *(obstacle for identity, obstacle in pad_obstacles.items()
+              if identity not in pair_pad_ids),
+        ]
+        if len(obstacles) > MAX_OBSTACLES:
+            raise AutodesignError("autodesign_differential_pair_obstacle_limit_exceeded")
+        pair_request = {**request, "obstacles": obstacles, "nets": pair_nets,
+                        "differential_pairs": [pair]}
+        try:
+            paired = route_differential_pair(
+                pair_request, pair_id=pair["pair_id"],
+                positive_net_id=positive_id, negative_net_id=negative_id,
+                pair_spacing_mm=pair["pair_spacing_mm"],
+                pair_spacing_tolerance_mm=pair["pair_spacing_tolerance_mm"],
+            )
+        except RoutingError as error:
+            code = str(error)
+            if code == "differential_pair_spacing_below_trace_clearance":
+                raise AutodesignError("autodesign_differential_pair_rules_unsupported") from None
+            if code in {
+                "differential_pair_endpoint_alignment_unsupported",
+                "differential_pair_endpoint_spacing_mismatch",
+                "differential_pair_common_layer_unavailable",
+                "differential_pair_translation_outside_board",
+            }:
+                raise AutodesignError("autodesign_differential_pair_topology_unsupported") from None
+            raise AutodesignError("autodesign_differential_pair_route_invalid") from None
+        pair_check = verify_route_candidate(pair_request, paired)
+        pair_routes.extend(paired["routes"])
+        pair_checks.append({"pair_id": pair["pair_id"], "status": pair_check["status"],
+                            "diagnostics": pair_check["diagnostics"]})
+        for route_index, route in enumerate(paired["routes"]):
+            if route["status"] == "routed":
+                routed_obstacles.extend(_branch_obstacles(
+                    route, route["net_id"], f"autodesign-pair-{pair_index}-{route_index}",
+                    request["board"]["layers"],
+                ))
+
+    nonpaired_nets = [row for row in nets if row["id"] not in paired_net_ids]
+    ordinary = None
+    if nonpaired_nets:
+        ordinary_request = {
+            **request,
+            "obstacles": [*request["obstacles"],
+                          *(obstacle for _, obstacle in routed_obstacles)],
+        }
+        ordinary_request.pop("differential_pairs", None)
+        ordinary = _route_layout(pads, nonpaired_nets, ordinary_request, pad_obstacles)
+
+    ordinary_routes = [] if ordinary is None else ordinary["routes"]
+    routes = [*pair_routes, *ordinary_routes]
+    net_order = {row["id"]: index for index, row in enumerate(nets)}
+    routes.sort(key=lambda row: (net_order[row["net_id"]], row.get("branch_index", -1)))
+
+    verification_nets, verification_routes, branch_owners = [], [], {}
+    route_ids = set()
+    for index, route in enumerate(routes):
+        logical_id = route["net_id"]
+        if logical_id in paired_net_ids:
+            verifier_id = logical_id
+            source = _route_net_spec(pads, nets_by_id[logical_id])
+        else:
+            verifier_id = f"autodesign-verified-route-{index}"
+            while verifier_id in route_ids or verifier_id in paired_net_ids:
+                verifier_id += "-x"
+            logical_net = nets_by_id[logical_id]
+            terminal_ids = route.get("branch_pad_ids", logical_net["pad_ids"])
+            if len(terminal_ids) != 2:
+                raise AutodesignError("autodesign_terminal_route_mapping_invalid")
+            source = _route_net_spec(pads, {**logical_net, "pad_ids": terminal_ids})
+            source["id"] = verifier_id
+        if verifier_id in route_ids:
+            raise AutodesignError("autodesign_differential_pair_route_invalid")
+        route_ids.add(verifier_id)
+        verification_nets.append(source)
+        verification_routes.append({**route, "net_id": verifier_id})
+        branch_owners[verifier_id] = logical_id
+
+    verification_request = {**request, "nets": verification_nets}
+    combined = verify_route_candidate(
+        verification_request, {"routes": verification_routes}, branch_owners=branch_owners,
+    )
+    contact = _verify_pad_contacts(pads, nets, routes, request)
+    statuses = [combined["status"], contact["status"],
+                *(row["status"] for row in pair_checks)]
+    diagnostics = list(combined["diagnostics"])
+    if ordinary is not None:
+        ordinary_verification = ordinary["independent_verification"]
+        statuses.append(ordinary_verification["status"])
+        diagnostics.extend(ordinary_verification["diagnostics"])
+        statuses.extend(row["status"] for row in ordinary["pad_obstacle_verification"])
+        diagnostics.extend(diagnostic for row in ordinary["pad_obstacle_verification"]
+                           for diagnostic in row["diagnostics"])
+    diagnostics.extend(diagnostic for row in pair_checks for diagnostic in row["diagnostics"])
+    diagnostics.extend(contact["diagnostics"])
+    if "fail" in statuses:
+        status = "fail"
+    elif "unknown" in statuses:
+        status = "unknown"
+    elif all(item == "pass" for item in statuses):
+        status = "pass"
+    else:
+        status = "partial"
+    verification = {**combined, "status": status,
+                    "combined_grid_status": combined["status"],
+                    "diagnostics": diagnostics,
+                    "checked_route_count": len(routes),
+                    "routed_count": sum(row["status"] == "routed" for row in routes),
+                    "unrouted_count": sum(row["status"] == "unrouted" for row in routes),
+                    "congested_count": sum(row["status"] == "congested" for row in routes),
+                    "pad_contact_status": contact["status"],
+                    "native_drc": "not_performed",
+                    "electrical_connectivity": "not_performed",
+                    "manufacturing_validation": "not_performed"}
+    ordinary_summary = {} if ordinary is None else ordinary["summary"]
+    summary = {
+        "total_nets": len(nets),
+        "routed_nets": ordinary_summary.get("routed_nets", 0) +
+                       2 * sum(row["status"] == "pass" for row in pair_checks),
+        "via_count": sum(len(row.get("vias", [])) for row in routes),
+        "length_mm_estimate": str(sum(
+            (Decimal(row["cost"]["length_mm_estimate"]) for row in routes if row.get("cost")),
+            Decimal(0),
+        )),
+        "bend_count": sum((row.get("cost") or {}).get("bend_count", 0) for row in routes),
+        "negotiated_congestion_penalty": sum(
+            (row.get("cost") or {}).get("negotiated_congestion_penalty", 0) for row in routes
+        ),
+    }
+    if "total_branches" in ordinary_summary:
+        summary["total_branches"] = ordinary_summary["total_branches"] + len(pair_routes)
+        summary["routed_branches"] = ordinary_summary.get("routed_branches", 0) + sum(
+            row["status"] == "routed" for row in pair_routes
+        )
+    result = {} if ordinary is None else ordinary
+    result.update({
+        "routes": routes,
+        "independent_verification": verification,
+        "pad_contact_verification": contact,
+        "differential_pair_verification": pair_checks,
+        "eligible": status == "pass" and (ordinary is None or ordinary["eligible"]),
+        "summary": summary,
+    })
+    return result
+
+
 def _route_layout(pads, nets, request, pad_obstacles):
+    if request.get("differential_pairs"):
+        return _route_layout_differential_pairs(pads, nets, request, pad_obstacles)
     if all(len(row["pad_ids"]) == 2 for row in nets):
         stable_nets = sorted(nets, key=lambda item: item["id"])
         constrained_nets = sorted(nets, key=lambda item: (

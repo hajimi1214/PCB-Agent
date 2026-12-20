@@ -5674,9 +5674,25 @@ function taskFailureSummary(active) {
     autodesign_ir_unassigned_pad_net_unsupported:
       '自动设计已停止：未确认器件归属的 Pad 仍绑定网络。请先完成 Pin/Pad 与器件归属映射；本次没有生成候选。',
     autodesign_ir_differential_pair_unsupported:
-      '自动设计已停止：PCB-IR 含已观测差分对类；差分间距和耦合走线器尚未实现，未生成普通独立走线候选。',
+      '自动设计已停止：Pin 差分对类尚未能映射到当前完整 Board 差分对库存；不会根据孤立 Pin 标记猜测配对或生成普通独立走线候选。',
     autodesign_ir_differential_pair_inventory_incomplete:
       '自动设计已停止：差分对清单未完整捕获或无法与当前 Net 唯一对账。请刷新 PCB 并确认差分对库存完整；本次没有生成候选。',
+    autodesign_ir_differential_pair_rules_required:
+      '自动设计已停止：请在当前捕获绑定的差分对规则框中为每个 pair_id 输入中心距与容差；本次没有生成候选。',
+    autodesign_ir_differential_pair_rules_invalid:
+      '自动设计已停止：差分对规则必须逐对给出正中心距和非负容差，且不能包含额外字段；请修正后重试。',
+    autodesign_ir_differential_pair_two_terminal_support_required:
+      '自动设计已停止：当前差分候选仅支持正负 Net 各两个物理端点；该对拓扑未生成候选。',
+    autodesign_ir_differential_pair_net_invalid:
+      '自动设计已停止：差分对正负 Net 身份不完整或相同；请重新捕获并核对网络映射。',
+    autodesign_differential_pair_rules_unsupported:
+      '自动设计已停止：输入中心距低于线宽与净空的保守下界；请调整显式规则后重试。',
+    autodesign_differential_pair_topology_unsupported:
+      '自动设计已停止：差分端点不能以当前首版要求的恒定平移方式对应，或无共同可用铜层；未生成候选。',
+    autodesign_differential_pair_spacing_invalid:
+      '自动设计已停止：差分中心距或容差不是有效有限正数；请检查输入。',
+    autodesign_differential_pair_route_invalid:
+      '自动设计已停止：受限差分路径搜索失败或候选数据无效；请调整规则/布局后重试。',
     autodesign_ir_unassigned_pad_obstacle_missing:
       '自动设计已停止：未分配 Pad 缺少可用于阻挡布线的几何障碍。请重新捕获位置、形状与层信息。',
     autodesign_ir_unassigned_pad_obstacle_invalid:
@@ -7115,6 +7131,11 @@ export function renderTaskState(state) {
       selected?.independent_verification?.status ?? result?.chosen?.independent_verification_status ?? '未知';
     const verified = verificationStatus === 'pass';
     const routeSummary = selected?.routing?.summary;
+    const differentialPairVerification = selected?.routing?.differential_pair_verification;
+    const differentialPairText = Array.isArray(differentialPairVerification) && differentialPairVerification.length
+      ? ' · 差分对网格复核 ' +
+        (differentialPairVerification.every(row => row?.status === 'pass') ? 'pass' : 'fail') +
+        ' (' + differentialPairVerification.length + ')' : '';
     const placementObjectives = selected?.placement_objectives;
     const metricText = (value) => (typeof value === 'string' && value.trim()) ||
       (typeof value === 'number' && Number.isFinite(value)) ? String(value) : '未知';
@@ -7129,7 +7150,7 @@ export function renderTaskState(state) {
       ? JSON.stringify(result, null, 2)
       : active?.error?.code ? `任务失败：${active.error.code}` : `任务状态：${taskStatusText[status] || '等待操作'}`;
     byId('autodesign-result').textContent = result
-      ? `软件候选估算：布局候选 ${layoutCandidateCount} 个 · 可行 ${result.eligible_candidate_count ?? '未知'} 个 · Pareto 前沿 ${paretoCount} 个 · 布线状态 ${routingStatus} · 预计走线 ${metricText(routeSummary?.length_mm_estimate)} mm · 过孔 ${metricText(routeSummary?.via_count)} 个 · 转弯 ${metricText(routeSummary?.bend_count)} 次 · 拥塞搜索代价 ${metricText(routeSummary?.negotiated_congestion_penalty)} · HPWL ${metricText(placementObjectives?.hpwl)} mm · 功能组跨度 ${metricText(placementObjectives?.functional_group_spread)} mm · 位姿移动 ${metricText(placementObjectives?.movement_from_current)} mm · 布局分散 ${metricText(placementObjectives?.placement_spread)}。独立网格复核 ${verificationStatus}。没有写入 EDA，未执行原生 DRC 或制造验证。`
+      ? `软件候选估算：布局候选 ${layoutCandidateCount} 个 · 可行 ${result.eligible_candidate_count ?? '未知'} 个 · Pareto 前沿 ${paretoCount} 个 · 布线状态 ${routingStatus} · 预计走线 ${metricText(routeSummary?.length_mm_estimate)} mm · 过孔 ${metricText(routeSummary?.via_count)} 个 · 转弯 ${metricText(routeSummary?.bend_count)} 次 · 拥塞搜索代价 ${metricText(routeSummary?.negotiated_congestion_penalty)} · HPWL ${metricText(placementObjectives?.hpwl)} mm · 功能组跨度 ${metricText(placementObjectives?.functional_group_spread)} mm · 位姿移动 ${metricText(placementObjectives?.movement_from_current)} mm · 布局分散 ${metricText(placementObjectives?.placement_spread)}${differentialPairText}。独立网格复核 ${verificationStatus}。没有写入 EDA，未执行原生 DRC 或制造验证。`
       : '任务运行中；自动读取完成状态。';
   } else if (routingIrTask) {
     const complete = result?.status === 'candidate' &&
@@ -7841,6 +7862,62 @@ async function submitRoutingIrRetryTask() {
   }
 }
 
+function capturedDifferentialPairInventory(snapshot) {
+  const statistic = snapshot?.statistics?.differentialPairs;
+  const rows = snapshot?.details?.differentialPairs;
+  if (statistic?.status !== 'observed' || !Array.isArray(rows) ||
+      statistic.value?.count !== rows.length) return null;
+  return { statistic, rows };
+}
+
+async function hashDifferentialPairInventory(inventory) {
+  return sha256Hex(canonicalJson({
+    status: inventory.statistic.status, count: inventory.statistic.value?.count ?? null,
+    rows: canonicalJson(inventory.rows.map(row => ({
+      name: row.name, positiveNet: row.positiveNet, negativeNet: row.negativeNet,
+    }))),
+  }));
+}
+
+function parseDifferentialPairRulesForSnapshot(snapshot) {
+  const inventory = capturedDifferentialPairInventory(snapshot);
+  if (!inventory) throw new Error('当前 PCB 差分对清单未知或不完整；自动设计未提交，请刷新捕获。');
+  let rules;
+  try {
+    rules = JSON.parse(routingIrDifferentialPairRules.value || '{}');
+  } catch {
+    throw new Error('差分对中心距 JSON 格式错误；自动设计未提交。');
+  }
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
+    throw new Error('差分对中心距规则必须是 JSON 对象；自动设计未提交。');
+  }
+  const hasRules = Object.keys(rules).length > 0;
+  if (hasRules && routingIrDifferentialPairRulesBoundSnapshot !== snapshot) {
+    throw new Error('差分规则来自旧 PCB 捕获或尚未由本次捕获确认；请重新编辑规则后提交自动设计。');
+  }
+  const expectedPairIds = inventory.rows.map((_row, index) => 'differential-pair:' + index).sort();
+  if (JSON.stringify(Object.keys(rules).sort()) !== JSON.stringify(expectedPairIds)) {
+    throw new Error(inventory.rows.length
+      ? '请为当前 PCB 捕获的每个差分对填写一组中心距与容差；自动设计未提交。'
+      : '当前捕获没有差分对，但输入仍含差分规则；请清除旧规则后重试。');
+  }
+  for (const rule of Object.values(rules)) {
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule) || Object.keys(rule).length !== 2 ||
+        typeof rule.pair_spacing_mm !== 'string' || typeof rule.pair_spacing_tolerance_mm !== 'string' ||
+        !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(rule.pair_spacing_mm) ||
+        !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(rule.pair_spacing_tolerance_mm)) {
+      throw new Error('差分对中心距规则无效；需要正中心距和非负容差，自动设计未提交。');
+    }
+    const spacing = Number(rule.pair_spacing_mm);
+    const tolerance = Number(rule.pair_spacing_tolerance_mm);
+    if (!Number.isFinite(spacing) || !Number.isFinite(tolerance) || spacing <= 0 ||
+        tolerance < 0 || tolerance >= spacing) {
+      throw new Error('差分对中心距规则无效；需要正中心距和小于中心距的容差，自动设计未提交。');
+    }
+  }
+  return { inventory, rules: hasRules ? rules : null };
+}
+
 async function submitAutodesignTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
@@ -7858,6 +7935,22 @@ async function submitAutodesignTask() {
     return;
   }
   const usesFreshCapturedPcbIr = Object.hasOwn(input, 'pcb_ir');
+  const submittedSnapshot = lastSnapshot;
+  let pairBinding = null;
+  if (usesFreshCapturedPcbIr) {
+    try {
+      const parsed = parseDifferentialPairRulesForSnapshot(submittedSnapshot);
+      pairBinding = { inventorySha256: await hashDifferentialPairInventory(parsed.inventory),
+        rules: parsed.rules };
+      if (lastSnapshot !== submittedSnapshot) {
+        throw new Error('PCB 捕获在自动设计输入校验期间已刷新；请核对新清单后重试。');
+      }
+    } catch (error) {
+      byId('autodesign-result').textContent = error instanceof Error
+        ? error.message : '差分对输入校验失败；自动设计未提交。';
+      return;
+    }
+  }
   byId('autodesign-result').textContent = '正在重新捕获当前 PCB 身份并提交布局/布线任务…';
   currentDesignApplyPlan = null;
   currentAutodesignResultTaskId = null;
@@ -7867,11 +7960,22 @@ async function submitAutodesignTask() {
   byId('design-repair-status').textContent = '正在运行自主布局与布线；完成后内核会根据失败网络生成并评估修复候选。';
   updateDesignApplyControls();
   try {
-    const task = await modelTasks.submitInput(lastSnapshot, 'design.autoplan', async (fresh, target) => {
+    const task = await modelTasks.submitInput(submittedSnapshot, 'design.autoplan', async (fresh, target) => {
       const submitted = JSON.parse(JSON.stringify(input));
       if (Object.hasOwn(submitted, 'pcb_ir')) {
+        const freshInventory = capturedDifferentialPairInventory(fresh);
+        if (!freshInventory || await hashDifferentialPairInventory(freshInventory) !== pairBinding.inventorySha256) {
+          throw new Error('PCB 差分对清单在自动设计提交前发生变化或读取不完整；旧规则不会套用新捕获。');
+        }
         submitted.board_id = target.board.native_id;
         submitted.pcb_ir = await buildCapturePcbIrV1(fresh, target);
+        if (pairBinding.rules) {
+          if (!submitted.rules || typeof submitted.rules !== 'object' || Array.isArray(submitted.rules)) {
+            throw new Error('自动设计 JSON 缺少 rules 对象；差分规则无法安全绑定，未提交任务。');
+          }
+          submitted.rules.differential_pair_rules = pairBinding.rules;
+          routingIrDifferentialPairRulesBoundSnapshot = fresh;
+        }
         return submitted;
       }
       if (!submitted.placement || typeof submitted.placement !== 'object' || Array.isArray(submitted.placement) ||

@@ -16,13 +16,14 @@ from pcb_agent.core.pcb_ir_v1 import (
 )
 from pcb_agent.core.routing_from_ir import build_routing_problem
 from tests.test_routing_from_ir import (
-    board_fixture, evidence, global_rules, observed, q, ratline_capture_for, ratline_ready_board, unknown,
+    board_fixture, differential_pair_board, evidence, global_rules, observed, q, ratline_capture_for,
+    ratline_ready_board, unknown,
 )
 from tests.test_pcb_ir_v1 import project_fixture
 
 
-def ir_board_and_rules(pad_positions=("2", "8")):
-    board = board_fixture(pad_positions)
+def ir_board_and_rules(pad_positions=("2", "8"), *, source_board=None):
+    board = source_board if source_board is not None else board_fixture(pad_positions)
     shared_footprint = project_fixture().footprints[0].identity
     envelopes = {}
     components = []
@@ -56,13 +57,35 @@ def ir_board_and_rules(pad_positions=("2", "8")):
         "footprint_envelopes": envelopes,
         "allowed_rotations": rotations,
         "pad_kinds_by_id": pad_kinds,
-        "allowed_layers_by_net": {"net-1": ["F.Cu"]},
-        "max_vias_by_net": {"net-1": 0},
+        "allowed_layers_by_net": {net.net_id: ["F.Cu"] for net in board.nets},
+        "max_vias_by_net": {net.net_id: 0 for net in board.nets},
     }
     return board, rules
 
 
 class AutodesignFromIrTests(unittest.TestCase):
+    def test_observed_differential_pair_rules_reach_constrained_autodesign_kernel(self):
+        board, rules = ir_board_and_rules(source_board=differential_pair_board())
+        rules["differential_pair_rules"] = {
+            "pair-usb": {"pair_spacing_mm": "2", "pair_spacing_tolerance_mm": "0"},
+        }
+
+        problem = build_autodesign_problem(board, rules, Decimal("0.25"))
+        self.assertEqual(problem["routing"]["differential_pairs"], [{
+            "pair_id": "pair-usb", "positive_net_id": "net-1",
+            "negative_net_id": "net-2", "pair_spacing_mm": "2",
+            "pair_spacing_tolerance_mm": "0",
+        }])
+
+        result = run_autodesign(problem)
+        self.assertIsNotNone(result["selected"])
+        self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
+        self.assertEqual(
+            result["selected"]["routing"]["differential_pair_verification"][0]["status"],
+            "pass",
+        )
+        self.assertFalse(result["selected"]["routing"]["independent_verification"]["native_drc"] != "not_performed")
+
     def test_pcb_ir_net_topology_drives_soft_autodesign_placement_objective(self):
         board, rules = ir_board_and_rules()
         first_component = board.components[0]
@@ -992,7 +1015,7 @@ class AutodesignFromIrTests(unittest.TestCase):
 
         self.assertEqual(error.exception.code, "autodesign_ir_component_envelope_unknown")
 
-    def test_autodesign_rejects_observed_differential_pair_until_pair_router_exists(self):
+    def test_autodesign_rejects_pin_pair_class_without_board_pair_mapping(self):
         board, rules = ir_board_and_rules()
         component = board.components[0]
         pin = Pin(
@@ -1006,6 +1029,24 @@ class AutodesignFromIrTests(unittest.TestCase):
             build_autodesign_problem(board, rules, Decimal("0.5"))
 
         self.assertEqual(error.exception.code, "autodesign_ir_differential_pair_unsupported")
+
+    def test_autodesign_adapts_complete_pair_facts_and_routes_jointly(self):
+        board, rules = ir_board_and_rules(source_board=differential_pair_board())
+        rules["differential_pair_rules"] = {
+            "pair-usb": {"pair_spacing_mm": "2", "pair_spacing_tolerance_mm": "0"},
+        }
+
+        problem = build_autodesign_problem(board, rules, Decimal("0.25"))
+        self.assertEqual(problem["routing"]["differential_pairs"][0]["pair_id"], "pair-usb")
+        result = run_autodesign(problem)
+        self.assertIsNotNone(result["selected"])
+        self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
+        self.assertEqual(
+            result["selected"]["routing"]["differential_pair_verification"][0]["status"],
+            "pass",
+        )
+        self.assertEqual(result["selected"]["routing"]["independent_verification"]["native_drc"],
+                         "not_performed")
 
     def test_autodesign_requires_complete_differential_pair_inventory(self):
         board, rules = ir_board_and_rules()

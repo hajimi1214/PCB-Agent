@@ -405,6 +405,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('submit-routing-ir').disabled, false);
     const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
     const routingInputs = [];
+    const autodesignInputs = [];
     try {
       differentialPairRows = [{ name: 'USB-A', positiveNet: 'USB_A_P', negativeNet: 'USB_A_N' }];
       await nodes.get('refresh').click();
@@ -426,17 +427,27 @@ test('authentication failure state callback immediately disables the real task c
       });
       nodes.get('routing-ir-differential-pair-rules').listeners.get('input')?.();
       ModelValidationTasks.prototype.submitInput = async function (snapshot, taskType, buildInput) {
-        assert.equal(taskType, 'routing.ir.plan');
+        assert.ok(['routing.ir.plan', 'design.autoplan'].includes(taskType));
         const fresh = await this.capture();
         this.onCapture(fresh);
         const { targetForSnapshot } = await import('./ipc.js');
-        routingInputs.push(await buildInput(fresh, await targetForSnapshot(fresh)));
+        const built = await buildInput(fresh, await targetForSnapshot(fresh));
+        if (taskType === 'routing.ir.plan') routingInputs.push(built);
+        else autodesignInputs.push(built);
         return { taskId: 'panel-differential-pair-task', taskType, status: 'accepted' };
       };
       await nodes.get('submit-routing-ir').click();
       assert.deepEqual(routingInputs[0].differential_pair_rules, {
         'differential-pair:0': { pair_spacing_mm: '0.25', pair_spacing_tolerance_mm: '0.01' },
       }, 'Only the newly confirmed rules for the current captured pair inventory are submitted.');
+      nodes.get('autodesign-input').value = JSON.stringify({ pcb_ir: {}, rules: {} });
+      nodes.get('autodesign-input').listeners.get('input')?.();
+      await nodes.get('submit-autodesign').click();
+      assert.deepEqual(autodesignInputs[0].rules.differential_pair_rules, {
+        'differential-pair:0': { pair_spacing_mm: '0.25', pair_spacing_tolerance_mm: '0.01' },
+      }, 'PCB-IR autodesign forwards the same current-capture-bound pair rules.');
+      nodes.get('autodesign-input').value = '';
+      nodes.get('autodesign-input').listeners.get('input')?.();
       nodes.get('routing-ir-differential-pair-rules').value = '{}';
       nodes.get('routing-ir-differential-pair-rules').listeners.get('input')?.();
       differentialPairRows = [];
@@ -5012,6 +5023,7 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
         selected: {
           eligible: true,
           routing: { independent_verification: { status: 'pass' },
+            differential_pair_verification: [{ pair_id: 'pair-usb', status: 'pass' }],
             summary: { length_mm_estimate: '1.25', via_count: 0, bend_count: 2,
               negotiated_congestion_penalty: 40 } },
           placement_objectives: {
@@ -5032,6 +5044,7 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
     assert.match(nodes.get('autodesign-result').textContent,
       /软件候选估算：布局候选 2 个 · 可行 2 个 · Pareto 前沿 2 个 · 布线状态 routed · 预计走线 1\.25 mm · 过孔 0 个 · 转弯 2 次 · 拥塞搜索代价 40 · HPWL 1\.25 mm/);
     assert.match(nodes.get('autodesign-result').textContent, /独立网格复核 pass/);
+    assert.match(nodes.get('autodesign-result').textContent, /差分对网格复核 pass \(1\)/);
     assert.match(nodes.get('design-repair-status').textContent,
       /重新计算可行且独立复核通过 1 个；已自动选择独立网格复核通过的修复 repair-1/);
     assert.ok(nodes.get('design-repair-status').textContent.includes(

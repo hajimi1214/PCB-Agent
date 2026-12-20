@@ -250,13 +250,14 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     """
     if not isinstance(board, Board):
         raise AutodesignIrError("autodesign_ir_board_required")
+    if not isinstance(rules, Mapping):
+        raise AutodesignIrError("autodesign_ir_rules_required")
     pairs = board.differential_pairs
     pair_coverage = board.coverage.get("differential_pairs")
     if (pairs is None or pair_coverage is None or pair_coverage.status is not CoverageStatus.COMPLETE or
             pair_coverage.expected != len(pairs) or pair_coverage.observed != len(pairs)):
         raise AutodesignIrError("autodesign_ir_differential_pair_inventory_incomplete")
-    if pairs:
-        raise AutodesignIrError("autodesign_ir_differential_pair_unsupported")
+    differential_pair_rules = rules.get("differential_pair_rules")
     for component in board.components:
         for pin in component.pins:
             pair_class = getattr(pin, "differential_pair_class", None)
@@ -369,7 +370,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     try:
         route_problem, provenance = build_routing_problem(
             board, grid_pitch_mm=pitch, rules=supplied_rules, include_multi_terminal_nets=True,
-            allow_annular_pad_terminals=True,
+            allow_annular_pad_terminals=True, differential_pair_rules=differential_pair_rules,
         )
     except RoutingIrError as error:
         raise AutodesignIrError("autodesign_ir_" + error.code.removeprefix("routing_ir_")) from None
@@ -776,6 +777,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
                         primitive.kind.value in {"track", "arc", "via", "copper_region"}
                         for primitive in board.primitives) else "empty",
                     "rules": {**route_problem["rules"], "edge_clearance_mm": str(edge_clearance)},
+                    "differential_pairs": route_problem.get("differential_pairs", []),
                     "obstacles": [],
                     "grid_obstacles": [*board_outline_grid_obstacles, *physical_polygon_grid_obstacles]},
         "pads": list(pad_facts.values()), "nets": nets,

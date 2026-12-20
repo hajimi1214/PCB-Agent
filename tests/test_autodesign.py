@@ -14,7 +14,7 @@ from pcb_agent.core.autodesign import (
     _preview_geometry, _terminal_tree_route_orders, run_autodesign,
 )
 from unittest.mock import patch
-from pcb_agent.core.routing import route_board
+from pcb_agent.core.routing import route_board, route_differential_pair
 from pcb_agent.core.route_verifier import verify_route_candidate
 
 
@@ -60,7 +60,89 @@ def tree_candidate(eligible, status, via_count, length, diagnostics=None):
                         "via_count": via_count, "length_mm_estimate": length}}
 
 
+def differential_pair_route_inputs():
+    pads = {
+        "P1": {"x": 2, "y": 4, "layer": "F.Cu", "net_id": "positive"},
+        "P2": {"x": 22, "y": 4, "layer": "F.Cu", "net_id": "positive"},
+        "N1": {"x": 2, "y": 6, "layer": "F.Cu", "net_id": "negative"},
+        "N2": {"x": 22, "y": 6, "layer": "F.Cu", "net_id": "negative"},
+        "S1": {"x": 2, "y": 15, "layer": "F.Cu", "net_id": "single"},
+        "S2": {"x": 22, "y": 15, "layer": "F.Cu", "net_id": "single"},
+    }
+    nets = [
+        {"id": "positive", "pad_ids": ["P1", "P2"], "allowed_layers": ["F.Cu"], "max_vias": 0},
+        {"id": "negative", "pad_ids": ["N1", "N2"], "allowed_layers": ["F.Cu"], "max_vias": 0},
+        {"id": "single", "pad_ids": ["S1", "S2"], "allowed_layers": ["F.Cu"], "max_vias": 0},
+    ]
+    request = {
+        "board": {"width_cells": 26, "height_cells": 20,
+                  "grid_pitch_mm": "1", "layers": ["F.Cu"]},
+        "rules": {"trace_width_mm": "0.2", "clearance_mm": "0.1",
+                  "via_diameter_mm": "0.6", "via_clearance_mm": "0.1",
+                  "via_cost": 10, "bend_cost": 1},
+        "obstacles": [],
+        "differential_pairs": [{
+            "pair_id": "pair-1", "positive_net_id": "positive",
+            "negative_net_id": "negative", "pair_spacing_mm": "2",
+            "pair_spacing_tolerance_mm": "0",
+        }],
+    }
+    return pads, nets, request
+
+
 class AutodesignTests(unittest.TestCase):
+    def test_differential_pair_routes_jointly_with_unpaired_net(self):
+        pads, nets, request = differential_pair_route_inputs()
+
+        with patch("pcb_agent.core.autodesign.route_differential_pair",
+                   wraps=route_differential_pair) as pair_router:
+            result = _route_layout(pads, nets, request, {})
+
+        self.assertEqual(pair_router.call_count, 1)
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["independent_verification"]["status"], "pass")
+        self.assertEqual(result["differential_pair_verification"][0]["status"], "pass")
+        routes = {row["net_id"]: row for row in result["routes"]}
+        self.assertEqual(set(routes), {"positive", "negative", "single"})
+        self.assertTrue(all(row["status"] == "routed" for row in routes.values()))
+        positive, negative = routes["positive"]["path"], routes["negative"]["path"]
+        self.assertEqual(len(positive), len(negative))
+        self.assertTrue(all((left["x"] - right["x"]) ** 2 +
+                            (left["y"] - right["y"]) ** 2 == 4
+                            for left, right in zip(positive, negative)))
+
+    def test_prepare_rejects_invalid_differential_pair_contracts(self):
+        incomplete = problem()
+        incomplete["routing"]["differential_pairs"] = [{
+            "pair_id": "pair-1", "positive_net_id": "signal", "negative_net_id": "bias",
+            "pair_spacing_mm": "2",
+        }]
+        with self.assertRaisesRegex(AutodesignError, "autodesign_differential_pair_spec_invalid"):
+            _prepare(incomplete)
+
+        rules = problem()
+        rules["routing"]["differential_pairs"] = [{
+            "pair_id": "pair-1", "positive_net_id": "signal", "negative_net_id": "bias",
+            "pair_spacing_mm": "0.5", "pair_spacing_tolerance_mm": "0",
+        }]
+        with self.assertRaisesRegex(AutodesignError, "autodesign_differential_pair_rules_unsupported"):
+            _prepare(rules)
+
+        topology = problem()
+        topology["pads"].append({
+            "id": "R1.2", "reference": "R1", "kind": "smd", "shape": "circle",
+            "x": "1", "y": "0", "diameter_mm": "0.4", "layer": "F.Cu",
+            "net_id": "signal",
+        })
+        topology["nets"][0]["pad_ids"].append("R1.2")
+        topology["routing"]["differential_pairs"] = [{
+            "pair_id": "pair-1", "positive_net_id": "signal", "negative_net_id": "bias",
+            "pair_spacing_mm": "2", "pair_spacing_tolerance_mm": "0",
+        }]
+        with self.assertRaisesRegex(AutodesignError,
+                                    "autodesign_differential_pair_topology_unsupported"):
+            _prepare(topology)
+
     def test_prepare_preserves_matching_per_net_repair_weights(self):
         source = problem()
         source["placement"]["nets"] = [
