@@ -61,6 +61,25 @@ async function fileSha256(file) {
   return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
 }
 
+export function requestEdaConfirmation({ api, message, title, confirmLabel, cancelLabel }) {
+  if (typeof api?.sys_Dialog?.showConfirmationMessage !== 'function') {
+    return Promise.reject(fail('isolated_copy_confirmation_unavailable'));
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    try {
+      api.sys_Dialog.showConfirmationMessage(message, title, confirmLabel, cancelLabel, confirmed => {
+        if (settled) return;
+        settled = true;
+        if (typeof confirmed !== 'boolean') reject(fail('isolated_copy_confirmation_unavailable'));
+        else resolve(confirmed);
+      });
+    } catch {
+      reject(fail('isolated_copy_confirmation_unavailable'));
+    }
+  });
+}
+
 export async function createIsolatedLocalCopy({ api, confirm }) {
   requireApi(api, [
     'sys_Environment.isClient', 'sys_Environment.isJLCEDAProEdition',

@@ -50,6 +50,10 @@
 
 2026-12-20 隔离副本写回软件路径：面板新增用户确认的离线本地归档导入，不覆盖已有目录、不上传或改写源归档；只接受 Pro 桌面离线模式和本地驱动器路径，导入结果歧义时锁定重试。返回的项目身份与当前捕获 PCB 用进程内对象绑定；仅对新生成、计划摘要有效且仍在同一项目/文档的操作开放官方 Track/Via/器件 API，写前逐项重新断言目标，写后保存并读取实际几何。用户可逐次拒绝；提交后状态未知时 fail-closed。计划摘要绑定同时涵盖 incremental ratline metadata；写后允许捕获 digest 因原生对象变化而变化，但要求稳定项目、Board、PCB 文档身份。定向 design-apply 与 isolated-copy 测试 23/23、面板无宿主绑定回归 1/1、panel.js 语法和 git diff --check 通过；v0.1.36 官方 SDK 1.6.31 本地双构建及 47 成员包校验通过。**尚未真实调用 EDA 本地导入或写回，未证明目标身份绑定可在宿主使用，未保存重开、未运行 DRC/CAM/DFM；此为软件功能证据，不是生产验收。**
 
+2026-12-20 宿主确认门禁修正：导入和写回不再依赖浏览器 confirm，而改用锁定 SDK 类型定义的 sys_Dialog.showConfirmationMessage 回调，取消/缺 API 均 fail-closed；离线导入按钮也要求原生确认能力。isolated-copy 与 design-apply 定向回归 27/27、面板无可信绑定回归 1/1、panel.js 语法检查通过。Context7 查询服务因月配额耗尽不可用；此处 API 签名依据仓库安装锁定的 Pro API Types 0.4.29 声明和其内置示例，不是当前宿主运行时证据。修正后包版本升至 v0.1.37，真实 Pro 对话框、导入、写入、重开和 DRC 均仍未验证。
+
+2026-12-20 隔离写回并发门禁与包更新：启动任何 PCB 刷新时立刻撤销旧内存绑定，刷新期间及 EDA 原生确认 API 缺失时禁用写回；执行回调再检查刷新状态。定向 design-apply/isolated-copy 27/27、面板宿主门禁 1/1、语法检查通过。固定 SDK 1.6.31 官方构建器双构建可复现，v0.1.39 eext 47 成员、270,084 bytes、SHA-256 071f13358e3230e0b3e45d27af5d0ba2618cec4c55911e329862c25a2a7e18f4，离线候选成员校验通过。真实宿主确认/导入/写入/重开/DRC 与制造仍未验证。
+
 2026-12-18 软件路由增量：PCB-IR 现将具有同板来源、ROUND 原生孔事实与 typed 孔径一致、零孔偏移、可用铜层信息且网络事实明确为 NetReference(net_id=None) 的 NPTH Pad 转为全活动铜层障碍；几何坐标经所属 Footprint frame 变换，障碍按外包 AABB 进入布线与独立网格验证，不加入网络终端列表。Plated THT 仍要求已观测零偏移与既有环形 Pad 条件。8 个不同定向测试通过，覆盖路由绕障、无网/已连接区分、偏移证据字段绑定与既有 Pad 来源校验；这仅是软件证据，不证明真实 EDA 捕获、原生 DRC、工程写入或保存重开，强制验收状态不变。
 
 后续增量：拥有归属未知但来源/几何完整的 Pad 若网络显式为空，作为静态物理 keepout 进入自动设计；网络 unknown 或实际绑定网络则 fail-closed，避免丢失终端或铜约束。该门槛保持用户电气和机械边界，不推测未分配 Pad 的器件/网络关系。tests.test_autodesign_from_ir 18/18 通过，覆盖三种 Pad-kind 推导、NPTH 随组件位姿移动、未分配 Pad keepout 绕行、未知/有网拒绝及 THT/切除区既有边界；另 iframe/panel.test.js 对应失败诊断回归 1/1、iframe/contract.test.js 空网络事实合同 1/1 通过。均为离线软件/合成 PCB-IR 证据，不是真实 PCB 捕获或宿主验收。

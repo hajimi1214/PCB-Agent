@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCopyBinding } from './isolated-copy.js';
+import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCopyBinding,
+  requestEdaConfirmation } from './isolated-copy.js';
 
 function apiFixture({ online = false, halfOffline = false, projectOpen = false, targetExists = false, importFailure = false,
   sourcePath = 'C:/source/board.epro2', targetParent = 'D:/isolated-copies' } = {}) {
@@ -129,5 +130,29 @@ test('rejects UNC source and destination paths before importing', async t => {
     await assert.rejects(createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true }),
       error => error.code === 'isolated_copy_target_path_invalid');
     assert.equal(fixture.getImportCalls(), 0);
+  });
+});
+
+test('uses the EDA native confirmation callback and treats cancellation as refusal', async t => {
+  await t.test('resolves the confirmed choice', async () => {
+    let argumentsSeen;
+    const api = { sys_Dialog: { showConfirmationMessage(...args) {
+      argumentsSeen = args.slice(0, 4);
+      args[4](true);
+    } } };
+    const confirmed = await requestEdaConfirmation({ api, message: 'write?', title: 'confirm',
+      confirmLabel: 'write', cancelLabel: 'cancel' });
+    assert.equal(confirmed, true);
+    assert.deepEqual(argumentsSeen, ['write?', 'confirm', 'write', 'cancel']);
+  });
+  await t.test('resolves cancellation as false', async () => {
+    const api = { sys_Dialog: { showConfirmationMessage: (...args) => args[4](false) } };
+    assert.equal(await requestEdaConfirmation({ api, message: 'write?', title: 'confirm',
+      confirmLabel: 'write', cancelLabel: 'cancel' }), false);
+  });
+  await t.test('fails closed if the native dialog cannot be called', async () => {
+    await assert.rejects(requestEdaConfirmation({ api: {}, message: 'write?', title: 'confirm',
+      confirmLabel: 'write', cancelLabel: 'cancel' }),
+    error => error.code === 'isolated_copy_confirmation_unavailable');
   });
 });

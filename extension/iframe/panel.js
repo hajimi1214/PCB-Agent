@@ -38,7 +38,8 @@ import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
 import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan,
   createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
-import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCopyBinding } from './isolated-copy.js';
+import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCopyBinding,
+  requestEdaConfirmation } from './isolated-copy.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -7487,6 +7488,8 @@ async function runTaskAction(action) {
 async function readCurrentDocument() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
   refreshButton.setAttribute('aria-busy', 'true');
+  trustedIsolatedBinding = null;
+  updateDesignApplyControls();
   resetRatlineResult('正在重新读取工程；旧飞线结果已清除。');
   resetDrcResult('正在重新读取工程；旧 DRC 结果已清除。', '尚未检查');
   renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
@@ -8129,7 +8132,8 @@ function capturedNativeCopperLayerIds(snapshot) {
 function updateIsolatedCopyControls() {
   const api = globalThis.eda;
   const available = typeof api?.sys_Environment?.isOfflineMode === 'function' &&
-    typeof api?.sys_FileManager?.importProjectByProjectFile === 'function';
+    typeof api?.sys_FileManager?.importProjectByProjectFile === 'function' &&
+    typeof api?.sys_Dialog?.showConfirmationMessage === 'function';
   prepareIsolatedCopyButton.disabled = !available || isolatedCopyInProgress || isolatedCopyOutcomeUnknown ||
     Boolean(trustedIsolatedCopy) || Boolean(modelTasks?.busy) || refreshButton.getAttribute('aria-busy') === 'true';
 }
@@ -8155,8 +8159,8 @@ function isolatedCopyErrorMessage(error) {
 async function prepareIsolatedCopy() {
   if (isolatedCopyInProgress || isolatedCopyOutcomeUnknown || trustedIsolatedCopy) return;
   const api = globalThis.eda;
-  if (!api || typeof globalThis.confirm !== 'function') {
-    byId('isolated-copy-status').textContent = '当前面板没有可用的用户确认能力或 EDA API；没有导入任何文件。';
+  if (!api || typeof api.sys_Dialog?.showConfirmationMessage !== 'function') {
+    byId('isolated-copy-status').textContent = '当前 EDA 未提供原生确认对话框；没有导入任何文件。';
     return;
   }
   isolatedCopyInProgress = true;
@@ -8170,8 +8174,11 @@ async function prepareIsolatedCopy() {
   try {
     const copy = await createIsolatedLocalCopy({
       api,
-      confirm: details => globalThis.confirm('将本地归档「' + details.archive_name + '」导入到新的目标目录「' +
-        details.destination_name + '」。仅限离线本地导入，不覆盖、不上传、不修改源归档。继续吗？'),
+      confirm: details => requestEdaConfirmation({ api,
+        message: '将本地归档「' + details.archive_name + '」导入到新的目标目录「' +
+          details.destination_name + '」。仅限离线本地导入，不覆盖、不上传、不修改源归档。继续吗？',
+        title: '本地隔离副本导入确认', confirmLabel: '导入副本', cancelLabel: '取消',
+      }),
     });
     trustedIsolatedCopy = copy;
     byId('isolated-copy-status').textContent = '副本已导入并打开；正在只读捕获当前 PCB。候选必须在这个副本内重新生成。';
@@ -8230,7 +8237,10 @@ function updateDesignApplyControls() {
     trustedIsolatedBinding.target.target_sha256 === lastSnapshotTarget.target_sha256;
   const planMatchesBinding = currentDesignApplyPlan && bindingReady &&
     currentDesignApplyPlan.target?.target_sha256 === trustedIsolatedBinding.target.target_sha256;
-  applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) || designWriteOutcomeUnknown;
+  const confirmationAvailable = typeof globalThis.eda?.sys_Dialog?.showConfirmationMessage === 'function';
+  applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) ||
+    isolatedCopyInProgress || refreshButton.getAttribute('aria-busy') === 'true' ||
+    !confirmationAvailable || designWriteOutcomeUnknown;
   updateIsolatedCopyControls();
   if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格复核；可生成仅追加审核计划，不代表整板完成。';
@@ -8256,7 +8266,8 @@ async function applyCurrentDesignCandidate() {
   const binding = trustedIsolatedBinding;
   if (!plan || !isTrustedIsolatedCopyBinding(binding) ||
     plan.target?.target_sha256 !== binding.target.target_sha256 ||
-    plan.target?.target_sha256 !== lastSnapshotTarget?.target_sha256 || designWriteOutcomeUnknown) {
+    plan.target?.target_sha256 !== lastSnapshotTarget?.target_sha256 || isolatedCopyInProgress ||
+    refreshButton.getAttribute('aria-busy') === 'true' || designWriteOutcomeUnknown) {
     byId('design-apply-status').textContent = '写回已拒绝：当前计划与本插件导入的隔离 PCB 绑定不一致，未执行任何操作。';
     return;
   }
@@ -8275,9 +8286,11 @@ async function applyCurrentDesignCandidate() {
     const controller = createDesignApplyController({
       host,
       getSnapshot: () => captureCurrentScope(globalThis.eda),
-      authorize: pending => typeof globalThis.confirm === 'function' && globalThis.confirm(
-        '即将向本地隔离 PCB 写入 ' + pending.operation_count + ' 条原生操作，候选「' + pending.candidate_id +
-        '」，计划摘要 ' + pending.plan_sha256.slice(0, 16) + '。原始工程不会写入。确认执行？'),
+      authorize: pending => requestEdaConfirmation({ api: globalThis.eda,
+        message: '即将向本地隔离 PCB 写入 ' + pending.operation_count + ' 条原生操作，候选「' + pending.candidate_id +
+          '」，计划摘要 ' + pending.plan_sha256.slice(0, 16) + '。原始工程不会写入。确认执行？',
+        title: 'PCB-Agent 原生写回确认', confirmLabel: '授权并写回', cancelLabel: '取消',
+      }),
     });
     const result = await controller.apply(plan);
     await readCurrentDocument();
@@ -9481,7 +9494,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.36',
+      extensionVersion: '0.1.39',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });
