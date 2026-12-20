@@ -161,5 +161,4 @@ G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unk
 后续 `0c0125a` 的 Actions run `50633785002` 页面确认 completed successfully，并显示官方 SDK artifact `pcb-agent-official-eext-0c0125ac8c535f413d960b5a77a2f0c7b195d0af`；这是包构建与软件 CI 证据，不是 EDA 宿主/真实工程验收。
 Pair 规则来源提示提交 `a318018` 的 Actions run `50639880357` 也已从公开 Actions 页面确认完成成功，并提供官方 SDK artifact `pcb-agent-official-eext-a318018730eb9e777985a4b11022f88f5f8b1c12`。此 CI/artifact 只证明软件检查和打包成功；EDA 安装、真实 Pair API 回传、工程写入/重开与原生 DRC 仍 **NOT VERIFIED**。
 本切片定向验证 15 项 Python 回归通过：包含 Pair 顺序/失败隔离/障碍上限、PCB-IR→自动设计与 Pair 修复闭环，以及完整 `tests.test_design_repair` 8 项。工作树/新提交/历史公开审计零命中并按白名单提交；只包含源码、测试与跟踪文档。
-后续 Pair 搜索上限回归进一步确认：9 对输入只生成 stable 与 constraint 两种顺序，不启用 longest-first，策略输出保持确定。
-Pair attempt 的择优键现包含过孔数、估算走线长度、转弯数、协商拥塞代价与 routed-net 覆盖，Pair 层次排序之后仍由布局级 Pareto 策略对候选布局作选择；本轮相关 Python 窄回归 15/15 通过。
+后续 Pair 搜索上限回归进一步确认：9 对输入只生成 stable 与 constraint 两种顺序，不启用 longest-first，策略输出保持确定。Pair attempt 的择优键现包含过孔数、估算走线长度、转弯数、协商拥塞代价与 routed-net 覆盖，Pair 层次排序之后仍由布局级 Pareto 策略对候选布局作选择。自动修复对 Pair 间距违规分类为正负 Net 的 net-clearance 问题；Pair 障碍超限分类为该对两网的障碍问题，不扩散到无关 Net。

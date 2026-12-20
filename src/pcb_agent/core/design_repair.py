@@ -186,12 +186,16 @@ def _analyze_candidate(candidate: dict, net_ids: list[str], differential_pairs: 
                     classified_net_ids[category].update(known_net_ids)
                 else:
                     classified_net_ids[category].add(identifier)
-            if code == "differential_pair_spacing_violation":
+            if code.startswith("differential_pair_"):
                 pair_ids = pair_net_ids.get(row.get("pair_id"))
                 if pair_ids is None:
                     classified_net_ids["route_integrity"].update(known_net_ids)
-                else:
+                elif code == "differential_pair_spacing_violation":
                     classified_net_ids["net_clearance"].update(pair_ids)
+                elif code == "differential_pair_obstacle_limit_exceeded":
+                    classified_net_ids["obstacle_clearance"].update(pair_ids)
+                else:
+                    classified_net_ids["route_integrity"].update(pair_ids)
             if ("congest" in code or "negotiation" in code) and identifier is not None:
                 congested.add(identifier)
             elif ("unrouted" in code or "terminal_tree_incomplete" in code or
