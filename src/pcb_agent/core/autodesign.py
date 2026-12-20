@@ -1151,15 +1151,24 @@ def _route_layout_differential_pairs(pads, nets, request, pad_obstacles):
             "pair_ids": list(result["differential_pair_ids"]),
             "status": result["independent_verification"]["status"],
             "eligible": result["eligible"],
+            "routed_nets": result["summary"]["routed_nets"],
             "via_count": result["summary"]["via_count"],
             "length_mm_estimate": result["summary"]["length_mm_estimate"],
+            "bend_count": result["summary"]["bend_count"],
+            "negotiated_congestion_penalty":
+                result["summary"]["negotiated_congestion_penalty"],
             "differential_pair_verification": deepcopy(result["differential_pair_verification"]),
         })
     passing_index = min(
         (index for index, row in enumerate(attempts)
          if row["eligible"] and row["status"] == "pass"),
-        key=lambda index: (attempts[index]["via_count"],
-                           Decimal(attempts[index]["length_mm_estimate"]), index),
+        key=lambda index: (
+            attempts[index]["via_count"],
+            Decimal(attempts[index]["length_mm_estimate"]),
+            attempts[index]["bend_count"],
+            attempts[index]["negotiated_congestion_penalty"],
+            -attempts[index]["routed_nets"], index,
+        ),
         default=None,
     )
     for index, row in enumerate(attempts):
