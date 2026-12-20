@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping, Sequence
 
+from pcb_agent.core.geometry import GeometryError
+from pcb_agent.core.ir_geometry import ir_geometry_to_polygon
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.placement import PlacementError, optimize_placement
 from pcb_agent.core.pcb_ir_v1 import (
@@ -145,12 +147,49 @@ def _board_bounds(board: Board, frame_id: str, unit: LengthUnit) -> tuple[Decima
     return _rectangle_from_geometry(outlines[0].geometry.value, frame_id, unit)
 
 
-def _keepouts(board: Board, frame_id: str, unit: LengthUnit) -> list[dict[str, str]]:
-    values: list[dict[str, str]] = []
-    unsupported_obstacles = {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE,
-                             PrimitiveKind.MECHANICAL_BOUNDARY}
+def _obstacle_bounds_mm(
+    geometry: Geometry, frame_id: str, board_id: str,
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """Return a conservative millimeter AABB for supported internal obstacles."""
+    if geometry.frame_id != frame_id:
+        raise IRPlacementError("placement_geometry_frame_unknown")
+    if geometry.kind == ShapeKind.RECTANGLE:
+        return _rectangle_from_geometry(geometry, frame_id, LengthUnit.MM)
+    if geometry.kind == ShapeKind.CIRCLE:
+        if not _usable(geometry.center) or not _usable(geometry.radius):
+            raise IRPlacementError("placement_internal_obstacle_unsupported")
+        center_x, center_y = _point(geometry.center.value, frame_id, LengthUnit.MM)
+        radius = _as_decimal(_length_value(geometry.radius.value, LengthUnit.MM),
+                             "placement_geometry_dimensions_invalid")
+        if radius <= 0:
+            raise IRPlacementError("placement_geometry_dimensions_invalid")
+        return center_x - radius, center_y - radius, center_x + radius, center_y + radius
+    if geometry.kind == ShapeKind.POLYGON:
+        try:
+            ir_geometry_to_polygon(geometry, board_id)
+        except GeometryError:
+            raise IRPlacementError("placement_internal_obstacle_unsupported") from None
+        points = [_point(point, frame_id, LengthUnit.MM) for point in geometry.points]
+        if len(points) > 1 and points[0] == points[-1]:
+            points.pop()
+        if len(points) < 3:
+            raise IRPlacementError("placement_internal_obstacle_unsupported")
+        xs, ys = zip(*points)
+        return min(xs), min(ys), max(xs), max(ys)
+    raise IRPlacementError("placement_internal_obstacle_unsupported")
+
+
+def _keepouts(board: Board, frame_id: str, unit: LengthUnit) -> list[dict[str, Any]]:
+    values: list[dict[str, Any]] = []
     for primitive in board.primitives:
-        if primitive.kind in unsupported_obstacles:
+        if primitive.kind in {PrimitiveKind.CUTOUT, PrimitiveKind.HOLE}:
+            if not _usable(primitive.geometry):
+                raise IRPlacementError("placement_internal_obstacle_unsupported")
+            x0, y0, x1, y1 = _obstacle_bounds_mm(primitive.geometry.value, frame_id, board.board_id)
+            values.append({"bounds_mm": {"min_x": str(x0), "min_y": str(y0),
+                                             "max_x": str(x1), "max_y": str(y1)}})
+            continue
+        if primitive.kind == PrimitiveKind.MECHANICAL_BOUNDARY:
             raise IRPlacementError("placement_internal_obstacle_unsupported")
         if primitive.kind != PrimitiveKind.KEEPOUT:
             continue
@@ -381,7 +420,7 @@ def optimize_ir_placement(
             "候选仅覆盖已观测矩形板框及矩形 keepout；不执行 EDA 写入、原生 DRC 或制造验证。",
             "器件外形来自 footprint_envelopes 的独立观测证据，不以焊盘尺寸推算封装本体。",
             "clearance、edge_clearance、grid_pitch 和允许旋转由调用方明确提供，不代表已读取嘉立创设计规则。",
-            "现有走线、铜区、孔和未映射规则不用于本候选的几何合法化。",
+            "已观测且受支持的 HOLE/CUTOUT 仅以外包 AABB 禁布；走线、铜区和未映射规则不参与合法化。",
         ],
         "candidate": candidate,
         "input_project_identity_authenticated": False,
