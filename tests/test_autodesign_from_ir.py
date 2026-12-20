@@ -2,6 +2,7 @@ from dataclasses import replace
 from decimal import Decimal
 import asyncio
 import unittest
+from unittest.mock import patch
 
 from pcb_agent.core.autodesign import AutodesignError, run_autodesign
 from pcb_agent.core.autodesign_repair_loop import run_autodesign_repair_loop
@@ -16,6 +17,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     PadShape, Pin, PinPadBinding, Point2D, PrimitiveKind, ShapeKind, UnassignedPad, _canonical, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import build_routing_problem
+from pcb_agent.core.routing import RoutingError
 from tests.test_routing_from_ir import (
     board_fixture, differential_pair_board, evidence, global_rules, observed, q, ratline_capture_for,
     ratline_ready_board, unknown,
@@ -1051,6 +1053,25 @@ class AutodesignFromIrTests(unittest.TestCase):
                          "not_performed")
         self.assertTrue(result["repair_feedback"]["baseline_retained_in_result"])
         self.assertEqual(result["repair_feedback"]["attempted_repair_count"], 0)
+
+    def test_pair_spacing_failure_targets_both_nets_in_autodesign_repair_loop(self):
+        board, rules = ir_board_and_rules(source_board=differential_pair_board())
+        rules["differential_pair_rules"] = {
+            "pair-usb": {"pair_spacing_mm": "2", "pair_spacing_tolerance_mm": "0"},
+        }
+        problem = build_autodesign_problem(board, rules, Decimal("0.25"))
+
+        with patch("pcb_agent.core.autodesign.route_differential_pair",
+                   side_effect=RoutingError("differential_pair_endpoint_spacing_mismatch")):
+            result = run_autodesign_repair_loop(problem)
+
+        feedback = result["repair_feedback"]
+        self.assertEqual(feedback["problem_classification"]["net_clearance_net_ids"],
+                         ["net-1", "net-2"])
+        self.assertEqual(feedback["problem_classification"]["affected_net_ids"],
+                         ["net-1", "net-2"])
+        self.assertGreater(feedback["attempted_repair_count"], 0)
+        self.assertTrue(feedback["baseline_retained_in_result"])
 
     def test_autodesign_requires_complete_differential_pair_inventory(self):
         board, rules = ir_board_and_rules()

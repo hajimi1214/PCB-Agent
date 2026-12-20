@@ -892,6 +892,43 @@ def _route_net_spec(pads, net):
             "max_vias": net["max_vias"]}
 
 
+def _differential_pair_route_failure(nets, pair, error_code):
+    diagnostic_code = ("differential_pair_spacing_violation" if error_code in {
+        "differential_pair_endpoint_alignment_unsupported",
+        "differential_pair_endpoint_spacing_mismatch",
+        "differential_pair_translation_outside_board",
+    } else "differential_pair_route_invalid")
+    diagnostic = {"code": diagnostic_code, "pair_id": pair["pair_id"],
+                  "reason": error_code}
+    routes = [{
+        "net_id": net_id, "status": "unrouted", "path": [], "vias": [],
+        "cost": None, "reason": error_code,
+    } for net_id in (pair["positive_net_id"], pair["negative_net_id"])]
+    return {
+        "routes": routes,
+        "independent_verification": {
+            "status": "fail", "diagnostics": [diagnostic],
+            "checked_route_count": len(routes), "routed_count": 0,
+            "unrouted_count": len(routes), "congested_count": 0,
+            "pad_contact_status": "not_checked",
+            "native_drc": "not_performed",
+            "electrical_connectivity": "not_performed",
+            "manufacturing_validation": "not_performed",
+        },
+        "pad_contact_verification": {"status": "not_checked", "diagnostics": []},
+        "differential_pair_verification": [{
+            "pair_id": pair["pair_id"], "status": "fail",
+            "diagnostics": [diagnostic],
+        }],
+        "eligible": False,
+        "summary": {
+            "total_nets": len(nets), "routed_nets": 0, "via_count": 0,
+            "length_mm_estimate": "0", "bend_count": 0,
+            "negotiated_congestion_penalty": 0,
+        },
+    }
+
+
 def _route_layout_differential_pairs(pads, nets, request, pad_obstacles):
     pairs = request["differential_pairs"]
     nets_by_id = {row["id"]: row for row in nets}
@@ -926,14 +963,10 @@ def _route_layout_differential_pairs(pads, nets, request, pad_obstacles):
             code = str(error)
             if code == "differential_pair_spacing_below_trace_clearance":
                 raise AutodesignError("autodesign_differential_pair_rules_unsupported") from None
-            if code in {
-                "differential_pair_endpoint_alignment_unsupported",
-                "differential_pair_endpoint_spacing_mismatch",
-                "differential_pair_common_layer_unavailable",
-                "differential_pair_translation_outside_board",
-            }:
-                raise AutodesignError("autodesign_differential_pair_topology_unsupported") from None
-            raise AutodesignError("autodesign_differential_pair_route_invalid") from None
+            if code in {"differential_pair_spec_invalid", "differential_pair_spacing_invalid",
+                        "differential_pair_net_missing"}:
+                raise AutodesignError("autodesign_differential_pair_route_invalid") from None
+            return _differential_pair_route_failure(nets, pair, code)
         pair_check = verify_route_candidate(pair_request, paired)
         pair_routes.extend(paired["routes"])
         pair_checks.append({"pair_id": pair["pair_id"], "status": pair_check["status"],

@@ -14,7 +14,7 @@ from pcb_agent.core.autodesign import (
     _preview_geometry, _terminal_tree_route_orders, run_autodesign,
 )
 from unittest.mock import patch
-from pcb_agent.core.routing import route_board, route_differential_pair
+from pcb_agent.core.routing import RoutingError, route_board, route_differential_pair
 from pcb_agent.core.route_verifier import verify_route_candidate
 
 
@@ -91,6 +91,19 @@ def differential_pair_route_inputs():
 
 
 class AutodesignTests(unittest.TestCase):
+    def test_candidate_specific_differential_endpoint_failure_is_ineligible_not_fatal(self):
+        pads, nets, request = differential_pair_route_inputs()
+        with patch("pcb_agent.core.autodesign.route_differential_pair",
+                   side_effect=RoutingError("differential_pair_endpoint_spacing_mismatch")):
+            result = _route_layout(pads, nets, request, {})
+
+        self.assertFalse(result["eligible"])
+        self.assertEqual([row["status"] for row in result["routes"]], ["unrouted", "unrouted"])
+        diagnostic = result["independent_verification"]["diagnostics"][0]
+        self.assertEqual(diagnostic["code"], "differential_pair_spacing_violation")
+        self.assertEqual(diagnostic["pair_id"], "pair-1")
+        self.assertEqual(diagnostic["reason"], "differential_pair_endpoint_spacing_mismatch")
+
     def test_differential_pair_routes_jointly_with_unpaired_net(self):
         pads, nets, request = differential_pair_route_inputs()
 
