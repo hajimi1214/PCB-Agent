@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { captureSnapshot } from '../capture-fixture.js';
-import { targetForSnapshot } from './ipc.js';
-import { buildDesignApplyPlan, buildRoutingApplyPlan, createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
+import { canonicalJson, sha256Hex, targetForSnapshot } from './ipc.js';
+import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan, createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 
 const observed = value => ({ status: 'observed', value, reason: null });
 
@@ -130,6 +130,50 @@ test('builds a reviewed writeback plan from a verified PCB-IR routing candidate'
   assert.equal(plan.operation_count, 1);
   assert.equal(plan.operations[0].net, 'GND');
   assert.equal(plan.operations[0].layer, 1);
+});
+
+test('builds a target-bound append-only plan for verified locked native ratlines', async () => {
+  const snapshot = unlockedSnapshot();
+  const target = await targetForSnapshot(snapshot);
+  const pairSpec = { ratline_id: 'ratline-1', net_name: 'GND',
+    start_pad_id: 'pad-1', end_pad_id: 'pad-2' };
+  const pair = { ...pairSpec, net_id: 'net:GND' };
+  const capture = { pcb_capture_sha256: target.documents[0].capture_sha256,
+    pair_set_sha256: await sha256Hex(canonicalJson([pairSpec])) };
+  const operations = [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+    start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }];
+  const route = { status: 'routed', ratline_id: pair.ratline_id, net_id: pair.net_id,
+    start_pad_id: pair.start_pad_id, end_pad_id: pair.end_pad_id,
+    independent_grid_verification: 'pass', path: [{ x: 1, y: 2, layer: 'F.Cu' }, { x: 3, y: 4, layer: 'F.Cu' }] };
+  const selectedResult = { schema: 'pcb-agent-routing-ir/1', status: 'partial_candidate',
+    candidate_only: true, eda_written: false, drc_verified: false,
+    independent_grid_verification: 'pass', routing_scope: 'native_ratline_pairs',
+    ratline_pair_count: 1, ratline_pair_provenance: [pair], ratline_capture_provenance: capture,
+    omitted_nets: [], board: { grid_pitch_mm: '0.25' }, grid_transform: { pitch_mm: '0.25' },
+    candidate_operations: operations, routes: [route] };
+  const result = { ...selectedResult, incremental_mode: 'locked_native_ratline_routing',
+    existing_geometry_policy: 'preserve_and_block', eda_access: false, design_writes: 0,
+    manufacturing_verified: false, locked_component_count: 4, grid_pitch_mm_candidates: ['0.25'],
+    selected_trial_index: 0, selected_grid_pitch_mm: '0.25',
+    grid_retry: { candidate_grid_pitch_mm: ['0.25'], selected_trial_index: 0,
+      selected_grid_pitch_mm: '0.25', selection_status: 'verified_ratline_pair_candidate_selected',
+      trials: [{ trial_index: 0, attempt_id: 'grid-retry-0', grid_pitch_mm: '0.25',
+        fresh_problem: true, fresh_router_state: true, status: 'partial_candidate',
+        complete: false, eligible: true, independent_grid_verification: 'pass', result: selectedResult }] } };
+  const plan = await buildIncrementalRatlineApplyPlan({ result, target, snapshot,
+    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]) });
+
+  assert.equal(plan.operation_count, 1);
+  assert.equal(plan.operations[0].net, 'GND');
+  assert.equal(plan.incremental_ratline_route.mode, 'append_only_native_ratline_pairs');
+  assert.equal(plan.incremental_ratline_route.pair_count, 1);
+  assert.equal(plan.incremental_ratline_route.locked_component_count, 4);
+  assert.equal(plan.incremental_ratline_route.pcb_capture_sha256, capture.pcb_capture_sha256);
+  assert.match(plan.plan_sha256, /^[0-9a-f]{64}$/);
+  await assert.rejects(buildIncrementalRatlineApplyPlan({ result: { ...result,
+    ratline_pair_provenance: [{ ...pair, start_pad_id: 'stale-pad' }] }, target, snapshot,
+  netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]) }),
+  error => error.code === 'design_apply_ratline_pair_set_mismatch');
 });
 
 test('binds a verified routing retry selection into the writeback plan digest', async () => {

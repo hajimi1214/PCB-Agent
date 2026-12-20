@@ -36,7 +36,7 @@ import { buildBomCostCsv } from './bom-cost-csv.js';
 import { buildBomCostInputCsv, parseBomCostInputCsv } from './bom-cost-input-csv.js';
 import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
-import { buildDesignApplyPlan, buildRoutingApplyPlan, createDesignApplyController } from './design-apply.js';
+import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan, createDesignApplyController } from './design-apply.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -8125,19 +8125,30 @@ function updateDesignApplyControls() {
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
     currentRoutingIrResult.status === 'candidate' &&
     currentRoutingIrResult.independent_grid_verification === 'pass';
+  const currentIncrementalRatlineTaskResult = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
+    active.taskId === incrementalLockedRouteTaskId && active.taskId === currentRoutingIrResultTaskId &&
+    currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
+    active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
+    currentRoutingIrResult.status === 'partial_candidate' &&
+    currentRoutingIrResult.incremental_mode === 'locked_native_ratline_routing' &&
+    currentRoutingIrResult.independent_grid_verification === 'pass';
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
-  buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult) || Boolean(modelTasks?.busy);
+  buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult ||
+    currentIncrementalRatlineTaskResult) || Boolean(modelTasks?.busy);
   exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan || Boolean(modelTasks?.busy);
   applyDesignCandidateButton.disabled = true;
-  if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
+  if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
+  else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格复核；可生成仅追加审核计划，不代表整板完成。';
   else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选已通过软件复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。';
   else {
     const retryPlan = currentDesignApplyPlan.routing_retry;
+    const incrementalPlan = currentDesignApplyPlan.incremental_ratline_route;
     const retryNote = retryPlan
       ? `；重试择优 ${retryPlan.selected_grid_pitch_mm} mm（${retryPlan.selected_trial_index + 1}/${retryPlan.trials.length}）`
       : '';
-    byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线${retryNote}，计划摘要 ${currentDesignApplyPlan.plan_sha256.slice(0, 16)}…；宿主绑定能力未提供，执行按钮保持关闭。`;
+    const scopeNote = incrementalPlan ? `；仅追加 ${incrementalPlan.pair_count} 对当前原生飞线，不代表整板完成` : '';
+    byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条操作${scopeNote}${retryNote}，计划摘要 ${currentDesignApplyPlan.plan_sha256.slice(0, 16)}…；宿主绑定能力未提供，执行按钮保持关闭。`;
   }
 }
 
@@ -8167,15 +8178,22 @@ async function buildCurrentDesignApplyPlan() {
     Boolean(currentAutodesignResult);
   const isRouting = (active?.taskType === 'routing.ir.plan' || active?.taskType === 'routing.ir.retry') && active.status === 'succeeded' &&
     active.taskId === currentRoutingIrResultTaskId && Boolean(currentRoutingIrResult);
-  if (!active || (!isAutodesign && !isRouting)) {
+  const isIncrementalRatline = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
+    active.taskId === incrementalLockedRouteTaskId && active.taskId === currentRoutingIrResultTaskId &&
+    currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
+    active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
+    currentRoutingIrResult.incremental_mode === 'locked_native_ratline_routing';
+  if (!active || (!isAutodesign && !isRouting && !isIncrementalRatline)) {
     byId('design-apply-status').textContent = '当前没有可审查的本次自动设计任务结果。';
     return;
   }
   buildDesignApplyPlanButton.disabled = true;
   byId('design-apply-status').textContent = '正在重新核对当前目标、Net 身份和候选操作…';
   try {
-    currentDesignApplyPlan = isRouting
-      ? await buildRoutingApplyPlan({ result: currentRoutingIrResult, target: active.target, snapshot: lastSnapshot,
+    currentDesignApplyPlan = isIncrementalRatline
+      ? await buildIncrementalRatlineApplyPlan({ result: currentRoutingIrResult, target: active.target, snapshot: lastSnapshot,
+        netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) })
+      : isRouting ? await buildRoutingApplyPlan({ result: currentRoutingIrResult, target: active.target, snapshot: lastSnapshot,
         netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) })
       : await buildDesignApplyPlan({ result: currentAutodesignResult, target: active.target, snapshot: lastSnapshot,
         netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) });
@@ -8184,7 +8202,9 @@ async function buildCurrentDesignApplyPlan() {
     const retryNote = retryPlan
       ? `；重试择优 ${retryPlan.selected_grid_pitch_mm} mm（${retryPlan.selected_trial_index + 1}/${retryPlan.trials.length}）`
       : '';
-    byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条铜线${retryNote}；执行仍需可信隔离工程绑定和用户授权。`;
+    const incrementalPlan = currentDesignApplyPlan.incremental_ratline_route;
+    const scopeNote = incrementalPlan ? `；仅追加 ${incrementalPlan.pair_count} 对当前原生飞线（不是整板完成）` : '';
+    byId('design-apply-status').textContent = `写回计划已生成：${currentDesignApplyPlan.operation_count} 条操作${scopeNote}${retryNote}；执行仍需可信隔离工程绑定和用户授权。`;
   } catch (error) {
     currentDesignApplyPlan = null;
     byId('design-apply-plan-json').textContent = '没有生成计划。';
