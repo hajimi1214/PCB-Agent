@@ -6,6 +6,8 @@
 
 `v0.1.19` 忽略目录候选包已生成并校验（46 成员，256,321 bytes，SHA-256 `a7b3e1c5b7ca76d60ddc75be3475c2337cf5504449923c2d029b42df4c3e09d5`）；候选包可交付下载但尚未在真实 Pro 中安装/启动。
 
+2026-12-20：显式只读宿主检查确认 Pro 4.1.126 ONLINE、官方固定 API 方法可见；当前用户 session 没有选中工程，故本次没有读取工程、执行写入、保存、重开或 DRC。该结果缩小了后续集成诊断范围，但不改变真实 EDA 验收为 NOT VERIFIED。
+
 2026-12-19：面板新增 routing.ir.retry 有界离线路由重试入口，用户显式提供最多 3 个网格间距；内核逐 trial 重建 PCB-IR 路由问题和路由器状态，保留完整 trial metadata，只选择独立网格复核通过的完整 candidate。结果仍为 candidate-only，不执行 EDA 写入、原生 DRC 或保存重开；公开 IPC schema、任务白名单与官方包构建合同已同步。
 
 2026-12-19：原生扩展入口对 `openDashboard` 注册增加有界启动重试（每个激活生命周期最多 4 次：立即尝试及 250/500/1000 ms 重试）；计时器运行期间及注册成功后重复 activate 不重复注册，四次耗尽后仅在 deactivate/reactivate 才重置。TypeScript 检查、扩展构建和受控 mock 时序验证通过。此为软件级启动恢复能力，真实 Pro 注册、菜单显示、IFrame 运行与内核通信仍 NOT VERIFIED。

@@ -145,3 +145,5 @@ G0 工程声明比较、旧 Device getter 失败、owner 与通用 Pin→Pad unk
 2026-12-20 差分对库存门禁：PCB 捕获通过 Beta pcb_Drc.getAllDifferentialPairs 读取并校验清单；只有 observed count 与 retained rows 一致的空清单才为 complete-empty。PCB-IR 新增可选向后兼容 DifferentialPair/Board inventory，按当前唯一 observed Net 名映射正负端并绑定字段证据；旧 IR、UNKNOWN/PARTIAL、计数不一致或重复/未知 Net 均在 route/autodesign 前返回稳定 incomplete 错误，完整非空清单返回 unsupported。定向 Python 158 项、扩展 JS 合同 37 项（含新增 PCB pair mapping）、capture/contract/panel 受影响回归通过；官方包尚待本片重建，真实 Pro、耦合布线、写回、DRC、保存重开仍 NOT VERIFIED。
 
 `v0.1.19` 官方 SDK 1.6.31 候选已双次可复现构建并经成员清单校验：46 成员、256,321 bytes、SHA-256 `a7b3e1c5b7ca76d60ddc75be3475c2337cf5504449923c2d029b42df4c3e09d5`。包校验和离线合同不证明真实 Pro 安装、Beta API 回传或 PCB 工程闭环。
+
+2026-12-20 只读宿主观察：固定 `pcb_eda_inspect` 在显式用户 EDA session 返回 Pro `4.1.126.e878aa07`、ONLINE、传输与业务观察成功；`pcb_Drc`、网表、Pad/Track/Via、保存和 DRC 方法均显示存在，但 `current_document=null`，`inspect_project` 明确返回 `No current project is selected in EDA`。这是环境/API 可见性证据，不是插件加载、真实工程读取、写回、保存重开或原生 DRC 通过证据。
