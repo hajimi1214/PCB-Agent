@@ -119,6 +119,14 @@ class AutodesignTests(unittest.TestCase):
                           ("constraint_first", ("pair-b-narrow", "pair-a-long", "pair-c-mid")),
                           ("longest_first", ("pair-a-long", "pair-c-mid", "pair-b-narrow"))])
         self.assertEqual(first, second)
+        many_pairs = [*pairs, *[
+            {"pair_id": f"pair-extra-{index}",
+             "positive_net_id": "pair-a-long-p", "negative_net_id": "pair-a-long-n"}
+            for index in range(6)
+        ]]
+        bounded_orders = _differential_pair_route_orders(pads, nets, many_pairs)
+        self.assertLessEqual(len(bounded_orders), 2)
+        self.assertNotIn("longest_first", [name for name, _ in bounded_orders])
 
     def test_failed_pair_does_not_skip_other_pairs_or_unpaired_nets(self):
         pads, nets, request = differential_pair_route_inputs()
