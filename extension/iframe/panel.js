@@ -9524,6 +9524,20 @@ function summarizeHostTransport(api, connection) {
   return { status: 'unknown', reason: 'kernel_transport_state_unknown' };
 }
 
+function summarizeRunMode(api) {
+  const environment = api?.sys_Environment;
+  if (['isOnlineMode', 'isHalfOfflineMode', 'isOfflineMode'].some(name =>
+    typeof environment?.[name] !== 'function')) return { status: 'unknown', reason: 'mode_api_unavailable' };
+  try {
+    const modes = [['online', environment.isOnlineMode()],
+      ['half_offline', environment.isHalfOfflineMode()], ['offline', environment.isOfflineMode()]];
+    const active = modes.filter(([, value]) => value === true).map(([name]) => name);
+    return (modes.every(([, value]) => typeof value === 'boolean') && active.length === 1)
+      ? { status: 'observed', mode: active[0] }
+      : { status: 'unknown', reason: 'mode_probe_inconsistent' };
+  } catch { return { status: 'unknown', reason: 'mode_probe_failed' }; }
+}
+
 function hostDiagnosticsNextStep(hostTransport, capture) {
   if (hostTransport.status === 'connected') {
     return capture.status === 'observed'
@@ -9573,6 +9587,7 @@ async function runHostDiagnostics() {
       ? 'complete' : 'partial',
     panel: { active: true, iframe_origin: typeof globalThis.location?.origin === 'string'
       ? globalThis.location.origin : null },
+    run_mode: summarizeRunMode(globalThis.eda),
     kernel: { authenticated },
     host_transport: hostTransport,
     cli,

@@ -160,6 +160,7 @@ test('authentication failure state callback immediately disables the real task c
     receive({ data: JSON.stringify(response) });
   };
   const api = {
+    sys_Environment: { isOnlineMode: () => true, isHalfOfflineMode: () => false, isOfflineMode: () => false },
     dmt_Project: { async getCurrentProjectInfo() {
       return projectUnavailable ? null : { uuid: 'panel-project', name: 'panel-project', friendlyName: 'Panel Fixture' };
     } },
@@ -555,6 +556,14 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(hostDiagnostics.schema_version, 'pcb-agent-host-diagnostics/1');
     assert.equal(hostDiagnostics.status, 'complete', JSON.stringify(hostDiagnostics));
     assert.equal(hostDiagnostics.panel.active, true);
+    assert.deepEqual(hostDiagnostics.run_mode, { status: 'observed', mode: 'online' });
+    api.sys_Environment.isOnlineMode = () => false;
+    api.sys_Environment.isHalfOfflineMode = () => true;
+    await nodes.get('run-host-diagnostics').click();
+    hostDiagnostics = JSON.parse(nodes.get('host-diagnostics-result').textContent);
+    assert.deepEqual(hostDiagnostics.run_mode, { status: 'observed', mode: 'half_offline' });
+    api.sys_Environment.isOnlineMode = () => true;
+    api.sys_Environment.isHalfOfflineMode = () => false;
     assert.equal(hostDiagnostics.kernel.authenticated, true);
     assert.deepEqual(hostDiagnostics.host_transport, {
       status: 'connected', transport: 'SYS_WebSocket', evidence: 'authenticated_kernel_roundtrip',
