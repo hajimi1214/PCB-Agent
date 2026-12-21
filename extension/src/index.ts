@@ -2,7 +2,7 @@
  * PCB-Agent 嘉立创 EDA Pro 原生扩展入口。
  * 菜单配置位于 extension.json；公开导出名由 registerFn 绑定。
  */
-const PANEL_ID = 'pcb-agent.dashboard';
+const PANEL_ID = 'pcb-agent-dashboard';
 const PANEL_FILE = '/iframe/index.html';
 const EXTERNAL_API_NAMESPACE = 'pcbAgent_fc2772281b9343f9ad5a1fdcf366c810';
 const DASHBOARD_REGISTRATION_RETRY_DELAYS_MS = [250, 500, 1000] as const;

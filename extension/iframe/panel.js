@@ -1,3 +1,4 @@
+globalThis.__pcbAgentPanelBooted = true;
 import { captureCurrentScope } from './capture.js';
 import { canonicalJson, KernelConnection, sha256Hex, targetForSnapshot } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
@@ -7521,7 +7522,12 @@ async function runTaskAction(action) {
 
 async function readCurrentDocument() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  const refreshLabel = refreshButton.textContent;
+  const readStartedAt = Date.now();
   refreshButton.setAttribute('aria-busy', 'true');
+  refreshButton.textContent = '读取中…';
+  refreshButton.setAttribute('aria-label', '正在读取当前 EDA 文档');
+  refreshButton.dataset.readAttempt = String(Number(refreshButton.dataset.readAttempt || 0) + 1);
   trustedIsolatedBinding = null;
   updateDesignApplyControls();
   resetRatlineResult('正在重新读取工程；旧飞线结果已清除。');
@@ -7535,7 +7541,12 @@ async function readCurrentDocument() {
   try {
     const api = globalThis.eda;
     if (!api) throw new Error('此 IFrame 未发现 globalThis.eda；iframe 到 EDA API 的宿主桥接尚未验证。');
-    const snapshot = await captureCurrentScope(api);
+    const snapshot = await Promise.race([
+      captureCurrentScope(api),
+      new Promise((_, reject) => setTimeout(() => reject(new Error(
+        '读取当前文档超时（15 秒）；请确认 EDA 已打开目标工程并保持面板连接，然后重试。'
+      )), 15000)),
+    ]);
     if (snapshot.status !== 'observed') throw new Error(snapshot.diagnostics[0] || '当前工程数据不可用。');
     renderSnapshot(snapshot);
     if (!kernel) {
@@ -7550,6 +7561,8 @@ async function readCurrentDocument() {
       : message, 'bad');
   } finally {
     refreshButton.removeAttribute('aria-busy');
+    refreshButton.textContent = refreshLabel || '读取当前文档';
+    refreshButton.setAttribute('aria-label', `读取当前文档（最近尝试 ${Date.now() - readStartedAt} ms）`);
     updateDrcButton();
     updateRatlineButton();
     updateNetNameComparisonButton();

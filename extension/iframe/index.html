@@ -608,6 +608,28 @@
       </section>
       <footer>目标摘要绑定本次插件 API 捕获，不是工程原生文件 SHA；原始文件摘要保持 unknown。Pin→Pad、坐标/层规则、铜几何连通、DRC 和制造结果不由本任务推断。</footer>
     </main>
+    <script>
+      (() => {
+        const report = (prefix, detail) => {
+          const message = document.getElementById('message');
+          const runtime = document.getElementById('runtime-state');
+          const text = `${prefix}：${detail || '未知错误'}。请重新安装当前 .eext；没有执行工程操作。`;
+          if (message) message.textContent = text;
+          if (runtime) { runtime.textContent = '面板启动失败'; runtime.className = 'pill bad'; }
+        };
+        globalThis.addEventListener('error', event => {
+          const detail = event?.error?.message || event?.message || 'module_load_failed';
+          report('面板脚本加载失败', detail);
+        });
+        globalThis.addEventListener('unhandledrejection', event => {
+          const detail = event?.reason?.message || String(event?.reason || 'unhandled_rejection');
+          report('面板脚本启动异常', detail);
+        });
+        globalThis.setTimeout(() => {
+          if (!globalThis.__pcbAgentPanelBooted) report('面板脚本未启动', 'panel_module_not_initialized');
+        }, 1500);
+      })();
+    </script>
     <script type="module" src="./panel.js"></script>
   </body>
 </html>
