@@ -119,11 +119,24 @@ test('does not retry an import with an unknown post-dispatch result', async () =
 test('accepts a same-project PCB without requiring a schematic on every board', async () => {
   const fixture = apiFixture({ boards: [
     { parentProjectUuid: 'local-project', schematic: { uuid: 'sch-only' } },
-    { parentProjectUuid: 'local-project', pcb: { uuid: 'pcb-document' } },
+    { parentProjectUuid: 'local-project', pcb: { uuid: 'pcb-document' }, schematic: { uuid: 'sch-document' } },
   ] });
   const copy = await createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true });
   assert.equal(copy.status, 'local_copy_ready');
   assert.equal(copy.board_count, 2);
+});
+
+test('does not bind a project without any Board with linked schematic and PCB documents', async () => {
+  const fixture = apiFixture({ boards: [
+    { parentProjectUuid: 'local-project', schematic: { uuid: 'sch-only' } },
+    { parentProjectUuid: 'local-project', pcb: { uuid: 'pcb-only' } },
+  ] });
+  await assert.rejects(createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true }), error => {
+    assert.equal(error.code, 'isolated_copy_project_tree_incomplete');
+    assert.equal(error.retry_allowed, false);
+    return true;
+  });
+  assert.equal(fixture.getImportCalls(), 1);
 });
 
 test('rejects UNC source and destination paths before importing', async t => {

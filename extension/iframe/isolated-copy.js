@@ -158,11 +158,13 @@ export async function createIsolatedLocalCopy({ api, confirm }) {
     const project = ready ? await api.dmt_Project.getCurrentProjectInfo() : null;
     const boards = ready ? await api.dmt_Board.getAllBoardsInfo() : null;
     localMode(api);
-    const hasPcb = Array.isArray(boards) && boards.some(board =>
-      board?.parentProjectUuid === imported.uuid && typeof board?.pcb?.uuid === 'string' && board.pcb.uuid);
+    const hasLinkedBoardDocuments = Array.isArray(boards) && boards.some(board =>
+      board?.parentProjectUuid === imported.uuid &&
+      typeof board?.schematic?.uuid === 'string' && board.schematic.uuid &&
+      typeof board?.pcb?.uuid === 'string' && board.pcb.uuid);
     if (!ready || project?.uuid !== imported.uuid || !Array.isArray(boards) ||
       boards.length < 1 || boards.length > 64 || boards.some(board =>
-        board?.parentProjectUuid !== imported.uuid) || !hasPcb) {
+        board?.parentProjectUuid !== imported.uuid) || !hasLinkedBoardDocuments) {
       throw fail('isolated_copy_project_tree_incomplete');
     }
     const copy = Object.freeze({
