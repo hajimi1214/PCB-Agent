@@ -48,6 +48,8 @@
 
 ## 当前 G1 开发状态
 
+2026-12-21 写回防重放容量与模式门禁：per-Board journal 保留成功计划摘要直到 256 attempt 上限；达到上限时拒绝后续写入，不通过删除成功 attempt 重放旧计划。面板依据当前 EDA 模式禁用在线/半离线副本导入和写回，原生写入口每次 assertTarget 都复查 Pro 离线模式，若授权后模式变化则中止当前 attempt 并保留 unknown。新增容量、在线拒绝、授权中途模式漂移回归，guard/design-apply/isolated-copy 44/44、面板 EDA 在线模式门禁 1/1、语法检查通过。v0.1.49 固定 SDK 1.6.31 双构建可复现，48 成员、274,415 bytes、SHA-256 72721ed410b6e8aeb723979471db810d2302adca08104e6825b6d829f049b079，候选成员校验通过。真实 EDA 模式、Storage 持久性及写入仍未在宿主验证。
+
 2026-12-21 持久化写回 attempt 防重放：授权对话框确认后、任何 native write command group 前，先把 per-Board identity hash、plan/target 摘要、pending attempt 写入 EDA extension user storage 并读回确认。成功、rollback 或 unknown 均写终态；pending/unknown 在 panel reload 后仍锁定同 Board，成功同一 plan 拒绝重复，确认回滚后可新 attempt。Storage 缺失/读写失败/记录结构错误 fail-closed；不存工程路径或图形对象内容。新增 guard journal 定向回归，writeback-guard/design-apply/isolated-copy 40/40、panel host gate 1/1、语法检查通过。v0.1.48 固定 SDK 1.6.31 双构建可复现，48 成员、274,129 bytes，SHA-256 cc4f7dc779b9f11e9d2f40e4d217c39f9740fa3be6960e4f2141352ee901e181，候选成员校验通过；尚未在真实宿主测试。
 
 2026-12-21 离线导入不确定恢复：importProjectByProjectFile 已分派但结果未知时仍不允许自动重试，并在面板仅提示生成目录名（不输出用户选择的完整磁盘路径），方便用户在刚选的父目录内手动核对。isolated-copy/design-apply 回归 31/31，面板宿主门禁 1/1；v0.1.47 固定 SDK 1.6.31 双构建可复现，47 成员、271,451 bytes，SHA-256 6b6955a3121fc78af97e823e33dee7dcca2d28c8df00254a72761e9521521e5a，候选成员校验通过。真实 EDA 导入、绑定和写回仍未验证。

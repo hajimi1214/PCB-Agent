@@ -67,6 +67,22 @@ test('allows a retry only after the previous attempt was confirmed rolled back',
   await guard.inspect(target(), plan());
 });
 
+test('does not discard successful plan digests when the bounded journal fills', async () => {
+  const fixture = storageFixture();
+  const guard = createNativeWritebackGuard(fixture.storage);
+  const first = await guard.begin(target(), plan());
+  await guard.settle(first, { status: 'save_requested' });
+  for (let index = 1; index < 256; index += 1) {
+    const digest = index.toString(16).padStart(64, '0');
+    const attempt = await guard.begin(target(), plan(digest));
+    await guard.settle(attempt, { status: 'save_requested' });
+  }
+  await assert.rejects(guard.begin(target(), plan('f'.repeat(64))),
+    error => error.code === 'design_apply_guard_history_full');
+  await assert.rejects(guard.inspect(target(), plan()),
+    error => error.code === 'design_apply_duplicate_attempt');
+});
+
 test('fails closed on storage write failure or corrupt persisted records', async t => {
   await t.test('write failure', async () => {
     const fixture = storageFixture({ writeResult: false });

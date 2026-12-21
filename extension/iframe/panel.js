@@ -8137,8 +8137,16 @@ function updateIsolatedCopyControls() {
   const available = typeof api?.sys_Environment?.isOfflineMode === 'function' &&
     typeof api?.sys_FileManager?.importProjectByProjectFile === 'function' &&
     typeof api?.sys_Dialog?.showConfirmationMessage === 'function';
-  prepareIsolatedCopyButton.disabled = !available || isolatedCopyInProgress || isolatedCopyOutcomeUnknown ||
+  const runMode = summarizeRunMode(api);
+  const offlineReady = runMode.status === 'observed' && runMode.mode === 'offline';
+  prepareIsolatedCopyButton.disabled = !available || !offlineReady || isolatedCopyInProgress || isolatedCopyOutcomeUnknown ||
     Boolean(trustedIsolatedCopy) || Boolean(modelTasks?.busy) || refreshButton.getAttribute('aria-busy') === 'true';
+  if (!isolatedCopyInProgress && !isolatedCopyOutcomeUnknown && !trustedIsolatedCopy && !offlineReady) {
+    const modeText = runMode.status === 'observed'
+      ? ({ online: '在线', half_offline: '半离线' })[runMode.mode] || '未知'
+      : '未知';
+    byId('isolated-copy-status').textContent = '当前 EDA 模式为' + modeText + '；本地隔离副本导入只允许离线模式，插件不会切换全局模式，按钮保持关闭。';
+  }
 }
 
 function isolatedCopyErrorMessage(error) {
@@ -8245,9 +8253,11 @@ function updateDesignApplyControls() {
   const boardIdentityAvailable = typeof globalThis.eda?.dmt_Board?.getCurrentBoardInfo === 'function';
   const writebackGuardAvailable = typeof globalThis.eda?.sys_Storage?.getExtensionUserConfig === 'function' &&
     typeof globalThis.eda?.sys_Storage?.setExtensionUserConfig === 'function';
+  const runMode = summarizeRunMode(globalThis.eda);
+  const offlineReady = runMode.status === 'observed' && runMode.mode === 'offline';
   applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) ||
     isolatedCopyInProgress || refreshButton.getAttribute('aria-busy') === 'true' ||
-    !confirmationAvailable || !boardIdentityAvailable || !writebackGuardAvailable ||
+    !confirmationAvailable || !boardIdentityAvailable || !writebackGuardAvailable || !offlineReady ||
     designWriteOutcomeUnknown || Boolean(designWriteGuardError);
   updateIsolatedCopyControls();
   if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
@@ -8267,8 +8277,9 @@ function updateDesignApplyControls() {
             : !boardIdentityAvailable ? '执行关闭：宿主没有可用的当前 Board 身份读取 API'
               : !confirmationAvailable ? '执行关闭：宿主没有可用的原生用户确认对话框'
                 : !writebackGuardAvailable ? '执行关闭：持久化防重放存储不可用'
-                  : bindingReady ? '当前目标绑定到本插件导入的隔离副本，执行仍需用户明确授权'
-                    : '执行关闭：需在隔离副本内重新捕获 PCB';
+              : !offlineReady ? '执行关闭：本地隔离工程只允许离线模式写入'
+                : bindingReady ? '当前目标绑定到本插件导入的隔离副本，执行仍需用户明确授权'
+                  : '执行关闭：需在隔离副本内重新捕获 PCB';
     byId('design-apply-status').textContent = '写回计划已生成：' + currentDesignApplyPlan.operation_count +
       ' 条操作' + scopeNote + retryNote + '，计划摘要 ' + currentDesignApplyPlan.plan_sha256.slice(0, 16) +
       '…；' + bindingNote + '。';
@@ -9628,7 +9639,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.48',
+      extensionVersion: '0.1.49',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });

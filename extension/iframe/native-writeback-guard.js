@@ -2,7 +2,7 @@ import { canonicalJson, createTaskId, sha256Hex } from './ipc.js';
 
 const GUARD_SCHEMA = 'pcb-agent-native-writeback-guard/1';
 const GUARD_KEY_PREFIX = 'pcb-agent-native-writeback-guard/1/';
-const MAX_ATTEMPTS = 12;
+const MAX_ATTEMPTS = 256;
 const ATTEMPT_STATUSES = new Set(['pending', 'not_started', 'rolled_back', 'save_requested', 'outcome_unknown']);
 
 function fail(code) {
@@ -91,11 +91,8 @@ export function createNativeWritebackGuard(storage) {
 
   async function begin(target, plan) {
     const context = await inspect(target, plan);
-    let attempts = context.journal.attempts;
-    if (attempts.length >= MAX_ATTEMPTS) {
-      attempts = attempts.filter(attempt => ['pending', 'outcome_unknown'].includes(attempt.status));
-      if (attempts.length >= MAX_ATTEMPTS) throw fail('design_apply_guard_history_full');
-    }
+    const attempts = context.journal.attempts;
+    if (attempts.length >= MAX_ATTEMPTS) throw fail('design_apply_guard_history_full');
     const attempt = {
       attempt_id: createTaskId(), error_code: null, native_attempt_id: null,
       plan_sha256: plan.plan_sha256, started_at: Date.now(), status: 'pending',
