@@ -2,6 +2,8 @@
 
 状态：**IN PROGRESS；未验收，禁止宣称 G1 PASS。** 本表从用户给出的 G1 强制门槛逐项维护。G0 完成及绿色 G0 CI 只能通过第 9 项，不能代替插件、通信、模型、真实写入或演示验收。
 
+2026-12-21 写回事务恢复摘要：成功写回后，面板将严格脱敏的 pcb-agent-native-writeback-receipt/1 摘要写入官方 Storage，并在重载时恢复到生产门槛上下文；字段白名单拒绝额外身份字段，Storage 失败不改变原生事务结果且不自动重试。独立重开仍只接受可信适配器提供的不同会话、目标哈希和重开捕获摘要。定向 independent-reopen 回归 6/6、panel.js 语法和 diff 检查通过；源码/官方候选版本为 v0.1.64，eext 50 成员、281,424 bytes、SHA-256 4f8fca5991c036a096e702e656535cb2a397e836a51dd142b597df3a4f9de575。真实 Pro Storage 持久性、工程写回、独立重开、原生 DRC、CAM/DFM 和生产板验证仍 NOT VERIFIED。
+
 2026-12-21 同步差分过孔切片：受限差分对路由器现在允许共同可用铜层中的同步成对换层，独立 verifier 校验 via 对齐和换层时仍保持中心距；范围仍不包含阻抗、偏斜补偿、原生差分 DRC 或真实工程验收。相关路由/verifier 窄回归 4 项、Python 编译和 diff 检查通过；版本为 v0.1.63。官方候选包 50 成员、280,669 bytes、SHA-256 `1caeab236226c8172499ef8145dfa8050d2e7a9860d58e534f4de40424e5d556`。
 
 2026-12-21 生产门槛状态修正：面板重载恢复 pending 独立重开回执后，production gate 现在明确输出 not_verified 和待核验原因，且设计报告复用恢复状态；不会把 pending 当 pass 或完全未执行。生产门槛定向回归 4/4、面板回归 25/25、语法和 diff 检查通过；版本 v0.1.62。真实 EDA Storage、独立会话重开、写回、原生 DRC、CAM/DFM 和生产板验证仍未完成。
