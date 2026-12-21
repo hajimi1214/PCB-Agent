@@ -48,6 +48,8 @@
 
 ## 当前 G1 开发状态
 
+2026-12-21 当前安装端模式只读复核：固定 lceda-pro mode query 返回 ONLINE；本次未切换全局模式、未导入归档、未读取/打开 PCB 工程、未写设计或运行 DRC。软件写回路径要求 OFFLINE，因此本机真实隔离导入/写回仍未验证，不能把代码/SDK 合同测试视作 EDA 生产验收。
+
 Storage/guard 说明：日志中的“重开仍锁定”仅是同一 storage mock、重建 guard 实例的 Node 合同回归；扩展使用官方 storage API 的真实持久性、API readback 语义、单个项目多个 panel realm 的并发原子性，均未在 EDA 验证。它不能代替真实保存重开验收。
 
 2026-12-21 写回同进程并发 guard：不同 guard 对象但共用同一 sys_Storage 对象时，以 per-Board promise queue 串行 inspect/begin/settle；并发 begin 最多一个创建 pending，其余看到 recovery-required。该锁不提供 EDA 多窗口/多 IFrame 之间的原子 compare-and-swap，不能据此宣称跨上下文并发写入已验证。guard/design-apply/isolated-copy 45/45，v0.1.51 固定 SDK 1.6.31 双构建可复现，48 成员、274,615 bytes、SHA-256 a195723765430435304dd83acec94c39a3992a9d90d192ba255c7e3845a039f2，候选校验通过。
