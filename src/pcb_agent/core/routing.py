@@ -486,8 +486,10 @@ def route_differential_pair(payload: dict, *, pair_id: str, positive_net_id: str
                             pair_spacing_tolerance_mm: str | int | Decimal = "0") -> dict:
     """Route a translated two-leg pair using one shared path search.
 
-    This bounded implementation requires a constant endpoint vector, a common
-    copper layer, and zero vias. It never reports full native differential DRC.
+    This bounded implementation requires a constant endpoint vector and
+    common allowed copper layers. Both legs share every planar move and layer
+    transition, so vias are emitted as synchronized pairs under the stricter
+    of the two via budgets. It never reports full native differential DRC.
     """
     board, pitch, all_layers, obstacles, nets, costs = _parse(payload)
     if (not isinstance(pair_id, str) or not pair_id or
@@ -524,11 +526,12 @@ def route_differential_pair(payload: dict, *, pair_id: str, positive_net_id: str
     high = Fraction(spacing) + Fraction(tolerance)
     if actual_squared < low ** 2 or actual_squared > high ** 2:
         raise RoutingError("differential_pair_endpoint_spacing_mismatch")
-    common_layers = tuple(layer for layer in positive.layers
-                          if layer in negative.layers and layer in positive.start_layers and
-                          layer in positive.end_layers and layer in negative.start_layers and
-                          layer in negative.end_layers)
-    if not common_layers:
+    common_layers = tuple(layer for layer in positive.layers if layer in negative.layers)
+    common_start_layers = frozenset(layer for layer in common_layers
+                                    if layer in positive.start_layers and layer in negative.start_layers)
+    common_end_layers = frozenset(layer for layer in common_layers
+                                  if layer in positive.end_layers and layer in negative.end_layers)
+    if not common_layers or not common_start_layers or not common_end_layers:
         raise RoutingError("differential_pair_common_layer_unavailable")
     min_x, max_x = max(0, -dx), min(board["width"] - 1, board["width"] - 1 - dx)
     min_y, max_y = max(0, -dy), min(board["height"] - 1, board["height"] - 1 - dy)
@@ -557,8 +560,9 @@ def route_differential_pair(payload: dict, *, pair_id: str, positive_net_id: str
     shifted_positive = _Net(
         positive.net_id, (positive.start[0] - min_x, positive.start[1] - min_y),
         (positive.end[0] - min_x, positive.end[1] - min_y),
-        frozenset(common_layers), frozenset(common_layers), common_layers,
-        max(positive.width, negative.width), max(positive.clearance, negative.clearance), 0,
+        common_start_layers, common_end_layers, common_layers,
+        max(positive.width, negative.width), max(positive.clearance, negative.clearance),
+        min(positive.max_vias, negative.max_vias),
     )
     route = _route_net(shifted_positive, {"width": max_x - min_x + 1,
                                           "height": max_y - min_y + 1,
@@ -572,19 +576,29 @@ def route_differential_pair(payload: dict, *, pair_id: str, positive_net_id: str
                 "routes": [{"net_id": positive_net_id, "status": "unrouted", "path": [], "vias": []},
                            {"net_id": negative_net_id, "status": "unrouted", "path": [], "vias": []}]}
 
-    def expand(path, shift_x, shift_y, identity):
+    def expand(path, vias, shift_x, shift_y, identity, reverse=False):
         translated = [{**point, "x": point["x"] + min_x + shift_x,
                        "y": point["y"] + min_y + shift_y} for point in path]
+        translated_vias = []
+        ordered_vias = list(reversed(vias)) if reverse else list(vias)
+        for via in ordered_vias:
+            translated_vias.append({
+                **via,
+                "x": via["x"] + min_x + shift_x,
+                "y": via["y"] + min_y + shift_y,
+                **({"from_layer": via["to_layer"], "to_layer": via["from_layer"]}
+                   if reverse else {}),
+            })
         return {key: value for key, value in {
-            "net_id": identity, "status": "routed", "path": translated, "vias": [],
+            "net_id": identity, "status": "routed", "path": translated, "vias": translated_vias,
             "cost": deepcopy(route["cost"]),
             "_usage_entries": {(point["x"], point["y"], point["layer"],
                                 positive.width / 2 + positive.clearance) for point in translated},
         }.items() if key != "_usage_entries"}
 
-    first = expand(route["path"], 0, 0, positive_net_id)
+    first = expand(route["path"], route["vias"], 0, 0, positive_net_id)
     negative_path = list(reversed(route["path"])) if swapped else route["path"]
-    second = expand(negative_path, dx, dy, negative_net_id)
+    second = expand(negative_path, route["vias"], dx, dy, negative_net_id, reverse=swapped)
     return {"status": "routed", "pair_id": pair_id, "routes": [first, second],
             "spacing_mm": str(spacing), "translated_common_path": True, "swapped_negative_endpoint_order": swapped}
 

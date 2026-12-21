@@ -2216,6 +2216,15 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                             "layers": [point["layer"]],
                             "_differential_pair_id": current_pair,
                         })
+                    for via_index, via in enumerate(pair_route.get("vias", ())):
+                        for layer in problem["board"]["layers"]:
+                            routed_obstacles.append({
+                                "id": f"routed:{current_pair}:{pair_route['net_id']}:via:{via_index}:{layer}",
+                                "min_x": via["x"], "min_y": via["y"],
+                                "max_x": via["x"], "max_y": via["y"],
+                                "layers": [layer],
+                                "_differential_pair_id": current_pair,
+                            })
             continue
         pair_metadata = {
             key: row.pop(key)

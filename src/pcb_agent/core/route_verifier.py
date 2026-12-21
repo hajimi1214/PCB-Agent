@@ -98,8 +98,10 @@ def _verify_differential_pairs(request: dict, route_by_net: dict[str, dict],
                 len(positive_path) != len(negative_path) or not positive_path):
             diagnostics.append({"code": "differential_pair_path_alignment_invalid", "pair_id": pair_id})
             continue
-        if positive.get("vias") or negative.get("vias"):
-            diagnostics.append({"code": "differential_pair_via_alignment_unsupported", "pair_id": pair_id})
+        positive_vias = positive.get("vias")
+        negative_vias = negative.get("vias")
+        if not isinstance(positive_vias, list) or not isinstance(negative_vias, list):
+            diagnostics.append({"code": "differential_pair_via_alignment_invalid", "pair_id": pair_id})
             continue
         valid = True
         minimum = Fraction(max(Decimal(0), spacing - tolerance))
@@ -118,6 +120,23 @@ def _verify_differential_pairs(request: dict, route_by_net: dict[str, dict],
         reversed_negative_path = list(reversed(negative_path))
         if not sampled_spacing_valid(negative_path) and sampled_spacing_valid(reversed_negative_path):
             negative_path = reversed_negative_path
+            negative_vias = [{**via, "from_layer": via.get("to_layer"),
+                              "to_layer": via.get("from_layer")}
+                             for via in reversed(negative_vias)]
+        if len(positive_vias) != len(negative_vias):
+            diagnostics.append({"code": "differential_pair_via_alignment_invalid", "pair_id": pair_id})
+            continue
+        for positive_via, negative_via in zip(positive_vias, negative_vias):
+            if (not isinstance(positive_via, dict) or not isinstance(negative_via, dict) or
+                    type(positive_via.get("x")) is not int or type(positive_via.get("y")) is not int or
+                    type(negative_via.get("x")) is not int or type(negative_via.get("y")) is not int or
+                    positive_via.get("from_layer") != negative_via.get("from_layer") or
+                    positive_via.get("to_layer") != negative_via.get("to_layer") or
+                    not (minimum ** 2 <= ((positive_via["x"] - negative_via["x"]) ** 2 +
+                                          (positive_via["y"] - negative_via["y"]) ** 2) *
+                         pitch_fraction ** 2 <= maximum ** 2)):
+                valid = False
+                break
         for left, right in zip(positive_path, negative_path):
             if (not isinstance(left, dict) or not isinstance(right, dict) or
                     left.get("layer") != right.get("layer") or
@@ -133,11 +152,22 @@ def _verify_differential_pairs(request: dict, route_by_net: dict[str, dict],
         if valid:
             for left_start, left_end, right_start, right_end in zip(
                     positive_path, positive_path[1:], negative_path, negative_path[1:]):
-                if (left_start.get("layer") != left_end.get("layer") or
-                        right_start.get("layer") != right_end.get("layer") or
-                        left_start.get("layer") != right_start.get("layer")):
+                if left_start.get("layer") != right_start.get("layer"):
                     valid = False
                     break
+                if (left_start.get("layer") != left_end.get("layer") or
+                        right_start.get("layer") != right_end.get("layer")):
+                    synchronized_via = (
+                        left_start.get("layer") == right_start.get("layer") and
+                        left_end.get("layer") == right_end.get("layer") and
+                        left_start.get("x") == left_end.get("x") and
+                        left_start.get("y") == left_end.get("y") and
+                        right_start.get("x") == right_end.get("x") and
+                        right_start.get("y") == right_end.get("y")
+                    )
+                    if not synchronized_via:
+                        valid = False
+                    continue
                 relative_start = (left_start["x"] - right_start["x"],
                                   left_start["y"] - right_start["y"])
                 relative_end = (left_end["x"] - right_end["x"],

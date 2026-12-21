@@ -7100,6 +7100,7 @@ export function renderTaskState(state) {
       routing_ir_differential_pair_spacing_below_trace_clearance: '输入差分间距小于线宽与净空所需值；按该规则无法安全布线',
       routing_ir_differential_pair_endpoint_spacing_mismatch: '当前正负焊盘端点间距与输入差分中心距不符；未生成候选',
       routing_ir_differential_pair_endpoint_alignment_unsupported: '当前正负焊盘两端不能以恒定偏移对应；超出成对平移布线范围',
+      differential_pair_via_alignment_invalid: '差分对两腿的同步换层信息不一致；未生成可用候选',
       differential_pair_spacing_violation: '成对布线未能满足输入中心距；该结果未通过差分对网格复核',
     })[routeErrorCode] || '当前 PCB-IR、规则或图元不满足只读路由范围';
     const retrySummary = (routingIrRetryTask || incrementalLockedRouteTask) && retryMetadata

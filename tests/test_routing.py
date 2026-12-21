@@ -1,7 +1,7 @@
 """Focused analytical tests for the independent PCB grid router."""
 import unittest
 
-from pcb_agent.core.routing import ALGORITHM, RoutingError, route_board
+from pcb_agent.core.routing import ALGORITHM, RoutingError, route_board, route_differential_pair
 
 
 def net(net_id, start, end, *, start_layers=("F.Cu",), end_layers=("F.Cu",),
@@ -37,6 +37,30 @@ def route_by_id(result, net_id):
 
 
 class RoutingTests(unittest.TestCase):
+    def test_differential_pair_syncs_vias_across_a_layer_specific_wall(self):
+        result = route_differential_pair(request(
+            15, 9,
+            nets=[
+                net('positive', (1, 4), (13, 4), start_layers=('F.Cu',),
+                    end_layers=('F.Cu',), allowed_layers=('F.Cu', 'B.Cu')),
+                net('negative', (1, 6), (13, 6), start_layers=('F.Cu',),
+                    end_layers=('F.Cu',), allowed_layers=('F.Cu', 'B.Cu')),
+            ],
+            obstacles=[{'id': 'front-wall', 'min_x': 6, 'min_y': 0, 'max_x': 6,
+                        'max_y': 8, 'layers': ['F.Cu']}],
+            layers=('F.Cu', 'B.Cu'),
+        ), pair_id='pair-1', positive_net_id='positive', negative_net_id='negative',
+            pair_spacing_mm='2', pair_spacing_tolerance_mm='0')
+
+        self.assertEqual(result['status'], 'routed')
+        positive, negative = result['routes']
+        self.assertGreaterEqual(len(positive['vias']), 2)
+        self.assertEqual(len(positive['vias']), len(negative['vias']))
+        self.assertTrue(all(left['from_layer'] == right['from_layer'] and
+                            left['to_layer'] == right['to_layer'] and
+                            right['y'] - left['y'] == 2
+                            for left, right in zip(positive['vias'], negative['vias'])))
+
     def test_routes_around_inflated_layer_obstacle(self):
         obstacle = {"id": "block", "min_x": 6, "min_y": 2, "max_x": 8,
                     "max_y": 6, "layers": ["F.Cu"]}

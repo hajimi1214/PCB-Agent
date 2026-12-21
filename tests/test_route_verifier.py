@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from pcb_agent.core import route_verifier
-from pcb_agent.core.routing import route_board
+from pcb_agent.core.routing import route_board, route_differential_pair
 from pcb_agent.core.route_verifier import verify_route_candidate
 
 
@@ -14,6 +14,41 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples/routing-plan.synthetic
 
 
 class RouteVerifierTests(unittest.TestCase):
+    def test_differential_pair_via_alignment_is_verified(self):
+        request = {
+            'board': {'width_cells': 15, 'height_cells': 9,
+                      'grid_pitch_mm': '1', 'layers': ['F.Cu', 'B.Cu']},
+            'rules': {'trace_width_mm': '0.1', 'clearance_mm': '0.1',
+                      'via_diameter_mm': '0.2', 'via_clearance_mm': '0.1',
+                      'via_cost': 40, 'bend_cost': 2},
+            'obstacles': [{'id': 'front-wall', 'min_x': 6, 'min_y': 0,
+                           'max_x': 6, 'max_y': 8, 'layers': ['F.Cu']}],
+            'nets': [
+                {'id': 'positive', 'start': {'x': 1, 'y': 4, 'layers': ['F.Cu']},
+                 'end': {'x': 13, 'y': 4, 'layers': ['F.Cu']},
+                 'allowed_layers': ['F.Cu', 'B.Cu'], 'max_vias': 2},
+                {'id': 'negative', 'start': {'x': 1, 'y': 6, 'layers': ['F.Cu']},
+                 'end': {'x': 13, 'y': 6, 'layers': ['F.Cu']},
+                 'allowed_layers': ['F.Cu', 'B.Cu'], 'max_vias': 2},
+            ],
+            'differential_pairs': [{
+                'pair_id': 'pair-1', 'positive_net_id': 'positive',
+                'negative_net_id': 'negative', 'pair_spacing_mm': '2',
+                'pair_spacing_tolerance_mm': '0',
+            }],
+        }
+        candidate = route_differential_pair(
+            request, pair_id='pair-1', positive_net_id='positive', negative_net_id='negative',
+            pair_spacing_mm='2', pair_spacing_tolerance_mm='0',
+        )
+
+        verification = verify_route_candidate(request, candidate,
+                                              branch_owners={'positive': 'pair-1', 'negative': 'pair-1'})
+
+        self.assertEqual(candidate['status'], 'routed')
+        self.assertGreaterEqual(len(candidate['routes'][0]['vias']), 2)
+        self.assertEqual(verification['status'], 'pass')
+
     def test_differential_pair_spacing_is_checked_independently(self):
         request, candidate = self._clearance_case([
             [(3, 3, "F.Cu"), (4, 3, "F.Cu"), (5, 3, "F.Cu"), (6, 3, "F.Cu")],
