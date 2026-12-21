@@ -357,6 +357,27 @@ test('fails closed when current Board identity cannot be read', async () => {
   assert.deepEqual(harness.calls, []);
 });
 
+test('does not commit or roll back a write group after the focused Board changes', async () => {
+  let boardReads = 0;
+  const expectedBoard = {
+    parentProjectUuid: 'project-1', schematic: { uuid: 'schematic-document-1' },
+    pcb: { uuid: 'pcb-document-1' },
+  };
+  const changedBoard = {
+    parentProjectUuid: 'project-1', schematic: { uuid: 'schematic-document-1' },
+    pcb: { uuid: 'other-pcb-document' },
+  };
+  const harness = await applyHarness({ currentBoard: () => ++boardReads <= 2 ? expectedBoard : changedBoard });
+  await assert.rejects(harness.controller.apply(harness.plan), error => {
+    assert.equal(error.code, 'design_apply_target_drift_after_write');
+    assert.equal(error.status, 'outcome_unknown');
+    return true;
+  });
+  assert.equal(harness.calls.some(row => row[0] === 'commit'), false);
+  assert.equal(harness.calls.some(row => row[0] === 'rollback'), false);
+  assert.equal(harness.calls.some(row => row[0] === 'save'), false);
+});
+
 for (const failure of ['target', 'save', 'readback']) {
   test(`keeps post-commit ${failure} failure outcome unknown without undoing another command`, async () => {
     const harness = await applyHarness({ failure: failure === 'target' ? undefined : failure,
