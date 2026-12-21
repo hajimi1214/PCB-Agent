@@ -38,7 +38,7 @@ import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
 import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan,
   createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
-import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCopyBinding,
+import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyPreflight, isTrustedIsolatedCopyBinding,
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { buildProductionGate } from './production-gate.js';
@@ -198,6 +198,7 @@ const buildDesignApplyPlanButton = byId('build-design-apply-plan');
 const exportDesignApplyPlanButton = byId('export-design-apply-plan');
 const applyDesignCandidateButton = byId('apply-design-candidate');
 const prepareIsolatedCopyButton = byId('prepare-isolated-copy');
+const checkIsolatedCopyButton = byId('check-isolated-copy');
 const retryDesignRepairButton = byId('retry-design-repair');
 const geometryModeSelect = byId('geometry-mode');
 const geometryTrackASelect = byId('geometry-track-a');
@@ -8162,6 +8163,7 @@ function capturedNativeCopperLayerIds(snapshot) {
 
 function updateIsolatedCopyControls() {
   const api = globalThis.eda;
+  checkIsolatedCopyButton.disabled = !api;
   const available = typeof api?.sys_Environment?.isOfflineMode === 'function' &&
     typeof api?.sys_FileManager?.importProjectByProjectFile === 'function' &&
     typeof api?.sys_Dialog?.showConfirmationMessage === 'function';
@@ -8178,6 +8180,35 @@ function updateIsolatedCopyControls() {
       : '本地隔离副本导入只允许离线模式；请先确认用户所用 EDA 是否能进入离线环境。';
     byId('isolated-copy-status').textContent = '当前 EDA 模式为' + modeText + '；' + recovery +
       '插件不会切换全局模式，按钮保持关闭。';
+  }
+}
+
+function renderIsolatedCopyPreflight(result) {
+  if (!result || result.schema !== 'pcb-agent/isolated-copy/preflight/v1') {
+    byId('isolated-copy-status').textContent = '导入前置检查返回格式无效；写回保持关闭。';
+    return;
+  }
+  const steps = Array.isArray(result.next_steps) ? result.next_steps.join(' ') : '';
+  byId('isolated-copy-status').textContent = result.status === 'ready'
+    ? '导入前置检查通过：当前为离线 Pro 空白会话，可以选择 epro2 源文件和新的目标父目录。' + steps
+    : result.status === 'unknown'
+      ? '导入前置检查无法确认宿主条件；没有读取归档，也没有导入或写回。' + steps
+      : '导入前置检查未通过（' + (Array.isArray(result.blockers) ? result.blockers.join('、') : 'unknown') + '）；没有读取归档，也没有导入或写回。' + steps;
+}
+
+async function checkIsolatedCopyReadiness() {
+  if (!globalThis.eda) {
+    byId('isolated-copy-status').textContent = '当前没有可用 EDA 宿主 API；没有读取归档或执行写回。';
+    return;
+  }
+  checkIsolatedCopyButton.disabled = true;
+  byId('isolated-copy-status').textContent = '正在只读检查 Pro 版本、运行模式和当前工程是否为空；不会打开文件选择器。';
+  try {
+    renderIsolatedCopyPreflight(await inspectIsolatedCopyPreflight(globalThis.eda));
+  } catch {
+    byId('isolated-copy-status').textContent = '导入前置检查失败；没有读取归档或执行写回，请重新打开面板后再检查。';
+  } finally {
+    updateIsolatedCopyControls();
   }
 }
 
@@ -8234,6 +8265,11 @@ async function prepareIsolatedCopy() {
   const api = globalThis.eda;
   if (!api || typeof api.sys_Dialog?.showConfirmationMessage !== 'function') {
     byId('isolated-copy-status').textContent = '当前 EDA 未提供原生确认对话框；没有导入任何文件。';
+    return;
+  }
+  const preflight = await inspectIsolatedCopyPreflight(api);
+  if (preflight.status !== 'ready' || preflight.can_import !== true) {
+    renderIsolatedCopyPreflight(preflight);
     return;
   }
   isolatedCopyInProgress = true;
@@ -10228,6 +10264,7 @@ byId('export-autodesign-result').addEventListener('click', exportAutodesignResul
 exportDesignApplyPlanButton.addEventListener('click', exportDesignApplyPlan);
 buildDesignApplyPlanButton.addEventListener('click', buildCurrentDesignApplyPlan);
 prepareIsolatedCopyButton.addEventListener('click', prepareIsolatedCopy);
+checkIsolatedCopyButton.addEventListener('click', checkIsolatedCopyReadiness);
 applyDesignCandidateButton.addEventListener('click', applyCurrentDesignCandidate);
 exportBomCostCsvButton.addEventListener('click', exportBomCostScenarios);
 byId('disconnect-kernel').addEventListener('click', () => {

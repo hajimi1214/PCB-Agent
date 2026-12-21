@@ -3,6 +3,7 @@ const TRUSTED_BINDINGS = new WeakSet();
 const MAX_ARCHIVE_SIZE = 100 * 1024 * 1024;
 const REGISTRATION_KEY = ['pcb-agent', 'isolated-copy', 'registration', 'v1'].join('/');
 const REGISTRATION_SCHEMA = ['pcb-agent', 'copy', 'registration', 'v1'].join('/');
+const PREFLIGHT_SCHEMA = ['pcb-agent', 'isolated-copy', 'preflight', 'v1'].join('/');
 
 function fail(code) {
   const error = new Error(code);
@@ -54,6 +55,68 @@ function localMode(api) {
     if (typeof error?.code === 'string') throw error;
     throw fail('isolated_copy_eda_mode_unknown');
   }
+}
+
+export async function inspectIsolatedCopyPreflight(api) {
+  const requiredPaths = [
+    'sys_Environment.isClient', 'sys_Environment.isJLCEDAProEdition',
+    'sys_Environment.isOnlineMode', 'sys_Environment.isHalfOfflineMode',
+    'sys_Environment.isOfflineMode', 'dmt_Project.getCurrentProjectInfo',
+  ];
+  const missing = requiredPaths.filter(path => {
+    let value = api;
+    for (const key of path.split('.')) value = value?.[key];
+    return typeof value !== 'function';
+  });
+  if (missing.length) {
+    return Object.freeze({ schema: PREFLIGHT_SCHEMA, status: 'blocked', mode: 'unknown',
+      project_selected: 'unknown', can_import: false, blockers: ['isolated_copy_api_unavailable'],
+      next_steps: ['等待嘉立创 EDA Pro 面板提供环境与当前工程读取 API；不要选择归档或尝试写回。'] });
+  }
+  let isClient;
+  let isPro;
+  let modes;
+  try {
+    isClient = api.sys_Environment.isClient();
+    isPro = api.sys_Environment.isJLCEDAProEdition();
+    modes = [api.sys_Environment.isOnlineMode(), api.sys_Environment.isHalfOfflineMode(),
+      api.sys_Environment.isOfflineMode()];
+  } catch {
+    return Object.freeze({ schema: PREFLIGHT_SCHEMA, status: 'unknown', mode: 'unknown',
+      project_selected: 'unknown', can_import: false, blockers: ['isolated_copy_eda_mode_unknown'],
+      next_steps: ['重新打开 PCB-Agent 面板后再检查；无法确认模式前不要导入或写回。'] });
+  }
+  const blockers = [];
+  const nextSteps = [];
+  const mode = modes.every(value => typeof value === 'boolean') && modes.filter(Boolean).length === 1
+    ? (modes[0] ? 'online' : modes[1] ? 'half_offline' : 'offline') : 'unknown';
+  if (isClient !== true || isPro !== true) {
+    blockers.push('isolated_copy_pro_desktop_required');
+    nextSteps.push('请在嘉立创 EDA 专业版桌面客户端中打开 PCB-Agent；网页或标准版不能执行本地隔离导入。');
+  }
+  if (mode === 'unknown') {
+    blockers.push('isolated_copy_eda_mode_unknown');
+    nextSteps.push('请确认 EDA 模式可被面板读取；未知模式时保持写回关闭。');
+  } else if (mode !== 'offline') {
+    blockers.push('isolated_copy_requires_offline_mode');
+    nextSteps.push('在 EDA 设置中切换到离线模式；PCB-Agent 不会自动切换，也不会上传归档。');
+  }
+  let projectSelected = 'unknown';
+  try {
+    const project = await api.dmt_Project.getCurrentProjectInfo();
+    projectSelected = project?.uuid ? 'yes' : 'no';
+    if (projectSelected === 'yes') {
+      blockers.push('isolated_copy_requires_blank_session');
+      nextSteps.push('关闭当前工程或使用空白 EDA 会话，再重新点击本检查；不会覆盖当前工程。');
+    }
+  } catch {
+    blockers.push('isolated_copy_project_observation_failed');
+    nextSteps.push('无法确认当前是否为空白会话；请重新打开面板后再检查，不要选择归档。');
+  }
+  const status = blockers.length ? 'blocked' : 'ready';
+  if (!blockers.length) nextSteps.push('可以点击“导入本地隔离副本”，选择 .epro2 源文件和新的目标父目录。');
+  return Object.freeze({ schema: PREFLIGHT_SCHEMA, status, mode, project_selected: projectSelected,
+    can_import: status === 'ready', blockers: [...new Set(blockers)], next_steps: [...new Set(nextSteps)] });
 }
 
 function normalizeAbsolutePath(value, code) {
