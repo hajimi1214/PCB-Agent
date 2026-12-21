@@ -24,7 +24,9 @@ function unlockedSnapshot() {
   return snapshot;
 }
 
-async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan, afterSnapshot } = {}) {
+async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan, afterSnapshot,
+  currentBoard = { parentProjectUuid: 'project-1', schematic: { uuid: 'schematic-document-1' },
+    pcb: { uuid: 'pcb-document-1' } } } = {}) {
   const snapshot = unlockedSnapshot();
   const target = await targetForSnapshot(snapshot);
   const plan = suppliedPlan || await buildDesignApplyPlan({
@@ -44,6 +46,7 @@ async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan, afte
     dmt_SelectControl: { getCurrentDocumentInfo: async () => ({
       documentType: 3, uuid: 'pcb-document-1', parentProjectUuid: 'project-1',
     }) },
+    dmt_Board: { getCurrentBoardInfo: async () => currentBoard },
     pcb_PrimitiveLine: {
       create: async () => {
         if (failure === 'create') throw new Error('synthetic pre-commit failure');
@@ -334,6 +337,16 @@ test('does not execute a plan when trusted native host binding is absent', async
   await assert.rejects(controller.apply({ schema: 'pcb-agent-design-apply-plan/1', operations: [] }),
     error => error.code === 'design_apply_host_unavailable');
   assert.equal(called, false);
+});
+
+test('rejects a Board relation change even when the focused PCB document UUID is unchanged', async () => {
+  const harness = await applyHarness({ currentBoard: {
+    parentProjectUuid: 'project-1', schematic: { uuid: 'schematic-document-1' },
+    pcb: { uuid: 'other-pcb-document' },
+  } });
+  await assert.rejects(harness.controller.apply(harness.plan),
+    error => error.code === 'design_apply_target_drift_before_write');
+  assert.deepEqual(harness.calls, []);
 });
 
 for (const failure of ['target', 'save', 'readback']) {

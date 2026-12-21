@@ -8239,9 +8239,10 @@ function updateDesignApplyControls() {
   const planMatchesBinding = currentDesignApplyPlan && bindingReady &&
     currentDesignApplyPlan.target?.target_sha256 === trustedIsolatedBinding.target.target_sha256;
   const confirmationAvailable = typeof globalThis.eda?.sys_Dialog?.showConfirmationMessage === 'function';
+  const boardIdentityAvailable = typeof globalThis.eda?.dmt_Board?.getCurrentBoardInfo === 'function';
   applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) ||
     isolatedCopyInProgress || refreshButton.getAttribute('aria-busy') === 'true' ||
-    !confirmationAvailable || designWriteOutcomeUnknown;
+    !confirmationAvailable || !boardIdentityAvailable || designWriteOutcomeUnknown;
   updateIsolatedCopyControls();
   if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格复核；可生成仅追加审核计划，不代表整板完成。';
@@ -8254,8 +8255,10 @@ function updateDesignApplyControls() {
       : '';
     const scopeNote = incrementalPlan ? `；仅追加 ${incrementalPlan.pair_count} 对当前原生飞线，不代表整板完成` : '';
     const bindingNote = designWriteOutcomeUnknown ? '之前写回结果不确定，禁止重复执行'
-      : bindingReady ? '当前目标绑定到本插件导入的隔离副本，执行仍需用户明确授权'
-        : '执行关闭：需在隔离副本内重新捕获 PCB';
+      : !boardIdentityAvailable ? '执行关闭：宿主没有可用的当前 Board 身份读取 API'
+        : !confirmationAvailable ? '执行关闭：宿主没有可用的原生用户确认对话框'
+          : bindingReady ? '当前目标绑定到本插件导入的隔离副本，执行仍需用户明确授权'
+            : '执行关闭：需在隔离副本内重新捕获 PCB';
     byId('design-apply-status').textContent = '写回计划已生成：' + currentDesignApplyPlan.operation_count +
       ' 条操作' + scopeNote + retryNote + '，计划摘要 ' + currentDesignApplyPlan.plan_sha256.slice(0, 16) +
       '…；' + bindingNote + '。';
@@ -9560,7 +9563,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.45',
+      extensionVersion: '0.1.46',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });

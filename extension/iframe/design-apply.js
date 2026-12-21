@@ -464,6 +464,7 @@ export function createOfficialEdaWriteHost(api, resolveRegisteredBinding) {
     typeof api.pcb_Document?.rollbackCommandGroup !== 'function' ||
     typeof api.pcb_Document?.save !== 'function' ||
     typeof api.dmt_SelectControl?.getCurrentDocumentInfo !== 'function' ||
+    typeof api.dmt_Board?.getCurrentBoardInfo !== 'function' ||
     typeof api.pcb_PrimitiveLine?.create !== 'function' || typeof api.pcb_PrimitiveLine?.get !== 'function' ||
     typeof api.pcb_PrimitiveVia?.create !== 'function' || typeof api.pcb_PrimitiveVia?.get !== 'function' ||
     typeof api.pcb_PrimitiveComponent?.modify !== 'function' || typeof api.pcb_PrimitiveComponent?.get !== 'function') {
@@ -474,14 +475,24 @@ export function createOfficialEdaWriteHost(api, resolveRegisteredBinding) {
     capability: 'pcb-agent.native-design-write.v1',
     getBinding: () => resolveRegisteredBinding(),
     async assertTarget(target) {
-      const binding = await resolveRegisteredBinding();
-      const document = await api.dmt_SelectControl.getCurrentDocumentInfo();
-      const expectedDocument = target?.documents?.find(item => item?.kind === 'pcb');
-      return Boolean(binding?.status === 'bound' && binding.isolated === true &&
-        binding.original_read_only === true && sameTarget(target, binding.target) &&
-        expectedDocument?.native_id && document?.documentType === 3 &&
-        document.uuid === expectedDocument.native_id &&
-        document.parentProjectUuid === target?.project?.native_id);
+      try {
+        const [binding, document, board] = await Promise.all([
+          resolveRegisteredBinding(), api.dmt_SelectControl.getCurrentDocumentInfo(),
+          api.dmt_Board.getCurrentBoardInfo(),
+        ]);
+        const expectedDocument = target?.documents?.find(item => item?.kind === 'pcb');
+        const boardIdentity = [board?.parentProjectUuid, board?.schematic?.uuid, board?.pcb?.uuid];
+        return Boolean(binding?.status === 'bound' && binding.isolated === true &&
+          binding.original_read_only === true && sameTarget(target, binding.target) &&
+          expectedDocument?.native_id && document?.documentType === 3 &&
+          document.uuid === expectedDocument.native_id &&
+          document.parentProjectUuid === target?.project?.native_id &&
+          boardIdentity.every(value => typeof value === 'string' && value.length > 0) &&
+          boardIdentity[0] === target.project.native_id && boardIdentity[2] === expectedDocument.native_id &&
+          boardIdentity.join('/') === target?.board?.native_id);
+      } catch {
+        return false;
+      }
     },
     async beginCommandGroup(name) {
       return api.pcb_Document.beginCommandGroup(name);

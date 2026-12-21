@@ -48,6 +48,8 @@
 
 ## 当前 G1 开发状态
 
+2026-12-21 原生写回 Board 身份门禁：写入前、每个原生操作前后、提交与保存/读回时均从固定官方 getCurrentBoardInfo 读取当前 Board，重新核对复合 parentProjectUuid/SCH UUID/PCB UUID 与计划身份及当前焦点 PCB；API 缺失、抛错或 Board 漂移均 fail-closed，且不回滚到已漂移的别的 Board。定向 design-apply/isolated-copy 30/30，面板宿主门禁 1/1，语法检查通过。v0.1.46 固定 SDK 1.6.31 双构建可复现，47 成员、271,380 bytes、SHA-256 3ad50e8434c1ccc8cf96d6245516814816c9f44951ded3befe5530d4a011e6d0，候选成员校验通过；仍未在真实宿主验证。
+
 2026-12-21 Board 树导入约束收紧：最初放宽“每块 Board 必须带 SCH”后复查发现，本插件捕获绑定仍要求目标 Board 同时拥有已观测 SCH/PCB；现要求导入工程所有 Board 同项目且至少一块双文档关联，允许其他 Board 是 SCH-only 或 PCB-only。对应定向用例覆盖可捕获多板和无任何双文档关联两种情况，最新 isolated-copy/design-apply 29/29 通过。v0.1.45 固定 SDK 1.6.31 双构建可复现，47 成员、271,139 bytes，SHA-256 7832bb316d2866a98d408484e2e8a21d8beb4a69aee295d5fd6230ca7764ce05，候选成员校验通过；仍未证明真实 Pro 导入、绑定或写入。
 
 2026-12-20 隔离导入工程树兼容性：按本地锁定 SDK Board 示例确认 schematic/pcb 均可选；导入门禁现在要求所有 Board 属于导入项目且至少一个 Board 有 PCB，不再要求每块板都有原理图。新增多板含 SCH-only Board 用例，isolated-copy/design-apply 定向回归 28/28。此为 API 合同软件验证，真实导入与 Board 树回读仍未验证。v0.1.44 固定 SDK 1.6.31 官方构建器双构建可复现，47 成员、271,112 bytes、SHA-256 ea58c2d5cef60e7ed02bd09018886724c908ab1279ff63488bd09c7a877773fe，候选成员校验通过。
