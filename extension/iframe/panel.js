@@ -8454,14 +8454,23 @@ async function applyCurrentDesignCandidate() {
       error.created = result.created;
       throw error;
     }
+    let independentReopen = null;
+    try {
+      independentReopen = safeReopenSummary(createPendingReopenReceipt({
+        writebackReceipt: result, target: plan.target,
+      }));
+    } catch {
+      independentReopen = { schema: 'pcb-agent-independent-reopen/1', status: 'unknown',
+        target_sha256: plan.target.target_sha256, reopened_capture_sha256: null,
+        operation_count: result.created.length, independent_session: 'unknown',
+        reason: 'pending_receipt_generation_failed' };
+    }
     currentDesignApplyReceipt = {
       schema: 'pcb-agent-native-writeback-receipt/1', candidate_id: plan.candidate_id,
       task_id: applyTaskId, attempt_id: result.attempt_id, plan_sha256: result.plan_sha256,
       status: result.status, operation_count: result.created.length,
       readback_status: result.readback.status, persistence: result.persistence,
-      independent_reopen: safeReopenSummary(createPendingReopenReceipt({
-        writebackReceipt: result, target: plan.target,
-      })),
+      independent_reopen: independentReopen,
       replay_guard_status: writebackGuardStatus,
       native_ratlines: { status: 'pending', complete: false, total: null },
       native_drc: { status: 'pending', state: 'unknown' },
