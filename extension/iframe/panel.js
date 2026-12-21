@@ -7092,7 +7092,7 @@ export function renderTaskState(state) {
       routing_ir_ratline_pad_identity_ambiguous: '飞线端点 Pad 身份不唯一；本批已拒绝',
       routing_ir_ratline_pad_net_mismatch: '飞线端点 Pad 的 observed Net 与网络成员冲突',
       routing_ir_ratline_plated_pad_layer_span_incomplete: '镀通孔 Pad 未观测到完整有效铜层跨度；本批飞线路由已拒绝',
-      routing_ir_differential_pair_unsupported: 'PCB-IR 含已观测差分对类；差分约束尚未进入受控布线器，已拒绝普通独立走线候选',
+      routing_ir_differential_pair_unsupported: 'PCB-IR 含已观测差分对类，但该 Pin 级差分事实尚未完成安全配对映射；不会猜测为普通独立走线',
       routing_ir_differential_pair_inventory_incomplete: '差分对清单未完整捕获或无法与当前 Net 唯一对账；已拒绝普通独立走线候选，请刷新 PCB 捕获',
       routing_ir_differential_pair_rules_required: 'PCB 含差分对；请按当前 PCB-IR pair_id 明确填写每对中心距与容差，未给间距前不会生成普通候选',
       routing_ir_differential_pair_rules_invalid: '差分对中心距规则输入无效；需为每个 pair_id 提供正中心距和非负容差',
@@ -7880,13 +7880,22 @@ async function submitRoutingIrRetryTask() {
     byId('routing-ir-result').textContent = '请先读取当前 PCB 文档。';
     return;
   }
-  if (lastSnapshot.statistics?.differentialPairs?.status === 'observed' &&
-      Number.isSafeInteger(lastSnapshot.statistics.differentialPairs.value?.count) &&
-      lastSnapshot.statistics.differentialPairs.value.count > 0) {
-    byId('routing-ir-result').textContent = '当前 PCB 含差分对；有界重试暂不支持差分耦合成对路径，因此拒绝该重试。请在 PCB-IR 规则输入中使用差分对候选模式。';
+  let differentialPairRules = null;
+  let submittedPairDigest;
+  try {
+    const parsed = parseDifferentialPairRulesForSnapshot(lastSnapshot);
+    differentialPairRules = parsed.rules;
+    submittedPairDigest = await hashDifferentialPairInventory(parsed.inventory);
+  } catch (error) {
+    byId('routing-ir-result').textContent = error instanceof Error
+      ? error.message : '差分对规则或库存校验失败；未提交重试任务。';
     return;
   }
   const useRatlinePairs = routingIrRatlineOnly.checked;
+  if (differentialPairRules && useRatlinePairs) {
+    byId('routing-ir-result').textContent = '差分对有界重试暂不与独立飞线模式组合；请关闭“仅路由飞线”后重试。';
+    return;
+  }
   if (useRatlinePairs && (!ratlineCaptureMatchesCurrentPcb() ||
     currentRatlineExport?.result?.complete !== true || currentRatlineExport.result.truncated !== false ||
     !Array.isArray(currentRatlineExport.result.rows) || currentRatlineExport.result.rows.length === 0)) {
@@ -7910,6 +7919,9 @@ async function submitRoutingIrRetryTask() {
     byId('routing-ir-result').textContent = '路由规则必须是 JSON 对象；未提交重试任务。';
     return;
   }
+  const retryRules = { ...rules };
+  delete retryRules.differential_pair_rules;
+  if (differentialPairRules) retryRules.differential_pair_rules = differentialPairRules;
   byId('routing-ir-result').textContent = useRatlinePairs
     ? '正在核对 PCB 内容与原生飞线稳定性，并对当前完整飞线对运行有界网格重试…'
     : '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并运行有界网格重试…';
@@ -7918,12 +7930,19 @@ async function submitRoutingIrRetryTask() {
   byId('design-apply-plan-json').textContent = '正在生成新路由候选，旧写回计划已作废。';
   try {
     const task = await modelTasks.submitInput(lastSnapshot, 'routing.ir.retry', async (fresh, target) => {
+      const freshInventory = capturedDifferentialPairInventory(fresh);
+      const freshPairDigest = freshInventory
+        ? await hashDifferentialPairInventory(freshInventory) : null;
+      if (freshPairDigest !== submittedPairDigest) {
+        throw new Error('PCB 差分对清单在重试提交前发生变化或读取不完整；请刷新清单并重新确认规则。');
+      }
       const input = {
         pcb_ir: await buildCapturePcbIrV1(fresh, target),
         board_id: target.board.native_id,
         grid_pitch_mm_candidates: pitches,
-        rules,
+        rules: retryRules,
       };
+      if (differentialPairRules) routingIrDifferentialPairRulesBoundSnapshot = fresh;
       if (useRatlinePairs) {
         Object.assign(input, await buildStableRatlineRoutingInput(globalThis.eda, fresh, target));
       }

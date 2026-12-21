@@ -1,5 +1,7 @@
 # G2 真实 PCB 自主设计进度
 
+2026-12-21：routing.ir.retry 现可携带当前捕获绑定的 differential_pair_rules，对受限差分对候选逐个网格重新建立 PCB-IR 问题和路由状态，并只选择差分对联合独立复核通过的候选；面板提交前后均对账差分对库存摘要，差分对模式仍不与原生飞线限定模式混用。该能力保持同层、零过孔、两端恒定平移和显式中心距/容差的范围，不扩张为多层、阻抗或原生差分 DRC。窄 Python 回归 9 项、语法和差异检查通过；版本 v0.1.61。真实 Pro 差分字段、原生 DRC、写回、保存重开和生产验证仍 NOT VERIFIED。
+
 2026-12-21：面板新增 `pcb-agent-production-gate/1` 生产门槛清单，并随候选设计报告导出。它强制分开软件独立复核、隔离目标绑定、原生写回、原生 DRC、电气连通、制造/CAM/DFM、持久化保存和独立会话重开；任一项缺少明确 `pass`，报告 `ready_for_production=false`。v0.1.57 官方包白名单已纳入 `iframe/production-gate.js`。该功能改善用户闭环和误报防护，不增加真实 EDA、写回、保存重开、DRC 或制造证据；当前 Pro ONLINE 状态保持 NOT VERIFIED。
 
 2026-12-19：现有原理图网表捕获路径可将匹配 Pin 的 `pinDifferentialPairClass` 条件式保留到 PCB-IR 并显示于 Pin 清单；缺失、空白或非字符串保持 UNKNOWN。字段契约及 Pro 宿主回传未验证；PCB 快照仍无逻辑 Pin/Pad crosswalk，live PCB 路由尚不保证差分对识别。独立算法在 Board Pin Fact 明确观测到差分对时 fail closed；成对耦合路由未实现。

@@ -21,6 +21,7 @@ from pcb_agent.core.routing_from_ir import (
 
 
 MAX_GRID_RETRY_PITCHES = 3
+DIFFERENTIAL_PAIR_RULES_KEY = 'differential_pair_rules'
 
 
 def _grid_pitch(value: Any) -> Decimal:
@@ -57,7 +58,7 @@ def _pitch_text(pitch: Decimal) -> str:
 
 def decode_routing_retry_request(
     value: dict,
-) -> tuple[Board, dict[str, Fact], tuple[Decimal, ...], list[dict] | None, Mapping | None]:
+) -> tuple[Board, dict[str, Any], tuple[Decimal, ...], list[dict] | None, Mapping | None]:
     """Decode a strict PCB-IR retry request with an explicit pitch list."""
     base_keys = {"pcb_ir", "board_id", "grid_pitch_mm_candidates", "rules"}
     ratline_keys = {"ratline_pairs", "ratline_capture"}
@@ -70,12 +71,20 @@ def decode_routing_retry_request(
         raise RoutingIrError("routing_ir_retry_request_invalid")
 
     pitches = normalize_grid_pitch_candidates(value["grid_pitch_mm_candidates"])
+    raw_rules = value["rules"]
+    differential_pair_rules = raw_rules.get(DIFFERENTIAL_PAIR_RULES_KEY)
+    if differential_pair_rules is not None and not isinstance(differential_pair_rules, dict):
+        raise RoutingIrError("routing_ir_rules_invalid")
+    base_rules = {key: item for key, item in raw_rules.items()
+                  if key != DIFFERENTIAL_PAIR_RULES_KEY}
     board, rules, _ = decode_routing_ir_request({
         "pcb_ir": value["pcb_ir"],
         "board_id": value["board_id"],
         "grid_pitch_mm": _pitch_text(pitches[0]),
-        "rules": value["rules"],
+        "rules": base_rules,
     })
+    if differential_pair_rules is not None:
+        rules[DIFFERENTIAL_PAIR_RULES_KEY] = differential_pair_rules
     ratline_pairs = value.get("ratline_pairs")
     ratline_capture = value.get("ratline_capture")
     has_ratline_fields = "ratline_pairs" in value or "ratline_capture" in value
@@ -231,6 +240,9 @@ def route_board_ir_with_grid_retries(
     checked full-board or selected-pair candidates are eligible for selection.
     """
     pitches = normalize_grid_pitch_candidates(grid_pitch_mm_candidates)
+    differential_pair_rules = rules.get(DIFFERENTIAL_PAIR_RULES_KEY) if isinstance(rules, Mapping) else None
+    route_rules = ({key: value for key, value in rules.items() if key != DIFFERENTIAL_PAIR_RULES_KEY}
+                   if isinstance(rules, Mapping) else rules)
     ratline_pair_count = len(ratline_pairs) if isinstance(ratline_pairs, list) else None
     if (ratline_pairs is not None and expected_capture_sha256 is None and
             isinstance(ratline_capture, Mapping)):
@@ -251,10 +263,11 @@ def route_board_ir_with_grid_retries(
             result = route_board_ir(
                 board,
                 grid_pitch_mm=pitch,
-                rules=rules,
+                rules=route_rules,
                 ratline_pairs=ratline_pairs,
                 ratline_capture=ratline_capture,
                 expected_capture_sha256=expected_capture_sha256,
+                differential_pair_rules=differential_pair_rules,
             )
         except (RoutingIrError, RoutingError, ValueError, TypeError, ArithmeticError) as error:
             trials.append({

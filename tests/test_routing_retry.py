@@ -13,12 +13,13 @@ from pcb_agent.core.pcb_ir_v1 import AdapterVersion, build_ir, to_dict
 from pcb_agent.core.routing_from_ir import RoutingIrError
 from pcb_agent.core.routing_retry import (
     MAX_GRID_RETRY_PITCHES,
-    normalize_grid_pitch_candidates,
+    decode_routing_retry_request, normalize_grid_pitch_candidates,
     route_board_ir_with_grid_retries,
 )
 from tests.test_pcb_ir_v1 import project_fixture
 from tests.test_routing_from_ir import (
-    board_fixture, constrained_board, global_rules, ratline_capture_for, ratline_ready_board,
+    board_fixture, constrained_board, differential_pair_board, global_rules,
+    ratline_capture_for, ratline_ready_board,
 )
 
 
@@ -40,6 +41,42 @@ def _result(status, verification, route_status, via_count=0, length="1"):
 
 
 class RoutingRetryTests(unittest.TestCase):
+    def test_decoder_keeps_differential_pair_rules_outside_global_fact_rules(self):
+        project = replace(project_fixture(), boards=(differential_pair_board(),))
+        model = build_ir(project, AdapterVersion('lceda', '4.1.126', '4.1.126', '1.6.31'))
+        board_id = model.project.boards[0].board_id
+        board, rules, pitches, ratline_pairs, ratline_capture = decode_routing_retry_request({
+            'pcb_ir': to_dict(model), 'board_id': board_id,
+            'grid_pitch_mm_candidates': ['0.25'],
+            'rules': {
+                **{key: to_dict(value) for key, value in global_rules().items()},
+                'differential_pair_rules': {
+                    'pair-usb': {'pair_spacing_mm': '2', 'pair_spacing_tolerance_mm': '0'},
+                },
+            },
+        })
+
+        self.assertEqual(board.board_id, board_id)
+        self.assertEqual(pitches, (Decimal('0.25'),))
+        self.assertEqual(ratline_pairs, None)
+        self.assertEqual(ratline_capture, None)
+        self.assertEqual(rules['differential_pair_rules']['pair-usb']['pair_spacing_mm'], '2')
+
+    def test_preserves_differential_pair_rules_for_each_fresh_trial(self):
+        result = route_board_ir_with_grid_retries(
+            differential_pair_board(), grid_pitch_mm_candidates=['0.25'], rules={
+                **global_rules(),
+                'differential_pair_rules': {
+                    'pair-usb': {'pair_spacing_mm': '2', 'pair_spacing_tolerance_mm': '0'},
+                },
+            },
+        )
+
+        self.assertEqual(result['status'], 'candidate')
+        self.assertEqual(result['independent_grid_verification'], 'pass')
+        self.assertEqual(result['differential_pair_verification']['status'], 'pass')
+        self.assertTrue(result['grid_retry']['trials'][0]['eligible'])
+
     def test_normalizes_deduplicates_and_bounds_grid_pitches(self):
         self.assertEqual(
             normalize_grid_pitch_candidates(["0.5", "0.25", "0.50"]),
