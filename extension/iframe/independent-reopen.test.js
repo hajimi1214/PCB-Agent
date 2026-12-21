@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPendingReopenReceipt, safeReopenSummary, verifyIndependentReopenReceipt } from './independent-reopen.js';
+import { createPendingReopenReceipt, persistPendingReopenReceipt, restorePendingReopenReceipt,
+  safeReopenSummary, verifyIndependentReopenReceipt } from './independent-reopen.js';
 
 const target = { target_sha256: 'a'.repeat(64) };
 const writeback = {
@@ -46,4 +47,18 @@ test('keeps missing or untrusted observations unknown/not verified', () => {
     trusted_adapter: false, write_session_id: 'before', new_session_id: 'after',
     target_sha256: target.target_sha256, reopened_capture_sha256: 'c'.repeat(64),
   }).status, 'not_verified');
+});
+
+test('persists and restores a pending receipt without exposing a completed reopen', async () => {
+  const values = new Map();
+  const storage = {
+    async setExtensionUserConfig(key, value) { values.set(key, structuredClone(value)); return true; },
+    async getExtensionUserConfig(key) { return values.get(key) ?? null; },
+  };
+  const pending = createPendingReopenReceipt({ writebackReceipt: writeback, target });
+  await persistPendingReopenReceipt(storage, pending);
+  const restored = await restorePendingReopenReceipt(storage);
+  assert.deepEqual(restored, pending);
+  assert.equal(safeReopenSummary(restored).status, 'pending');
+  assert.equal(verifyIndependentReopenReceipt(restored, null).status, 'unknown');
 });

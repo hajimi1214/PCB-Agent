@@ -42,7 +42,8 @@ import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCop
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { buildProductionGate } from './production-gate.js';
-import { createPendingReopenReceipt, safeReopenSummary } from './independent-reopen.js';
+import { createPendingReopenReceipt, persistPendingReopenReceipt, restorePendingReopenReceipt,
+  safeReopenSummary } from './independent-reopen.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -252,6 +253,7 @@ let currentAutodesignResult = null;
 let currentAutodesignResultSource = null;
 let currentDesignApplyPlan = null;
 let currentDesignApplyReceipt = null;
+let currentIndependentReopenReceipt = null;
 let trustedIsolatedCopy = null;
 let trustedIsolatedBinding = null;
 let isolatedCopyRegistrationReady = false;
@@ -8379,6 +8381,9 @@ function updateDesignApplyControls() {
       ' 条操作' + scopeNote + retryNote + '，计划摘要 ' + currentDesignApplyPlan.plan_sha256.slice(0, 16) +
       '…；' + bindingNote + '。';
   }
+  if (currentIndependentReopenReceipt?.status === 'pending') {
+    byId('design-apply-status').textContent += ' 存在待独立重开回执；请关闭写入会话，在不同 EDA 会话中重新打开同一隔离副本并由可信适配器回传核验，当前不能视为生产通过。';
+  }
 }
 
 async function applyCurrentDesignCandidate() {
@@ -8456,14 +8461,20 @@ async function applyCurrentDesignCandidate() {
     }
     let independentReopen = null;
     try {
-      independentReopen = safeReopenSummary(createPendingReopenReceipt({
-        writebackReceipt: result, target: plan.target,
-      }));
+      const pendingReopen = createPendingReopenReceipt({ writebackReceipt: result, target: plan.target });
+      independentReopen = safeReopenSummary(pendingReopen);
+      currentIndependentReopenReceipt = independentReopen;
+      try {
+        await persistPendingReopenReceipt(globalThis.eda?.sys_Storage, pendingReopen);
+      } catch {
+        currentIndependentReopenReceipt = { ...independentReopen, reason: 'pending_receipt_persistence_failed' };
+      }
     } catch {
       independentReopen = { schema: 'pcb-agent-independent-reopen/1', status: 'unknown',
         target_sha256: plan.target.target_sha256, reopened_capture_sha256: null,
         operation_count: result.created.length, independent_session: 'unknown',
         reason: 'pending_receipt_generation_failed' };
+      currentIndependentReopenReceipt = independentReopen;
     }
     currentDesignApplyReceipt = {
       schema: 'pcb-agent-native-writeback-receipt/1', candidate_id: plan.candidate_id,
@@ -10310,6 +10321,16 @@ boardInventoryFilter.addEventListener('input', () =>
 byId('run-host-diagnostics').disabled = false;
 byId('host-diagnostics-message').textContent = '可先运行本机 IFrame 只读预检；认证内核后会补充 CLI 状态。';
 void (async () => {
+  try {
+    const pending = await restorePendingReopenReceipt(globalThis.eda?.sys_Storage);
+    if (pending) {
+      currentIndependentReopenReceipt = safeReopenSummary(pending);
+      byId('design-apply-status').textContent = '已恢复待独立重开回执；请在不同 EDA 会话中重新打开同一隔离副本并由可信适配器完成核验，当前仍不可宣布生产。';
+    }
+  } catch {
+    currentIndependentReopenReceipt = { schema: 'pcb-agent-independent-reopen/1', status: 'unknown',
+      reason: 'pending_receipt_restore_failed' };
+  }
   await restoreRegisteredIsolatedCopy();
   await readCurrentDocument();
 })();

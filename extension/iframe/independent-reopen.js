@@ -1,5 +1,6 @@
 const SCHEMA = 'pcb-agent-independent-reopen/1';
 const HASH = /^[a-f0-9]{64}$/;
+const PENDING_KEY = ['pcb-agent', 'independent-reopen', 'pending', 'v1'].join('/');
 
 function record(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -17,6 +18,15 @@ function fail(code) {
 
 function validTarget(target) {
   return record(target) && HASH.test(target.target_sha256 || '');
+}
+
+function validPendingReceipt(receipt) {
+  return record(receipt) && Object.keys(receipt).sort().join(',') ===
+    'attempt_id,independent_session,operation_count,plan_sha256,reopened_capture_sha256,schema,status,target_sha256' &&
+    receipt.schema === SCHEMA && receipt.status === 'pending' && nonEmpty(receipt.attempt_id) &&
+    HASH.test(receipt.plan_sha256 || '') && HASH.test(receipt.target_sha256 || '') &&
+    Number.isSafeInteger(receipt.operation_count) && receipt.operation_count >= 0 &&
+    receipt.independent_session === 'not_observed' && receipt.reopened_capture_sha256 === null;
 }
 
 export function createPendingReopenReceipt({ writebackReceipt, target } = {}) {
@@ -38,6 +48,32 @@ export function createPendingReopenReceipt({ writebackReceipt, target } = {}) {
     independent_session: 'not_observed',
     reopened_capture_sha256: null,
   });
+}
+
+export async function persistPendingReopenReceipt(storage, receipt) {
+  if (!validPendingReceipt(receipt)) throw fail('independent_reopen_pending_invalid');
+  if (typeof storage?.getExtensionUserConfig !== 'function' ||
+    typeof storage?.setExtensionUserConfig !== 'function') {
+    throw fail('independent_reopen_storage_unavailable');
+  }
+  if (await storage.setExtensionUserConfig(PENDING_KEY, receipt) !== true) {
+    throw fail('independent_reopen_storage_write_failed');
+  }
+  const readback = await storage.getExtensionUserConfig(PENDING_KEY);
+  if (!validPendingReceipt(readback) || JSON.stringify(readback) !== JSON.stringify(receipt)) {
+    throw fail('independent_reopen_storage_readback_failed');
+  }
+  return readback;
+}
+
+export async function restorePendingReopenReceipt(storage) {
+  if (typeof storage?.getExtensionUserConfig !== 'function') {
+    throw fail('independent_reopen_storage_unavailable');
+  }
+  const receipt = await storage.getExtensionUserConfig(PENDING_KEY);
+  if (receipt === undefined || receipt === null) return null;
+  if (!validPendingReceipt(receipt)) throw fail('independent_reopen_pending_record_invalid');
+  return Object.freeze({ ...receipt });
 }
 
 export function verifyIndependentReopenReceipt(pending, observation) {

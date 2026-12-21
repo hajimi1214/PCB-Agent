@@ -2,6 +2,8 @@
 
 状态：**IN PROGRESS；未验收，禁止宣称 G1 PASS。** 本表从用户给出的 G1 强制门槛逐项维护。G0 完成及绿色 G0 CI 只能通过第 9 项，不能代替插件、通信、模型、真实写入或演示验收。
 
+2026-12-21 写回→独立重开交接：面板现在把写回成功后生成的 pcb-agent-independent-reopen/1 pending 回执写入官方扩展 Storage，并在面板重载时恢复；存储失败或回执损坏时保持 unknown/fail-closed。恢复的 pending 只提示用户在不同 EDA 会话中重新打开同一隔离副本并由可信适配器核验，不把同会话读回或用户口头确认当作独立重开通过。独立重开模块定向回归 5/5、面板回归 25/25、语法与 diff 检查通过；源码版本为 v0.1.60。真实 Pro Storage 持久性、独立会话重开、工程写回、原生 DRC、CAM/DFM 和生产板验证仍未完成。
+
 2026-12-12 通过公开 Actions 页面确认提交 `b3d864c0db757a75236c1c2a2fc7c0e0045516d2` 的 [run 48896860112](https://github.com/hajimi1214/PCB-Agent/actions/runs/48896860112) 为 Success：Windows/Ubuntu 软件矩阵与 Official SDK install package 均成功，产生三个插件包 artifact。该结果适用于该提交的软件构建与合同检查，不证明真实宿主安装、通信、工程修改或保存重开。
 
 2026-12-12 本机跨语言传输 smoke：Codex 内置浏览器从 loopback 页加载项目 `KernelConnection`，以浏览器原生 WebSocket 连接 Python `KernelServer`；服务端精确校验该 loopback Origin，配对/HMAC 握手通过，`geometry.evaluate` 面积任务端到端返回 `96 mm^2`。临时 smoke 页面和服务脚本仅在忽略目录 `local/ipc-cross-language-smoke/`；这验证了 JS 协议客户端与 Python 服务端互通，不是嘉立创 `SYS_WebSocket` 宿主 API 实测，不计真实插件通信门槛。
