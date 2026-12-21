@@ -1,6 +1,7 @@
 const SCHEMA = 'pcb-agent-independent-reopen/1';
 const HASH = /^[a-f0-9]{64}$/;
 const PENDING_KEY = ['pcb-agent', 'independent-reopen', 'pending', 'v1'].join('/');
+const WRITEBACK_KEY = ['pcb-agent', 'native-writeback', 'summary', 'v1'].join('/');
 
 function record(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -27,6 +28,74 @@ function validPendingReceipt(receipt) {
     HASH.test(receipt.plan_sha256 || '') && HASH.test(receipt.target_sha256 || '') &&
     Number.isSafeInteger(receipt.operation_count) && receipt.operation_count >= 0 &&
     receipt.independent_session === 'not_observed' && receipt.reopened_capture_sha256 === null;
+}
+
+function validWritebackSummary(receipt) {
+  return record(receipt) && Object.keys(receipt).sort().join(',') ===
+    'attempt_id,independent_reopen,native_drc,native_ratlines,operation_count,persistence,plan_sha256,readback_status,replay_guard_status,schema,status,target_sha256' &&
+    receipt.schema === 'pcb-agent-native-writeback-receipt/1' && nonEmpty(receipt.attempt_id) &&
+    HASH.test(receipt.plan_sha256 || '') && HASH.test(receipt.target_sha256 || '') &&
+    typeof receipt.status === 'string' && receipt.status.length > 0 &&
+    Number.isSafeInteger(receipt.operation_count) && receipt.operation_count >= 0 &&
+    typeof receipt.readback_status === 'string' && typeof receipt.persistence === 'string' &&
+    typeof receipt.replay_guard_status === 'string' &&
+    (receipt.independent_reopen === null || record(receipt.independent_reopen)) &&
+    record(receipt.native_ratlines) && record(receipt.native_drc);
+}
+
+export function safeWritebackSummary(receipt) {
+  if (!record(receipt) || receipt.schema !== 'pcb-agent-native-writeback-receipt/1' ||
+    !nonEmpty(receipt.attempt_id) || !HASH.test(receipt.plan_sha256 || '') ||
+    !HASH.test(receipt.target_sha256 || '') || !Number.isSafeInteger(receipt.operation_count) ||
+    receipt.operation_count < 0) return null;
+  return {
+    schema: 'pcb-agent-native-writeback-receipt/1',
+    attempt_id: receipt.attempt_id,
+    plan_sha256: receipt.plan_sha256,
+    target_sha256: receipt.target_sha256,
+    status: typeof receipt.status === 'string' ? receipt.status : 'unknown',
+    operation_count: receipt.operation_count,
+    readback_status: typeof receipt.readback_status === 'string' ? receipt.readback_status : 'unknown',
+    persistence: typeof receipt.persistence === 'string' ? receipt.persistence : 'unknown',
+    replay_guard_status: typeof receipt.replay_guard_status === 'string' ? receipt.replay_guard_status : 'unknown',
+    independent_reopen: receipt.independent_reopen && safeReopenSummary(receipt.independent_reopen),
+    native_ratlines: record(receipt.native_ratlines) ? {
+      status: typeof receipt.native_ratlines.status === 'string' ? receipt.native_ratlines.status : 'unknown',
+      complete: receipt.native_ratlines.complete === true,
+      total: Number.isSafeInteger(receipt.native_ratlines.total) ? receipt.native_ratlines.total : null,
+    } : { status: 'unknown', complete: false, total: null },
+    native_drc: record(receipt.native_drc) ? {
+      status: typeof receipt.native_drc.status === 'string' ? receipt.native_drc.status : 'unknown',
+      state: typeof receipt.native_drc.state === 'string' ? receipt.native_drc.state : 'unknown',
+    } : { status: 'unknown', state: 'unknown' },
+  };
+}
+
+export async function persistWritebackSummary(storage, receipt) {
+  const summary = safeWritebackSummary(receipt);
+  if (!summary || !validWritebackSummary(summary)) throw fail('native_writeback_summary_invalid');
+  if (typeof storage?.getExtensionUserConfig !== 'function' ||
+    typeof storage?.setExtensionUserConfig !== 'function') {
+    throw fail('native_writeback_summary_storage_unavailable');
+  }
+  if (await storage.setExtensionUserConfig(WRITEBACK_KEY, summary) !== true) {
+    throw fail('native_writeback_summary_storage_write_failed');
+  }
+  const readback = await storage.getExtensionUserConfig(WRITEBACK_KEY);
+  if (!validWritebackSummary(readback) || JSON.stringify(readback) !== JSON.stringify(summary)) {
+    throw fail('native_writeback_summary_storage_readback_failed');
+  }
+  return readback;
+}
+
+export async function restoreWritebackSummary(storage) {
+  if (typeof storage?.getExtensionUserConfig !== 'function') {
+    throw fail('native_writeback_summary_storage_unavailable');
+  }
+  const receipt = await storage.getExtensionUserConfig(WRITEBACK_KEY);
+  if (receipt === undefined || receipt === null) return null;
+  if (!validWritebackSummary(receipt)) throw fail('native_writeback_summary_record_invalid');
+  return Object.freeze({ ...receipt });
 }
 
 export function createPendingReopenReceipt({ writebackReceipt, target } = {}) {

@@ -43,7 +43,7 @@ import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCop
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { buildProductionGate } from './production-gate.js';
 import { createPendingReopenReceipt, persistPendingReopenReceipt, restorePendingReopenReceipt,
-  safeReopenSummary } from './independent-reopen.js';
+  persistWritebackSummary, restoreWritebackSummary, safeReopenSummary, safeWritebackSummary } from './independent-reopen.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -8500,6 +8500,7 @@ async function applyCurrentDesignCandidate() {
     currentDesignApplyReceipt = {
       schema: 'pcb-agent-native-writeback-receipt/1', candidate_id: plan.candidate_id,
       task_id: applyTaskId, attempt_id: result.attempt_id, plan_sha256: result.plan_sha256,
+      target_sha256: plan.target.target_sha256,
       status: result.status, operation_count: result.created.length,
       readback_status: result.readback.status, persistence: result.persistence,
       independent_reopen: independentReopen,
@@ -8542,8 +8543,17 @@ async function applyCurrentDesignCandidate() {
     }
     currentDesignApplyReceipt = { ...currentDesignApplyReceipt,
       native_ratlines: ratlineReceipt, native_drc: drcReceipt };
+    let writebackSummaryPersistence = 'stored';
+    try {
+      await persistWritebackSummary(globalThis.eda?.sys_Storage, currentDesignApplyReceipt);
+    } catch {
+      writebackSummaryPersistence = 'failed';
+    }
     finalMessage = '写入、保存与同会话原生读回已通过；' + ratlineMessage + drcMessage +
       '独立会话重开回执已建立为 pending，但尚未执行；也未完成电气、CAM/DFM 或实物验证，不能据此宣布可生产。';
+    if (writebackSummaryPersistence !== 'stored') {
+      finalMessage += '本地写回事务摘要未能持久化，当前页面仍保留回执；请勿据此重试。';
+    }
     if (result.persistence !== 'not_independently_verified') {
       finalMessage = '原生 API 未提供预期的持久化状态；不得据本次写回认定生产就绪。';
     }
@@ -10342,6 +10352,15 @@ boardInventoryFilter.addEventListener('input', () =>
 byId('run-host-diagnostics').disabled = false;
 byId('host-diagnostics-message').textContent = '可先运行本机 IFrame 只读预检；认证内核后会补充 CLI 状态。';
 void (async () => {
+  try {
+    const writebackSummary = await restoreWritebackSummary(globalThis.eda?.sys_Storage);
+    if (writebackSummary) {
+      currentDesignApplyReceipt = safeWritebackSummary(writebackSummary);
+      byId('design-apply-status').textContent = '已恢复脱敏原生写回事务摘要；当前仅能证明此前会话观察到写回，仍需重新捕获、独立重开和原生 DRC/电气/制造验收。';
+    }
+  } catch {
+    currentDesignApplyReceipt = null;
+  }
   try {
     const pending = await restorePendingReopenReceipt(globalThis.eda?.sys_Storage);
     if (pending) {

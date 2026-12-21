@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPendingReopenReceipt, persistPendingReopenReceipt, restorePendingReopenReceipt,
-  safeReopenSummary, verifyIndependentReopenReceipt } from './independent-reopen.js';
+  persistWritebackSummary, restoreWritebackSummary, safeReopenSummary, safeWritebackSummary,
+  verifyIndependentReopenReceipt } from './independent-reopen.js';
 
 const target = { target_sha256: 'a'.repeat(64) };
 const writeback = {
@@ -61,4 +62,29 @@ test('persists and restores a pending receipt without exposing a completed reope
   assert.deepEqual(restored, pending);
   assert.equal(safeReopenSummary(restored).status, 'pending');
   assert.equal(verifyIndependentReopenReceipt(restored, null).status, 'unknown');
+});
+
+test('persists a redacted writeback summary for panel recovery', async () => {
+  const values = new Map();
+  const storage = {
+    async setExtensionUserConfig(key, value) { values.set(key, structuredClone(value)); return true; },
+    async getExtensionUserConfig(key) { return values.get(key) ?? null; },
+  };
+  const receipt = {
+    schema: 'pcb-agent-native-writeback-receipt/1', candidate_id: 'candidate-secretly-local',
+    task_id: 'task-secretly-local', attempt_id: 'attempt-2', plan_sha256: 'b'.repeat(64),
+    target_sha256: target.target_sha256, status: 'save_requested', operation_count: 1,
+    readback_status: 'observed', persistence: 'not_independently_verified',
+    replay_guard_status: 'save_requested', independent_reopen: {
+      schema: 'pcb-agent-independent-reopen/1', status: 'pending', target_sha256: target.target_sha256,
+      reopened_capture_sha256: null, operation_count: 1, independent_session: 'not_observed',
+    }, native_ratlines: { status: 'observed', complete: true, total: 0 },
+    native_drc: { status: 'observed', state: 'passed', total_count: 0, failed_items: 0 },
+  };
+  await persistWritebackSummary(storage, receipt);
+  const restored = await restoreWritebackSummary(storage);
+  assert.deepEqual(restored, safeWritebackSummary(receipt));
+  assert.equal(Object.hasOwn(restored, 'candidate_id'), false);
+  assert.equal(Object.hasOwn(restored, 'task_id'), false);
+  assert.equal(restored.independent_reopen.status, 'pending');
 });
