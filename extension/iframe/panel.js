@@ -8365,7 +8365,7 @@ function updateDesignApplyControls() {
     electricalConnectivity: 'not_performed',
     manufacturingValidation: 'not_performed',
     savePersistence: currentDesignApplyReceipt?.persistence,
-    independentReopen: currentDesignApplyReceipt?.independent_reopen,
+    independentReopen: currentDesignApplyReceipt?.independent_reopen || currentIndependentReopenReceipt,
   });
   const firstBlocker = productionGate.gates.find(item => item.status !== 'pass');
   byId('production-gate-status').textContent = productionGate.ready_for_production
@@ -8865,7 +8865,7 @@ function exportDesignReport() {
     electricalConnectivity: 'not_performed',
     manufacturingValidation: 'not_performed',
     savePersistence: nativeWriteback?.persistence,
-    independentReopen: nativeWriteback?.independent_reopen,
+    independentReopen: nativeWriteback?.independent_reopen || currentIndependentReopenReceipt,
   });
   const report = {
     schema: 'pcb-agent-design-report/1',

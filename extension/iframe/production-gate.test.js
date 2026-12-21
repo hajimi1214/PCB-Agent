@@ -21,6 +21,13 @@ test('production gate records an unknown writeback without allowing replay', () 
   assert.equal(result.gates.find(item => item.id === 'native_writeback').status, 'unknown');
 });
 
+test('production gate distinguishes a persisted pending reopen from no attempt', () => {
+  const result = buildProductionGate({ independentReopen: { status: 'pending' } });
+  const gate = result.gates.find(item => item.id === 'independent_reopen');
+  assert.equal(gate.status, 'not_verified');
+  assert.match(gate.reason, /pending/);
+});
+
 test('production gate requires every independent acceptance gate', () => {
   const result = buildProductionGate({
     candidateEligible: true, softwareVerification: 'pass', isolatedTargetBound: true,

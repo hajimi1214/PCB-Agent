@@ -51,8 +51,11 @@ export function buildProductionGate({
         '同会话 save 返回不能替代落盘持久化核验。'),
     independentReopen?.status === 'pass'
       ? statusGate('independent_reopen', '独立会话重开', 'pass', '已在不同会话中重开并完成目标核对。')
-      : statusGate('independent_reopen', '独立会话重开', independentReopen?.status === 'unknown' ? 'unknown' : 'not_performed',
-        '尚未在独立 EDA 会话中重开并重新读取工程。'),
+      : independentReopen?.status === 'pending'
+        ? statusGate('independent_reopen', '独立会话重开', 'not_verified',
+          '写回后的 pending 回执已保存，但尚未在不同 EDA 会话中重开并由可信适配器核验。')
+        : statusGate('independent_reopen', '独立会话重开', independentReopen?.status === 'unknown' ? 'unknown' : 'not_performed',
+          '尚未在独立 EDA 会话中重开并重新读取工程。'),
   ];
   const passed = gates.filter(item => item.status === 'pass').length;
   const ready = passed === gates.length;
