@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCopyBinding,
-  requestEdaConfirmation } from './isolated-copy.js';
+  registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 
 function apiFixture({ online = false, halfOffline = false, projectOpen = false, targetExists = false, importFailure = false,
   sourcePath = 'C:/source/board.epro2', targetParent = 'D:/isolated-copies', boards = [{
@@ -13,6 +13,7 @@ function apiFixture({ online = false, halfOffline = false, projectOpen = false, 
     size: 11,
     arrayBuffer: async () => new TextEncoder().encode('pcb-archive').buffer,
   };
+  const storageValues = new Map();
   const api = {
     sys_Environment: {
       isClient: () => true,
@@ -44,8 +45,12 @@ function apiFixture({ online = false, halfOffline = false, projectOpen = false, 
         return { uuid: 'local-project' };
       },
     },
+    sys_Storage: {
+      async getExtensionUserConfig(key) { return structuredClone(storageValues.get(key)); },
+      async setExtensionUserConfig(key, value) { storageValues.set(key, structuredClone(value)); return true; },
+    },
   };
-  return { api, getImportCalls: () => importCalls };
+  return { api, storage: api.sys_Storage, getImportCalls: () => importCalls };
 }
 
 test('imports a user-selected archive only into a new local offline project', async () => {
@@ -125,6 +130,36 @@ test('accepts a same-project PCB without requiring a schematic on every board', 
   const copy = await createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true });
   assert.equal(copy.status, 'local_copy_ready');
   assert.equal(copy.board_count, 2);
+});
+
+test('persists only a minimal registration and restores it after panel reload', async () => {
+  const fixture = apiFixture();
+  const copy = await createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true });
+  const registration = await registerIsolatedCopy(fixture.storage, copy);
+  assert.equal(registration.schema, 'pcb-agent/copy/registration/v1');
+  assert.equal(registration.project_uuid, 'local-project');
+  assert.equal(Object.hasOwn(registration, 'destination_path'), false);
+  const restored = await restoreIsolatedCopyFromRegistration({ api: fixture.api, storage: fixture.storage });
+  assert.equal(restored.project_uuid, copy.project_uuid);
+  assert.equal(restored.source_archive_sha256, copy.source_archive_sha256);
+});
+
+test('does not restore a registration after project or Board tree drift', async t => {
+  const fixture = apiFixture();
+  const copy = await createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true });
+  await registerIsolatedCopy(fixture.storage, copy);
+  await t.test('project drift', async () => {
+    fixture.api.dmt_Project.getCurrentProjectInfo = async () => ({ uuid: 'other-project' });
+    await assert.rejects(restoreIsolatedCopyFromRegistration({ api: fixture.api, storage: fixture.storage }),
+      error => error.code === 'isolated_copy_registration_target_mismatch');
+  });
+  await t.test('online mode', async () => {
+    fixture.api.dmt_Project.getCurrentProjectInfo = async () => ({ uuid: 'local-project' });
+    fixture.api.sys_Environment.isOnlineMode = () => true;
+    fixture.api.sys_Environment.isOfflineMode = () => false;
+    await assert.rejects(restoreIsolatedCopyFromRegistration({ api: fixture.api, storage: fixture.storage }),
+      error => error.code === 'isolated_copy_requires_offline_mode');
+  });
 });
 
 test('does not bind a project without any Board with linked schematic and PCB documents', async () => {

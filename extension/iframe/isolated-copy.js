@@ -1,6 +1,8 @@
 const TRUSTED_COPIES = new WeakSet();
 const TRUSTED_BINDINGS = new WeakSet();
 const MAX_ARCHIVE_SIZE = 100 * 1024 * 1024;
+const REGISTRATION_KEY = ['pcb-agent', 'isolated-copy', 'registration', 'v1'].join('/');
+const REGISTRATION_SCHEMA = ['pcb-agent', 'copy', 'registration', 'v1'].join('/');
 
 function fail(code) {
   const error = new Error(code);
@@ -10,6 +12,23 @@ function fail(code) {
 
 function isRecord(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validRegistration(value) {
+  return isRecord(value) && Object.keys(value).sort().join(',') ===
+    'board_count,project_uuid,registered_at,schema,source_archive_sha256' &&
+    value.schema === REGISTRATION_SCHEMA && typeof value.project_uuid === 'string' && value.project_uuid &&
+    Number.isSafeInteger(value.board_count) && value.board_count >= 1 && value.board_count <= 64 &&
+    typeof value.source_archive_sha256 === 'string' && /^[a-f0-9]{64}$/.test(value.source_archive_sha256) &&
+    Number.isSafeInteger(value.registered_at) && value.registered_at >= 0;
+}
+
+function linkedBoardTree(projectUuid, boards, expectedCount = null) {
+  return Array.isArray(boards) && boards.length >= 1 && boards.length <= 64 &&
+    (expectedCount === null || boards.length === expectedCount) && boards.every(board =>
+      board?.parentProjectUuid === projectUuid) && boards.some(board =>
+      typeof board?.schematic?.uuid === 'string' && board.schematic.uuid &&
+      typeof board?.pcb?.uuid === 'string' && board.pcb.uuid);
 }
 
 function requireApi(api, paths) {
@@ -160,13 +179,9 @@ export async function createIsolatedLocalCopy({ api, confirm }) {
     const project = ready ? await api.dmt_Project.getCurrentProjectInfo() : null;
     const boards = ready ? await api.dmt_Board.getAllBoardsInfo() : null;
     localMode(api);
-    const hasLinkedBoardDocuments = Array.isArray(boards) && boards.some(board =>
-      board?.parentProjectUuid === imported.uuid &&
-      typeof board?.schematic?.uuid === 'string' && board.schematic.uuid &&
-      typeof board?.pcb?.uuid === 'string' && board.pcb.uuid);
+    const hasLinkedBoardDocuments = linkedBoardTree(imported.uuid, boards);
     if (!ready || project?.uuid !== imported.uuid || !Array.isArray(boards) ||
-      boards.length < 1 || boards.length > 64 || boards.some(board =>
-        board?.parentProjectUuid !== imported.uuid) || !hasLinkedBoardDocuments) {
+      !linkedBoardTree(imported.uuid, boards) || !hasLinkedBoardDocuments) {
       throw fail('isolated_copy_project_tree_incomplete');
     }
     const copy = Object.freeze({
@@ -185,6 +200,47 @@ export async function createIsolatedLocalCopy({ api, confirm }) {
     error.destination_name = basename(targetDirectory);
     throw error;
   }
+}
+
+export async function registerIsolatedCopy(storage, copy) {
+  if (!TRUSTED_COPIES.has(copy) || typeof storage?.getExtensionUserConfig !== 'function' ||
+    typeof storage?.setExtensionUserConfig !== 'function') throw fail('isolated_copy_registration_unavailable');
+  const value = {
+    schema: REGISTRATION_SCHEMA, project_uuid: copy.project_uuid, board_count: copy.board_count,
+    registered_at: Date.now(), source_archive_sha256: copy.source_archive_sha256,
+  };
+  if (!validRegistration(value) || await storage.setExtensionUserConfig(REGISTRATION_KEY, value) !== true) {
+    throw fail('isolated_copy_registration_write_failed');
+  }
+  const readback = await storage.getExtensionUserConfig(REGISTRATION_KEY);
+  if (!validRegistration(readback) || JSON.stringify(readback) !== JSON.stringify(value)) {
+    throw fail('isolated_copy_registration_readback_failed');
+  }
+  return value;
+}
+
+export async function restoreIsolatedCopyFromRegistration({ api, storage }) {
+  if (typeof storage?.getExtensionUserConfig !== 'function' ||
+    typeof api?.dmt_Project?.getCurrentProjectInfo !== 'function' ||
+    typeof api?.dmt_Board?.getAllBoardsInfo !== 'function') {
+    throw fail('isolated_copy_registration_unavailable');
+  }
+  const registration = await storage.getExtensionUserConfig(REGISTRATION_KEY);
+  if (registration === undefined || registration === null) return null;
+  if (!validRegistration(registration)) throw fail('isolated_copy_registration_invalid');
+  localMode(api);
+  const project = await api.dmt_Project.getCurrentProjectInfo();
+  const boards = await api.dmt_Board.getAllBoardsInfo();
+  if (project?.uuid !== registration.project_uuid || !linkedBoardTree(
+    registration.project_uuid, boards, registration.board_count)) {
+    throw fail('isolated_copy_registration_target_mismatch');
+  }
+  const copy = Object.freeze({
+    status: 'local_copy_ready', project_uuid: registration.project_uuid,
+    board_count: registration.board_count, source_archive_sha256: registration.source_archive_sha256,
+  });
+  TRUSTED_COPIES.add(copy);
+  return copy;
 }
 
 export function bindIsolatedCopyToTarget(copy, target) {

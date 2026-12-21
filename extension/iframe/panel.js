@@ -39,7 +39,7 @@ import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js'
 import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan,
   createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCopyBinding,
-  requestEdaConfirmation } from './isolated-copy.js';
+  registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { buildProductionGate } from './production-gate.js';
 
@@ -253,6 +253,7 @@ let currentDesignApplyPlan = null;
 let currentDesignApplyReceipt = null;
 let trustedIsolatedCopy = null;
 let trustedIsolatedBinding = null;
+let isolatedCopyRegistrationReady = false;
 let isolatedCopyInProgress = false;
 let isolatedCopyOutcomeUnknown = false;
 let designWriteOutcomeUnknown = false;
@@ -8195,6 +8196,11 @@ function isolatedCopyErrorMessage(error) {
     isolated_copy_cancelled: '已取消；没有导入副本。',
     isolated_copy_target_already_exists: '目标目录已存在；请改选一个新的目标父目录，不会覆盖旧内容。',
     isolated_copy_project_tree_incomplete: '导入后未能确认完整工程/Board 树；可能已创建副本，请先手动检查，勿再次导入。',
+    isolated_copy_registration_unavailable: '无法使用扩展存储登记隔离副本；写回保持关闭。',
+    isolated_copy_registration_write_failed: '隔离副本登记写入失败；副本可能已打开，但写回保持关闭。',
+    isolated_copy_registration_readback_failed: '隔离副本登记读回不一致；写回保持关闭，请重新核对副本。',
+    isolated_copy_registration_invalid: '发现无效的隔离副本登记；未恢复写回绑定。',
+    isolated_copy_registration_target_mismatch: '隔离副本登记与当前工程或 Board 树不一致；未恢复写回绑定。',
     isolated_copy_confirmation_unavailable: '无法显示导入确认框；没有发出导入请求。',
   };
   return messages[error?.code] || '本地副本导入未完成（' + (error?.code || 'unknown_error') + '）；未确认前不要继续写回。';
@@ -8225,6 +8231,8 @@ async function prepareIsolatedCopy() {
       }),
     });
     trustedIsolatedCopy = copy;
+    await registerIsolatedCopy(globalThis.eda?.sys_Storage, copy);
+    isolatedCopyRegistrationReady = true;
     byId('isolated-copy-status').textContent = '副本已导入并打开；正在只读捕获当前 PCB。候选必须在这个副本内重新生成。';
     await readCurrentDocument();
     if (lastSnapshot?.status === 'observed') {
@@ -8244,6 +8252,27 @@ async function prepareIsolatedCopy() {
     updateIsolatedCopyControls();
     renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
       error: modelTasks?.error ?? null });
+  }
+}
+
+async function restoreRegisteredIsolatedCopy() {
+  isolatedCopyRegistrationReady = false;
+  try {
+    const copy = await restoreIsolatedCopyFromRegistration({
+      api: globalThis.eda, storage: globalThis.eda?.sys_Storage,
+    });
+    if (!copy) return false;
+    trustedIsolatedCopy = copy;
+    isolatedCopyRegistrationReady = true;
+    byId('isolated-copy-status').textContent = '已从扩展存储恢复隔离副本登记；正在重新读取当前 PCB 并重新核验目标，核验完成前写回保持关闭。';
+    return true;
+  } catch (error) {
+    trustedIsolatedCopy = null;
+    trustedIsolatedBinding = null;
+    byId('isolated-copy-status').textContent = isolatedCopyErrorMessage(error);
+    return false;
+  } finally {
+    updateIsolatedCopyControls();
   }
 }
 
@@ -8278,7 +8307,7 @@ function updateDesignApplyControls() {
     currentIncrementalRatlineTaskResult) || Boolean(modelTasks?.busy);
   exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan || Boolean(modelTasks?.busy);
   const bindingReady = isTrustedIsolatedCopyBinding(trustedIsolatedBinding) && lastSnapshotTarget &&
-    trustedIsolatedBinding.target.target_sha256 === lastSnapshotTarget.target_sha256;
+    isolatedCopyRegistrationReady && trustedIsolatedBinding.target.target_sha256 === lastSnapshotTarget.target_sha256;
   const planMatchesBinding = currentDesignApplyPlan && bindingReady &&
     currentDesignApplyPlan.target?.target_sha256 === trustedIsolatedBinding.target.target_sha256;
   const confirmationAvailable = typeof globalThis.eda?.sys_Dialog?.showConfirmationMessage === 'function';
@@ -9726,7 +9755,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.57',
+      extensionVersion: '0.1.58',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });
@@ -10267,4 +10296,7 @@ boardInventoryFilter.addEventListener('input', () =>
   renderBoardInventory(lastSnapshot?.details?.boardInventory, lastSnapshot?.project?.value?.uuid));
 byId('run-host-diagnostics').disabled = false;
 byId('host-diagnostics-message').textContent = '可先运行本机 IFrame 只读预检；认证内核后会补充 CLI 状态。';
-readCurrentDocument();
+void (async () => {
+  await restoreRegisteredIsolatedCopy();
+  await readCurrentDocument();
+})();
