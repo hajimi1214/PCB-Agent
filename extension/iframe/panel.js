@@ -44,6 +44,7 @@ import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyP
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { classifyNetlistGate, netlistGateMessage } from './netlist-gate.js';
 import { buildProductionGate } from './production-gate.js';
+import { buildDesignInputPreflight, designInputPreflightMessage } from './design-input-preflight.js';
 import { createPendingReopenReceipt, persistPendingReopenReceipt, restorePendingReopenReceipt,
   persistWritebackSummary, restoreWritebackSummary, safeReopenSummary, safeWritebackSummary } from './independent-reopen.js';
 import { createSchematicLayoutBoard } from './schematic-layout.js';
@@ -250,6 +251,7 @@ let currentNetNameComparisonAt = null;
 let currentDrcResult = null;
 let currentDrcSnapshot = null;
 let currentNetlistGate = null;
+let currentDesignInputPreflight = null;
 let currentRatlineExport = null;
 let currentRatlineSnapshot = null;
 let currentTaskReceipt = null;
@@ -4488,6 +4490,10 @@ function renderSnapshot(snapshot) {
     snapshot.currentDocument.value?.documentType === 1 && candidateSchematicSnapshot !== null;
   if (invalidatedSchematic) clearStagedSchematicCandidates();
   lastSnapshot = snapshot;
+  currentDesignInputPreflight = buildDesignInputPreflight(snapshot);
+  const preflightStatus = byId('design-input-preflight-status');
+  preflightStatus.textContent = designInputPreflightMessage(currentDesignInputPreflight);
+  preflightStatus.className = 'message ' + (currentDesignInputPreflight.ready ? 'good' : 'bad');
   trustedIsolatedBinding = null;
   routingIrDifferentialPairRulesBoundSnapshot = null;
   currentDesignApplyPlan = null;
@@ -5205,6 +5211,9 @@ function clearCapturedSnapshot(message) {
   releaseFootprintRenderImages();
   lastSnapshot = null;
   currentNetlistGate = null;
+  currentDesignInputPreflight = null;
+  byId('design-input-preflight-status').textContent = '设计输入预检：当前工程捕获不可用；候选生成保持关闭。';
+  byId('design-input-preflight-status').className = 'message bad';
   clearBomCandidateSearch('当前工程数据不可用；候选搜索已清除，请重新读取后检索。');
   byId('component-change-status').textContent = '本次捕获失败；上一次成功的 PCB 捕获仍作为后续比较基线。';
   byId('component-change-list').replaceChildren();
@@ -7305,6 +7314,7 @@ export function renderTaskState(state) {
   currentTaskReceipt = receipt;
   byId('export-task-result').disabled = !receipt;
   byId('task-result').textContent = receipt ? JSON.stringify(receipt, null, 2) : '尚无任务结果。';
+  const designInputReady = currentDesignInputPreflight?.ready === true;
   byId('submit-ir').disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     Boolean(active && !isFinishedTask(active.status));
@@ -7316,24 +7326,24 @@ export function renderTaskState(state) {
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || !autodesignInput.value.trim() ||
     currentNetlistGate?.status === 'blocked' ||
     Boolean(active && !isFinishedTask(active.status));
-  submitAutodesignButton.disabled = autodesignUnavailable;
+  submitAutodesignButton.disabled = autodesignUnavailable || !designInputReady;
   submitIncrementalRouteButton.disabled = state.busy || state.ready === false || !state.storageAvailable ||
     !kernel?.connected || refreshButton.getAttribute('aria-busy') === 'true' ||
     !snapshotIdentityIsObserved(lastSnapshot) || lastSnapshot?.currentDocument?.value?.documentType !== 3 ||
     currentNetlistGate?.status === 'blocked' ||
-    Boolean(active && !isFinishedTask(active.status));
+    Boolean(active && !isFinishedTask(active.status)) || !designInputReady;
   submitRoutingIrButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 ||
     currentNetlistGate?.status === 'blocked' ||
     !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(routingIrGridPitch.value.trim()) ||
-    Number(routingIrGridPitch.value) <= 0 || Boolean(active && !isFinishedTask(active.status));
+    Number(routingIrGridPitch.value) <= 0 || Boolean(active && !isFinishedTask(active.status)) || !designInputReady;
   const retryPitches = routingIrRetryPitches.value.split(',').map(value => value.trim()).filter(Boolean);
   submitRoutingIrRetryButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || currentNetlistGate?.status === 'blocked' || retryPitches.length < 1 || retryPitches.length > 3 ||
     retryPitches.some(value => !/^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(value) || Number(value) <= 0) ||
-    Boolean(active && !isFinishedTask(active.status));
+    Boolean(active && !isFinishedTask(active.status)) || !designInputReady;
   submitBomCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 1 || Boolean(active && !isFinishedTask(active.status));
@@ -8049,6 +8059,10 @@ function parseDifferentialPairRulesForSnapshot(snapshot) {
 
 async function submitAutodesignTask(inputOverride) {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (currentDesignInputPreflight?.ready !== true) {
+    byId('autodesign-result').textContent = designInputPreflightMessage(currentDesignInputPreflight);
+    return;
+  }
   if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
     byId('autodesign-result').textContent = '请先读取当前 PCB 文档。';
     return;
