@@ -48,6 +48,8 @@
 
 ## 当前 G1 开发状态
 
+2026-12-21 v0.1.53 可下载候选：提交 65bd1ecc406db8ab3677c9ab13ca4042b2f50a83 的 GitHub Actions [run 50716781905](https://github.com/hajimi1214/PCB-Agent/actions/runs/50716781905) 已显示整体成功；官方 SDK artifact pcb-agent-official-eext-65bd1ecc406db8ab3677c9ab13ca4042b2f50a83 页面摘要显示 269 KB，artifact digest 7adb9fc1b112885a16f907209bf5e159363746eaca1b9ba0e1a82f31cb4e3ac3。本地 official SDK builder 对同源码双构建一致的 eext SHA-256 为 cf8e057baa7d018daf11c82031b792d25427e616a381c65530a543d32a6b85a7。CI/artifact 只证明软件与交付包构建成功，不证明 Pro 内真实插件运行、导入、写回、保存重开、DRC 或制造通过。
+
 2026-12-21 attempt journal 重新探测：每次针对当前自动设计任务重新生成写回计划时撤销旧的 guard probe generation/key/state，避免同 plan 摘要重建后复用旧成功/错误缓存；随后重新从 EDA extension storage 读取 journal。panel host gate 1/1 与 panel.js 语法检查通过。v0.1.53 固定 SDK 1.6.31 双构建可复现，48 成员、275,036 bytes、SHA-256 cf8e057baa7d018daf11c82031b792d25427e616a381c65530a543d32a6b85a7，候选校验通过；本地 UI 合同不证明真实 storage 多窗口一致性。
 
 2026-12-21 面板预检持久化 attempt：生成有效的隔离 PCB 写回计划后，写回按钮保持禁用并异步检查 per-Board journal；checking/Storage 错误/pending/unknown/同计划已成功均显示具体 blocked 状态，只有无 unresolved attempt 且不是重复计划时才可点击。点击 handler 仍再检查并以 begin 原子序列化，作为纵深防御。面板 host gate 定向回归 1/1、语法检查通过。v0.1.52 固定 SDK 1.6.31 双构建可复现，48 成员、275,020 bytes，SHA-256 db8bcf847dae6738192bbd66b808e017427b7436ac51a4b95b81e04df866f51c，候选校验通过；这只验证软件和包，不证明宿主 Storage 生命周期。
