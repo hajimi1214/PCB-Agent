@@ -26,7 +26,7 @@ function unlockedSnapshot() {
 
 async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan, afterSnapshot,
   currentBoard = { parentProjectUuid: 'project-1', schematic: { uuid: 'schematic-document-1' },
-    pcb: { uuid: 'pcb-document-1' } } } = {}) {
+    pcb: { uuid: 'pcb-document-1' } }, currentMode = 'offline' } = {}) {
   const snapshot = unlockedSnapshot();
   const target = await targetForSnapshot(snapshot);
   const plan = suppliedPlan || await buildDesignApplyPlan({
@@ -36,7 +36,14 @@ async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan, afte
   });
   const calls = [];
   let bindingReads = 0;
+  let modeReads = 0;
+  const readMode = () => typeof currentMode === 'function' ? currentMode(++modeReads) : currentMode;
   const api = {
+    sys_Environment: {
+      isOnlineMode: () => readMode() === 'online',
+      isHalfOfflineMode: () => readMode() === 'half_offline',
+      isOfflineMode: () => readMode() === 'offline',
+    },
     pcb_Document: {
       beginCommandGroup: async () => { calls.push(['begin']); return 'group-1'; },
       commitCommandGroup: async groupId => { calls.push(['commit', groupId]); return true; },
@@ -376,6 +383,24 @@ test('does not commit or roll back a write group after the focused Board changes
   assert.equal(harness.calls.some(row => row[0] === 'commit'), false);
   assert.equal(harness.calls.some(row => row[0] === 'rollback'), false);
   assert.equal(harness.calls.some(row => row[0] === 'save'), false);
+});
+
+test('rejects writeback in online mode and stops if mode changes during authorization', async t => {
+  await t.test('online mode at preflight', async () => {
+    const harness = await applyHarness({ currentMode: 'online' });
+    await assert.rejects(harness.controller.apply(harness.plan),
+      error => error.code === 'design_apply_target_drift_before_write');
+    assert.deepEqual(harness.calls, []);
+  });
+  await t.test('switch to online after user authorization', async () => {
+    const harness = await applyHarness({ currentMode: modeRead => modeRead <= 3 ? 'offline' : 'online' });
+    await assert.rejects(harness.controller.apply(harness.plan), error => {
+      assert.equal(error.code, 'design_apply_target_drift_during_write');
+      assert.equal(error.status, 'outcome_unknown');
+      return true;
+    });
+    assert.deepEqual(harness.calls, [['begin']]);
+  });
 });
 
 for (const failure of ['target', 'save', 'readback']) {

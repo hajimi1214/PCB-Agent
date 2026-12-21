@@ -302,6 +302,9 @@ test('authentication failure state callback immediately disables the real task c
     importedPanel = panel;
     panelNodes = nodes;
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    await waitFor(() => nodes.get('isolated-copy-status').textContent.includes('模式为在线'));
+    assert.equal(nodes.get('prepare-isolated-copy').disabled, true);
+    assert.match(nodes.get('isolated-copy-status').textContent, /离线模式.*不会切换全局模式/);
     projectUnavailable = true;
     await nodes.get('refresh').click();
     assert.equal(nodes.get('message').textContent, '请先在嘉立创 EDA 中打开并选中工程，然后点击“读取当前文档”重试。');

@@ -459,6 +459,9 @@ function numberMatches(actual, expected) {
 
 export function createOfficialEdaWriteHost(api, resolveRegisteredBinding) {
   if (!record(api) || typeof resolveRegisteredBinding !== 'function' ||
+    typeof api.sys_Environment?.isOnlineMode !== 'function' ||
+    typeof api.sys_Environment?.isHalfOfflineMode !== 'function' ||
+    typeof api.sys_Environment?.isOfflineMode !== 'function' ||
     typeof api.pcb_Document?.beginCommandGroup !== 'function' ||
     typeof api.pcb_Document?.commitCommandGroup !== 'function' ||
     typeof api.pcb_Document?.rollbackCommandGroup !== 'function' ||
@@ -480,6 +483,11 @@ export function createOfficialEdaWriteHost(api, resolveRegisteredBinding) {
           resolveRegisteredBinding(), api.dmt_SelectControl.getCurrentDocumentInfo(),
           api.dmt_Board.getCurrentBoardInfo(),
         ]);
+        const modes = [api.sys_Environment.isOnlineMode(), api.sys_Environment.isHalfOfflineMode(),
+          api.sys_Environment.isOfflineMode()];
+        if (modes.some(value => typeof value !== 'boolean') || modes.filter(Boolean).length !== 1 || modes[2] !== true) {
+          return false;
+        }
         const expectedDocument = target?.documents?.find(item => item?.kind === 'pcb');
         const boardIdentity = [board?.parentProjectUuid, board?.schematic?.uuid, board?.pcb?.uuid];
         return Boolean(binding?.status === 'bound' && binding.isolated === true &&
