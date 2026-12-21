@@ -8148,7 +8148,11 @@ function updateIsolatedCopyControls() {
     const modeText = runMode.status === 'observed'
       ? ({ online: '在线', half_offline: '半离线' })[runMode.mode] || '未知'
       : '未知';
-    byId('isolated-copy-status').textContent = '当前 EDA 模式为' + modeText + '；本地隔离副本导入只允许离线模式，插件不会切换全局模式，按钮保持关闭。';
+    const recovery = runMode.status === 'observed' && runMode.mode === 'online'
+      ? '当前在线会话无法使用本地导入；请由用户另行提供以离线模式启动的 Pro 环境，当前会话保持不变。'
+      : '本地隔离副本导入只允许离线模式；请先确认用户所用 EDA 是否能进入离线环境。';
+    byId('isolated-copy-status').textContent = '当前 EDA 模式为' + modeText + '；' + recovery +
+      '插件不会切换全局模式，按钮保持关闭。';
   }
 }
 
@@ -8174,6 +8178,7 @@ function probeDesignWriteGuard(plan, key) {
 }
 
 function isolatedCopyErrorMessage(error) {
+  const runMode = summarizeRunMode(globalThis.eda);
   if (error?.retry_allowed === false) {
     const directory = typeof error.destination_name === 'string' ? ' 可能目录名：' + error.destination_name + '。' : '';
     return '导入结果不确定，目标副本可能已创建；不要重试或覆盖。请在刚选择的目标父目录下检查该副本和当前项目，再重新打开面板。' + directory;
@@ -8181,7 +8186,9 @@ function isolatedCopyErrorMessage(error) {
   const messages = {
     isolated_copy_api_unavailable: '当前 EDA API 不完整；请检查嘉立创 EDA Pro 版本和扩展外部交互权限。',
     isolated_copy_pro_desktop_required: '此导入只支持嘉立创 EDA Pro 桌面版。',
-    isolated_copy_requires_offline_mode: '本地副本导入只支持 EDA 离线模式；请手动切换模式后重试，本插件不会自动切换。',
+    isolated_copy_requires_offline_mode: runMode.status === 'observed' && runMode.mode === 'online'
+      ? '当前 Pro 会话是在线模式，本地导入未执行；需用户另行提供以离线模式启动的 Pro 环境。插件不会切换当前全局模式。'
+      : '本地副本导入只支持 EDA 离线模式；请先由用户确认可用的离线启动环境，插件不会自动切换模式。',
     isolated_copy_eda_mode_unknown: '无法确认 EDA 在线模式；没有导入任何文件。',
     isolated_copy_requires_blank_session: '请先在空白 EDA 会话中运行导入；当前工程不会被覆盖。',
     isolated_copy_cancelled: '已取消；没有导入副本。',
@@ -9686,7 +9693,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.53',
+      extensionVersion: '0.1.54',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });
