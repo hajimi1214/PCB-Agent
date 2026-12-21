@@ -42,6 +42,7 @@ import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCop
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { buildProductionGate } from './production-gate.js';
+import { createPendingReopenReceipt, safeReopenSummary } from './independent-reopen.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -8458,6 +8459,9 @@ async function applyCurrentDesignCandidate() {
       task_id: applyTaskId, attempt_id: result.attempt_id, plan_sha256: result.plan_sha256,
       status: result.status, operation_count: result.created.length,
       readback_status: result.readback.status, persistence: result.persistence,
+      independent_reopen: safeReopenSummary(createPendingReopenReceipt({
+        writebackReceipt: result, target: plan.target,
+      })),
       replay_guard_status: writebackGuardStatus,
       native_ratlines: { status: 'pending', complete: false, total: null },
       native_drc: { status: 'pending', state: 'unknown' },
@@ -8498,7 +8502,7 @@ async function applyCurrentDesignCandidate() {
     currentDesignApplyReceipt = { ...currentDesignApplyReceipt,
       native_ratlines: ratlineReceipt, native_drc: drcReceipt };
     finalMessage = '写入、保存与同会话原生读回已通过；' + ratlineMessage + drcMessage +
-      '未关闭并独立重开，也未完成电气、CAM/DFM 或实物验证；不能据此宣布可生产。';
+      '独立会话重开回执已建立为 pending，但尚未执行；也未完成电气、CAM/DFM 或实物验证，不能据此宣布可生产。';
     if (result.persistence !== 'not_independently_verified') {
       finalMessage = '原生 API 未提供预期的持久化状态；不得据本次写回认定生产就绪。';
     }
@@ -9755,7 +9759,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.58',
+      extensionVersion: '0.1.59',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });
