@@ -8141,7 +8141,8 @@ function updateIsolatedCopyControls() {
 
 function isolatedCopyErrorMessage(error) {
   if (error?.retry_allowed === false) {
-    return '导入结果不确定，目标副本可能已创建；不要重试或覆盖。请先在 EDA 中检查新目标目录和当前项目，再重新打开面板。';
+    const directory = typeof error.destination_name === 'string' ? ' 可能目录名：' + error.destination_name + '。' : '';
+    return '导入结果不确定，目标副本可能已创建；不要重试或覆盖。请在刚选择的目标父目录下检查该副本和当前项目，再重新打开面板。' + directory;
   }
   const messages = {
     isolated_copy_api_unavailable: '当前 EDA API 不完整；请检查嘉立创 EDA Pro 版本和扩展外部交互权限。',
@@ -9563,7 +9564,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.46',
+      extensionVersion: '0.1.47',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });

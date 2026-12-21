@@ -144,12 +144,14 @@ export async function createIsolatedLocalCopy({ api, confirm }) {
     const error = fail('isolated_copy_import_outcome_unknown');
     error.project_may_exist = true;
     error.retry_allowed = false;
+    error.destination_name = basename(targetDirectory);
     throw error;
   }
   if (typeof imported?.uuid !== 'string' || !imported.uuid) {
     const error = fail('isolated_copy_import_outcome_unknown');
     error.project_may_exist = true;
     error.retry_allowed = false;
+    error.destination_name = basename(targetDirectory);
     throw error;
   }
   try {
@@ -180,6 +182,7 @@ export async function createIsolatedLocalCopy({ api, confirm }) {
     error.project_uuid = imported.uuid;
     error.project_may_exist = true;
     error.retry_allowed = false;
+    error.destination_name = basename(targetDirectory);
     throw error;
   }
 }

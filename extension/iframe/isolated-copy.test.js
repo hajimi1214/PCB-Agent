@@ -111,6 +111,7 @@ test('does not retry an import with an unknown post-dispatch result', async () =
     assert.equal(error.code, 'isolated_copy_import_outcome_unknown');
     assert.equal(error.project_may_exist, true);
     assert.equal(error.retry_allowed, false);
+    assert.match(error.destination_name, /^pcb-agent-isolated-[0-9a-f]{16}$/);
     return true;
   });
   assert.equal(fixture.getImportCalls(), 1);
