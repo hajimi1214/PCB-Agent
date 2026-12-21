@@ -7537,7 +7537,8 @@ async function readCurrentDocument() {
   refreshButton.setAttribute('aria-busy', 'true');
   refreshButton.textContent = '读取中…';
   refreshButton.setAttribute('aria-label', '正在读取当前 EDA 文档');
-  refreshButton.dataset.readAttempt = String(Number(refreshButton.dataset.readAttempt || 0) + 1);
+  const readAttempt = Number(refreshButton.getAttribute('data-read-attempt') || 0) + 1;
+  refreshButton.setAttribute('data-read-attempt', String(readAttempt));
   trustedIsolatedBinding = null;
   updateDesignApplyControls();
   resetRatlineResult('正在重新读取工程；旧飞线结果已清除。');
