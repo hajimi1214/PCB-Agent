@@ -45,6 +45,7 @@ import { classifyNetlistGate, netlistGateMessage } from './netlist-gate.js';
 import { buildProductionGate } from './production-gate.js';
 import { createPendingReopenReceipt, persistPendingReopenReceipt, restorePendingReopenReceipt,
   persistWritebackSummary, restoreWritebackSummary, safeReopenSummary, safeWritebackSummary } from './independent-reopen.js';
+import { createSchematicLayoutBoard } from './schematic-layout.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -200,6 +201,7 @@ const exportDesignApplyPlanButton = byId('export-design-apply-plan');
 const applyDesignCandidateButton = byId('apply-design-candidate');
 const prepareIsolatedCopyButton = byId('prepare-isolated-copy');
 const checkIsolatedCopyButton = byId('check-isolated-copy');
+const createLayoutBoardButton = byId('create-layout-board');
 const retryDesignRepairButton = byId('retry-design-repair');
 const geometryModeSelect = byId('geometry-mode');
 const geometryTrackASelect = byId('geometry-track-a');
@@ -262,6 +264,7 @@ let trustedIsolatedBinding = null;
 let isolatedCopyRegistrationReady = false;
 let isolatedCopyInProgress = false;
 let isolatedCopyOutcomeUnknown = false;
+let layoutBoardInProgress = false;
 let designWriteOutcomeUnknown = false;
 let designWriteGuardError = null;
 let designWriteGuardProbeKey = null;
@@ -8189,6 +8192,11 @@ function updateIsolatedCopyControls() {
   const offlineReady = runMode.status === 'observed' && runMode.mode === 'offline';
   prepareIsolatedCopyButton.disabled = !available || !offlineReady || isolatedCopyInProgress || isolatedCopyOutcomeUnknown ||
     Boolean(trustedIsolatedCopy) || Boolean(modelTasks?.busy) || refreshButton.getAttribute('aria-busy') === 'true';
+  const schematicFocused = lastSnapshot?.status === 'observed' && lastSnapshot.currentDocument?.status === 'observed' &&
+    lastSnapshot.currentDocument.value?.documentType === 1;
+  createLayoutBoardButton.disabled = !trustedIsolatedCopy || !isolatedCopyRegistrationReady || !schematicFocused ||
+    layoutBoardInProgress || isolatedCopyOutcomeUnknown || Boolean(modelTasks?.busy) ||
+    refreshButton.getAttribute('aria-busy') === 'true';
   if (!isolatedCopyInProgress && !isolatedCopyOutcomeUnknown && !trustedIsolatedCopy && !offlineReady) {
     const modeText = runMode.status === 'observed'
       ? ({ online: '在线', half_offline: '半离线' })[runMode.mode] || '未知'
@@ -8350,6 +8358,41 @@ async function restoreRegisteredIsolatedCopy() {
     return false;
   } finally {
     updateIsolatedCopyControls();
+  }
+}
+
+async function createLayoutBoardFromSchematic() {
+  if (createLayoutBoardButton.disabled || !trustedIsolatedCopy) return;
+  const snapshot = lastSnapshot;
+  const componentCount = snapshot?.statistics?.components?.status === 'observed'
+    ? snapshot.statistics.components.value?.count : null;
+  const pinCount = snapshot?.statistics?.logicalPins?.status === 'observed'
+    ? snapshot.statistics.logicalPins.value?.count : null;
+  if (!Number.isSafeInteger(componentCount) || componentCount < 1 || !Number.isSafeInteger(pinCount) || pinCount < 1) {
+    byId('isolated-copy-status').textContent = '当前原理图器件或引脚数量不完整；未创建布局 Board。';
+    return;
+  }
+  layoutBoardInProgress = true;
+  createLayoutBoardButton.disabled = true;
+  byId('isolated-copy-status').textContent = '正在隔离副本内复制原理图、创建新 Board/PCB 并导入器件；源 Board 保持不变。';
+  try {
+    const result = await createSchematicLayoutBoard({ api: globalThis.eda, isolatedCopy: trustedIsolatedCopy,
+      expectedComponentCount: componentCount, expectedPinCount: pinCount });
+    await readCurrentDocument();
+    if (lastSnapshot?.status === 'observed') {
+      const target = await targetForSnapshot(lastSnapshot);
+      trustedIsolatedBinding = bindIsolatedCopyToTarget(trustedIsolatedCopy, target);
+    }
+    byId('isolated-copy-status').textContent = trustedIsolatedBinding && isTrustedIsolatedCopyBinding(trustedIsolatedBinding)
+      ? `已创建布局 Board「${result.board_name}」并绑定新 PCB；器件已从原理图导入，铜线/过孔/板框仍为空。请先生成候选再审核。`
+      : '新布局 Board 已创建，但当前 PCB 捕获未能绑定到隔离副本；请重新读取当前 PCB，写回保持关闭。';
+  } catch (error) {
+    const suffix = error?.retry_allowed === false ? ' 结果不确定，禁止重试；请先检查工程树。' : '';
+    byId('isolated-copy-status').textContent = `从原理图创建布局 Board 失败（${error?.code || 'unknown_error'}）：${error?.message || '未完成'}。${suffix}`;
+  } finally {
+    layoutBoardInProgress = false;
+    updateIsolatedCopyControls();
+    renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
   }
 }
 
@@ -10284,6 +10327,7 @@ byId('export-autodesign-result').addEventListener('click', exportAutodesignResul
 exportDesignApplyPlanButton.addEventListener('click', exportDesignApplyPlan);
 buildDesignApplyPlanButton.addEventListener('click', buildCurrentDesignApplyPlan);
 prepareIsolatedCopyButton.addEventListener('click', prepareIsolatedCopy);
+createLayoutBoardButton.addEventListener('click', createLayoutBoardFromSchematic);
 checkIsolatedCopyButton.addEventListener('click', checkIsolatedCopyReadiness);
 applyDesignCandidateButton.addEventListener('click', applyCurrentDesignCandidate);
 exportBomCostCsvButton.addEventListener('click', exportBomCostScenarios);

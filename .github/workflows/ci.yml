@@ -141,6 +141,7 @@ jobs:
                       "iframe/panel.js", "iframe/capture.js", "iframe/ipc.js",
                       "iframe/preview.js", "iframe/pcb-ir.js", "iframe/tasks.js", "iframe/design-apply.js",
                       "iframe/isolated-copy.js",
+                      "iframe/schematic-layout.js",
                       "iframe/native-writeback-guard.js",
                       "iframe/autodesign-preview.js",
                       "iframe/autodesign-review.js",
