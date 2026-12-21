@@ -100,6 +100,7 @@ export function createNativeWritebackGuard(storage) {
       }
       if (journal.attempts.some(attempt => attempt.status === 'save_requested' &&
         attempt.plan_sha256 === plan.plan_sha256)) throw fail('design_apply_duplicate_attempt');
+      if (journal.attempts.length >= MAX_ATTEMPTS) throw fail('design_apply_guard_history_full');
       return { identity_sha256: identitySha256, key, journal };
     });
   }

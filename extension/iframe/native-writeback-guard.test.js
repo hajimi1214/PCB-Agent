@@ -95,6 +95,8 @@ test('does not discard successful plan digests when the bounded journal fills', 
   }
   await assert.rejects(guard.begin(target(), plan('f'.repeat(64))),
     error => error.code === 'design_apply_guard_history_full');
+  await assert.rejects(guard.inspect(target(), plan('f'.repeat(64))),
+    error => error.code === 'design_apply_guard_history_full');
   await assert.rejects(guard.inspect(target(), plan()),
     error => error.code === 'design_apply_duplicate_attempt');
 });

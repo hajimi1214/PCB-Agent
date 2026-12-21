@@ -48,6 +48,8 @@
 
 ## 当前 G1 开发状态
 
+2026-12-21 journal 容量预检：per-Board 256 attempt 日志满时，inspect 与 begin 都返回 history_full，面板预检因此保持按钮禁用，不再留一个只能点击后拒绝的边缘态。guard/design-apply/isolated-copy 45/45、面板 host gate 1/1、语法检查通过。v0.1.55 SDK 1.6.31 双构建可复现，48 成员、275,203 bytes、SHA-256 e3b9f287fee73f925944961f6da9226c1d54d981beaf3dd1f7ee7abe57590808，候选校验通过；真实 Storage 生命周期/真实宿主写入仍未验证。
+
 2026-12-21 在线模式恢复文案：固定 CLI 只读查询证明当前 EDA 为 ONLINE，且 Pro 4.1.126 CLI 帮助将 Online 列为不可切换模式；面板文案不再要求“手动切换”当前在线会话，而提示需由用户另行提供离线启动环境，不关闭、不改模式、不打开工程。定向 panel host-check 1/1、语法检查通过。v0.1.54 固定 SDK 1.6.31 双构建可复现，48 成员、275,201 bytes、SHA-256 5cb13c5e9c2061c9b2b4aca25a0597822929843eed553d14774d131ffe90f44e，候选校验通过；此处记录 CLI/代码事实，不代表插件 UI 实测。
 
 2026-12-21 v0.1.53 可下载候选：提交 65bd1ecc406db8ab3677c9ab13ca4042b2f50a83 的 GitHub Actions [run 50716781905](https://github.com/hajimi1214/PCB-Agent/actions/runs/50716781905) 已显示整体成功；官方 SDK artifact pcb-agent-official-eext-65bd1ecc406db8ab3677c9ab13ca4042b2f50a83 页面摘要显示 269 KB，artifact digest 7adb9fc1b112885a16f907209bf5e159363746eaca1b9ba0e1a82f31cb4e3ac3。本地 official SDK builder 对同源码双构建一致的 eext SHA-256 为 cf8e057baa7d018daf11c82031b792d25427e616a381c65530a543d32a6b85a7。CI/artifact 只证明软件与交付包构建成功，不证明 Pro 内真实插件运行、导入、写回、保存重开、DRC 或制造通过。
