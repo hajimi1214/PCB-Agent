@@ -46,7 +46,8 @@ async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan, afte
     dmt_SelectControl: { getCurrentDocumentInfo: async () => ({
       documentType: 3, uuid: 'pcb-document-1', parentProjectUuid: 'project-1',
     }) },
-    dmt_Board: { getCurrentBoardInfo: async () => currentBoard },
+    dmt_Board: { getCurrentBoardInfo: async () =>
+      typeof currentBoard === 'function' ? currentBoard() : currentBoard },
     pcb_PrimitiveLine: {
       create: async () => {
         if (failure === 'create') throw new Error('synthetic pre-commit failure');
@@ -344,6 +345,13 @@ test('rejects a Board relation change even when the focused PCB document UUID is
     parentProjectUuid: 'project-1', schematic: { uuid: 'schematic-document-1' },
     pcb: { uuid: 'other-pcb-document' },
   } });
+  await assert.rejects(harness.controller.apply(harness.plan),
+    error => error.code === 'design_apply_target_drift_before_write');
+  assert.deepEqual(harness.calls, []);
+});
+
+test('fails closed when current Board identity cannot be read', async () => {
+  const harness = await applyHarness({ currentBoard: () => { throw new Error('board_info_failed'); } });
   await assert.rejects(harness.controller.apply(harness.plan),
     error => error.code === 'design_apply_target_drift_before_write');
   assert.deepEqual(harness.calls, []);
