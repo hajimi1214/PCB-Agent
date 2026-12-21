@@ -8523,6 +8523,9 @@ async function buildCurrentDesignApplyPlan() {
     byId('design-apply-status').textContent = '当前没有可审查的本次自动设计任务结果。';
     return;
   }
+  designWriteGuardProbeGeneration += 1;
+  designWriteGuardProbeKey = null;
+  designWriteGuardProbeState = 'idle';
   designWriteGuardError = null;
   buildDesignApplyPlanButton.disabled = true;
   byId('design-apply-status').textContent = '正在重新核对当前目标、Net 身份和候选操作…';
@@ -9683,7 +9686,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.52',
+      extensionVersion: '0.1.53',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });

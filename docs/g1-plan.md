@@ -15,7 +15,7 @@
 | 经验学习 | 从已验证工程提取可追溯经验并辅助候选排序 | 与布局、布线和验证并行；不得覆盖电气及制造硬约束 |
 | 评测与发布 | 合法样本、隔离工程、陌生工程盲测、CI、安装包和真实制造验证 | 开发工程不作为盲测；各层级证据独立记录，完整最终验收仍未完成 |
 
-最新软件切片 v0.1.52 在可见执行按钮前异步查询持久化防重放状态，checking/blocked 期间保持禁用；attempt pending/unknown 重开后禁止重放，成功计划拒绝重复、历史满 fail-closed，同一 Storage 对象内按 Board 序列化 begin。写入要求 offline，逐次复核项目/PCB/Board 关联；Storage/Board 读取失败锁定写入口。真实 Pro Storage 跨重开与跨 IFrame 原子性未验证；真实宿主、保存独立重开及制造门槛仍未完成。
+最新软件切片 v0.1.53 在可见执行按钮前异步查询持久化防重放状态，checking/blocked 期间保持禁用；重新生成计划会强制刷新 journal 探测。attempt pending/unknown 重开后禁止重放，成功计划拒绝重复、历史满 fail-closed，同一 Storage 对象内按 Board 序列化 begin。写入要求 offline，逐次复核项目/PCB/Board 关联；Storage/Board 读取失败锁定写入口。真实 Pro Storage 跨重开与跨 IFrame 原子性未验证；真实宿主、保存独立重开及制造门槛仍未完成。
 
 ## 赛事公告补充工作包
 
