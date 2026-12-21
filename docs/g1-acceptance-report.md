@@ -48,6 +48,8 @@
 
 ## 当前 G1 开发状态
 
+2026-12-21 面板预检持久化 attempt：生成有效的隔离 PCB 写回计划后，写回按钮保持禁用并异步检查 per-Board journal；checking/Storage 错误/pending/unknown/同计划已成功均显示具体 blocked 状态，只有无 unresolved attempt 且不是重复计划时才可点击。点击 handler 仍再检查并以 begin 原子序列化，作为纵深防御。面板 host gate 定向回归 1/1、语法检查通过。v0.1.52 固定 SDK 1.6.31 双构建可复现，48 成员、275,020 bytes，SHA-256 db8bcf847dae6738192bbd66b808e017427b7436ac51a4b95b81e04df866f51c，候选校验通过；这只验证软件和包，不证明宿主 Storage 生命周期。
+
 2026-12-21 当前安装端模式只读复核：固定 lceda-pro mode query 返回 ONLINE；本次未切换全局模式、未导入归档、未读取/打开 PCB 工程、未写设计或运行 DRC。软件写回路径要求 OFFLINE，因此本机真实隔离导入/写回仍未验证，不能把代码/SDK 合同测试视作 EDA 生产验收。
 
 Storage/guard 说明：日志中的“重开仍锁定”仅是同一 storage mock、重建 guard 实例的 Node 合同回归；扩展使用官方 storage API 的真实持久性、API readback 语义、单个项目多个 panel realm 的并发原子性，均未在 EDA 验证。它不能代替真实保存重开验收。

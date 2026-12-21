@@ -256,6 +256,9 @@ let isolatedCopyInProgress = false;
 let isolatedCopyOutcomeUnknown = false;
 let designWriteOutcomeUnknown = false;
 let designWriteGuardError = null;
+let designWriteGuardProbeKey = null;
+let designWriteGuardProbeState = 'idle';
+let designWriteGuardProbeGeneration = 0;
 let currentAutodesignResultTaskId = null;
 let currentRoutingIrResult = null;
 let currentRoutingIrResultTaskId = null;
@@ -8149,6 +8152,27 @@ function updateIsolatedCopyControls() {
   }
 }
 
+function probeDesignWriteGuard(plan, key) {
+  const generation = ++designWriteGuardProbeGeneration;
+  designWriteGuardProbeKey = key;
+  designWriteGuardProbeState = 'checking';
+  designWriteGuardError = null;
+  void (async () => {
+    try {
+      const guard = createNativeWritebackGuard(globalThis.eda?.sys_Storage);
+      await guard.inspect(plan.target, plan);
+      if (generation !== designWriteGuardProbeGeneration || designWriteGuardProbeKey !== key) return;
+      designWriteGuardProbeState = 'ready';
+    } catch (error) {
+      if (generation !== designWriteGuardProbeGeneration || designWriteGuardProbeKey !== key) return;
+      designWriteGuardError = error?.code || 'design_apply_guard_unavailable';
+      designWriteGuardProbeState = 'blocked';
+    }
+    renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
+      error: modelTasks?.error ?? null });
+  })();
+}
+
 function isolatedCopyErrorMessage(error) {
   if (error?.retry_allowed === false) {
     const directory = typeof error.destination_name === 'string' ? ' 可能目录名：' + error.destination_name + '。' : '';
@@ -8255,10 +8279,21 @@ function updateDesignApplyControls() {
     typeof globalThis.eda?.sys_Storage?.setExtensionUserConfig === 'function';
   const runMode = summarizeRunMode(globalThis.eda);
   const offlineReady = runMode.status === 'observed' && runMode.mode === 'offline';
+  const guardProbeKey = planMatchesBinding
+    ? currentDesignApplyPlan.plan_sha256 + ':' + currentDesignApplyPlan.target.target_sha256 : null;
+  if (guardProbeKey && guardProbeKey !== designWriteGuardProbeKey) {
+    probeDesignWriteGuard(currentDesignApplyPlan, guardProbeKey);
+  } else if (!guardProbeKey && designWriteGuardProbeKey !== null) {
+    designWriteGuardProbeGeneration += 1;
+    designWriteGuardProbeKey = null;
+    designWriteGuardProbeState = 'idle';
+  }
+  const guardReady = Boolean(guardProbeKey) && designWriteGuardProbeKey === guardProbeKey &&
+    designWriteGuardProbeState === 'ready';
   applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) ||
     isolatedCopyInProgress || refreshButton.getAttribute('aria-busy') === 'true' ||
     !confirmationAvailable || !boardIdentityAvailable || !writebackGuardAvailable || !offlineReady ||
-    designWriteOutcomeUnknown || Boolean(designWriteGuardError);
+    designWriteOutcomeUnknown || Boolean(designWriteGuardError) || !guardReady;
   updateIsolatedCopyControls();
   if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格复核；可生成仅追加审核计划，不代表整板完成。';
@@ -8278,8 +8313,11 @@ function updateDesignApplyControls() {
               : !confirmationAvailable ? '执行关闭：宿主没有可用的原生用户确认对话框'
                 : !writebackGuardAvailable ? '执行关闭：持久化防重放存储不可用'
               : !offlineReady ? '执行关闭：本地隔离工程只允许离线模式写入'
-                : bindingReady ? '当前目标绑定到本插件导入的隔离副本，执行仍需用户明确授权'
-                  : '执行关闭：需在隔离副本内重新捕获 PCB';
+            : designWriteGuardProbeState === 'checking' ? '正在检查本地防重放状态，完成前保持禁用'
+              : designWriteGuardError ? '防重放检查未通过：' + designWriteGuardError
+                : !guardReady ? '写入关闭：尚未确认当前计划可安全执行'
+                  : bindingReady ? '当前目标绑定到本插件导入的隔离副本，执行仍需用户明确授权'
+                    : '执行关闭：需在隔离副本内重新捕获 PCB';
     byId('design-apply-status').textContent = '写回计划已生成：' + currentDesignApplyPlan.operation_count +
       ' 条操作' + scopeNote + retryNote + '，计划摘要 ' + currentDesignApplyPlan.plan_sha256.slice(0, 16) +
       '…；' + bindingNote + '。';
@@ -8349,6 +8387,8 @@ async function applyCurrentDesignCandidate() {
         status: 'save_requested', nativeAttemptId: result.attempt_id,
       });
       writebackGuardStatus = 'save_requested';
+      designWriteGuardProbeKey = null;
+      designWriteGuardProbeState = 'idle';
     } catch {
       const error = new Error('design_apply_guard_settlement_failed');
       error.code = 'design_apply_guard_settlement_failed';
@@ -8410,6 +8450,7 @@ async function applyCurrentDesignCandidate() {
     if (error?.status === 'outcome_unknown') designWriteOutcomeUnknown = true;
     if (typeof error?.code === 'string' && error.code.startsWith('design_apply_guard_')) {
       designWriteGuardError = error.code;
+      designWriteGuardProbeState = 'blocked';
     }
     if (writebackGuardHandle) {
       const guardStatus = error?.status === 'rolled_back' ? 'rolled_back'
@@ -9642,7 +9683,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.51',
+      extensionVersion: '0.1.52',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });
