@@ -48,6 +48,8 @@
 
 ## 当前 G1 开发状态
 
+2026-12-21 持久化写回 attempt 防重放：授权对话框确认后、任何 native write command group 前，先把 per-Board identity hash、plan/target 摘要、pending attempt 写入 EDA extension user storage 并读回确认。成功、rollback 或 unknown 均写终态；pending/unknown 在 panel reload 后仍锁定同 Board，成功同一 plan 拒绝重复，确认回滚后可新 attempt。Storage 缺失/读写失败/记录结构错误 fail-closed；不存工程路径或图形对象内容。新增 guard journal 定向回归，writeback-guard/design-apply/isolated-copy 40/40、panel host gate 1/1、语法检查通过。v0.1.48 固定 SDK 1.6.31 双构建可复现，48 成员、274,129 bytes，SHA-256 cc4f7dc779b9f11e9d2f40e4d217c39f9740fa3be6960e4f2141352ee901e181，候选成员校验通过；尚未在真实宿主测试。
+
 2026-12-21 离线导入不确定恢复：importProjectByProjectFile 已分派但结果未知时仍不允许自动重试，并在面板仅提示生成目录名（不输出用户选择的完整磁盘路径），方便用户在刚选的父目录内手动核对。isolated-copy/design-apply 回归 31/31，面板宿主门禁 1/1；v0.1.47 固定 SDK 1.6.31 双构建可复现，47 成员、271,451 bytes，SHA-256 6b6955a3121fc78af97e823e33dee7dcca2d28c8df00254a72761e9521521e5a，候选成员校验通过。真实 EDA 导入、绑定和写回仍未验证。
 
 2026-12-21 原生写回 Board 身份门禁：写入前、每个原生操作前后、提交与保存/读回时均从固定官方 getCurrentBoardInfo 读取当前 Board，重新核对复合 parentProjectUuid/SCH UUID/PCB UUID 与计划身份及当前焦点 PCB；API 缺失、抛错或 Board 漂移均 fail-closed，且不回滚到已漂移的别的 Board。新增 Board reader 抛错零写入及写中 Board 漂移时不 commit、不 rollback 回归，定向 design-apply/isolated-copy 32/32，面板宿主门禁 1/1，语法检查通过。v0.1.46 固定 SDK 1.6.31 双构建可复现，47 成员、271,380 bytes、SHA-256 3ad50e8434c1ccc8cf96d6245516814816c9f44951ded3befe5530d4a011e6d0，候选成员校验通过；仍未在真实宿主验证。

@@ -40,6 +40,7 @@ import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApp
   createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCopyBinding,
   requestEdaConfirmation } from './isolated-copy.js';
+import { createNativeWritebackGuard } from './native-writeback-guard.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -254,6 +255,7 @@ let trustedIsolatedBinding = null;
 let isolatedCopyInProgress = false;
 let isolatedCopyOutcomeUnknown = false;
 let designWriteOutcomeUnknown = false;
+let designWriteGuardError = null;
 let currentAutodesignResultTaskId = null;
 let currentRoutingIrResult = null;
 let currentRoutingIrResultTaskId = null;
@@ -8241,9 +8243,12 @@ function updateDesignApplyControls() {
     currentDesignApplyPlan.target?.target_sha256 === trustedIsolatedBinding.target.target_sha256;
   const confirmationAvailable = typeof globalThis.eda?.sys_Dialog?.showConfirmationMessage === 'function';
   const boardIdentityAvailable = typeof globalThis.eda?.dmt_Board?.getCurrentBoardInfo === 'function';
+  const writebackGuardAvailable = typeof globalThis.eda?.sys_Storage?.getExtensionUserConfig === 'function' &&
+    typeof globalThis.eda?.sys_Storage?.setExtensionUserConfig === 'function';
   applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) ||
     isolatedCopyInProgress || refreshButton.getAttribute('aria-busy') === 'true' ||
-    !confirmationAvailable || !boardIdentityAvailable || designWriteOutcomeUnknown;
+    !confirmationAvailable || !boardIdentityAvailable || !writebackGuardAvailable ||
+    designWriteOutcomeUnknown || Boolean(designWriteGuardError);
   updateIsolatedCopyControls();
   if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格复核；可生成仅追加审核计划，不代表整板完成。';
@@ -8256,10 +8261,14 @@ function updateDesignApplyControls() {
       : '';
     const scopeNote = incrementalPlan ? `；仅追加 ${incrementalPlan.pair_count} 对当前原生飞线，不代表整板完成` : '';
     const bindingNote = designWriteOutcomeUnknown ? '之前写回结果不确定，禁止重复执行'
-      : !boardIdentityAvailable ? '执行关闭：宿主没有可用的当前 Board 身份读取 API'
-        : !confirmationAvailable ? '执行关闭：宿主没有可用的原生用户确认对话框'
-          : bindingReady ? '当前目标绑定到本插件导入的隔离副本，执行仍需用户明确授权'
-            : '执行关闭：需在隔离副本内重新捕获 PCB';
+      : designWriteGuardError === 'design_apply_duplicate_attempt' ? '此计划已有成功 attempt，拒绝重复写回'
+        : designWriteGuardError === 'design_apply_recovery_required' ? '发现未解决 attempt，防重放门禁已锁定'
+          : designWriteGuardError ? '持久化防重放门禁不可用或记录无效，写入关闭'
+            : !boardIdentityAvailable ? '执行关闭：宿主没有可用的当前 Board 身份读取 API'
+              : !confirmationAvailable ? '执行关闭：宿主没有可用的原生用户确认对话框'
+                : !writebackGuardAvailable ? '执行关闭：持久化防重放存储不可用'
+                  : bindingReady ? '当前目标绑定到本插件导入的隔离副本，执行仍需用户明确授权'
+                    : '执行关闭：需在隔离副本内重新捕获 PCB';
     byId('design-apply-status').textContent = '写回计划已生成：' + currentDesignApplyPlan.operation_count +
       ' 条操作' + scopeNote + retryNote + '，计划摘要 ' + currentDesignApplyPlan.plan_sha256.slice(0, 16) +
       '…；' + bindingNote + '。';
@@ -8273,11 +8282,28 @@ async function applyCurrentDesignCandidate() {
   if (!plan || !isTrustedIsolatedCopyBinding(binding) ||
     plan.target?.target_sha256 !== binding.target.target_sha256 ||
     plan.target?.target_sha256 !== lastSnapshotTarget?.target_sha256 || isolatedCopyInProgress ||
-    refreshButton.getAttribute('aria-busy') === 'true' || designWriteOutcomeUnknown) {
+    refreshButton.getAttribute('aria-busy') === 'true' || designWriteOutcomeUnknown || Boolean(designWriteGuardError)) {
     byId('design-apply-status').textContent = '写回已拒绝：当前计划与本插件导入的隔离 PCB 绑定不一致，未执行任何操作。';
     return;
   }
   let host;
+  let writebackGuard;
+  try {
+    writebackGuard = createNativeWritebackGuard(globalThis.eda?.sys_Storage);
+    await writebackGuard.inspect(plan.target, plan);
+  } catch (error) {
+    designWriteGuardError = error?.code || 'design_apply_guard_unavailable';
+    if (error?.code === 'design_apply_recovery_required') designWriteOutcomeUnknown = true;
+    const message = error?.code === 'design_apply_recovery_required'
+      ? '检测到同一 Board 有未解决的写入 attempt；防重放门禁已锁定，不能自动重试。请核实隔离工程状态后再从干净副本恢复。'
+      : error?.code === 'design_apply_duplicate_attempt'
+        ? '同一计划已有成功 attempt；已拒绝重复写入。'
+        : '持久化防重放门禁不可用或记录无效；写入保持关闭（' + (error?.code || 'unknown_error') + '）。';
+    byId('design-apply-status').textContent = message;
+    updateDesignApplyControls();
+    return;
+  }
+  designWriteGuardError = null;
   try {
     host = createOfficialEdaWriteHost(globalThis.eda, () => trustedIsolatedBinding);
   } catch (error) {
@@ -8286,24 +8312,46 @@ async function applyCurrentDesignCandidate() {
     return;
   }
   applyDesignCandidateButton.disabled = true;
+  let writebackGuardHandle = null;
+  let writebackGuardStatus = 'not_started';
   let finalMessage = '写回未执行。';
   byId('design-apply-status').textContent = '正在重新捕获并核对 PCB 身份；尚未请求写入。';
   try {
     const controller = createDesignApplyController({
       host,
       getSnapshot: () => captureCurrentScope(globalThis.eda),
-      authorize: pending => requestEdaConfirmation({ api: globalThis.eda,
-        message: '即将向本地隔离 PCB 写入 ' + pending.operation_count + ' 条原生操作，候选「' + pending.candidate_id +
-          '」，计划摘要 ' + pending.plan_sha256.slice(0, 16) + '。原始工程不会写入。确认执行？',
-        title: 'PCB-Agent 原生写回确认', confirmLabel: '授权并写回', cancelLabel: '取消',
-      }),
+      authorize: async pending => {
+        const approved = await requestEdaConfirmation({ api: globalThis.eda,
+          message: '即将向本地隔离 PCB 写入 ' + pending.operation_count + ' 条原生操作，候选「' + pending.candidate_id +
+            '」，计划摘要 ' + pending.plan_sha256.slice(0, 16) + '。原始工程不会写入。确认执行？',
+          title: 'PCB-Agent 原生写回确认', confirmLabel: '授权并写回', cancelLabel: '取消',
+        });
+        if (approved !== true) return false;
+        writebackGuardHandle = await writebackGuard.begin(plan.target, plan);
+        writebackGuardStatus = 'pending';
+        return true;
+      },
     });
     const result = await controller.apply(plan);
+    try {
+      await writebackGuard.settle(writebackGuardHandle, {
+        status: 'save_requested', nativeAttemptId: result.attempt_id,
+      });
+      writebackGuardStatus = 'save_requested';
+    } catch {
+      const error = new Error('design_apply_guard_settlement_failed');
+      error.code = 'design_apply_guard_settlement_failed';
+      error.status = 'outcome_unknown';
+      error.attempt_id = result.attempt_id;
+      error.created = result.created;
+      throw error;
+    }
     currentDesignApplyReceipt = {
       schema: 'pcb-agent-native-writeback-receipt/1', candidate_id: plan.candidate_id,
       task_id: applyTaskId, attempt_id: result.attempt_id, plan_sha256: result.plan_sha256,
       status: result.status, operation_count: result.created.length,
       readback_status: result.readback.status, persistence: result.persistence,
+      replay_guard_status: writebackGuardStatus,
       native_ratlines: { status: 'pending', complete: false, total: null },
       native_drc: { status: 'pending', state: 'unknown' },
     };
@@ -8349,12 +8397,27 @@ async function applyCurrentDesignCandidate() {
     }
   } catch (error) {
     if (error?.status === 'outcome_unknown') designWriteOutcomeUnknown = true;
+    if (writebackGuardHandle) {
+      const guardStatus = error?.status === 'rolled_back' ? 'rolled_back'
+        : error?.status === 'outcome_unknown' ? 'outcome_unknown' : 'not_started';
+      try {
+        await writebackGuard.settle(writebackGuardHandle, {
+          status: guardStatus,
+          nativeAttemptId: typeof error?.attempt_id === 'string' ? error.attempt_id : null,
+          errorCode: typeof error?.code === 'string' ? error.code : null,
+        });
+        writebackGuardStatus = guardStatus;
+      } catch {
+        designWriteOutcomeUnknown = true;
+        writebackGuardStatus = 'unresolved';
+      }
+    }
     currentDesignApplyReceipt = {
       schema: 'pcb-agent-native-writeback-receipt/1', candidate_id: plan.candidate_id,
       task_id: applyTaskId, attempt_id: error?.attempt_id || null, plan_sha256: plan.plan_sha256,
       status: error?.status || 'failed_before_write', operation_count: Array.isArray(error?.created)
         ? error.created.length : 0, error_code: error?.code || 'unknown_error',
-      rollback: error?.rollback || 'not_reported',
+      rollback: error?.rollback || 'not_reported', replay_guard_status: writebackGuardStatus,
       native_ratlines: { status: 'not_run', complete: false, total: null },
       native_drc: { status: 'not_run', state: 'unknown' },
     };
@@ -8405,6 +8468,7 @@ async function buildCurrentDesignApplyPlan() {
     byId('design-apply-status').textContent = '当前没有可审查的本次自动设计任务结果。';
     return;
   }
+  designWriteGuardError = null;
   buildDesignApplyPlanButton.disabled = true;
   byId('design-apply-status').textContent = '正在重新核对当前目标、Net 身份和候选操作…';
   try {
@@ -9564,7 +9628,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.47',
+      extensionVersion: '0.1.48',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });
