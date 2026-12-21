@@ -8408,6 +8408,9 @@ async function applyCurrentDesignCandidate() {
     }
   } catch (error) {
     if (error?.status === 'outcome_unknown') designWriteOutcomeUnknown = true;
+    if (typeof error?.code === 'string' && error.code.startsWith('design_apply_guard_')) {
+      designWriteGuardError = error.code;
+    }
     if (writebackGuardHandle) {
       const guardStatus = error?.status === 'rolled_back' ? 'rolled_back'
         : error?.status === 'outcome_unknown' ? 'outcome_unknown' : 'not_started';
@@ -9639,7 +9642,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.49',
+      extensionVersion: '0.1.51',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });

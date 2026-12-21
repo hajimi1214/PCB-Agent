@@ -48,6 +48,10 @@
 
 ## 当前 G1 开发状态
 
+2026-12-21 写回同进程并发 guard：不同 guard 对象但共用同一 sys_Storage 对象时，以 per-Board promise queue 串行 inspect/begin/settle；并发 begin 最多一个创建 pending，其余看到 recovery-required。该锁不提供 EDA 多窗口/多 IFrame 之间的原子 compare-and-swap，不能据此宣称跨上下文并发写入已验证。guard/design-apply/isolated-copy 45/45，v0.1.51 固定 SDK 1.6.31 双构建可复现，48 成员、274,615 bytes、SHA-256 a195723765430435304dd83acec94c39a3992a9d90d192ba255c7e3845a039f2，候选校验通过。
+
+2026-12-21 guard 错误恢复 UI 锁定：写入 attempt 存储、读回或结算出现 guard error 时禁用当前写回按钮，直到生成新计划并重查持久化状态；磁盘中的 pending/unknown 仍由 guard 判定，不会因清除内存错误标记解锁。writeback-guard/design-apply/isolated-copy 44/44，面板宿主门禁 1/1、语法检查通过。v0.1.50 固定 SDK 1.6.31 双构建可复现，48 成员、274,445 bytes、SHA-256 0985e0f2cd5d999b912b48894b4e87ff970f0476de5bff62d73aa51cadda0dd1，候选校验通过；真实插件 Storage 行为仍未验证。
+
 2026-12-21 写回防重放容量与模式门禁：per-Board journal 保留成功计划摘要直到 256 attempt 上限；达到上限时拒绝后续写入，不通过删除成功 attempt 重放旧计划。面板依据当前 EDA 模式禁用在线/半离线副本导入和写回，原生写入口每次 assertTarget 都复查 Pro 离线模式，若授权后模式变化则中止当前 attempt 并保留 unknown。新增容量、在线拒绝、授权中途模式漂移回归，guard/design-apply/isolated-copy 44/44、面板 EDA 在线模式门禁 1/1、语法检查通过。v0.1.49 固定 SDK 1.6.31 双构建可复现，48 成员、274,415 bytes、SHA-256 72721ed410b6e8aeb723979471db810d2302adca08104e6825b6d829f049b079，候选成员校验通过。真实 EDA 模式、Storage 持久性及写入仍未在宿主验证。
 
 2026-12-21 持久化写回 attempt 防重放：授权对话框确认后、任何 native write command group 前，先把 per-Board identity hash、plan/target 摘要、pending attempt 写入 EDA extension user storage 并读回确认。成功、rollback 或 unknown 均写终态；pending/unknown 在 panel reload 后仍锁定同 Board，成功同一 plan 拒绝重复，确认回滚后可新 attempt。Storage 缺失/读写失败/记录结构错误 fail-closed；不存工程路径或图形对象内容。新增 guard journal 定向回归，writeback-guard/design-apply/isolated-copy 40/40、panel host gate 1/1、语法检查通过。v0.1.48 固定 SDK 1.6.31 双构建可复现，48 成员、274,129 bytes，SHA-256 cc4f7dc779b9f11e9d2f40e4d217c39f9740fa3be6960e4f2141352ee901e181，候选成员校验通过；尚未在真实宿主测试。

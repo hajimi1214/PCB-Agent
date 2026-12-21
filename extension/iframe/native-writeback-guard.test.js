@@ -40,6 +40,21 @@ test('persists a pending single attempt and blocks writes after an unresolved re
   assert.equal(record.attempts[0].status, 'pending');
 });
 
+test('serializes concurrent begin calls for one Board and preserves one pending attempt', async () => {
+  const fixture = storageFixture();
+  const firstGuard = createNativeWritebackGuard(fixture.storage);
+  const secondGuard = createNativeWritebackGuard(fixture.storage);
+  const results = await Promise.allSettled([
+    firstGuard.begin(target(), plan()), secondGuard.begin(target(), plan('c'.repeat(64))),
+  ]);
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+  const rejected = results.find(result => result.status === 'rejected');
+  assert.equal(rejected.reason.code, 'design_apply_recovery_required');
+  const journal = [...fixture.values.values()][0];
+  assert.equal(journal.attempts.length, 1);
+  assert.equal(journal.attempts[0].status, 'pending');
+});
+
 test('records successful attempts, rejects exact plan replay, and allows a new plan', async () => {
   const fixture = storageFixture();
   const guard = createNativeWritebackGuard(fixture.storage);
