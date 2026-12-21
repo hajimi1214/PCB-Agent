@@ -8467,7 +8467,8 @@ async function applyCurrentDesignCandidate() {
       try {
         await persistPendingReopenReceipt(globalThis.eda?.sys_Storage, pendingReopen);
       } catch {
-        currentIndependentReopenReceipt = { ...independentReopen, reason: 'pending_receipt_persistence_failed' };
+        independentReopen = { ...independentReopen, reason: 'pending_receipt_persistence_failed' };
+        currentIndependentReopenReceipt = independentReopen;
       }
     } catch {
       independentReopen = { schema: 'pcb-agent-independent-reopen/1', status: 'unknown',
