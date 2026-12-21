@@ -41,6 +41,7 @@ import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApp
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, isTrustedIsolatedCopyBinding,
   requestEdaConfirmation } from './isolated-copy.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
+import { buildProductionGate } from './production-gate.js';
 
 const byId = id => document.getElementById(id);
 const boardOutlinePreview = createBoardOutlinePreview({
@@ -8302,6 +8303,25 @@ function updateDesignApplyControls() {
     !confirmationAvailable || !boardIdentityAvailable || !writebackGuardAvailable || !offlineReady ||
     designWriteOutcomeUnknown || Boolean(designWriteGuardError) || !guardReady;
   updateIsolatedCopyControls();
+  const productionGate = buildProductionGate({
+    candidateEligible: currentAutodesignResult?.selected?.eligible === true || currentRoutingIrResult?.eligible === true,
+    softwareVerification: currentAutodesignResult?.selected?.routing?.independent_verification?.status ||
+      currentAutodesignResult?.selected?.independent_verification?.status ||
+      currentRoutingIrResult?.independent_grid_verification || 'not_performed',
+    isolatedTargetBound: Boolean(bindingReady),
+    nativeWriteback: currentDesignApplyReceipt,
+    nativeDrc: currentDesignApplyReceipt?.native_drc,
+    electricalConnectivity: 'not_performed',
+    manufacturingValidation: 'not_performed',
+    savePersistence: currentDesignApplyReceipt?.persistence,
+    independentReopen: currentDesignApplyReceipt?.independent_reopen,
+  });
+  const firstBlocker = productionGate.gates.find(item => item.status !== 'pass');
+  byId('production-gate-status').textContent = productionGate.ready_for_production
+    ? '生产门槛：全部通过；仍需按项目流程确认板厂、功能和样板测试。'
+    : '生产门槛：' + productionGate.passed_gates + '/' + productionGate.total_gates +
+      ' 项通过，当前不可宣布可生产。' +
+      (firstBlocker ? ' 下一项：' + firstBlocker.label + '（' + firstBlocker.reason + '）' : '');
   if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格复核；可生成仅追加审核计划，不代表整板完成。';
   else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选已通过软件复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。';
@@ -8762,6 +8782,18 @@ function exportDesignReport() {
     currentDesignApplyReceipt.task_id === receipt.task_id &&
     currentDesignApplyReceipt.candidate_id === selected?.placement_candidate_id
     ? currentDesignApplyReceipt : null;
+  const productionGate = buildProductionGate({
+    candidateEligible: selected?.eligible === true,
+    softwareVerification: verification,
+    isolatedTargetBound: isTrustedIsolatedCopyBinding(trustedIsolatedBinding) &&
+      trustedIsolatedBinding.target?.target_sha256 === lastSnapshotTarget?.target_sha256,
+    nativeWriteback,
+    nativeDrc: nativeWriteback?.native_drc,
+    electricalConnectivity: 'not_performed',
+    manufacturingValidation: 'not_performed',
+    savePersistence: nativeWriteback?.persistence,
+    independentReopen: nativeWriteback?.independent_reopen,
+  });
   const report = {
     schema: 'pcb-agent-design-report/1',
     generated_at: new Date().toISOString(),
@@ -8771,6 +8803,7 @@ function exportDesignReport() {
     manufacturing_cost_comparison: currentManufacturingCostResult && currentManufacturingCostTaskId
       ? { task_id: currentManufacturingCostTaskId, result: currentManufacturingCostResult } : null,
     native_writeback: nativeWriteback,
+    production_gate: productionGate,
     evidence: {
       software_independent_verification: verification,
       eda_access: Boolean(nativeWriteback?.attempt_id),
@@ -9693,7 +9726,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.56',
+      extensionVersion: '0.1.57',
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });

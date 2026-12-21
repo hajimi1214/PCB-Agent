@@ -1,5 +1,7 @@
 # G2 真实 PCB 自主设计进度
 
+2026-12-21：面板新增 `pcb-agent-production-gate/1` 生产门槛清单，并随候选设计报告导出。它强制分开软件独立复核、隔离目标绑定、原生写回、原生 DRC、电气连通、制造/CAM/DFM、持久化保存和独立会话重开；任一项缺少明确 `pass`，报告 `ready_for_production=false`。v0.1.57 官方包白名单已纳入 `iframe/production-gate.js`。该功能改善用户闭环和误报防护，不增加真实 EDA、写回、保存重开、DRC 或制造证据；当前 Pro ONLINE 状态保持 NOT VERIFIED。
+
 2026-12-19：现有原理图网表捕获路径可将匹配 Pin 的 `pinDifferentialPairClass` 条件式保留到 PCB-IR 并显示于 Pin 清单；缺失、空白或非字符串保持 UNKNOWN。字段契约及 Pro 宿主回传未验证；PCB 快照仍无逻辑 Pin/Pad crosswalk，live PCB 路由尚不保证差分对识别。独立算法在 Board Pin Fact 明确观测到差分对时 fail closed；成对耦合路由未实现。
 
 2026-12-20：PCB 只读捕获新增 Beta 差分对库存：有效空数组保留 complete 0/0，异常/无效/缺字段/重复 Net 保留 unknown；PCB-IR 按当前唯一 Net 名生成 DifferentialPair 与字段级证据，无法完整对账时为 partial。route/autodesign 对旧或不完整库存 fail closed，对完整非空库存明确报告耦合差分布线尚未实现。该切片是离线软件/合同证据，真实 EDA API 返回、耦合布线、原生 DRC、写回和保存重开仍 NOT VERIFIED。

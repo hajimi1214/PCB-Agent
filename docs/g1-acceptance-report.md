@@ -48,6 +48,8 @@
 
 ## 当前 G1 开发状态
 
+2026-12-21 v0.1.57 生产门槛清单：面板与脱敏候选设计报告新增 `pcb-agent-production-gate/1`，将软件候选、隔离目标绑定、原生写回、原生 DRC、电气连通、制造/CAM/DFM、持久化保存和独立会话重开分开列项；只有八项均有明确 `pass` 才能标记 `ready_for_production=true`。当前本机 Pro 仍为 ONLINE，未产生真实写回回执，因此该清单不会把软件候选或同会话 `save()` 误报为生产通过。新增模块定向回归 3/3、面板回归 25/25、`panel.js` 语法检查和 diff 检查通过；这仍是软件/包合同证据，不是真实 EDA 验收。
+
 2026-12-21 v0.1.56 官方候选 CI：提交 709ac970dfd772c21766e08c56bc2fb1c4219356 的 Actions run 50731888829（GitHub Actions 页面）整体完成成功；官方 SDK eext artifact 页面 digest 2e661ba2802dd3f8076b7c6cf936717d99aba0a5e60266b0a2775961757a21d5。这确认 CI 构建/合同作业和包产物成功；不验证当前在线 Pro 的真实面板、离线导入、储存持久性、真实写回、独立重开、DRC 或制造。
 
 2026-12-21 journal 容量预检：per-Board 256 attempt 日志满时，inspect 与 begin 都返回 history_full，面板预检因此保持按钮禁用，不再留一个只能点击后拒绝的边缘态。guard/design-apply/isolated-copy 45/45、面板 host gate 1/1、语法检查通过。版本清单/IPC 标识与 v0.1.56 一致，固定 SDK 1.6.31 双构建可复现，48 成员、275,203 bytes，SHA-256 c44815f35fde75bbbdbfc46dbf72e830b54f16808ae9f618d009c6b9d798f505，候选校验通过；真实 Storage 生命周期/真实宿主写入仍未验证。

@@ -40,6 +40,7 @@ PACKAGE_FILES = (
     "iframe/design-apply.js",
     "iframe/native-writeback-guard.js",
     "iframe/isolated-copy.js",
+    "iframe/production-gate.js",
     "iframe/drc.js",
     "iframe/ratlines.js",
     "iframe/ratline-endpoint-selection.js",

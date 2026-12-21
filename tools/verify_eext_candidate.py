@@ -28,6 +28,8 @@ def verify(package: Path, manifest_path: Path, sdk_commit: str | None) -> dict:
             raise ValueError("eext_candidate_isolated_copy_module_missing")
         if "iframe/native-writeback-guard.js" not in files:
             raise ValueError("eext_candidate_native_writeback_guard_missing")
+        if "iframe/production-gate.js" not in files:
+            raise ValueError("eext_candidate_production_gate_missing")
         try:
             extension_manifest = json.loads(archive.read("extension.json"))
         except (KeyError, UnicodeDecodeError, json.JSONDecodeError) as error:

@@ -555,6 +555,7 @@
           <div class="task-controls"><button id="retry-design-repair" type="button" class="secondary" disabled>比较并选用修复方案</button></div>
           <p id="design-repair-status" class="message" role="status" aria-live="polite">首次自动设计结果会检查未布网络和拥塞；修复候选重跑后可比较原方案与修复方案。</p>
           <p id="design-apply-status" class="message" role="status" aria-live="polite">只有本次任务候选通过独立复核、Net 身份可映射且宿主提供可信隔离工程绑定后，才可生成或执行写回计划。</p>
+          <p id="production-gate-status" class="message" role="status" aria-live="polite">生产门槛：尚未开始；软件候选不等于可生产 PCB。</p>
           <details class="task-details"><summary>审查原生写回计划</summary><pre id="design-apply-plan-json" class="task-result" aria-live="polite">当前没有可审查的写回计划。</pre></details>
           <label for="autodesign-result-file">打开已有自动设计结果 JSON（只预览，无需连接内核）</label>
           <input id="autodesign-result-file" type="file" accept=".json,application/json">
