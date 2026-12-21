@@ -30,10 +30,11 @@ test('requires the official persistent extension storage API', () => {
 
 test('persists a pending single attempt and blocks writes after an unresolved restart', async () => {
   const fixture = storageFixture();
-  const guard = createNativeWritebackGuard(fixture.storage);
-  await guard.inspect(target(), plan());
-  const attempt = await guard.begin(target(), plan());
-  await assert.rejects(guard.inspect(target(), plan('c'.repeat(64))),
+  const beforeRestart = createNativeWritebackGuard(fixture.storage);
+  await beforeRestart.inspect(target(), plan());
+  const attempt = await beforeRestart.begin(target(), plan());
+  const afterRestart = createNativeWritebackGuard(fixture.storage);
+  await assert.rejects(afterRestart.inspect(target(), plan('c'.repeat(64))),
     error => error.code === 'design_apply_recovery_required');
   const record = fixture.values.get(attempt.key);
   assert.equal(record.attempts[0].status, 'pending');
