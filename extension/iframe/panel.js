@@ -10,7 +10,7 @@ import { buildAutodesignReview } from './autodesign-review.js';
 import { createBoardOutlinePreview } from './board-outline-preview.js';
 import { buildCapturedBoardOutlineAreaInputs } from './board-outline-area.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
-import { runPcbDrc } from './drc.js';
+import { compareDrcRuns, runPcbDrc } from './drc.js';
 import { readPcbRatlines } from './ratlines.js';
 import { buildRatlineRoutingPairs, ratlineRowsSignature, resolveRatlineEndpointSelection } from './ratline-endpoint-selection.js';
 import { createGeometryPreview } from './geometry-preview.js';
@@ -252,6 +252,7 @@ let currentNetNameComparisonSnapshot = null;
 let currentNetNameComparisonAt = null;
 let currentDrcResult = null;
 let currentDrcSnapshot = null;
+let lastCompleteDrcRun = null;
 let currentNetlistGate = null;
 let currentDesignInputPreflight = null;
 let currentRatlineExport = null;
@@ -3197,20 +3198,40 @@ function drcStateLabel(state) {
   })[state] || '状态未知';
 }
 
-function renderDrcResult(result) {
+function drcTargetKey(target) {
+  if (typeof target?.projectUuid !== 'string' || !target.projectUuid ||
+    typeof target.documentUuid !== 'string' || !target.documentUuid || target.documentType !== 3) return null;
+  return JSON.stringify([target.projectUuid, target.documentUuid, target.documentType]);
+}
+
+function isCompleteDrcRun(result) {
+  return result?.status === 'observed' && ['passed', 'failed'].includes(result.state) &&
+    result.violationsTruncated === false && Array.isArray(result.violations) &&
+    result.reportedViolationCount === result.violations.length;
+}
+
+function renderDrcResult(result, comparison = null, baselineEstablished = false) {
   currentDrcResult = result;
   currentDrcSnapshot = lastSnapshot;
   currentNetlistGate = classifyNetlistGate(result, lastSnapshot);
   exportDrcButton.disabled = false;
   exportDrcCsvButton.disabled = !isCapturedPcbTarget(lastSnapshot);
   const label = drcStateLabel(result.state);
-  byId('drc-status').textContent = result.state === 'passed'
+  const summary = result.state === 'passed'
     ? 'EDA 原生 DRC 返回通过；这不代表其他工程质量门槛通过。'
     : result.state === 'failed'
       ? 'EDA 原生 DRC 检出违规，请查看下方明细。'
       : result.state === 'incomplete'
         ? 'EDA 原生 DRC 检查不完整；失败规则可能导致部分结果缺失。'
         : `EDA DRC 返回状态：${label}。`;
+  const comparisonSummary = comparison?.status === 'compared'
+    ? `相对上次同板完整检查：新增 ${comparison.counts.introduced}，仍存在 ${comparison.counts.persistent}，已消除 ${comparison.counts.resolved}；仅是 DRC 明细差分，不代表自动修复或生产通过。`
+    : comparison?.status === 'unknown'
+      ? '本次或上次 DRC 明细不完整/截断，未计算差分。'
+      : baselineEstablished
+        ? '本次是该板首次完整 DRC 检查，已作为当前面板会话比较基线。'
+        : '';
+  byId('drc-status').textContent = [summary, comparisonSummary].filter(Boolean).join(' ');
   byId('drc-result-state').textContent = label;
   byId('drc-result-state').className = `pill ${result.state === 'passed' ? 'good' : ['failed', 'incomplete'].includes(result.state) ? 'bad' : 'neutral'}`;
   byId('drc-total-count').textContent = String(result.totalCount);
@@ -3686,6 +3707,7 @@ async function runCurrentPcbDrc() {
   const api = globalThis.eda;
   const snapshot = lastSnapshot;
   if (!api || !isCapturedPcbTarget(snapshot)) {
+    lastCompleteDrcRun = null;
     resetDrcResult('需要先读取可确认的当前 PCB。', '不适用');
     return;
   }
@@ -3699,6 +3721,7 @@ async function runCurrentPcbDrc() {
   try {
     const before = await readDrcTarget(api);
     if (!drcTargetMatchesSnapshot(before, snapshot)) {
+      lastCompleteDrcRun = null;
       resetDrcResult('当前工程或焦点文档已变化；本次 DRC 未启动，请重新读取。', '目标已变化');
       return;
     }
@@ -3706,15 +3729,25 @@ async function runCurrentPcbDrc() {
     const result = await runPcbDrc(api);
     const after = await readDrcTarget(api);
     if (!sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, snapshot)) {
+      lastCompleteDrcRun = null;
       resetDrcResult('检查期间工程或焦点文档发生变化；结果已丢弃，请重新读取。', '目标已变化');
       return;
     }
     if (result?.status !== 'observed') {
+      lastCompleteDrcRun = null;
       resetDrcResult(`DRC 未能产生可用结果：${result?.reason || '结果未知'}。`, '检查失败');
       return;
     }
-    renderDrcResult(result);
+    const targetKey = drcTargetKey(after);
+    const currentRun = targetKey ? { target_key: targetKey, result } : null;
+    const previousRun = currentRun && lastCompleteDrcRun?.target_key === targetKey
+      ? lastCompleteDrcRun : null;
+    const comparison = previousRun ? compareDrcRuns(previousRun, currentRun) : null;
+    const complete = isCompleteDrcRun(result);
+    lastCompleteDrcRun = complete ? currentRun : null;
+    renderDrcResult(result, comparison, complete && !previousRun);
   } catch (error) {
+    lastCompleteDrcRun = null;
     resetDrcResult(`DRC 检查失败：${error instanceof Error ? error.message : '结果未知'}。`, '检查失败');
   } finally {
     drcRunning = false;

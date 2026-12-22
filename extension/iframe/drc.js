@@ -2,6 +2,9 @@ const MAX_VIOLATIONS = 200;
 const MAX_GROUPS = 200;
 const MAX_VALIDATION_ROWS = 20_000;
 const STATES = new Set(['notChecked', 'checking', 'passed', 'failed', 'incomplete']);
+const COMPARABLE_STATES = new Set(['passed', 'failed']);
+const DRC_DIFF_SCHEMA = 'pcb-agent-drc-run-diff/1';
+const DRC_DIFF_UNKNOWN_REASON = 'comparison_preconditions_not_met';
 
 function unknown(reason) {
   return {
@@ -125,4 +128,77 @@ export async function runPcbDrc(api) {
   } catch {
     return unknown('drc_check_failed');
   }
+}
+
+function unknownDrcDiff(previousResult, currentResult) {
+  return {
+    schema: DRC_DIFF_SCHEMA,
+    status: 'unknown',
+    reason: DRC_DIFF_UNKNOWN_REASON,
+    counts: null,
+    previousTotalCount: isCount(previousResult?.totalCount) ? previousResult.totalCount : null,
+    currentTotalCount: isCount(currentResult?.totalCount) ? currentResult.totalCount : null,
+  };
+}
+
+function hasComparableDrcResult(result) {
+  return isRecord(result) && result.status === 'observed' && COMPARABLE_STATES.has(result.state) &&
+    isCount(result.totalCount) && Array.isArray(result.violations) &&
+    result.violationsTruncated === false && result.reportedViolationCount === result.violations.length;
+}
+
+function violationMultiset(violations) {
+  const counts = new Map();
+  for (const violation of violations) {
+    const normalized = normalizeViolation(violation);
+    if (!normalized) return null;
+    const signature = JSON.stringify({
+      ruleName: normalized.ruleName,
+      errorType: normalized.errorType,
+      layerIds: [...normalized.layerIds].sort((left, right) => left - right),
+      position: normalized.position,
+      obj1: normalized.obj1,
+      obj1Type: normalized.obj1Type,
+      obj2: normalized.obj2 ?? null,
+      obj2Type: normalized.obj2Type ?? null,
+    });
+    counts.set(signature, (counts.get(signature) || 0) + 1);
+  }
+  return counts;
+}
+
+/** Compare complete, observed DRC runs for the same target without exposing violation details. */
+export function compareDrcRuns(previous, current) {
+  const previousResult = previous?.result;
+  const currentResult = current?.result;
+  const targetKey = previous?.target_key;
+  if (typeof targetKey !== 'string' || targetKey.trim().length === 0 || targetKey !== current?.target_key ||
+    !hasComparableDrcResult(previousResult) || !hasComparableDrcResult(currentResult)) {
+    return unknownDrcDiff(previousResult, currentResult);
+  }
+
+  const previousSignatures = violationMultiset(previousResult.violations);
+  const currentSignatures = violationMultiset(currentResult.violations);
+  if (!previousSignatures || !currentSignatures) return unknownDrcDiff(previousResult, currentResult);
+
+  let introduced = 0;
+  let resolved = 0;
+  let persistent = 0;
+  const signatures = new Set([...previousSignatures.keys(), ...currentSignatures.keys()]);
+  for (const signature of signatures) {
+    const previousCount = previousSignatures.get(signature) || 0;
+    const currentCount = currentSignatures.get(signature) || 0;
+    persistent += Math.min(previousCount, currentCount);
+    resolved += Math.max(previousCount - currentCount, 0);
+    introduced += Math.max(currentCount - previousCount, 0);
+  }
+
+  return {
+    schema: DRC_DIFF_SCHEMA,
+    status: 'compared',
+    reason: null,
+    counts: { introduced, resolved, persistent },
+    previousTotalCount: previousResult.totalCount,
+    currentTotalCount: currentResult.totalCount,
+  };
 }

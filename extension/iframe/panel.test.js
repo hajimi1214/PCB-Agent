@@ -1555,6 +1555,7 @@ test('panel exposes read-only capture and disables native writes without host at
   let selectionReadbackFails = false;
   let selectionReadbackChangesProject = false;
   let overflowSelectionFixture = false;
+  let drcDiffFixture = false;
   let focusedDocumentType = 3;
   let candidateMappingMode = false;
   const nativePad = {
@@ -1880,6 +1881,14 @@ test('panel exposes read-only capture and disables native writes without host at
     pcb_Drc: { async checkDetailed(options) {
       drcCalls += 1;
       assert.deepEqual(options, { includeGroups: true });
+      if (drcDiffFixture) {
+        const violations = Array.from({ length: 50 }, (_, index) => ({
+          ruleName: '批量上限', errorType: 'clearance', explanation: 'cap case', globalIndex: `cap-${index}`,
+          layerIds: [1], position: { x: index, y: index }, obj1: `cap-line-${index}`, obj1Type: 'line',
+        }));
+        return { state: 'failed', totalCount: violations.length, failedItems: 0, checkedAt: 2345,
+          groups: [{ name: '批量上限', count: violations.length }], violations };
+      }
       if (overflowSelectionFixture) {
         const violations = Array.from({ length: 51 }, (_, index) => ({
           ruleName: '批量上限', errorType: 'clearance', explanation: 'cap case', globalIndex: `cap-${index}`,
@@ -3515,6 +3524,11 @@ test('panel exposes read-only capture and disables native writes without host at
     await selectFilteredDrcObjects.click();
     assert.equal(padSelectionCalls.length, callsBeforeOverLimitClick,
       'The click handler also rejects oversized candidates if invoked despite the disabled UI.');
+    overflowSelectionFixture = false;
+    drcDiffFixture = true;
+    await nodes.get('run-pcb-drc').click();
+    assert.match(nodes.get('drc-status').textContent,
+      /相对上次同板完整检查：新增 0，仍存在 50，已消除 1/);
     activeProjectUuid = 'changed-project';
     await nodes.get('refresh').click();
     await stackupCopperFilter.click();

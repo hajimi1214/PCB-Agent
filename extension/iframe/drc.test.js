@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runPcbDrc } from './drc.js';
+import { compareDrcRuns, runPcbDrc } from './drc.js';
 
 function violation(index = 1) {
   return {
@@ -17,6 +17,22 @@ function result(overrides = {}) {
     groups: [{ name: 'Clearance', count: 1 }], violations: [violation()],
     ...overrides,
   };
+}
+
+function observedResult(violations, overrides = {}) {
+  return {
+    status: 'observed',
+    state: 'failed',
+    totalCount: violations.length,
+    reportedViolationCount: violations.length,
+    violationsTruncated: false,
+    violations,
+    ...overrides,
+  };
+}
+
+function drcRun(target_key, violations, overrides = {}) {
+  return { target_key, result: observedResult(violations, overrides) };
 }
 
 test('runs explicit detailed DRC and returns bounded native result facts', async () => {
@@ -85,4 +101,68 @@ test('rejects malformed result fields and inconsistent incomplete state', async 
     assert.equal(output.state, 'unknown');
     assert.equal(output.violations.length, 0);
   }
+});
+
+test('compares complete DRC runs as a violation multiset without exposing details', () => {
+  const persistent = violation(1);
+  const resolved = { ...violation(2), obj1: 'pad-resolved' };
+  const introduced = { ...violation(3), obj1: 'pad-introduced' };
+  const output = compareDrcRuns(
+    drcRun('target-1', [persistent, persistent, resolved]),
+    drcRun('target-1', [persistent, introduced, introduced]),
+  );
+
+  assert.deepEqual(output, {
+    schema: 'pcb-agent-drc-run-diff/1',
+    status: 'compared',
+    reason: null,
+    counts: { introduced: 2, resolved: 2, persistent: 1 },
+    previousTotalCount: 3,
+    currentTotalCount: 3,
+  });
+  assert.doesNotMatch(JSON.stringify(output), /violation-|pad-a|track-b|100|200/);
+});
+
+test('keeps a violation persistent when native order index and measured distance change', () => {
+  const previous = violation(1);
+  const current = { ...violation(99), minDistance: 5, clearance: 6 };
+  const output = compareDrcRuns(
+    drcRun('target-1', [previous]),
+    drcRun('target-1', [current]),
+  );
+
+  assert.equal(output.status, 'compared');
+  assert.deepEqual(output.counts, { introduced: 0, resolved: 0, persistent: 1 });
+});
+
+test('returns a fixed unknown reason when the DRC target changes', () => {
+  const output = compareDrcRuns(
+    drcRun('target-1', [violation(1)]),
+    drcRun('target-2', [violation(2)]),
+  );
+
+  assert.deepEqual(output, {
+    schema: 'pcb-agent-drc-run-diff/1',
+    status: 'unknown',
+    reason: 'comparison_preconditions_not_met',
+    counts: null,
+    previousTotalCount: 1,
+    currentTotalCount: 1,
+  });
+});
+
+test('returns a fixed unknown reason when either DRC result is truncated', () => {
+  const output = compareDrcRuns(
+    drcRun('target-1', [violation(1)]),
+    drcRun('target-1', [violation(1)], { violationsTruncated: true, totalCount: 2 }),
+  );
+
+  assert.deepEqual(output, {
+    schema: 'pcb-agent-drc-run-diff/1',
+    status: 'unknown',
+    reason: 'comparison_preconditions_not_met',
+    counts: null,
+    previousTotalCount: 1,
+    currentTotalCount: 2,
+  });
 });

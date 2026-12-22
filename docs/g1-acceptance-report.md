@@ -2,7 +2,7 @@
 
 状态：**IN PROGRESS；未验收，禁止宣称 G1 PASS。** 本表从用户给出的 G1 强制门槛逐项维护。G0 完成及绿色 G0 CI 只能通过第 9 项，不能代替插件、通信、模型、真实写入或演示验收。
 
-2026-12-22 最新宿主观察：Pro `4.1.126` 上的 `v0.1.74` 实际安装启用、允许外部交互；Dashboard 回调注册且面板可见。面板样式正常；空焦点读取受控显示 unavailable 并提示打开文档，EDA 未再卡死或写入。CLI 脱敏诊断确认扩展识别、回调注册和零写入；当前 project observation ambiguous、无焦点文档。ONLINE 模式；IPC 内核未认证。`v0.1.75` 修复 IPC client_version 使用 manifest 版本；含 manifest 版本断言的面板握手/联调窄用例通过 1/1。本机 SDK 1.6.31 官方候选 53 成员，SHA-256 `5297a28e1588fee2a966bcdebaeffe2893a680c523253ef5ccf54beeca4a3d8e`，可安装但尚未在宿主更新。读取真实工程、内核配对、工程写回/保存重开、DRC 与制造仍 NOT VERIFIED。
+2026-12-22 最新宿主观察：Pro `4.1.126` 上的 `v0.1.74` 实际安装启用、允许外部交互；Dashboard 回调注册且面板可见。面板样式正常；空焦点读取受控显示 unavailable 并提示打开文档，EDA 未再卡死或写入。CLI 脱敏诊断确认扩展识别、回调注册和零写入；当前 project observation ambiguous、无焦点文档。ONLINE 模式；IPC 内核未认证。`v0.1.75` 修复 IPC client_version 使用 manifest 版本；含 manifest 版本断言的面板握手/联调窄用例通过 1/1。源码 `v0.1.76` 新增同一项目/PCB目标内完整 DRC 快照差分，只输出新增/持续/消除计数；完整、未截断和目标一致是硬前置，软件测试通过，但无真实 DRC 或自动修复验收。最新已构建 SDK 1.6.31 本机候选仍是 `v0.1.75`、53 成员、SHA-256 `5297a28e1588fee2a966bcdebaeffe2893a680c523253ef5ccf54beeca4a3d8e`；`v0.1.76` 尚待构建。读取真实工程、内核配对、工程写回/保存重开、DRC 与制造仍 NOT VERIFIED。
 
 2026-12-22 CI `run 641`：官方 SDK install-package job 成功并生成 `pcb-agent-official-eext-a2cfd70dc2a4bf8f10c50ca972606f752b17caf1` artifact，SHA-256 `66f43d98e55263290e1196fab6f5475c7990f8e33f428b86d1c1c29f63cb0b46`；Windows/Ubuntu matrix 均在 Python unit-test step 失败。匿名公开摘要仅显示 exit code 1，未暴露失败用例；尚未归因或修复。官方 artifact 只证明包构建成功，不代表 CI 全绿或 EDA 宿主验收。
 
