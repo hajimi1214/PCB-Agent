@@ -4,6 +4,8 @@ import test from 'node:test';
 import { canonicalJson, deriveSessionKey, hmacSha256Hex, responseAuthMac, sha256Hex } from './ipc.js';
 import { ModelValidationTasks } from './tasks.js';
 
+const extensionVersion = JSON.parse(readFileSync(new URL('../extension.json', import.meta.url), 'utf8')).version;
+
 class Element {
   constructor() {
     this.textContent = '';
@@ -149,6 +151,29 @@ test('authentication failure state callback immediately disables the real task c
   let geometryViaX = 21;
   let geometryVias = [];
   let differentialPairRows = [];
+  const fixturePad = {
+    getState_PrimitiveId: () => 'panel-pad',
+    getState_ParentComponentPrimitiveId: () => 'panel-component',
+    getState_PadNumber: () => '1',
+    getState_Net: () => 'GND',
+    getState_Layer: () => 1,
+    getState_X: () => 10,
+    getState_Y: () => 20,
+    getState_Rotation: () => 0,
+    getState_Pad: () => ['RECT', 10, 10],
+    getState_Hole: () => null,
+    getState_PadType: () => 0,
+    getState_HoleOffsetX: () => 0,
+    getState_HoleOffsetY: () => 0,
+    getState_HoleRotation: () => 0,
+    getState_Metallization: () => false,
+    getState_PrimitiveLock: () => false,
+  };
+  const fixtureComponent = {
+    getState_PrimitiveId: () => 'panel-component',
+    getState_Designator: () => 'R1',
+    getAllPins: async () => [fixturePad],
+  };
   const emitResponse = async (request, status, result) => {
     const response = {
       protocol: 'pcb-agent-ipc/1', kind: 'response',
@@ -175,8 +200,8 @@ test('authentication failure state callback immediately disables the real task c
     } },
     sch_PrimitiveComponent: { async getAll() { return []; } },
     sch_Net: { async getCurrentProjectAllNets() { return [{ schematicUuid: 'panel-schematic', nets: [] }]; } },
-    pcb_PrimitiveComponent: { async getAll() { return []; } },
-    pcb_PrimitivePad: { async getAll() { return []; } },
+    pcb_PrimitiveComponent: { async getAll() { return [fixtureComponent]; } },
+    pcb_PrimitivePad: { async getAll() { return [fixturePad]; } },
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 1 }]; } },
     pcb_PrimitiveLine: { async getAll() { return geometryTracks; } },
     pcb_PrimitiveArc: { async getAll() { return []; } },
@@ -193,7 +218,10 @@ test('authentication failure state callback immediately disables the real task c
         getState_Polygon: () => ({ getSource: () => [0, 0, 'ARC', 90, 10, 10] }),
       },
     ]; } },
-    pcb_Layer: { async getStackup() { return {
+    pcb_Layer: { async getAllLayers() { return [
+      { id: 1, name: 'Top', type: 'SIGNAL', layerStatus: 1 },
+      { id: 2, name: 'Bottom', type: 'SIGNAL', layerStatus: 1 },
+    ]; }, async getStackup() { return {
       totalThickness: '1.6', unit: 'mm', layers: [{ layerId: 1, layerName: 'Top', layerType: 'SIGNAL',
         kind: 'copper', material: 'Copper', thickness: '0.035', permittivity: '4.2',
         lossTangent: '0.02', isKeepIsland: false, zIndex: 0 }],
@@ -216,6 +244,7 @@ test('authentication failure state callback immediately disables the real task c
         const request = JSON.parse(data);
         void (async () => {
           if (request.operation === 'session.hello') {
+            assert.equal(request.payload.client_version, extensionVersion);
             challenge = {
               protocol: 'pcb-agent-ipc/1',
               challenge_id: '00000000-0000-0000-0000-000000000021',
@@ -307,7 +336,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('isolated-copy-status').textContent, /离线模式.*不会切换全局模式/);
     projectUnavailable = true;
     await nodes.get('refresh').click();
-    assert.equal(nodes.get('message').textContent, '请先在嘉立创 EDA 中打开并选中工程，然后点击“读取当前文档”重试。');
+    assert.equal(nodes.get('message').textContent, '请先在嘉立创 EDA 中打开并选中原理图或 PCB 文档，然后点击“读取当前文档”重试。');
     assert.equal(nodes.get('runtime-state').textContent, '读取失败');
     projectUnavailable = false;
     await nodes.get('refresh').click();
@@ -582,7 +611,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(hostDiagnostics.extension_registry.recognized, true);
     assert.equal(hostDiagnostics.current_project_capture.status, 'observed');
     assert.equal(hostDiagnostics.current_project_capture.document_type, 'pcb');
-    assert.equal(hostDiagnostics.current_project_capture.statistics.components.count, 0);
+    assert.equal(hostDiagnostics.current_project_capture.statistics.components.count, 1);
     assert.equal(hostDiagnostics.design_writes, 0);
     assert.equal(hostDiagnostics.identity_authenticated, false);
     assert.match(nodes.get('host-diagnostics-message').textContent, /核对当前文档只读摘要.*不认证工程身份，设计写入仍保持关闭/);

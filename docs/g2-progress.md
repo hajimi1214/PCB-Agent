@@ -1,5 +1,7 @@
 # G2 真实 PCB 自主设计进度
 
+2026-12-22：v0.1.74 已在 Pro 4.1.126 实际安装启用；面板内联脚本样式正常运行，空焦点捕获显示 capture_unavailable 并建议打开工程文档，EDA 未再无响应。脱敏 CLI 联调确认扩展识别和 Dashboard 回调注册、零工程写入；当前 project observation ambiguous、无焦点文档。ONLINE 模式，kernel 未认证。v0.1.75 修复 IPC hello client_version 绑定 manifest，定向握手/面板联调用例通过 1/1，夹具补齐有效 PCB/两铜层事实而未放宽生产门禁。官方 SDK 1.6.31 固定提交本机候选 53 成员、SHA-256 `5297a28e1588fee2a966bcdebaeffe2893a680c523253ef5ccf54beeca4a3d8e`；真实配对、工程读写/保存重开、DRC、CAM/DFM 和生产仍 NOT VERIFIED。
+
 2026-12-22：v0.1.73 已在 Pro 4.1.126 扩展管理器实际显示为已安装、启用、允许外部交互；诊断确认扩展已识别且 Dashboard 回调已注册，面板可见。实际面板未加载样式并保持初始状态；触发“读取当前文档”后 EDA 显示未响应，后续 CLI 探测超时。没有工程写入。v0.1.74 将面板 CSS/JS 自包含内联并按内容哈希设置 CSP；无焦点文档时短路，且在启动捕获前建立异步超时。定向空焦点回归 1/1、本机 .eext 构建 51 成员通过。真实读取、内核连接、工程设计、保存重开、DRC、CAM/DFM 和生产仍 NOT VERIFIED；新版本还未装入宿主。
 
 2026-12-22：run 642 中 Windows/Ubuntu 单测步骤均通过；失败点为项目 .eext 成员校验。根因为 design-input-preflight.js 未同步到官方包/CI 合同，CI 合同还漏列三个现有门禁模块；本提交同步修复清单，仍待新 CI 实际确认。

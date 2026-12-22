@@ -1,3 +1,5 @@
+import extensionManifest from '../extension.json' with { type: 'json' };
+
 globalThis.__pcbAgentPanelBooted = true;
 import { captureCurrentScope } from './capture.js';
 import { canonicalJson, KernelConnection, sha256Hex, targetForSnapshot } from './ipc.js';
@@ -9943,7 +9945,7 @@ async function connectKernel() {
   try {
     await kernel.connect(token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.59',
+      extensionVersion: extensionManifest.version,
       coreVersion: '0.1.0',
     });
     renderTaskState({ busy: false, active: modelTasks.active, error: null });
