@@ -44,7 +44,10 @@ export function buildDesignInputPreflight(snapshot) {
   }
   const copperLayers = observedCount(snapshot, 'copperLayers');
   counts.copperLayers = copperLayers;
-  if (copperLayers !== null && copperLayers < 2) {
+  if (copperLayers === null) {
+    blockers.push('copperLayers_unknown');
+    nextSteps.push('铜层数量未知或捕获不完整；重新读取当前 PCB，不能按默认层数规划。');
+  } else if (copperLayers < 2) {
     blockers.push('insufficient_copper_layers');
     nextSteps.push('至少需要两层可用铜层；层叠和制造规则仍需按实际板厂确认。');
   }
