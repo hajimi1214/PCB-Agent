@@ -8,8 +8,9 @@ const REQUIRED_COUNTS = [
 
 function observedCount(snapshot, key) {
   const fact = snapshot?.statistics?.[key];
-  return fact?.status === 'observed' && Number.isSafeInteger(fact.value) && fact.value >= 0
-    ? fact.value : null;
+  if (fact?.status !== 'observed') return null;
+  const count = Number.isSafeInteger(fact.value) ? fact.value : fact.value?.count;
+  return Number.isSafeInteger(count) && count >= 0 ? count : null;
 }
 
 export function buildDesignInputPreflight(snapshot) {
