@@ -8,7 +8,7 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 ## 当前插件候选包
 
-当前源码版本为 `v0.1.72`（分支 `codex/g1-native-plugin`；当前 HEAD `ad30c7e`，插件代码来自 `a2cfd70`）。本地项目构建包位于 `extension/build/dist/pcb-agent_v0.1.72.eext`，SHA-256 `e95462f5c5dff1538ca67ebedf729dd965078651ceb1a8f18fe5cff632250e34`，51 个成员。GitHub Actions [run 641](https://github.com/hajimi1214/PCB-Agent/actions/runs/50970800329) 也生成了官方 SDK artifact `pcb-agent-official-eext-a2cfd70dc2a4bf8f10c50ca972606f752b17caf1`（SHA-256 `66f43d98e55263290e1196fab6f5475c7990f8e33f428b86d1c1c29f63cb0b46`）；可打开 run 的 Artifacts 下载。注意：官方 SDK 包 job 成功，但 Windows/Ubuntu 软件矩阵均在 Python 单测步骤失败，匿名摘要未显示具体失败用例，故该 run 不是全 CI 通过。包仍是待宿主安装验证的候选。
+当前软件源码版本为 `v0.1.72`（分支 `codex/g1-native-plugin`，软件提交 `a2cfd70`；后续公开文档提交仅记录状态）。本地项目构建包位于 `extension/build/dist/pcb-agent_v0.1.72.eext`，SHA-256 `e95462f5c5dff1538ca67ebedf729dd965078651ceb1a8f18fe5cff632250e34`，51 个成员。GitHub Actions [run 641](https://github.com/hajimi1214/PCB-Agent/actions/runs/50970800329) 也生成了官方 SDK artifact `pcb-agent-official-eext-a2cfd70dc2a4bf8f10c50ca972606f752b17caf1`（SHA-256 `66f43d98e55263290e1196fab6f5475c7990f8e33f428b86d1c1c29f63cb0b46`）；可打开 run 的 Artifacts 下载。官方 SDK 包 job 成功，但 Windows/Ubuntu 软件矩阵均在 Python 单测步骤失败，匿名日志未显示具体失败用例，故该 run 不是全 CI 通过；本机同一源码工作树的 Python 单测为 730 通过、1 跳过，未复现该失败，CI 根因仍未确定。包仍是待宿主安装验证的候选。
 
 2026-12-22 只读宿主观察：嘉立创 EDA Pro `4.1.126` 在线运行，CLI 版本匹配；当前未选中工程，扩展管理器的已安装列表为空。没有安装本地 `.eext`，没有读取或修改工程。设计算法、IPC/自动化和包构建证据不等于真实宿主安装/运行，更不等于真实工程布局、布线、保存重开、DRC、CAM/DFM 或生产验收；这些仍为 **NOT VERIFIED**。
 
