@@ -4,6 +4,8 @@
 
 2026-12-22 当前宿主观察：Pro `4.1.126` CLI/Bridge 版本匹配，真实窗口在线但没有选中工程；扩展管理器“已安装”列表为空。固定只读 inspect 返回 `current_document=null`、无当前工程。没有安装/运行本地候选包，也没有工程捕获、导入、写入、保存、重开、DRC 或制造操作。源码版本 `v0.1.72`；本地构建候选 SHA-256 `e95462f5c5dff1538ca67ebedf729dd965078651ceb1a8f18fe5cff632250e34`。新增捕获计数预检能读取 `{count, scope}` 结构并保留 unknown；单元 smoke 与官方构建通过，仍是软件证据，不提升真实宿主门槛状态。
 
+2026-12-22 CI `run 641`：官方 SDK install-package job 成功并生成 `pcb-agent-official-eext-a2cfd70dc2a4bf8f10c50ca972606f752b17caf1` artifact，SHA-256 `66f43d98e55263290e1196fab6f5475c7990f8e33f428b86d1c1c29f63cb0b46`；Windows/Ubuntu matrix 均在 Python unit-test step 失败。匿名公开摘要仅显示 exit code 1，未暴露失败用例；尚未归因或修复。官方 artifact 只证明包构建成功，不代表 CI 全绿或 EDA 宿主验收。
+
 2026-12-21 隔离导入解锁路径：面板新增只读前置检查，脱敏报告 Pro 桌面版、离线模式、空白工程和 API 缺失/未知状态，并给出切换离线、关闭当前工程、重新打开面板等恢复步骤；不自动切换模式，不读取归档，不发起导入或写回。导入入口在前置检查未通过时保持关闭。版本为 v0.1.65；真实宿主导入、工程写回、保存重开、原生 DRC、CAM/DFM 和生产板验证仍 NOT VERIFIED。
 
 2026-12-21 写回事务恢复摘要：成功写回后，面板将严格脱敏的 pcb-agent-native-writeback-receipt/1 摘要写入官方 Storage，并在重载时恢复到生产门槛上下文；字段白名单拒绝额外身份字段，Storage 失败不改变原生事务结果且不自动重试。独立重开仍只接受可信适配器提供的不同会话、目标哈希和重开捕获摘要。定向 independent-reopen 回归 6/6、panel.js 语法和 diff 检查通过；源码/官方候选版本为 v0.1.64，eext 50 成员、281,424 bytes、SHA-256 4f8fca5991c036a096e702e656535cb2a397e836a51dd142b597df3a4f9de575。真实 Pro Storage 持久性、工程写回、独立重开、原生 DRC、CAM/DFM 和生产板验证仍 NOT VERIFIED。
