@@ -40,7 +40,9 @@ PACKAGE_FILES = (
     "iframe/design-apply.js",
     "iframe/native-writeback-guard.js",
     "iframe/isolated-copy.js",
+    "iframe/design-input-preflight.js",
     "iframe/schematic-layout.js",
+    "iframe/netlist-gate.js",
     "iframe/production-gate.js",
     "iframe/independent-reopen.js",
     "iframe/drc.js",
@@ -171,6 +173,9 @@ def main() -> None:
         target = sdk_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
+    panel_builder = extension_root / "scripts" / "build-panel.mjs"
+    subprocess.run(["node", str(panel_builder), str(sdk_root / "iframe" / "index.html")],
+                   cwd=extension_root, check=True, capture_output=True, text=True)
 
     # Allowlist the extension payload; never package SDK checkout, config or license files.
     (sdk_root / ".edaignore").write_text(
@@ -197,7 +202,8 @@ def main() -> None:
                 for relative in EXTENSION_SOURCE_FILES:
                     if relative == "src/index.ts":
                         continue
-                    if archive.read(relative) != (extension_root / relative).read_bytes():
+                    expected_contents = (sdk_root / relative).read_bytes() if relative == "iframe/index.html" else (extension_root / relative).read_bytes()
+                    if archive.read(relative) != expected_contents:
                         raise SystemExit(f"Packaged source member differs from PCB-Agent input: {relative}")
                 if archive.read("dist/index.js") != (sdk_root / "dist" / "index.js").read_bytes():
                     raise SystemExit("Packaged dist/index.js differs from the official SDK build output.")

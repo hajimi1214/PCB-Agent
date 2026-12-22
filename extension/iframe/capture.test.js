@@ -4,6 +4,20 @@ import { captureCurrentScope } from './capture.js';
 
 const observedFact = value => ({ status: 'observed', value, reason: null });
 
+test('capture without a focused document skips project and Board API calls', async () => {
+  let projectRead = false;
+  let boardsRead = false;
+  const snapshot = await captureCurrentScope({
+    dmt_SelectControl: { getCurrentDocumentInfo: async () => null },
+    dmt_Project: { getCurrentProjectInfo: async () => { projectRead = true; return null; } },
+    dmt_Board: { getAllBoardsInfo: async () => { boardsRead = true; return []; } },
+  });
+  assert.equal(snapshot.status, 'unavailable');
+  assert.equal(snapshot.currentDocument.reason, 'current_document_unavailable');
+  assert.equal(projectRead, false);
+  assert.equal(boardsRead, false);
+});
+
 function pad(rotation, parentComponentPrimitiveId = 'component-1') {
   return {
     getState_PrimitiveId: () => 'pad-1',

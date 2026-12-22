@@ -4,6 +4,7 @@ import path from 'node:path';
 import process from 'node:process';
 import esbuild from 'esbuild';
 import JSZip from 'jszip';
+import { buildPanelHtml } from './build-panel.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const manifestPath = path.join(root, 'extension.json');
@@ -58,6 +59,7 @@ async function main() {
   }
 
   const zip = new JSZip();
+  const panelHtml = await buildPanelHtml();
   const packageFiles = [
     'extension.json',
     'iframe/index.html',
@@ -116,7 +118,9 @@ async function main() {
   }
   for (const relativePath of packageFiles) {
     const absolutePath = path.join(root, relativePath);
-    const contents = await readFile(absolutePath);
+    const contents = relativePath === 'iframe/index.html'
+      ? Buffer.from(panelHtml, 'utf8')
+      : await readFile(absolutePath);
     zip.file(relativePath, contents, { createFolders: false, date: packageTimestamp });
   }
   const archive = await zip.generateAsync({

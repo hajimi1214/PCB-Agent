@@ -1186,18 +1186,14 @@ export async function captureCurrentScope(api) {
   if (missing) return failure(`api_missing:${missing[0]}.${missing[1]}`);
 
   try {
+    const current = await api.dmt_SelectControl.getCurrentDocumentInfo();
+    if (!current || typeof current.uuid !== 'string' || typeof current.documentType !== 'number') {
+      return failure('current_document_unavailable');
+    }
     const projectInfo = await api.dmt_Project.getCurrentProjectInfo();
     if (!projectInfo || typeof projectInfo.uuid !== 'string') return failure('current_project_unavailable');
     if (typeof projectInfo.friendlyName !== 'string' || typeof projectInfo.name !== 'string') {
       return failure('project_identity_fields_incomplete', unknown('project_identity_fields_incomplete'));
-    }
-    const current = await api.dmt_SelectControl.getCurrentDocumentInfo();
-    if (!current || typeof current.uuid !== 'string' || typeof current.documentType !== 'number') {
-      return failure('current_document_unavailable', observed({
-        uuid: projectInfo.uuid,
-        friendlyName: projectInfo.friendlyName,
-        name: projectInfo.name,
-      }));
     }
     if (current.parentProjectUuid && current.parentProjectUuid !== projectInfo.uuid) {
       return failure('current_document_project_mismatch');

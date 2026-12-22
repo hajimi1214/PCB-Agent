@@ -2,7 +2,7 @@
 
 状态：**IN PROGRESS；未验收，禁止宣称 G1 PASS。** 本表从用户给出的 G1 强制门槛逐项维护。G0 完成及绿色 G0 CI 只能通过第 9 项，不能代替插件、通信、模型、真实写入或演示验收。
 
-2026-12-22 当前宿主观察：Pro `4.1.126` CLI/Bridge 版本匹配，真实窗口在线但没有选中工程；扩展管理器“已安装”列表为空。固定只读 inspect 返回 `current_document=null`、无当前工程。没有安装/运行本地候选包，也没有工程捕获、导入、写入、保存、重开、DRC 或制造操作。源码版本 `v0.1.72`；本地构建候选 SHA-256 `e95462f5c5dff1538ca67ebedf729dd965078651ceb1a8f18fe5cff632250e34`。新增捕获计数预检能读取 `{count, scope}` 结构并保留 unknown；单元 smoke 与官方构建通过，仍是软件证据，不提升真实宿主门槛状态。
+2026-12-22 最新宿主观察：Pro `4.1.126` CLI/Bridge 版本匹配；扩展管理器显示 `v0.1.73` 已安装、启用、外部交互许可已开启，面板回调已注册且面板可见。面板仍未样式化并停留初始状态；点击只读“读取当前文档”后客户端报告未响应，后续 CLI 探测超时。固定只读 inspect 显示无焦点文档。未对 EDA 工程写入。源码 `v0.1.74` 已修复面板资源内联、空焦点短路与超时启动顺序；本机候选 51 成员、SHA-256 `40b3b26999a548070b0a750f15efbd726cf860e67880ebf9fd8df00492e12b12`。此版本尚未装入宿主，故修复未做真实客户端复核；读工程、内核通信、写回/保存重开、DRC 和制造仍 NOT VERIFIED。
 
 2026-12-22 CI `run 641`：官方 SDK install-package job 成功并生成 `pcb-agent-official-eext-a2cfd70dc2a4bf8f10c50ca972606f752b17caf1` artifact，SHA-256 `66f43d98e55263290e1196fab6f5475c7990f8e33f428b86d1c1c29f63cb0b46`；Windows/Ubuntu matrix 均在 Python unit-test step 失败。匿名公开摘要仅显示 exit code 1，未暴露失败用例；尚未归因或修复。官方 artifact 只证明包构建成功，不代表 CI 全绿或 EDA 宿主验收。
 
@@ -10,7 +10,7 @@
 
 2026-12-22 `v0.1.73` 门禁修复：设计输入预检现将铜层数量 unknown 判为阻塞，不再把缺失图层事实视作满足至少两层的默认值；本地构建包 51 成员，SHA-256 `e91e451b4b8734a9e77037e238a926e66818aacb38a776a60a28ce41477e1621`。窄 smoke 验证 unknown→blocked、4 层→ready、1 层→blocked；没有运行扩展套件或真实 EDA 操作。
 
-2026-12-22 Actions run 642 为 `v0.1.73` 生成官方 SDK artifact `pcb-agent-official-eext-485069ab813ac9fd9a86a3e36f83dfa425c68c31`，SHA-256 `cc3ab0c45893f3d8c1788f72cda628f5956f5d1d9313237cfdcb1c2baf6681b0`。SDK 包 job 成功，但 Windows/Ubuntu Python unit-test step 再次失败；匿名公开页不提供失败用例详情。本机 Python 730/1 skip 结果不能替代该 CI 环境，问题仍待定位。
+2026-12-22 Actions run 642 为 `v0.1.73` 生成官方 SDK artifact `pcb-agent-official-eext-485069ab813ac9fd9a86a3e36f83dfa425c68c31`，SHA-256 `cc3ab0c45893f3d8c1788f72cda628f5956f5d1d9313237cfdcb1c2baf6681b0`。Windows/Ubuntu 单测步骤均通过，失败在项目包成员合同校验；清单修复后将由后续提交重新触发 CI。
 
 2026-12-21 隔离导入解锁路径：面板新增只读前置检查，脱敏报告 Pro 桌面版、离线模式、空白工程和 API 缺失/未知状态，并给出切换离线、关闭当前工程、重新打开面板等恢复步骤；不自动切换模式，不读取归档，不发起导入或写回。导入入口在前置检查未通过时保持关闭。版本为 v0.1.65；真实宿主导入、工程写回、保存重开、原生 DRC、CAM/DFM 和生产板验证仍 NOT VERIFIED。
 

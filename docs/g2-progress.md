@@ -1,5 +1,9 @@
 # G2 真实 PCB 自主设计进度
 
+2026-12-22：v0.1.73 已在 Pro 4.1.126 扩展管理器实际显示为已安装、启用、允许外部交互；诊断确认扩展已识别且 Dashboard 回调已注册，面板可见。实际面板未加载样式并保持初始状态；触发“读取当前文档”后 EDA 显示未响应，后续 CLI 探测超时。没有工程写入。v0.1.74 将面板 CSS/JS 自包含内联并按内容哈希设置 CSP；无焦点文档时短路，且在启动捕获前建立异步超时。定向空焦点回归 1/1、本机 .eext 构建 51 成员通过。真实读取、内核连接、工程设计、保存重开、DRC、CAM/DFM 和生产仍 NOT VERIFIED；新版本还未装入宿主。
+
+2026-12-22：run 642 中 Windows/Ubuntu 单测步骤均通过；失败点为项目 .eext 成员校验。根因为 design-input-preflight.js 未同步到官方包/CI 合同，CI 合同还漏列三个现有门禁模块；本提交同步修复清单，仍待新 CI 实际确认。
+
 2026-12-22：当前 Pro `4.1.126` 在线会话已重新连接到只读 CLI；宿主无当前工程，扩展管理器已安装列表为空，未导入/写入任何工程。`design-input-preflight` 新增捕获统计兼容，支持实际 `{count, scope}` 形状；缺项和 unknown 仍阻断，避免空白工程产生候选。修复为 `v0.1.72`、提交 `a2cfd70`；结构化 count smoke 与 `.eext` 构建通过（51 成员，SHA-256 `e95462f5c5dff1538ca67ebedf729dd965078651ceb1a8f18fe5cff632250e34`）。真实插件安装/面板、工程输入、布局布线写入、独立重开、原生 DRC 与制造验收仍 NOT VERIFIED。
 
 2026-12-22：公开 Actions run 641 的 SDK 包 job 成功并产出 artifact，Windows/Ubuntu Python unit-test step 均失败；匿名页面未公开失败用例正文，根因未定。artifact 可供安装候选使用，但不视为全 CI 通过。

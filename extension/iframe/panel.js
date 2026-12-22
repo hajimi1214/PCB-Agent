@@ -7552,12 +7552,18 @@ async function readCurrentDocument() {
   try {
     const api = globalThis.eda;
     if (!api) throw new Error('此 IFrame 未发现 globalThis.eda；iframe 到 EDA API 的宿主桥接尚未验证。');
-    const snapshot = await Promise.race([
-      captureCurrentScope(api),
-      new Promise((_, reject) => setTimeout(() => reject(new Error(
-        '读取当前文档超时（15 秒）；请确认 EDA 已打开目标工程并保持面板连接，然后重试。'
-      )), 15000)),
-    ]);
+    let readTimeout;
+    let snapshot;
+    try {
+      const timeout = new Promise((_, reject) => {
+        readTimeout = setTimeout(() => reject(new Error(
+          '读取当前文档超时（15 秒）；请确认 EDA 已打开目标工程并保持面板连接，然后重试。'
+        )), 15000);
+      });
+      snapshot = await Promise.race([timeout, Promise.resolve().then(() => captureCurrentScope(api))]);
+    } finally {
+      clearTimeout(readTimeout);
+    }
     if (snapshot.status !== 'observed') throw new Error(snapshot.diagnostics[0] || '当前工程数据不可用。');
     renderSnapshot(snapshot);
     if (!kernel) {
@@ -7567,8 +7573,8 @@ async function readCurrentDocument() {
   } catch (error) {
     clearCapturedSnapshot('读取失败；旧工程预览和统计已清除。');
     const message = error instanceof Error ? error.message : '读取失败，错误详情未知。';
-    showMessage(message === 'current_project_unavailable'
-      ? '请先在嘉立创 EDA 中打开并选中工程，然后点击“读取当前文档”重试。'
+    showMessage(message === 'current_project_unavailable' || message === 'current_document_unavailable'
+      ? '请先在嘉立创 EDA 中打开并选中原理图或 PCB 文档，然后点击“读取当前文档”重试。'
       : message, 'bad');
   } finally {
     refreshButton.removeAttribute('aria-busy');
