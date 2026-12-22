@@ -10,6 +10,8 @@
 
 2026-12-22 `v0.1.73` 门禁修复：设计输入预检现将铜层数量 unknown 判为阻塞，不再把缺失图层事实视作满足至少两层的默认值；本地构建包 51 成员，SHA-256 `e91e451b4b8734a9e77037e238a926e66818aacb38a776a60a28ce41477e1621`。窄 smoke 验证 unknown→blocked、4 层→ready、1 层→blocked；没有运行扩展套件或真实 EDA 操作。
 
+2026-12-22 Actions run 642 为 `v0.1.73` 生成官方 SDK artifact `pcb-agent-official-eext-485069ab813ac9fd9a86a3e36f83dfa425c68c31`，SHA-256 `cc3ab0c45893f3d8c1788f72cda628f5956f5d1d9313237cfdcb1c2baf6681b0`。SDK 包 job 成功，但 Windows/Ubuntu Python unit-test step 再次失败；匿名公开页不提供失败用例详情。本机 Python 730/1 skip 结果不能替代该 CI 环境，问题仍待定位。
+
 2026-12-21 隔离导入解锁路径：面板新增只读前置检查，脱敏报告 Pro 桌面版、离线模式、空白工程和 API 缺失/未知状态，并给出切换离线、关闭当前工程、重新打开面板等恢复步骤；不自动切换模式，不读取归档，不发起导入或写回。导入入口在前置检查未通过时保持关闭。版本为 v0.1.65；真实宿主导入、工程写回、保存重开、原生 DRC、CAM/DFM 和生产板验证仍 NOT VERIFIED。
 
 2026-12-21 写回事务恢复摘要：成功写回后，面板将严格脱敏的 pcb-agent-native-writeback-receipt/1 摘要写入官方 Storage，并在重载时恢复到生产门槛上下文；字段白名单拒绝额外身份字段，Storage 失败不改变原生事务结果且不自动重试。独立重开仍只接受可信适配器提供的不同会话、目标哈希和重开捕获摘要。定向 independent-reopen 回归 6/6、panel.js 语法和 diff 检查通过；源码/官方候选版本为 v0.1.64，eext 50 成员、281,424 bytes、SHA-256 4f8fca5991c036a096e702e656535cb2a397e836a51dd142b597df3a4f9de575。真实 Pro Storage 持久性、工程写回、独立重开、原生 DRC、CAM/DFM 和生产板验证仍 NOT VERIFIED。

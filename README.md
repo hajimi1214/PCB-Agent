@@ -8,7 +8,7 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 ## 当前插件候选包
 
-当前软件源码版本为 `v0.1.73`（分支 `codex/g1-native-plugin`，在 `v0.1.72` 基础上收紧铜层未知门禁）。本地项目构建包位于 `extension/build/dist/pcb-agent_v0.1.73.eext`，SHA-256 `e91e451b4b8734a9e77037e238a926e66818aacb38a776a60a28ce41477e1621`，51 个成员。上一版 `v0.1.72` 的官方 SDK artifact 可从 [Actions run 641](https://github.com/hajimi1214/PCB-Agent/actions/runs/50970800329) 获取；该 run 的 SDK 包 job 成功，但 Windows/Ubuntu Python 单测 job 失败，本机未复现（730 通过、1 跳过），根因仍未知。`v0.1.73` 目前是本地构建候选，尚无该版本的 Actions artifact，也未安装到 Pro 宿主。
+当前软件源码版本为 `v0.1.73`（分支 `codex/g1-native-plugin`，在 `v0.1.72` 基础上收紧铜层未知门禁）。官方 SDK artifact 可从 [Actions run 642](https://github.com/hajimi1214/PCB-Agent/actions/runs/50974867111) 下载：`pcb-agent-official-eext-485069ab813ac9fd9a86a3e36f83dfa425c68c31`，SHA-256 `cc3ab0c45893f3d8c1788f72cda628f5956f5d1d9313237cfdcb1c2baf6681b0`。SDK 包 job 成功；Windows/Ubuntu Python 单测 job 均失败，匿名日志未公开失败用例，根因仍未知。因此 artifact 是可下载候选，不代表全 CI 通过或 Pro 宿主验收。未安装到当前 EDA。
 
 2026-12-22 只读宿主观察：嘉立创 EDA Pro `4.1.126` 在线运行，CLI 版本匹配；当前未选中工程，扩展管理器的已安装列表为空。没有安装本地 `.eext`，没有读取或修改工程。设计算法、IPC/自动化和包构建证据不等于真实宿主安装/运行，更不等于真实工程布局、布线、保存重开、DRC、CAM/DFM 或生产验收；这些仍为 **NOT VERIFIED**。
 
