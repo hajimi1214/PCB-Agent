@@ -325,6 +325,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24.14.1"
+      - name: Install extension build dependencies from lockfile
+        working-directory: extension
+        run: npm ci
       - name: Install pinned official SDK dependencies
         working-directory: local/easyeda-api-sdk
         run: npm ci
