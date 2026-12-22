@@ -6,13 +6,11 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 本仓库 `hajimi1214/PCB-Agent` 按项目负责人于 2026-12-07 提供的最新要求保持 **公开**。远端曾由 public 改为 private，随后于北京时间 2026-12-07 20:29 按最新指令恢复 public 并回读确认；完整状态变化和公开前扫描记录见[迁移报告](docs/migration-report.md)。每个实质研发里程碑均须提交、推送并核对远端提交，私有工程和运行证据继续留在 Git 忽略目录。
 
-## 获取当前插件候选包
+## 当前插件候选包
 
-更早的 `v0.1.13` `.eext` 官方 SDK 候选包可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50517823126)下载：打开 Artifacts，选择名称前缀为 `pcb-agent-official-eext-` 的官方 SDK 包。当前源码版本提升至 `v0.1.33`，增量“仅补布当前原生飞线（锁定器件）”候选现在支持每次提交 1–3 个网格间距，由内核从独立复核通过的试验中择优，面板显示试验数和选中 pitch。该模式只处理双读、绑定当前 PCB 捕获的 native ratlines，要求器件全部已明确锁定，现有铜仅作障碍，候选 append-only、不写入 EDA。该候选只覆盖指定飞线，不证明整网连通或既有铜连接；主版自动布局仍拒绝非空铜板。差分对路线、受限单层/零过孔边界和保守 AABB 障碍现状见[G1 验收台账](docs/g1-acceptance-report.md)。真实 Pro 安装、宿主回调、真实工程写回、保存重开、原生 DRC、CAM/DFM 和样板测试仍未验收。
+当前源码版本为 `v0.1.72`（分支 `codex/g1-native-plugin`，提交 `a2cfd70`）。官方构建脚本生成的本地 `.eext` 位于 `extension/build/dist/pcb-agent_v0.1.72.eext`，SHA-256 为 `e95462f5c5dff1538ca67ebedf729dd965078651ceb1a8f18fe5cff632250e34`，51 个包成员。该包包含真实捕获结构化计数的设计输入预检修复；它是本地构建候选，不是 GitHub Release/Actions artifact，也尚未导入当前 Pro 宿主。
 
-下载入口更新：`v0.1.28` 已通过 CI；官方 SDK artifact 名称为 `pcb-agent-official-eext-00ae7dd068668ea23ef5b21ff59a6a58701cbc4d`，可从[对应 run](https://github.com/hajimi1214/PCB-Agent/actions/runs/50658544811)的 Artifacts 下载，SHA-256 `13f0d08b781a3be81218b6d268e7686436eceade05137907e06f6e26db69440f`。该 artifact 证明 Windows/Ubuntu 软件 CI 与包构建检查通过，不代表 EDA 插件安装、真实工程写回、保存重开或原生 DRC 通过。
-`v0.1.32` 官方 SDK artifact 名称为 `pcb-agent-official-eext-481d94dddc99743898bfedef45fa1ad8f8415bfd`，可从[Actions run 50676498858](https://github.com/hajimi1214/PCB-Agent/actions/runs/50676498858)下载；GitHub 显示约 256 KB，SHA-256 `75199a3e9bd60291a3415900422af9a429112d1c79e3ac03a49e0620d87839d0`。Windows、Ubuntu 与官方 SDK 三项 CI job 全部成功。此 artifact 是软件/打包证据，不证明真实 EDA 安装、工程写入、DRC、保存重开或制造通过。
-`v0.1.33` 采用增量飞线有界重试；对应官方 SDK artifact 待本次 CI 完成后更新。
+2026-12-22 只读宿主观察：嘉立创 EDA Pro `4.1.126` 在线运行，CLI 版本匹配；当前未选中工程，扩展管理器的已安装列表为空。没有安装本地 `.eext`，没有读取或修改工程。设计算法、IPC/自动化和包构建证据不等于真实宿主安装/运行，更不等于真实工程布局、布线、保存重开、DRC、CAM/DFM 或生产验收；这些仍为 **NOT VERIFIED**。
 
 ## 5 分钟：安装并运行一个比较案例
 
