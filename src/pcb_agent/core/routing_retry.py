@@ -157,6 +157,28 @@ def _eligible_pair_candidate(result: Any, pair_specs, capture: Mapping | None) -
         isinstance(result.get("omitted_nets"), list) and not result["omitted_nets"]
     ):
         return False
+    copper = result.get("copper_connectivity_verification")
+    if (not isinstance(copper, dict) or copper.get("schema") !=
+            "pcb-agent-selected-pair-copper-verification/1" or
+            copper.get("status") != "pass" or
+            copper.get("scope") != "selected_ratline_endpoint_pairs_only" or
+            copper.get("native_drc") != "not_performed" or
+            copper.get("whole_net_connectivity") != "not_proven" or
+            copper.get("expected_pair_count") != pair_count or
+            copper.get("checked_pair_count") != pair_count or
+            copper.get("eda_access") is not False or copper.get("design_writes") != 0):
+        return False
+    verified_pairs = copper.get("pairs")
+    if (not isinstance(verified_pairs, list) or len(verified_pairs) != pair_count or
+            any(not isinstance(row, dict) or row.get("status") != "pass" or
+                row.get("scope") != "selected_ratline_pair" or
+                row.get("endpoint_connected") is not True or
+                row.get("candidate_route_used") is not True for row in verified_pairs)):
+        return False
+    verified_pair_by_id = {row.get("ratline_id"): row for row in verified_pairs}
+    if (len(verified_pair_by_id) != pair_count or
+            set(verified_pair_by_id) != {row.get("ratline_id") for row in pair_specs if isinstance(row, Mapping)}):
+        return False
     pair_provenance = result.get("ratline_pair_provenance")
     if not isinstance(pair_provenance, list):
         return False
@@ -165,6 +187,17 @@ def _eligible_pair_candidate(result: Any, pair_specs, capture: Mapping | None) -
     if (len(expected_pairs) != pair_count or len(observed_pairs) != pair_count or
             result.get("ratline_capture_provenance") != capture):
         return False
+    for ratline_id, expected in expected_pairs.items():
+        verified = verified_pair_by_id.get(ratline_id)
+        observed = observed_pairs.get(ratline_id)
+        if (not isinstance(verified, dict) or not isinstance(observed, dict) or any(
+                verified.get(key) != value for key, value in (
+                    ("ratline_id", ratline_id),
+                    ("net_id", observed.get("net_id")),
+                    ("start_pad_id", expected.get("start_pad_id")),
+                    ("end_pad_id", expected.get("end_pad_id")),
+                ))):
+            return False
     expected_route_ids = set(expected_pairs)
     observed_route_ids = set()
     routes_by_id = {}
@@ -340,7 +373,7 @@ def route_board_ir_with_grid_retries(
     base_result["limitations"] = [
         *(limitations if isinstance(limitations, list) else []),
         "Grid retries rebuild the PCB-IR routing problem and router state for every pitch.",
-        "Only a complete full-board candidate or a fully routed selected-pair candidate with independent_grid_verification=pass is selectable; native DRC and electrical connectivity remain unperformed.",
+        "Selection requires a complete full-board grid candidate or a routed selected-pair candidate with independent_grid_verification=pass and scoped candidate-to-endpoint copper contact=pass; native DRC and whole-Net electrical connectivity remain unperformed.",
     ]
     return base_result
 

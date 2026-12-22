@@ -1488,6 +1488,16 @@ class RoutingFromIrTests(unittest.TestCase):
             "end_pad_id": "pad-4",
         }
         board = ratline_ready_board(board_with_two_nets())
+        board = replace(board, components=tuple(
+            replace(component, pads=(replace(
+                component.pads[0],
+                shape=replace(component.pads[0].shape, corner_radius=observed(
+                    q("0"), f"/pads/{component.pads[0].pad_id}/corner_radius",
+                    component.pads[0].pad_id,
+                )),
+            ),))
+            for component in board.components
+        ))
         capture = ratline_capture_for([pair])
 
         problem, provenance = build_routing_problem(
@@ -1513,6 +1523,15 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual(result["routes"][0]["end_pad_id"], "pad-4")
         self.assertEqual(result["ratline_pair_provenance"][0]["net_name"], "N2")
         self.assertEqual(result["ratline_capture_provenance"], capture)
+        copper_check = result["copper_connectivity_verification"]
+        self.assertEqual(copper_check["status"], "pass")
+        self.assertEqual(copper_check["scope"], "selected_ratline_endpoint_pairs_only")
+        self.assertEqual(copper_check["checked_pair_count"], 1)
+        self.assertEqual(copper_check["pairs"][0]["ratline_id"], "ratline-net-2")
+        self.assertTrue(copper_check["pairs"][0]["endpoint_connected"])
+        self.assertTrue(copper_check["pairs"][0]["candidate_route_used"])
+        self.assertFalse(copper_check["whole_net_connectivity"] == "proven")
+        self.assertEqual(copper_check["native_drc"], "not_performed")
         self.assertFalse(result["drc_verified"])
         self.assertFalse(result["eda_written"])
 

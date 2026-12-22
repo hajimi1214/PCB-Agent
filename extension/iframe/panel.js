@@ -3743,7 +3743,7 @@ async function runCurrentPcbDrc() {
     const previousRun = currentRun && lastCompleteDrcRun?.target_key === targetKey
       ? lastCompleteDrcRun : null;
     const comparison = previousRun ? compareDrcRuns(previousRun, currentRun) : null;
-    const complete = isCompleteDrcRun(result);
+    const complete = Boolean(currentRun) && isCompleteDrcRun(result);
     lastCompleteDrcRun = complete ? currentRun : null;
     renderDrcResult(result, comparison, complete && !previousRun);
   } catch (error) {

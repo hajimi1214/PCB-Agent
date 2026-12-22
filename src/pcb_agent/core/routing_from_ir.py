@@ -18,6 +18,7 @@ from typing import Mapping
 
 from pcb_agent.core.geometry import Frame, FrameGraph, GeometryError, Point, Transform, UNITS, convert, number
 from pcb_agent.core.design_constraints import extract_design_constraints
+from pcb_agent.core.copper_connectivity import analyze_routed_connectivity
 from pcb_agent.core.ir_geometry import ir_geometry_to_polygon
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
@@ -2305,8 +2306,32 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         result["ratline_pair_provenance"] = ratline_pair_provenance
         result["ratline_pair_count"] = len(ratline_pair_provenance)
         result["ratline_capture_provenance"] = ratline_capture_provenance
+        copper_connectivity = analyze_routed_connectivity(
+            board, rows, candidate_operations,
+            selected_pairs=[{key: row[key] for key in ("ratline_id", "net_id", "start_pad_id", "end_pad_id")}
+                            for row in ratline_pair_provenance],
+            grid_transform=grid_transform,
+        )
+        pair_rows = copper_connectivity.get("selected_pairs")
+        pair_rows = pair_rows if isinstance(pair_rows, list) else []
+        pair_status = ("unknown" if len(pair_rows) != len(ratline_pair_provenance) or
+                       not pair_rows or any(not isinstance(pair, dict) or
+                                            pair.get("status") not in {"pass", "fail"} for pair in pair_rows) else
+                       "fail" if any(pair["status"] == "fail" for pair in pair_rows) else "pass")
+        result["copper_connectivity_verification"] = {
+            "schema": "pcb-agent-selected-pair-copper-verification/1",
+            "status": pair_status,
+            "scope": "selected_ratline_endpoint_pairs_only",
+            "checked_pair_count": len(pair_rows),
+            "expected_pair_count": len(ratline_pair_provenance),
+            "pairs": pair_rows,
+            "native_drc": "not_performed",
+            "whole_net_connectivity": "not_proven",
+            "eda_access": False,
+            "design_writes": 0,
+        }
         result["limitations"].append(
-            "This candidate routes only the supplied observed ratline endpoint pairs; endpoint Pad Net facts match the current Board capture, while whole-net member coverage and connectivity to existing copper beyond selected pads remain unverified."
+            "Selected ratline endpoint pairs receive a separate exact-geometry, same-net copper contact check; only supported complete checks may pass retry selection. This is scoped to the named endpoint pairs and candidate route, not whole-Net connectivity, native DRC, electrical sign-off, or manufacturing verification."
         )
     if pair_specs and ratline_pair_provenance is None:
         pair_check = grid_checks[-1]

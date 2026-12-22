@@ -40,6 +40,27 @@ def _result(status, verification, route_status, via_count=0, length="1"):
     }
 
 
+def _pair_copper_verification(pair_id, net_id, start_pad_id, end_pad_id, *, status="pass"):
+    connected = status == "pass"
+    return {
+        "schema": "pcb-agent-selected-pair-copper-verification/1",
+        "status": status,
+        "scope": "selected_ratline_endpoint_pairs_only",
+        "checked_pair_count": 1,
+        "expected_pair_count": 1,
+        "pairs": [{
+            "ratline_id": pair_id, "net_id": net_id,
+            "start_pad_id": start_pad_id, "end_pad_id": end_pad_id,
+            "status": status, "scope": "selected_ratline_pair",
+            "endpoint_connected": connected, "candidate_route_used": connected,
+        }],
+        "native_drc": "not_performed",
+        "whole_net_connectivity": "not_proven",
+        "eda_access": False,
+        "design_writes": 0,
+    }
+
+
 class RoutingRetryTests(unittest.TestCase):
     def test_decoder_keeps_differential_pair_rules_outside_global_fact_rules(self):
         project = replace(project_fixture(), boards=(differential_pair_board(),))
@@ -136,6 +157,9 @@ class RoutingRetryTests(unittest.TestCase):
             "start_pad_id": "pad-1", "end_pad_id": "pad-2",
         }]
         routed["ratline_capture_provenance"] = capture
+        routed["copper_connectivity_verification"] = _pair_copper_verification(
+            "pair-1", "net-1", "pad-1", "pad-2",
+        )
         with patch("pcb_agent.core.routing_retry.route_board_ir", side_effect=[partial, routed]) as route:
             result = route_board_ir_with_grid_retries(
                 ratline_ready_board(board_fixture()), grid_pitch_mm_candidates=["0.5", "0.25"],
@@ -156,6 +180,34 @@ class RoutingRetryTests(unittest.TestCase):
         self.assertTrue(all(call.kwargs["ratline_pairs"] == pairs and
                             call.kwargs["ratline_capture"] == capture
                             for call in route.call_args_list))
+
+    def test_rejects_grid_valid_pair_candidate_without_passed_copper_connectivity(self):
+        pair = {"ratline_id": "pair-1", "net_name": "N1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2"}
+        capture = ratline_capture_for([pair])
+        routed = _result("partial_candidate", "pass", "routed", via_count=0, length="4")
+        routed.update(
+            routing_scope="native_ratline_pairs", ratline_pair_count=1,
+            ratline_pair_provenance=[{
+                "ratline_id": "pair-1", "net_name": "N1", "net_id": "net-1",
+                "start_pad_id": "pad-1", "end_pad_id": "pad-2",
+            }],
+            ratline_capture_provenance=capture,
+            copper_connectivity_verification=_pair_copper_verification(
+                "pair-1", "net-1", "pad-1", "pad-2", status="fail",
+            ),
+        )
+        routed["routes"][0].update(
+            ratline_id="pair-1", start_pad_id="pad-1", end_pad_id="pad-2", net_id="net-1",
+        )
+        with patch("pcb_agent.core.routing_retry.route_board_ir", return_value=routed):
+            result = route_board_ir_with_grid_retries(
+                ratline_ready_board(board_fixture()), grid_pitch_mm_candidates=["0.25"],
+                rules=global_rules(), ratline_pairs=[pair], ratline_capture=capture,
+                expected_capture_sha256="a" * 64,
+            )
+        self.assertIsNone(result["selected_grid_pitch_mm"])
+        self.assertFalse(result["grid_retry"]["trials"][0]["eligible"])
 
     def test_rejects_pair_retry_candidate_with_mismatched_endpoint_provenance(self):
         pairs = [{"ratline_id": "pair-1", "net_name": "N1",
