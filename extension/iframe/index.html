@@ -479,6 +479,7 @@
           <button id="export-host-diagnostics" type="button" class="secondary" disabled>导出联调回执</button>
         </div>
         <p id="host-diagnostics-message" class="message" role="status" aria-live="polite">连接内核后可同时检查当前插件只读捕获、CLI 状态与扩展注册；回执不含工程标识或路径。</p>
+        <p id="host-preflight-status" class="message" role="status" aria-live="polite">安全预检尚未运行；它只分层报告只读捕获、软件候选和隔离写回条件，不执行工程操作。</p>
         <pre id="host-diagnostics-result" class="json-preview" aria-live="polite">尚未运行</pre>
         <div class="task-controls">
           <button id="query-cli-capabilities" type="button" class="secondary" disabled>查询 CLI 已文档化能力</button>

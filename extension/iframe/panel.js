@@ -47,6 +47,7 @@ import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { classifyNetlistGate, netlistGateMessage } from './netlist-gate.js';
 import { buildProductionGate } from './production-gate.js';
 import { buildDesignInputPreflight, designInputPreflightMessage } from './design-input-preflight.js';
+import { buildHostPreflight } from './host-preflight.js';
 import { createPendingReopenReceipt, persistPendingReopenReceipt, restorePendingReopenReceipt,
   persistWritebackSummary, restoreWritebackSummary, safeReopenSummary, safeWritebackSummary } from './independent-reopen.js';
 import { createSchematicLayoutBoard } from './schematic-layout.js';
@@ -10351,6 +10352,28 @@ function hostDiagnosticsNextStep(hostTransport, capture, runMode) {
   return modeNote + '下一步：导出脱敏联调回执，检查当前 IFrame API 与内核连接状态后重试。';
 }
 
+function hostPreflightMessage(preflight) {
+  const statusText = {
+    blocked: '安全预检：阻塞',
+    read_ready: '安全预检：可只读读取',
+    candidate_ready: '安全预检：可生成软件候选',
+  }[preflight?.status] || '安全预检：未知';
+  const reasonText = {
+    current_document_not_observed: '当前文档未观测',
+    current_document_not_pcb: '当前焦点不是 PCB',
+    kernel_transport_not_authenticated: '本地内核未认证',
+    eda_cli_status_not_observed: 'EDA CLI 状态未知',
+    extension_registration_not_confirmed: '扩展注册未确认',
+    run_mode_not_observed: '运行模式未知',
+    online_mode_blocks_isolated_workflow: '在线模式禁止隔离写回流程',
+  };
+  const reasons = Array.isArray(preflight?.reasons)
+    ? preflight.reasons.map(reason => reasonText[reason] || reason).join('、') : '状态未知';
+  const nextStepText = Array.isArray(preflight?.next_steps) && preflight.next_steps.length > 0
+    ? ' 下一步：' + preflight.next_steps[0] + '。' : '';
+  return statusText + '；' + (reasons || '无阻塞原因') + '。写回始终关闭，除非以后获得可信隔离副本绑定。' + nextStepText;
+}
+
 async function runHostDiagnostics() {
   const button = byId('run-host-diagnostics');
   const message = byId('host-diagnostics-message');
@@ -10377,6 +10400,10 @@ async function runHostDiagnostics() {
   const capture = captureResult.status === 'fulfilled'
     ? summarizedCapture(captureResult.value)
     : { ...summarizedCapture(null), reason: diagnosticErrorCode(captureResult.reason) };
+  const runModeSummary = summarizeRunMode(globalThis.eda);
+  const preflight = buildHostPreflight({
+    hostTransport, capture, runMode: runModeSummary, cli, extension,
+  });
   currentHostDiagnostics = {
     schema_version: 'pcb-agent-host-diagnostics/1',
     generated_at: new Date().toISOString(),
@@ -10385,12 +10412,13 @@ async function runHostDiagnostics() {
       ? 'complete' : 'partial',
     panel: { active: true, iframe_origin: typeof globalThis.location?.origin === 'string'
       ? globalThis.location.origin : null },
-    run_mode: summarizeRunMode(globalThis.eda),
+    run_mode: runModeSummary,
     kernel: { authenticated },
     host_transport: hostTransport,
     cli,
     extension_registry: extension,
     current_project_capture: capture,
+    preflight,
     eda_access: true,
     design_writes: 0,
     identity_authenticated: false,
@@ -10410,6 +10438,7 @@ async function runHostDiagnostics() {
       ? '插件→内核链路 unavailable' : '插件→内核链路 unknown';
   message.textContent = `${transportText}；${captureText}；${runModeText}；CLI ${cli.status === 'observed' ? '已查询' : '未知'}；扩展注册 ${extension.status === 'observed' ? '已查询' : '未知'}。` +
     `回执仅含计数、连接和模式状态，不含工程标识；不证明工程身份授权，也不执行设计写入。${hostDiagnosticsNextStep(hostTransport, capture, runMode)}`;
+  byId('host-preflight-status').textContent = hostPreflightMessage(preflight);
   button.removeAttribute('aria-busy');
   button.disabled = false;
 }
