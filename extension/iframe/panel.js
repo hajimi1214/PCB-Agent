@@ -7588,7 +7588,7 @@ function initializeModelTasks() {
     capture: async () => {
       const api = globalThis.eda;
       if (!api) throw new Error('此 IFrame 未发现嘉立创 EDA API。');
-      const snapshot = await captureCurrentScope(api);
+      const snapshot = await captureWithPreflight(api);
       if (snapshot.status !== 'observed') throw new Error(snapshot.diagnostics[0] || '当前工程数据不可用。');
       return snapshot;
     },
@@ -7615,6 +7615,14 @@ async function runTaskAction(action) {
     };
     renderTaskState(state);
   }
+}
+
+async function captureWithPreflight(api) {
+  const preflight = await preflightCurrentScope(api);
+  if (preflight.status !== 'observed') {
+    throw new Error(preflight.diagnostics?.[0] || '当前工程数据不可用。');
+  }
+  return captureCurrentScope(api);
 }
 
 async function readCurrentDocument() {
@@ -7705,7 +7713,7 @@ async function previewLocalPcbIr() {
   try {
     const api = globalThis.eda;
     if (!api) throw new Error('当前 IFrame 未发现嘉立创 EDA API。');
-    const snapshot = await captureCurrentScope(api);
+    const snapshot = await captureWithPreflight(api);
     if (snapshot.status !== 'observed') throw new Error(snapshot.diagnostics[0] || '当前工程数据不可用。');
     renderSnapshot(snapshot);
     capturedFreshSnapshot = true;
@@ -7863,14 +7871,14 @@ async function buildStableRatlineRoutingInput(api, fresh, target) {
   if (pairResultBefore.status !== 'observed') {
     throw new Error('当前飞线批次不能安全用于增量路由（' + pairResultBefore.reason + '）；整批已取消。');
   }
-  const middleSnapshot = await captureCurrentScope(api);
+  const middleSnapshot = await captureWithPreflight(api);
   if (middleSnapshot?.status !== 'observed') {
     throw new Error('无法在飞线读取期间重读当前 PCB 内容；本批路由已取消。');
   }
   const middleTarget = await targetForSnapshot(middleSnapshot);
   const ratlinesAfter = await readPcbRatlines(api);
   const pairResultAfter = buildRatlineRoutingPairs(ratlinesAfter, middleSnapshot?.details?.pads);
-  const afterSnapshot = await captureCurrentScope(api);
+  const afterSnapshot = await captureWithPreflight(api);
   if (afterSnapshot?.status !== 'observed') {
     throw new Error('无法在飞线重读后确认 PCB 内容；本批路由已取消。');
   }
@@ -8696,7 +8704,7 @@ async function applyCurrentDesignCandidate() {
   try {
     const controller = createDesignApplyController({
       host,
-      getSnapshot: () => captureCurrentScope(globalThis.eda),
+      getSnapshot: () => captureWithPreflight(globalThis.eda),
       authorize: async pending => {
         const approved = await requestEdaConfirmation({ api: globalThis.eda,
           message: '即将向本地隔离 PCB 写入 ' + pending.operation_count + ' 条原生操作，候选「' + pending.candidate_id +
@@ -10412,7 +10420,7 @@ async function runHostDiagnostics() {
   const cliRequest = authenticated ? kernel.getEdaStatus() : Promise.resolve(null);
   const extensionRequest = authenticated ? kernel.getEdaExtensionStatus() : Promise.resolve(null);
   const [cliResult, extensionResult, captureResult] = await Promise.allSettled([
-    cliRequest, extensionRequest, captureCurrentScope(globalThis.eda),
+    cliRequest, extensionRequest, captureWithPreflight(globalThis.eda),
   ]);
   const summarizeResult = (result, validate) => {
     if (!authenticated) return { status: 'unknown', reason: 'kernel_not_authenticated' };
