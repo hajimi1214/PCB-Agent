@@ -21,6 +21,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     Board, BoardPrimitive, Component, Coverage, CoverageStatus, EvidenceRef, Fact, FrameKind,
     Geometry, Layer, Net, NetReference, PhysicalPad, Point2D, PrimitiveKind, Quantity,
     ShapeKind,
+    _polygon_holes_fact,
 )
 
 
@@ -459,6 +460,37 @@ def _observed_primitive_nodes(context: _BoardContext, board: Board, net_ids: set
                 layers = context.layer_ids(primitive.layer_ids, allow_multiple=False, code="track_layer_unknown")
                 nodes.append(_Node(node_id, "track", net_id, layers,
                                    Capsule(Segment(first, second), width / 2), primitive.net_id.status.value))
+            elif primitive.kind is PrimitiveKind.COPPER_REGION:
+                geometry = context.value(primitive.geometry, "copper_region_geometry_unknown")
+                if not isinstance(geometry, Geometry) or geometry.kind is not ShapeKind.COPPER_REGION:
+                    raise _UnknownGeometry("copper_region_geometry_unsupported")
+                holes = _polygon_holes_fact(geometry)
+                if holes is None:
+                    raise _UnknownGeometry("copper_region_holes_unknown")
+                hole_rings = context.value(holes, "copper_region_holes_unknown")
+                if not isinstance(hole_rings, tuple):
+                    raise _UnknownGeometry("copper_region_holes_invalid")
+
+                def board_ring(points: Any, code: str) -> tuple[Point, ...]:
+                    if not isinstance(points, tuple) or len(points) < 3:
+                        raise _UnknownGeometry(code)
+                    ring = tuple(context.point_to_board(point) for point in points)
+                    if len(ring) > 1 and (ring[0].x, ring[0].y) == (ring[-1].x, ring[-1].y):
+                        ring = ring[:-1]
+                    if len(ring) < 3:
+                        raise _UnknownGeometry(code)
+                    return ring
+
+                try:
+                    shape = Polygon(board_ring(geometry.points, "copper_region_geometry_invalid"),
+                                    tuple(board_ring(ring, "copper_region_hole_invalid")
+                                          for ring in hole_rings))
+                except GeometryError:
+                    raise _UnknownGeometry("copper_region_geometry_invalid") from None
+                layers = context.layer_ids(primitive.layer_ids, allow_multiple=False,
+                                           code="copper_region_layer_unknown")
+                nodes.append(_Node(node_id, "copper_region", net_id, layers, shape,
+                                   primitive.net_id.status.value))
             elif primitive.kind is PrimitiveKind.VIA:
                 layers = context.layer_ids(primitive.layer_ids, allow_multiple=True, code="via_layer_span_unknown")
                 nodes.append(_Node(node_id, "via", net_id, layers, None, primitive.net_id.status.value,

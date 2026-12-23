@@ -160,6 +160,39 @@ class CopperConnectivityTests(unittest.TestCase):
         self.assertEqual(result["status"], "pass")
         self.assertEqual(len(result["nets"][0]["observed_components"]), 1)
 
+    def test_complete_copper_region_geometry_connects_same_net_pads(self):
+        board = board_fixture([{"x": "0", "y": "0"}, {"x": "2", "y": "0"}])
+        outer = tuple(Point2D(quantity(x), quantity(y), "board-frame")
+                      for x, y in (("-1", "-1"), ("3", "-1"), ("3", "1"), ("-1", "1")))
+        region_id = "copper-region-1"
+        region = BoardPrimitive(
+            region_id, PrimitiveKind.COPPER_REGION,
+            observed(Geometry(ShapeKind.COPPER_REGION, "board-frame", outer,
+                              holes=observed((), "/primitives/copper-region-1/holes")),
+                     "/primitives/copper-region-1/geometry", region_id),
+            observed(("F.Cu",), "/primitives/copper-region-1/layers", region_id),
+            observed(NetReference("net-1"), "/primitives/copper-region-1/net", region_id),
+            (evidence("/primitives/copper-region-1", region_id),),
+        )
+        board = replace(board, primitives=(region,), coverage={
+            **board.coverage, "primitives": Coverage(CoverageStatus.COMPLETE, 1, 1),
+        })
+        result = analyze_copper_connectivity(board)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["nets"][0]["status"], "pass")
+        self.assertTrue(any(row["kind"] == "copper_region" for row in result["nodes"]))
+
+        unknown_region = replace(region, geometry=observed(
+            Geometry(ShapeKind.COPPER_REGION, "board-frame", outer,
+                     holes=unknown("copper_region_holes_not_captured")),
+            "/primitives/copper-region-1/geometry", region_id),
+        )
+        unknown_board = replace(board, primitives=(unknown_region,))
+        unknown_result = analyze_copper_connectivity(unknown_board)
+        self.assertEqual(unknown_result["status"], "unknown")
+        self.assertIn("copper_region_holes_unknown",
+                      unknown_result["nets"][0]["uncovered_reasons"])
+
     def test_overlapping_bounds_without_shape_contact_remain_disconnected(self):
         board = board_fixture([
             {"x": "0", "y": "0", "diameter": "2"},
