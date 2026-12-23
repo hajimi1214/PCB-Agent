@@ -7617,6 +7617,9 @@ async function runTaskAction(action) {
   }
 }
 
+let activeDocumentRead = null;
+let activeDocumentReadTimedOut = false;
+
 async function captureWithPreflight(api) {
   const updateProgress = message => showMessage(message);
   const preflight = await preflightCurrentScope(api, updateProgress);
@@ -7626,8 +7629,46 @@ async function captureWithPreflight(api) {
   return captureCurrentScope(api, preflight, updateProgress);
 }
 
+function completeActiveDocumentRead(operation) {
+  if (activeDocumentRead !== operation) return;
+  activeDocumentRead = null;
+  if (!activeDocumentReadTimedOut) return;
+  activeDocumentReadTimedOut = false;
+  refreshButton.removeAttribute('aria-busy');
+  refreshButton.disabled = false;
+  refreshButton.textContent = '读取当前文档';
+  refreshButton.setAttribute('aria-label', '上次宿主读取已结束；可重新读取当前文档');
+  updateDesignApplyControls();
+  updateDrcButton();
+  updateRatlineButton();
+  updateNetNameComparisonButton();
+  renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
+  showMessage('上次宿主读取已结束；迟到结果已丢弃。确认当前文档后可以重新读取。');
+}
+
+async function awaitDocumentReadOperation(operation, timeoutMs, timeoutMessage) {
+  activeDocumentRead = operation;
+  activeDocumentReadTimedOut = false;
+  operation.then(
+    () => completeActiveDocumentRead(operation),
+    () => completeActiveDocumentRead(operation),
+  ).catch(() => {});
+  let timeoutHandle;
+  const timeout = new Promise((_, reject) => {
+    timeoutHandle = setTimeout(() => {
+      if (activeDocumentRead === operation) activeDocumentReadTimedOut = true;
+      reject(new Error(timeoutMessage));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([timeout, operation]);
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
+}
+
 async function readCurrentDocument() {
-  if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (refreshButton.getAttribute('aria-busy') === 'true' || activeDocumentRead) return;
   const refreshLabel = refreshButton.textContent;
   const readStartedAt = Date.now();
   refreshButton.setAttribute('aria-busy', 'true');
@@ -7648,33 +7689,19 @@ async function readCurrentDocument() {
   try {
     const api = globalThis.eda;
     if (!api) throw new Error('此 IFrame 未发现 globalThis.eda；iframe 到 EDA API 的宿主桥接尚未验证。');
-    let readTimeout;
     let snapshot;
-    try {
-      const preflightTimeout = new Promise((_, reject) => {
-        readTimeout = setTimeout(() => reject(new Error(
-          '读取预检超时（5 秒）；请确认 EDA 已打开并选中原理图或 PCB 文档，然后重试。'
-        )), 5000);
-      });
-      const updateProgress = message => showMessage(message);
-      const preflight = await Promise.race([preflightTimeout, Promise.resolve().then(() =>
-        preflightCurrentScope(api, updateProgress))]);
-      clearTimeout(readTimeout);
-      if (preflight.status !== 'observed') {
-        throw new Error(preflight.diagnostics?.[0] || '当前工程数据不可用。');
-      }
-      const documentLabel = preflight.currentDocument.documentType === 3 ? 'PCB' : '原理图';
-      showMessage(`已定位当前${documentLabel}；正在读取工程对象和设计规则…`);
-      const timeout = new Promise((_, reject) => {
-        readTimeout = setTimeout(() => reject(new Error(
-          '读取当前文档超时（15 秒）；请确认 EDA 已打开目标工程并保持面板连接，然后重试。'
-        )), 15000);
-      });
-      snapshot = await Promise.race([timeout, Promise.resolve().then(() =>
-        captureCurrentScope(api, preflight, updateProgress))]);
-    } finally {
-      clearTimeout(readTimeout);
+    const updateProgress = message => showMessage(message);
+    const preflightOperation = Promise.resolve().then(() => preflightCurrentScope(api, updateProgress));
+    const preflight = await awaitDocumentReadOperation(preflightOperation, 5000,
+      '读取预检超时（5 秒）；EDA 请求仍在后台等待，已锁定读取按钮，避免重复调用。');
+    if (preflight.status !== 'observed') {
+      throw new Error(preflight.diagnostics?.[0] || '当前工程数据不可用。');
     }
+    const documentLabel = preflight.currentDocument.documentType === 3 ? 'PCB' : '原理图';
+    showMessage('已定位当前' + documentLabel + '；正在读取工程对象和设计规则…');
+    const captureOperation = Promise.resolve().then(() => captureCurrentScope(api, preflight, updateProgress));
+    snapshot = await awaitDocumentReadOperation(captureOperation, 15000,
+      '读取当前文档超时（15 秒）；EDA 请求仍在后台等待，已锁定读取按钮，避免重复调用。');
     if (snapshot.status !== 'observed') throw new Error(snapshot.diagnostics[0] || '当前工程数据不可用。');
     renderSnapshot(snapshot);
     if (!kernel) {
@@ -7697,7 +7724,17 @@ async function readCurrentDocument() {
   } finally {
     refreshButton.removeAttribute('aria-busy');
     refreshButton.textContent = refreshLabel || '读取当前文档';
-    refreshButton.setAttribute('aria-label', `读取当前文档（最近尝试 ${Date.now() - readStartedAt} ms）`);
+    if (activeDocumentRead && activeDocumentReadTimedOut) {
+      refreshButton.setAttribute('aria-busy', 'true');
+      refreshButton.disabled = true;
+      refreshButton.textContent = '等待 EDA 返回…';
+      refreshButton.setAttribute('aria-label', '读取超时但宿主请求仍在运行；请勿重复点击');
+    } else {
+      activeDocumentRead = null;
+      activeDocumentReadTimedOut = false;
+      refreshButton.disabled = false;
+      refreshButton.setAttribute('aria-label', '读取当前文档（最近尝试 ' + (Date.now() - readStartedAt) + ' ms）');
+    }
     updateDrcButton();
     updateRatlineButton();
     updateNetNameComparisonButton();
