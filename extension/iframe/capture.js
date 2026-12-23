@@ -453,18 +453,10 @@ export async function preflightCurrentScope(api) {
     if (current.parentProjectUuid && current.parentProjectUuid !== projectInfo.uuid) {
       return { status: 'unavailable', diagnostics: ['current_document_project_mismatch'] };
     }
-    if (current.documentType === 3 &&
-      hasApi(api, 'pcb_PrimitiveComponent', 'getAll') &&
-      hasApi(api, 'pcb_Net', 'getAllNets') &&
-      hasApi(api, 'pcb_PrimitivePolyline', 'getAll')) {
+    if (current.documentType === 3 && hasApi(api, 'pcb_PrimitiveComponent', 'getAll')) {
       try {
-        const [components, nets, outlines] = await Promise.all([
-          api.pcb_PrimitiveComponent.getAll(),
-          api.pcb_Net.getAllNets(),
-          api.pcb_PrimitivePolyline.getAll(undefined, 11),
-        ]);
-        if (Array.isArray(components) && Array.isArray(nets) && Array.isArray(outlines) &&
-          components.length === 0 && nets.length === 0 && outlines.length === 0) {
+        const components = await api.pcb_PrimitiveComponent.getAll();
+        if (Array.isArray(components) && components.length === 0) {
           return { status: 'unavailable', diagnostics: ['pcb_document_empty'] };
         }
       } catch {
