@@ -1,7 +1,7 @@
 import extensionManifest from '../extension.json' with { type: 'json' };
 
 globalThis.__pcbAgentPanelBooted = true;
-import { captureCurrentScope } from './capture.js';
+import { captureCurrentScope, preflightCurrentScope } from './capture.js';
 import { canonicalJson, KernelConnection, sha256Hex, targetForSnapshot } from './ipc.js';
 import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
 import { createPcbPreview } from './preview.js';
@@ -7642,6 +7642,19 @@ async function readCurrentDocument() {
     let readTimeout;
     let snapshot;
     try {
+      const preflightTimeout = new Promise((_, reject) => {
+        readTimeout = setTimeout(() => reject(new Error(
+          '读取预检超时（5 秒）；请确认 EDA 已打开并选中原理图或 PCB 文档，然后重试。'
+        )), 5000);
+      });
+      const preflight = await Promise.race([preflightTimeout, Promise.resolve().then(() =>
+        preflightCurrentScope(api))]);
+      clearTimeout(readTimeout);
+      if (preflight.status !== 'observed') {
+        throw new Error(preflight.diagnostics?.[0] || '当前工程数据不可用。');
+      }
+      const documentLabel = preflight.currentDocument.documentType === 3 ? 'PCB' : '原理图';
+      showMessage(`已定位当前${documentLabel}；正在读取工程对象和设计规则…`);
       const timeout = new Promise((_, reject) => {
         readTimeout = setTimeout(() => reject(new Error(
           '读取当前文档超时（15 秒）；请确认 EDA 已打开目标工程并保持面板连接，然后重试。'
@@ -7660,9 +7673,13 @@ async function readCurrentDocument() {
   } catch (error) {
     clearCapturedSnapshot('读取失败；旧工程预览和统计已清除。');
     const message = error instanceof Error ? error.message : '读取失败，错误详情未知。';
-    showMessage(message === 'current_project_unavailable' || message === 'current_document_unavailable'
-      ? '请先在嘉立创 EDA 中打开并选中原理图或 PCB 文档，然后点击“读取当前文档”重试。'
-      : message, 'bad');
+    const guidance = {
+      current_project_unavailable: '请先在嘉立创 EDA 中打开工程，再点击“读取当前文档”重试。',
+      current_document_unavailable: '请先在嘉立创 EDA 中选中原理图或 PCB 文档，再点击“读取当前文档”重试。',
+      current_document_type_not_supported: '当前焦点不是原理图或 PCB；请在工程树打开 Schematic 或 PCB 文档后重试。',
+      current_document_project_mismatch: '当前文档与工程焦点不一致；请重新选中同一工程下的原理图或 PCB 后重试。',
+    };
+    showMessage(guidance[message] || message, 'bad');
   } finally {
     refreshButton.removeAttribute('aria-busy');
     refreshButton.textContent = refreshLabel || '读取当前文档';

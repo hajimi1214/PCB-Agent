@@ -429,6 +429,42 @@ function boardForDocument(projectUuid, currentDocument, boards) {
   };
 }
 
+/** Read only the minimum identity needed before starting the full inventory capture. */
+export async function preflightCurrentScope(api) {
+  const required = [
+    ['dmt_Project', 'getCurrentProjectInfo'],
+    ['dmt_SelectControl', 'getCurrentDocumentInfo'],
+  ];
+  const missing = required.find(([group, method]) => !hasApi(api, group, method));
+  if (missing) return { status: 'unavailable', diagnostics: [`api_missing:${missing[0]}.${missing[1]}`] };
+  try {
+    const current = await api.dmt_SelectControl.getCurrentDocumentInfo();
+    if (!current || typeof current.uuid !== 'string' || !current.uuid ||
+      !Number.isSafeInteger(current.documentType)) {
+      return { status: 'unavailable', diagnostics: ['current_document_unavailable'] };
+    }
+    if (![1, 3].includes(current.documentType)) {
+      return { status: 'unavailable', diagnostics: ['current_document_type_not_supported'] };
+    }
+    const projectInfo = await api.dmt_Project.getCurrentProjectInfo();
+    if (!projectInfo || typeof projectInfo.uuid !== 'string' || !projectInfo.uuid) {
+      return { status: 'unavailable', diagnostics: ['current_project_unavailable'] };
+    }
+    if (current.parentProjectUuid && current.parentProjectUuid !== projectInfo.uuid) {
+      return { status: 'unavailable', diagnostics: ['current_document_project_mismatch'] };
+    }
+    return {
+      status: 'observed',
+      project: { uuid: projectInfo.uuid, friendlyName: projectInfo.friendlyName ?? null, name: projectInfo.name ?? null },
+      currentDocument: { uuid: current.uuid, documentType: current.documentType,
+        parentProjectUuid: current.parentProjectUuid ?? null },
+      diagnostics: [],
+    };
+  } catch {
+    return { status: 'unavailable', diagnostics: ['scope_preflight_failed'] };
+  }
+}
+
 function componentRow(component) {
   return {
     primitiveId: read(component, 'getState_PrimitiveId'),
