@@ -10640,5 +10640,5 @@ void (async () => {
       reason: 'pending_receipt_restore_failed' };
   }
   await restoreRegisteredIsolatedCopy();
-  await readCurrentDocument();
+  showMessage('面板已就绪；请确认已选中目标原理图或 PCB 后，再点击“读取当前文档”。启动阶段不自动访问工程。');
 })();
