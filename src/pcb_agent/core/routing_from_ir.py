@@ -2331,7 +2331,35 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
             "design_writes": 0,
         }
         result["limitations"].append(
-            "Selected ratline endpoint pairs receive a separate exact-geometry, same-net copper contact check; only supported complete checks may pass retry selection. This is scoped to the named endpoint pairs and candidate route, not whole-Net connectivity, native DRC, electrical sign-off, or manufacturing verification."
+            "whole-net member coverage outside the selected endpoints remains unclaimed. Selected ratline endpoint pairs receive a separate exact-geometry, same-net copper contact check; only supported complete checks may pass retry selection. This is scoped to the named endpoint pairs and candidate route, not whole-Net connectivity, native DRC, electrical sign-off, or manufacturing verification."
+        )
+    else:
+        copper_connectivity = analyze_routed_connectivity(
+            board, rows, candidate_operations, grid_transform=grid_transform,
+        )
+        copper_status = copper_connectivity.get("candidate_status")
+        net_rows = copper_connectivity.get("nets")
+        net_rows = net_rows if isinstance(net_rows, list) else []
+        expected_net_count = len(board.nets)
+        checked_net_count = len(net_rows)
+        if (checked_net_count != expected_net_count or not net_rows or
+                any(not isinstance(net, dict) or net.get("status") != "pass" for net in net_rows) or
+                copper_status != "pass"):
+            copper_status = "unknown" if copper_status not in {"fail", "unknown"} else copper_status
+        result["copper_connectivity_verification"] = {
+            "schema": "pcb-agent-board-copper-verification/1",
+            "status": copper_status if copper_status in {"pass", "fail", "unknown"} else "unknown",
+            "scope": "all_captured_board_nets",
+            "checked_net_count": checked_net_count,
+            "expected_net_count": expected_net_count,
+            "per_net": net_rows,
+            "uncovered_reasons": copper_connectivity.get("uncovered_reasons", []),
+            "native_drc": "not_performed",
+            "eda_access": False,
+            "design_writes": 0,
+        }
+        result["limitations"].append(
+            "Full-board routing retry selection additionally requires exact supported Pad/Track/Via copper contact connectivity for every captured Net. This remains an offline PCB-IR software check, not native DRC, whole-board copper fill semantics, saved EDA readback, electrical sign-off, or manufacturing verification."
         )
     if pair_specs and ratline_pair_provenance is None:
         pair_check = grid_checks[-1]

@@ -136,6 +136,27 @@ def _complete_candidate(result: Any) -> bool:
     )
     if not complete:
         return False
+    copper = result.get("copper_connectivity_verification")
+    if (not isinstance(copper, dict) or
+            copper.get("schema") != "pcb-agent-board-copper-verification/1" or
+            copper.get("status") != "pass" or
+            copper.get("scope") != "all_captured_board_nets" or
+            type(copper.get("checked_net_count")) is not int or
+            copper.get("checked_net_count") <= 0 or
+            type(copper.get("expected_net_count")) is not int or
+            copper.get("expected_net_count") <= 0 or
+            copper.get("checked_net_count") != copper.get("expected_net_count") or
+            copper.get("native_drc") != "not_performed" or
+            copper.get("eda_access") is not False or
+            copper.get("design_writes") != 0):
+        return False
+    per_net = copper.get("per_net")
+    if (not isinstance(per_net, list) or len(per_net) != copper["checked_net_count"] or
+            any(not isinstance(net, dict) or net.get("status") != "pass" or
+                not isinstance(net.get("net_id"), str) or not net.get("net_id") for net in per_net) or
+            len({net["net_id"] for net in per_net if isinstance(net, dict) and
+                 isinstance(net.get("net_id"), str)}) != copper["checked_net_count"]):
+        return False
     return _candidate_quality({"result": result, "trial_index": 0}) is not None
 
 

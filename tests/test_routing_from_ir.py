@@ -1460,7 +1460,18 @@ class RoutingFromIrTests(unittest.TestCase):
                          Fraction(Decimal(region["y_max"])))
 
     def test_observed_ir_builds_and_routes_a_two_pad_net_candidate(self):
-        result = route_board_ir(board_fixture(), grid_pitch_mm="1", rules=global_rules())
+        board = board_fixture()
+        board = replace(board, components=tuple(
+            replace(component, pads=(replace(
+                component.pads[0],
+                shape=replace(component.pads[0].shape, corner_radius=observed(
+                    q("0"), f"/pads/{component.pads[0].pad_id}/corner_radius",
+                    component.pads[0].pad_id,
+                )),
+            ),))
+            for component in board.components
+        ))
+        result = route_board_ir(board, grid_pitch_mm="1", rules=global_rules())
 
         self.assertEqual(result["status"], "candidate")
         self.assertTrue(result["candidate_only"])
@@ -1470,6 +1481,12 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual(result["routing_scope"], "native_supported_nets")
         self.assertEqual(result["routes"][0]["net_id"], "net-1")
         self.assertEqual(result["routes"][0]["status"], "routed")
+        copper = result["copper_connectivity_verification"]
+        self.assertEqual(copper["schema"], "pcb-agent-board-copper-verification/1")
+        self.assertEqual(copper["status"], "pass")
+        self.assertEqual(copper["scope"], "all_captured_board_nets")
+        self.assertEqual(copper["checked_net_count"], len(board.nets))
+        self.assertEqual(copper["native_drc"], "not_performed")
         self.assertTrue(result["rule_evidence"]["trace_width_mm"])
         self.assertEqual(result["grid_transform"], {
             "frame_id": "board-frame", "origin_mm": {"x": "0", "y": "0"},
