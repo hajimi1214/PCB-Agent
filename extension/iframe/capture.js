@@ -430,7 +430,15 @@ function boardForDocument(projectUuid, currentDocument, boards) {
 }
 
 /** Read only the minimum identity needed before starting the full inventory capture. */
-export async function preflightCurrentScope(api) {
+function emitCaptureProgress(onProgress, message) {
+  if (typeof onProgress !== 'function') return;
+  try {
+    onProgress(message);
+  } catch {
+  }
+}
+
+export async function preflightCurrentScope(api, onProgress = null) {
   const required = [
     ['dmt_Project', 'getCurrentProjectInfo'],
     ['dmt_SelectControl', 'getCurrentDocumentInfo'],
@@ -438,6 +446,7 @@ export async function preflightCurrentScope(api) {
   const missing = required.find(([group, method]) => !hasApi(api, group, method));
   if (missing) return { status: 'unavailable', diagnostics: [`api_missing:${missing[0]}.${missing[1]}`] };
   try {
+    emitCaptureProgress(onProgress, '正在读取当前焦点文档…');
     const current = await api.dmt_SelectControl.getCurrentDocumentInfo();
     if (!current || typeof current.uuid !== 'string' || !current.uuid ||
       !Number.isSafeInteger(current.documentType)) {
@@ -446,6 +455,7 @@ export async function preflightCurrentScope(api) {
     if (![1, 3].includes(current.documentType)) {
       return { status: 'unavailable', diagnostics: ['current_document_type_not_supported'] };
     }
+    emitCaptureProgress(onProgress, '正在确认当前工程身份…');
     const projectInfo = await api.dmt_Project.getCurrentProjectInfo();
     if (!projectInfo || typeof projectInfo.uuid !== 'string' || !projectInfo.uuid) {
       return { status: 'unavailable', diagnostics: ['current_project_unavailable'] };
@@ -455,6 +465,7 @@ export async function preflightCurrentScope(api) {
     }
     if (current.documentType === 3 && hasApi(api, 'pcb_PrimitiveComponent', 'getAll')) {
       try {
+        emitCaptureProgress(onProgress, '正在只读检查 PCB 器件清单…');
         const components = await api.pcb_PrimitiveComponent.getAll();
         if (Array.isArray(components) && components.length === 0) {
           return { status: 'unavailable', diagnostics: ['pcb_document_empty'] };
@@ -879,7 +890,7 @@ async function readComponentPads(api, component, componentId) {
   }
 }
 
-async function capturePcb(api, capturedComponents = null) {
+async function capturePcb(api, capturedComponents = null, onProgress = null) {
   const componentsApi = hasApi(api, 'pcb_PrimitiveComponent', 'getAll');
   const padsApi = hasApi(api, 'pcb_PrimitivePad', 'getAll');
   const netsApi = hasApi(api, 'pcb_Net', 'getAllNets');
@@ -900,6 +911,7 @@ async function capturePcb(api, capturedComponents = null) {
     differentialPairs: unknown('api_missing:pcb_Drc.getAllDifferentialPairs'),
     details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
   };
+  emitCaptureProgress(onProgress, '正在读取 PCB 差分对规则…');
   if (hasApi(api, 'pcb_Drc', 'getAllDifferentialPairs')) {
     try {
       const normalized = normalizeDifferentialPairs(await api.pcb_Drc.getAllDifferentialPairs());
@@ -931,6 +943,7 @@ async function capturePcb(api, capturedComponents = null) {
 
   if (nativeComponents !== null) {
     try {
+      emitCaptureProgress(onProgress, '正在读取 PCB 器件、焊盘与封装信息…');
       result.details.components = nativeComponents.map(componentRow);
       result.details.footprints = await captureFootprintGeometries(api, result.details.components);
       result.components = observed({ count: nativeComponents.length, scope: 'current_pcb_document' });
@@ -969,6 +982,7 @@ async function capturePcb(api, capturedComponents = null) {
 
   if (padsApi && nativeComponents !== null) {
     try {
+      emitCaptureProgress(onProgress, '正在对账全局物理 Pad…');
       const globalPads = await api.pcb_PrimitivePad.getAll();
       if (!Array.isArray(globalPads)) throw new Error('invalid_global_pad_inventory');
       let globalPadInventoryComplete = true;
@@ -1033,6 +1047,7 @@ async function capturePcb(api, capturedComponents = null) {
     result.physicalPads = unknown('global_pad_inventory_api_unavailable');
   }
 
+  emitCaptureProgress(onProgress, '正在读取 PCB 网络清单…');
   if (netsApi) {
     try {
       const nets = await api.pcb_Net.getAllNets();
@@ -1047,6 +1062,7 @@ async function capturePcb(api, capturedComponents = null) {
     }
   }
 
+  emitCaptureProgress(onProgress, '正在读取 PCB 板层与叠层…');
   if (hasApi(api, 'pcb_Layer', 'getAllLayers')) {
     try {
       const layers = await api.pcb_Layer.getAllLayers();
@@ -1244,7 +1260,7 @@ async function capturePcb(api, capturedComponents = null) {
 }
 
 /** Read facts only from the active document and never switch or mutate an EDA document. */
-export async function captureCurrentScope(api, preflight = null) {
+export async function captureCurrentScope(api, preflight = null, onProgress = null) {
   const required = [
     ['dmt_Project', 'getCurrentProjectInfo'],
     ['dmt_SelectControl', 'getCurrentDocumentInfo'],
@@ -1254,6 +1270,7 @@ export async function captureCurrentScope(api, preflight = null) {
   if (missing) return failure(`api_missing:${missing[0]}.${missing[1]}`);
 
   try {
+    emitCaptureProgress(onProgress, '正在核对工程和焦点文档…');
     const current = preflight?.status === 'observed' && preflight.currentDocument?.uuid
       ? preflight.currentDocument : await api.dmt_SelectControl.getCurrentDocumentInfo();
     if (!current || typeof current.uuid !== 'string' || typeof current.documentType !== 'number') {
@@ -1269,6 +1286,7 @@ export async function captureCurrentScope(api, preflight = null) {
       return failure('current_document_project_mismatch');
     }
 
+    emitCaptureProgress(onProgress, '正在读取 Board 清单及原理图关联…');
     const boards = await api.dmt_Board.getAllBoardsInfo();
     const boardInventory = capturedBoardRows(projectInfo.uuid, current, boards);
     const association = boardForDocument(projectInfo.uuid, current, boards);
@@ -1285,9 +1303,13 @@ export async function captureCurrentScope(api, preflight = null) {
     });
 
     let facts;
-    if (current.documentType === 3) facts = await capturePcb(api, preflight?.pcbComponents);
-    else if (current.documentType === 1) facts = await captureSchematic(api, projectInfo.uuid, current.uuid,
-      association.board?.schematicUuid.value);
+    if (current.documentType === 3) {
+      facts = await capturePcb(api, preflight?.pcbComponents, onProgress);
+    } else if (current.documentType === 1) {
+      emitCaptureProgress(onProgress, '正在读取当前原理图页的器件、Pin 与网络…');
+      facts = await captureSchematic(api, projectInfo.uuid, current.uuid,
+        association.board?.schematicUuid.value);
+    }
     else {
       const none = unknown('current_document_type_not_supported_for_component_capture');
       facts = {
@@ -1312,6 +1334,7 @@ export async function captureCurrentScope(api, preflight = null) {
     }
     facts.details.boardInventory = boardInventory;
 
+    emitCaptureProgress(onProgress, '对象捕获完成，正在复核工程焦点是否变化…');
     const projectAfter = await api.dmt_Project.getCurrentProjectInfo();
     const currentAfter = await api.dmt_SelectControl.getCurrentDocumentInfo();
     if (projectAfter?.uuid !== projectInfo.uuid || currentAfter?.uuid !== current.uuid ||

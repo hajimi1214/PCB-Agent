@@ -7618,11 +7618,12 @@ async function runTaskAction(action) {
 }
 
 async function captureWithPreflight(api) {
-  const preflight = await preflightCurrentScope(api);
+  const updateProgress = message => showMessage(message);
+  const preflight = await preflightCurrentScope(api, updateProgress);
   if (preflight.status !== 'observed') {
     throw new Error(preflight.diagnostics?.[0] || '当前工程数据不可用。');
   }
-  return captureCurrentScope(api, preflight);
+  return captureCurrentScope(api, preflight, updateProgress);
 }
 
 async function readCurrentDocument() {
@@ -7655,8 +7656,9 @@ async function readCurrentDocument() {
           '读取预检超时（5 秒）；请确认 EDA 已打开并选中原理图或 PCB 文档，然后重试。'
         )), 5000);
       });
+      const updateProgress = message => showMessage(message);
       const preflight = await Promise.race([preflightTimeout, Promise.resolve().then(() =>
-        preflightCurrentScope(api))]);
+        preflightCurrentScope(api, updateProgress))]);
       clearTimeout(readTimeout);
       if (preflight.status !== 'observed') {
         throw new Error(preflight.diagnostics?.[0] || '当前工程数据不可用。');
@@ -7668,7 +7670,8 @@ async function readCurrentDocument() {
           '读取当前文档超时（15 秒）；请确认 EDA 已打开目标工程并保持面板连接，然后重试。'
         )), 15000);
       });
-      snapshot = await Promise.race([timeout, Promise.resolve().then(() => captureCurrentScope(api, preflight))]);
+      snapshot = await Promise.race([timeout, Promise.resolve().then(() =>
+        captureCurrentScope(api, preflight, updateProgress))]);
     } finally {
       clearTimeout(readTimeout);
     }
