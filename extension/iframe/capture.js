@@ -459,7 +459,19 @@ export async function preflightCurrentScope(api) {
         if (Array.isArray(components) && components.length === 0) {
           return { status: 'unavailable', diagnostics: ['pcb_document_empty'] };
         }
+        if (!Array.isArray(components)) {
+          return { status: 'unavailable', diagnostics: ['component_inventory_invalid'] };
+        }
+        return {
+          status: 'observed',
+          project: { uuid: projectInfo.uuid, friendlyName: projectInfo.friendlyName ?? null, name: projectInfo.name ?? null },
+          currentDocument: { uuid: current.uuid, documentType: current.documentType,
+            parentProjectUuid: current.parentProjectUuid ?? null },
+          pcbComponents: components,
+          diagnostics: [],
+        };
       } catch {
+        return { status: 'unavailable', diagnostics: ['component_inventory_read_failed'] };
       }
     }
     return {
@@ -867,7 +879,7 @@ async function readComponentPads(api, component, componentId) {
   }
 }
 
-async function capturePcb(api) {
+async function capturePcb(api, capturedComponents = null) {
   const componentsApi = hasApi(api, 'pcb_PrimitiveComponent', 'getAll');
   const padsApi = hasApi(api, 'pcb_PrimitivePad', 'getAll');
   const netsApi = hasApi(api, 'pcb_Net', 'getAllNets');
@@ -904,10 +916,21 @@ async function capturePcb(api) {
   const padsById = new Map();
   let componentPadInventoriesComplete = true;
 
-  if (componentsApi) {
+  if (Array.isArray(capturedComponents)) {
+    nativeComponents = capturedComponents;
+  } else if (componentsApi) {
     try {
       nativeComponents = await api.pcb_PrimitiveComponent.getAll();
       if (!Array.isArray(nativeComponents)) throw new Error('invalid_component_inventory');
+    } catch {
+      nativeComponents = null;
+      result.components = unknown('component_inventory_read_failed');
+      componentPadInventoriesComplete = false;
+    }
+  }
+
+  if (nativeComponents !== null) {
+    try {
       result.details.components = nativeComponents.map(componentRow);
       result.details.footprints = await captureFootprintGeometries(api, result.details.components);
       result.components = observed({ count: nativeComponents.length, scope: 'current_pcb_document' });
@@ -1221,7 +1244,7 @@ async function capturePcb(api) {
 }
 
 /** Read facts only from the active document and never switch or mutate an EDA document. */
-export async function captureCurrentScope(api) {
+export async function captureCurrentScope(api, preflight = null) {
   const required = [
     ['dmt_Project', 'getCurrentProjectInfo'],
     ['dmt_SelectControl', 'getCurrentDocumentInfo'],
@@ -1231,11 +1254,13 @@ export async function captureCurrentScope(api) {
   if (missing) return failure(`api_missing:${missing[0]}.${missing[1]}`);
 
   try {
-    const current = await api.dmt_SelectControl.getCurrentDocumentInfo();
+    const current = preflight?.status === 'observed' && preflight.currentDocument?.uuid
+      ? preflight.currentDocument : await api.dmt_SelectControl.getCurrentDocumentInfo();
     if (!current || typeof current.uuid !== 'string' || typeof current.documentType !== 'number') {
       return failure('current_document_unavailable');
     }
-    const projectInfo = await api.dmt_Project.getCurrentProjectInfo();
+    const projectInfo = preflight?.status === 'observed' && preflight.project?.uuid
+      ? preflight.project : await api.dmt_Project.getCurrentProjectInfo();
     if (!projectInfo || typeof projectInfo.uuid !== 'string') return failure('current_project_unavailable');
     if (typeof projectInfo.friendlyName !== 'string' || typeof projectInfo.name !== 'string') {
       return failure('project_identity_fields_incomplete', unknown('project_identity_fields_incomplete'));
@@ -1260,7 +1285,7 @@ export async function captureCurrentScope(api) {
     });
 
     let facts;
-    if (current.documentType === 3) facts = await capturePcb(api);
+    if (current.documentType === 3) facts = await capturePcb(api, preflight?.pcbComponents);
     else if (current.documentType === 1) facts = await captureSchematic(api, projectInfo.uuid, current.uuid,
       association.board?.schematicUuid.value);
     else {

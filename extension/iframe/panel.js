@@ -7622,7 +7622,7 @@ async function captureWithPreflight(api) {
   if (preflight.status !== 'observed') {
     throw new Error(preflight.diagnostics?.[0] || '当前工程数据不可用。');
   }
-  return captureCurrentScope(api);
+  return captureCurrentScope(api, preflight);
 }
 
 async function readCurrentDocument() {
@@ -7668,7 +7668,7 @@ async function readCurrentDocument() {
           '读取当前文档超时（15 秒）；请确认 EDA 已打开目标工程并保持面板连接，然后重试。'
         )), 15000);
       });
-      snapshot = await Promise.race([timeout, Promise.resolve().then(() => captureCurrentScope(api))]);
+      snapshot = await Promise.race([timeout, Promise.resolve().then(() => captureCurrentScope(api, preflight))]);
     } finally {
       clearTimeout(readTimeout);
     }
@@ -7687,6 +7687,8 @@ async function readCurrentDocument() {
       current_document_type_not_supported: '当前焦点不是原理图或 PCB；请在工程树打开 Schematic 或 PCB 文档后重试。',
       current_document_project_mismatch: '当前文档与工程焦点不一致；请重新选中同一工程下的原理图或 PCB 后重试。',
       pcb_document_empty: '当前 PCB 为空，没有器件、网络或板框；请先导入真实原理图或创建布局 Board。',
+      component_inventory_invalid: 'EDA 返回了无效的 PCB 器件清单；本次捕获已停止，没有继续读取其他对象。请确认当前文档后重试。',
+      component_inventory_read_failed: 'EDA 未能读取 PCB 器件清单；本次捕获已停止，没有重复调用。请先确认客户端正常响应，再重试。',
     };
     showMessage(guidance[message] || message, 'bad');
   } finally {
