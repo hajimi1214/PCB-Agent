@@ -1,5 +1,7 @@
 # G1 验收台账
 
+2026-12-23 `v0.1.83` 将安全预检的内部恢复码映射为中文可执行步骤，安全门槛不变；提交尚未安装到 EDA。官方 SDK 1.6.31 候选 54 成员、545,878 bytes、SHA-256 `7af72da76d0ea29615ae573c95b788f7a703bd063e35dd5a57f197b1e320d43e`，双构建可复现/结构验证通过。真实工程捕获、IPC 配对、写回、保存重开、native DRC、制造仍 NOT VERIFIED。
+
 2026-12-23 `v0.1.82` 安全预检切片已推送至 `e608819`：面板联调回执新增 `pcb-agent-host-preflight/1`，将当前状态分为只读捕获、软件候选和隔离写回三层；未认证内核、未知文档、在线模式或未确认扩展注册均 fail-closed，`writeback_ready` 始终为 false。官方 SDK 1.6.31 候选 54 成员、545,375 bytes、SHA-256 `5e44b642407fd02c8ad24e55c69552723bf4e9e54cb2fe51bc37b61cd6dd2ce6`，双构建可复现/结构验证通过。Pro `4.1.126` 只读状态显示 CLI/Bridge 版本匹配但当前无可绑定焦点工程，Bridge `/health` 不可达；`v0.1.82` 尚未安装，真实工程捕获、IPC 配对、写回、保存重开、native DRC、制造仍 NOT VERIFIED。
 
 2026-12-23 当前源码 `v0.1.81` 以 `native_kind=Poured` 区分实际填充和 `Pour` 边框，且拒绝混合 geometry frame 的多边形环。受影响铜连通模块 12/12 通过，adapter 保持 Pour/Poured 语义合同 2/2 通过。LCEDA Poured 原始路径的单位/frame/曲线/多填充合并及 Net 绑定仍 unknown，不能把当前功能写成真实铜区读取或生产连通验证。固定官方 SDK 1.6.31 本机候选 53 成员、542,505 bytes、SHA-256 `13b9f555696c1bb36a1d5b83b7d82840115e99451de6bde263ab0d70fee8e562`，双构建可复现/结构验证通过；未装入 EDA，非 Actions artifact。真实工程写回/native DRC/保存重开/制造仍未验证。

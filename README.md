@@ -6,7 +6,7 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 本仓库 `hajimi1214/PCB-Agent` 按项目负责人于 2026-12-07 提供的最新要求保持 **公开**。远端曾由 public 改为 private，随后于北京时间 2026-12-07 20:29 按最新指令恢复 public 并回读确认；完整状态变化和公开前扫描记录见[迁移报告](docs/migration-report.md)。每个实质研发里程碑均须提交、推送并核对远端提交，私有工程和运行证据继续留在 Git 忽略目录。
 
-当前源码 manifest 与固定 SDK 1.6.31 本机候选均为 `v0.1.82`：54 个成员、545,375 bytes、SHA-256 `5e44b642407fd02c8ad24e55c69552723bf4e9e54cb2fe51bc37b61cd6dd2ce6`，双构建可复现且候选清单验证通过。面板新增 `pcb-agent-host-preflight/1` 安全预检，明确区分只读捕获、软件候选和隔离写回条件；在线模式、未知工程或未认证内核不会升级为可写回状态。铜接触分析仍只接受明确标记为实际填充 (`Poured`) 的 PCB-IR 铜区，真实 LCEDA 铜填充尚未接通。本机候选未安装到 EDA，也不是 Actions artifact。
+当前源码 manifest 与固定 SDK 1.6.31 本机候选均为 `v0.1.83`：54 个成员、545,878 bytes、SHA-256 `7af72da76d0ea29615ae573c95b788f7a703bd063e35dd5a57f197b1e320d43e`，双构建可复现且候选清单验证通过。面板新增 `pcb-agent-host-preflight/1` 安全预检，并将恢复步骤显示为中文可执行动作；在线模式、未知工程或未认证内核不会升级为可写回状态。铜接触分析仍只接受明确标记为实际填充 (`Poured`) 的 PCB-IR 铜区，真实 LCEDA 铜填充尚未接通。本机候选未安装到 EDA，也不是 Actions artifact。
 
 最近已验证的固定官方 SDK 1.6.31 候选为 `v0.1.78`：53 个成员、537,844 bytes，SHA-256 `c2ec2071dc8e51574004c6b0dafcac1c4748e1d6a9de23309edd6053cb33d966`；固定 SDK commit `53b8e442452a064418e84ed0abf91f789e3160e2`，双构建可复现且候选结构校验通过。它尚非公开 Actions artifact，也未更新安装到 EDA Pro；其全板铜接触检查是 PCB-IR 软件证据，不替代原生 DRC 或制造验收。
 

@@ -10367,10 +10367,19 @@ function hostPreflightMessage(preflight) {
     run_mode_not_observed: '运行模式未知',
     online_mode_blocks_isolated_workflow: '在线模式禁止隔离写回流程',
   };
+  const stepText = {
+    open_and_select_project_then_refresh: '在 EDA 打开并选中工程后重新读取当前文档',
+    select_pcb_document_then_refresh: '切换到目标 PCB 文档后重新读取当前文档',
+    authenticate_local_kernel: '输入本机内核配对口令并完成认证',
+    repair_extension_registration_then_rerun_check: '修复扩展注册后重新运行联调检查',
+    observe_eda_run_mode: '确认 EDA 当前运行模式后重新运行联调检查',
+    use_user_selected_offline_isolated_session: '由用户选择离线隔离会话，插件不会自动切换模式',
+    keep_native_writeback_disabled_until_trusted_copy_binding: '在获得可信隔离副本绑定前保持原生写回关闭',
+  };
   const reasons = Array.isArray(preflight?.reasons)
     ? preflight.reasons.map(reason => reasonText[reason] || reason).join('、') : '状态未知';
   const nextStepText = Array.isArray(preflight?.next_steps) && preflight.next_steps.length > 0
-    ? ' 下一步：' + preflight.next_steps[0] + '。' : '';
+    ? ' 下一步：' + (stepText[preflight.next_steps[0]] || preflight.next_steps[0]) + '。' : '';
   return statusText + '；' + (reasons || '无阻塞原因') + '。写回始终关闭，除非以后获得可信隔离副本绑定。' + nextStepText;
 }
 
