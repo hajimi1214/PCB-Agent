@@ -173,6 +173,7 @@ class CopperConnectivityTests(unittest.TestCase):
             observed(("F.Cu",), "/primitives/copper-region-1/layers", region_id),
             observed(NetReference("net-1"), "/primitives/copper-region-1/net", region_id),
             (evidence("/primitives/copper-region-1", region_id),),
+            native_kind="Poured",
         )
         board = replace(board, primitives=(region,), coverage={
             **board.coverage, "primitives": Coverage(CoverageStatus.COMPLETE, 1, 1),
@@ -181,6 +182,12 @@ class CopperConnectivityTests(unittest.TestCase):
         self.assertEqual(result["status"], "pass")
         self.assertEqual(result["nets"][0]["status"], "pass")
         self.assertTrue(any(row["kind"] == "copper_region" for row in result["nodes"]))
+
+        pour_boundary = replace(region, native_kind="Pour")
+        boundary_result = analyze_copper_connectivity(replace(board, primitives=(pour_boundary,)))
+        self.assertEqual(boundary_result["status"], "unknown")
+        self.assertIn("copper_region_fill_semantics_unknown",
+                      boundary_result["nets"][0]["uncovered_reasons"])
 
         unknown_region = replace(region, geometry=observed(
             Geometry(ShapeKind.COPPER_REGION, "board-frame", outer,
@@ -192,6 +199,17 @@ class CopperConnectivityTests(unittest.TestCase):
         self.assertEqual(unknown_result["status"], "unknown")
         self.assertIn("copper_region_holes_unknown",
                       unknown_result["nets"][0]["uncovered_reasons"])
+
+        mixed_frame_outer = (*outer[:3], Point2D(quantity("-1"), quantity("1"), "other-frame"))
+        mixed_frame_region = replace(region, geometry=observed(
+            Geometry(ShapeKind.COPPER_REGION, "board-frame", mixed_frame_outer,
+                     holes=observed((), "/primitives/copper-region-1/holes")),
+            "/primitives/copper-region-1/geometry", region_id),
+        )
+        mixed_frame_result = analyze_copper_connectivity(replace(board, primitives=(mixed_frame_region,)))
+        self.assertEqual(mixed_frame_result["status"], "unknown")
+        self.assertIn("copper_region_point_frame_mismatch",
+                      mixed_frame_result["nets"][0]["uncovered_reasons"])
 
     def test_overlapping_bounds_without_shape_contact_remain_disconnected(self):
         board = board_fixture([

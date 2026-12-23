@@ -1,6 +1,6 @@
 # G2 真实 PCB 自主设计进度
 
-2026-12-23（当前源码）：manifest 升至 `v0.1.80`，在 PCB-IR 铜接触图中接纳完整 `copper_region` 填铜：必须有同源、可转换到 Board frame 的外环与完整 holes、唯一 observed Net、唯一铜层，才作为可接触几何；边框、未填充或 unknown 事实继续 unknown/fail-closed。保留 `v0.1.79` 的 routing apply-plan 全板/增量铜接触门禁与 UI 覆盖校验。受影响铜连通模块回归 `12/12` 通过；固定 SDK 1.6.31 包 53 成员、542,451 bytes、SHA-256 `55bab03a99e895d4c7032ae8dcfe4db94b910632666fd061698cfd9c9d1d31c7`，双构建可复现且候选验证通过。CI、真实 EDA 写入、native DRC、保存重开及生产仍未验证。
+2026-12-23（当前源码）：manifest 升至 `v0.1.81`。铜接触分析只接受显式 `native_kind=Poured` 的完整填充铜区，拒绝 `Pour` 边界；每个外环/孔环点须属于声明的 geometry frame。LCEDA 适配器已将 Pour/Poured 类型分别保存在 `native_kind`，但 Poured `pathSource` 的坐标单位、frame、曲线/多个 fill 合并语义和 Net 绑定仍 unknown，故当前真实捕获不会声称铜填充已连通。受影响铜连通模块 12/12、两个 PCB-IR adapter 合同回归 2/2 通过。v0.1.81 固定 SDK 包 53 成员、542,505 bytes、SHA-256 `13b9f555696c1bb36a1d5b83b7d82840115e99451de6bde263ab0d70fee8e562`，双构建可复现且候选验证通过；非公开 Actions artifact，未安装到 EDA。真实 EDA 写入/DRC/保存重开/生产仍未验证。
 
 2026-12-23（上一候选）：源码/固定 SDK 候选 `v0.1.78`，53 成员、537,844 bytes、SHA-256 `c2ec2071dc8e51574004c6b0dafcac1c4748e1d6a9de23309edd6053cb33d966`；双构建可复现且候选校验通过，尚未发布为 Actions artifact 或安装到 Pro。完整多网 candidate retry 加全板接触门禁；工作区相关 Python 回归 94/94 通过。它仅是 PCB-IR 软件验证，不能替代 Pro native DRC、铜平面连通、工程保存重开、CAM/DFM 和制造验收。
 

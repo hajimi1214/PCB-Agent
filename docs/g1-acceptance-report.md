@@ -1,6 +1,6 @@
 # G1 验收台账
 
-2026-12-23 当前源码 `v0.1.80` 在 PCB-IR 铜接触图中接纳完整 `copper_region` 填铜几何：外环、holes、Net、单铜层和同源证据必须完整，否则保持 unknown/fail-closed；不把铜区边框、未填充或不明填充当作连通。受影响铜连通模块 `12/12` 通过。固定官方 SDK 1.6.31 本机候选 53 成员、542,451 bytes、SHA-256 `55bab03a99e895d4c7032ae8dcfe4db94b910632666fd061698cfd9c9d1d31c7`，双构建可复现/结构验证通过，尚非 Actions artifact、未安装到 EDA。v0.1.79 routing apply-plan 全板/增量门禁、UI 覆盖和执行端拒绝仍保留；真实 EDA/native DRC/保存重开/制造仍未验证。
+2026-12-23 当前源码 `v0.1.81` 以 `native_kind=Poured` 区分实际填充和 `Pour` 边框，且拒绝混合 geometry frame 的多边形环。受影响铜连通模块 12/12 通过，adapter 保持 Pour/Poured 语义合同 2/2 通过。LCEDA Poured 原始路径的单位/frame/曲线/多填充合并及 Net 绑定仍 unknown，不能把当前功能写成真实铜区读取或生产连通验证。固定官方 SDK 1.6.31 本机候选 53 成员、542,505 bytes、SHA-256 `13b9f555696c1bb36a1d5b83b7d82840115e99451de6bde263ab0d70fee8e562`，双构建可复现/结构验证通过；未装入 EDA，非 Actions artifact。真实工程写回/native DRC/保存重开/制造仍未验证。
 
 状态：**IN PROGRESS；未验收，禁止宣称 G1 PASS。** 本表从用户给出的 G1 强制门槛逐项维护。G0 完成及绿色 G0 CI 只能通过第 9 项，不能代替插件、通信、模型、真实写入或演示验收。
 

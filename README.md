@@ -6,7 +6,7 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 本仓库 `hajimi1214/PCB-Agent` 按项目负责人于 2026-12-07 提供的最新要求保持 **公开**。远端曾由 public 改为 private，随后于北京时间 2026-12-07 20:29 按最新指令恢复 public 并回读确认；完整状态变化和公开前扫描记录见[迁移报告](docs/migration-report.md)。每个实质研发里程碑均须提交、推送并核对远端提交，私有工程和运行证据继续留在 Git 忽略目录。
 
-当前源码 manifest 与本机固定 SDK 1.6.31 包为 `v0.1.80`：53 个成员、542,451 bytes、SHA-256 `55bab03a99e895d4c7032ae8dcfe4db94b910632666fd061698cfd9c9d1d31c7`，双构建可复现且候选清单验证通过。PCB-IR 铜接触图现在接纳具备完整外环、孔洞事实、唯一 Net、单一铜层和同源证据的 `copper_region` 填铜图元；边框、未填充或未知几何仍返回 unknown。routing 写回计划继续要求全板通过捕获范围的铜接触与 Net 名称 crosswalk；增量飞线逐对核验完整覆盖、唯一 ratline ID、端点与候选路径。它不等于原生 DRC、整网铜平面语义、电气签核或制造验收。本机候选未在真实 EDA 安装，也不是 Actions artifact。
+当前源码 manifest 与固定 SDK 1.6.31 本机候选均为 `v0.1.81`：53 个成员、542,505 bytes、SHA-256 `13b9f555696c1bb36a1d5b83b7d82840115e99451de6bde263ab0d70fee8e562`，双构建可复现且候选清单验证通过。铜接触分析只接受明确标记为实际填充 (`Poured`) 的 PCB-IR 铜区，拒绝 Pour 边界并要求所有环点 frame 一致。当前嘉立创适配器仍把 Poured 的原始 pathSource 几何和 Net 保留为 unknown，官方坐标/填充语义尚不足以安全重建；真实 LCEDA 铜填充尚未接通。本机候选未安装到 EDA，也不是 Actions artifact。
 
 最近已验证的固定官方 SDK 1.6.31 候选为 `v0.1.78`：53 个成员、537,844 bytes，SHA-256 `c2ec2071dc8e51574004c6b0dafcac1c4748e1d6a9de23309edd6053cb33d966`；固定 SDK commit `53b8e442452a064418e84ed0abf91f789e3160e2`，双构建可复现且候选结构校验通过。它尚非公开 Actions artifact，也未更新安装到 EDA Pro；其全板铜接触检查是 PCB-IR 软件证据，不替代原生 DRC 或制造验收。
 

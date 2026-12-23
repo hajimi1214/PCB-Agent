@@ -452,6 +452,7 @@ test('capture projection retains unknown engineering facts and passes the Python
       const rawCopperPourGeometry = JSON.parse(board.primitives[4].native_geometry_json.value);
       assert.deepEqual(rawCopperPourGeometry.fields.complexPolygonSource.value, ['M', 10, 20, 30, 40]);
       assert.equal(rawCopperPourGeometry.fields.pourName.value, 'GND plane');
+      assert.equal(board.primitives[4].native_kind, 'Pour');
       assert.equal(board.primitives[0].layer_ids.value[0], '1');
       assert.equal(board.primitives[0].net_id.value.net_id, 'net:GND');
       assert.equal(board.primitives[2].layer_ids.status, 'unknown');
@@ -749,6 +750,7 @@ test('PCB-IR preserves observed poured copper fills without treating them as pou
 
   assert.ok(fill);
   assert.equal(fill.kind, 'copper_region');
+  assert.equal(fill.native_kind, 'Poured');
   assert.equal(fill.locked.status, 'unknown');
   assert.deepEqual(fill.locked.limitation_codes, ['poured_primitive_lock_not_exposed']);
   assert.equal(fill.geometry.status, 'unknown');

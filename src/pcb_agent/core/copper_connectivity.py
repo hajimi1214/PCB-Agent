@@ -461,6 +461,8 @@ def _observed_primitive_nodes(context: _BoardContext, board: Board, net_ids: set
                 nodes.append(_Node(node_id, "track", net_id, layers,
                                    Capsule(Segment(first, second), width / 2), primitive.net_id.status.value))
             elif primitive.kind is PrimitiveKind.COPPER_REGION:
+                if primitive.native_kind != "Poured":
+                    raise _UnknownGeometry("copper_region_fill_semantics_unknown")
                 geometry = context.value(primitive.geometry, "copper_region_geometry_unknown")
                 if not isinstance(geometry, Geometry) or geometry.kind is not ShapeKind.COPPER_REGION:
                     raise _UnknownGeometry("copper_region_geometry_unsupported")
@@ -474,6 +476,9 @@ def _observed_primitive_nodes(context: _BoardContext, board: Board, net_ids: set
                 def board_ring(points: Any, code: str) -> tuple[Point, ...]:
                     if not isinstance(points, tuple) or len(points) < 3:
                         raise _UnknownGeometry(code)
+                    if any(not isinstance(point, Point2D) or point.frame_id != geometry.frame_id
+                           for point in points):
+                        raise _UnknownGeometry("copper_region_point_frame_mismatch")
                     ring = tuple(context.point_to_board(point) for point in points)
                     if len(ring) > 1 and (ring[0].x, ring[0].y) == (ring[-1].x, ring[-1].y):
                         ring = ring[:-1]

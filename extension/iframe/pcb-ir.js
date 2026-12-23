@@ -1454,6 +1454,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         ? factObserved({ net_id: netId }, evidence(documentType, documentInfo.uuid, apiFieldPath(source, index, 'net')))
         : factUnknown('primitive_net_not_resolved_to_one_unique_observed_net'),
       locked,
+      ...(row.kind === 'copper_pour' ? { native_kind: 'Pour' }
+        : row.kind === 'poured_copper' ? { native_kind: 'Poured' } : {}),
       evidence_refs: [primitiveEvidence],
     });
   }
