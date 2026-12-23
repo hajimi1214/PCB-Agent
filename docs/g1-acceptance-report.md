@@ -1,8 +1,10 @@
 # G1 验收台账
 
+2026-12-23 当前源码 `v0.1.79` 加固 routing 写回计划边界：PCB-IR 全板铜接触核验 schema、scope、Net 覆盖和逐 Net pass 必须一致，且 Net ID 必须与唯一捕获原生 Net 名称对应；增量飞线核验所有 selected pair、端点身份与 candidate route；retry 顶层/选中试验的铜核验必须一致。缺失/unknown/fail/范围漂移在 UI 与计划构造及执行端拒绝，验证摘要纳入 plan digest。`design-apply.test.js` 19/19、指定 `panel.test.js` UI 合同 1/1 通过，`panel.js` 与 `design-apply.js` Node 语法检查通过。固定官方 SDK 1.6.31 本机候选 53 成员、542,351 bytes、SHA-256 `6729bf0da3c5a6b1a35b640ea829b5bfc031475801e45d52bfeb6aa6fa151adf`，双构建可复现/结构验证通过，尚非 Actions artifact、未安装到 EDA。此为软件候选合同证据；不代表 G1 真实宿主写入/保存重开/DRC 或生产门槛通过。
+
 状态：**IN PROGRESS；未验收，禁止宣称 G1 PASS。** 本表从用户给出的 G1 强制门槛逐项维护。G0 完成及绿色 G0 CI 只能通过第 9 项，不能代替插件、通信、模型、真实写入或演示验收。
 
-2026-12-23 最新软件状态：`v0.1.78` 增加全板同网精确铜接触门禁，且 full-board retry 只选该门禁与独立网格 verifier 同为 pass 的候选；工作区相关三组 Python 测试 core 11/11、routing-from-IR 66/66、routing-retry 17/17 通过。官方 SDK 1.6.31 候选 53 成员/537,844 bytes、SHA-256 `c2ec2071dc8e51574004c6b0dafcac1c4748e1d6a9de23309edd6053cb33d966`，双构建可复现、结构校验通过；仅本机离线包证据。未在 EDA 安装，未发布 Actions artifact，真实工程读取/写入/保存重开、native DRC、制造与 Pro 宿主内核通信仍 NOT VERIFIED。
+2026-12-23 上一源码状态（`v0.1.78`）：增加全板同网精确铜接触门禁，且 full-board retry 只选该门禁与独立网格 verifier 同为 pass 的候选；工作区相关三组 Python 测试 core 11/11、routing-from-IR 66/66、routing-retry 17/17 通过。官方 SDK 1.6.31 候选 53 成员/537,844 bytes、SHA-256 `c2ec2071dc8e51574004c6b0dafcac1c4748e1d6a9de23309edd6053cb33d966`，双构建可复现、结构校验通过；仅本机离线包证据。未在 EDA 安装，未发布 Actions artifact，真实工程读取/写入/保存重开、native DRC、制造与 Pro 宿主内核通信仍 NOT VERIFIED。
 
 2026-12-22 最新宿主观察：Pro `4.1.126` 上的 `v0.1.74` 实际安装启用、允许外部交互；Dashboard 回调注册且面板可见。面板样式正常；空焦点读取受控显示 unavailable 并提示打开文档，EDA 未再卡死或写入。CLI 脱敏诊断确认扩展识别、回调注册和零写入；当前 project observation ambiguous、无焦点文档。ONLINE 模式；IPC 内核未认证。`v0.1.75` 修复 IPC client_version 使用 manifest 版本；握手/联调窄用例通过 1/1。源码 `v0.1.76` 的完整 DRC 快照差分经 34/34 Node 窄回归，拒绝截断与目标漂移。源码 `v0.1.77` 将 Board/Net/Pad/铜层覆盖完整的精确几何接触检查接入选定 ratline pairs：本轮 15/15 Python 定向用例通过（11 个核心铜连通用例和 4 个路由/择优断言）；只判断所选端点是否经实际本次候选连接，并要求网格与接触复核都通过才进入 retry 选择。此为 PCB-IR 离线软件证据，未知几何/工作超限返回 unknown；不证明真实板、整网连通或真实 EDA 行为，也没有 native DRC、写回或保存重开验收。固定 SDK 1.6.31 本机候选 `v0.1.77` 有 53 个成员、537,841 bytes、SHA-256 `41293cdff1f8e4f7f8ff9eb003f89a91f64b6d2036968920dda3ec660e786e86`，双构建可复现且候选验证通过；尚未在 EDA 安装或发布为 Actions artifact。真实工程读取、IPC 配对、工程写回/保存重开、native DRC 与制造仍 NOT VERIFIED。
 

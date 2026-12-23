@@ -67,6 +67,18 @@ def ir_board_and_rules(pad_positions=("2", "8"), *, source_board=None):
     return board, rules
 
 
+def with_exact_corner_radius_facts(board):
+    components = []
+    for component in board.components:
+        pads = tuple(replace(
+            pad, shape=replace(pad.shape, corner_radius=observed(
+                q("0"), f"/pads/{pad.pad_id}/corner_radius", pad.pad_id,
+            )),
+        ) for pad in component.pads)
+        components.append(replace(component, pads=pads))
+    return replace(board, components=tuple(components))
+
+
 class AutodesignFromIrTests(unittest.TestCase):
     def test_observed_differential_pair_rules_reach_constrained_autodesign_kernel(self):
         board, rules = ir_board_and_rules(source_board=differential_pair_board())
@@ -947,7 +959,7 @@ class AutodesignFromIrTests(unittest.TestCase):
         from dataclasses import replace as dc_replace
         from pcb_agent.ipc.service import default_task_registry
 
-        board = ratline_ready_board(board_fixture())
+        board = with_exact_corner_radius_facts(ratline_ready_board(board_fixture()))
         pcb_document = NativeIdentity("lceda", "pcb", "board-1")
         source_project = project_fixture()
         source_board = source_project.boards[0]

@@ -5303,6 +5303,103 @@ test('PCB-IR route task displays partial software results without implying DRC',
   }
 });
 
+test('routing plan requires complete copper coverage for captured Nets before enabling write-plan generation', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  const storage = new Map();
+  const project = { uuid: 'routing-copper-project', name: 'routing-copper-project', friendlyName: 'Routing Fixture' };
+  const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
+  let taskManager;
+  const api = {
+    dmt_Project: { async getCurrentProjectInfo() { return project; } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() {
+      return { uuid: 'routing-copper-pcb', documentType: 3, parentProjectUuid: project.uuid };
+    } },
+    dmt_Board: { async getAllBoardsInfo() {
+      return [{ name: 'Routing Board', parentProjectUuid: project.uuid,
+        schematic: { uuid: 'routing-copper-sch', page: [] }, pcb: { uuid: 'routing-copper-pcb' } }];
+    } },
+    pcb_PrimitiveComponent: { async getAll() { return []; } },
+    pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
+    pcb_Drc: { async getAllDifferentialPairs() { return []; } },
+    sys_Storage: {
+      async getExtensionUserConfig(key) { return storage.get(key); },
+      async setExtensionUserConfig(key, value) { storage.set(key, value); return true; },
+    },
+  };
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = api;
+  try {
+    await import('./panel.js?routing-copper-write-plan-gate');
+    await nodes.get('refresh').click();
+    nodes.get('routing-ir-grid-pitch').value = '0.25';
+    nodes.get('routing-ir-rules').value = '{}';
+    const makeResult = verification => ({
+      schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
+      independent_grid_verification: 'pass', eda_written: false, drc_verified: false,
+      copper_connectivity_verification: verification, routes: [], candidate_operations: [], omitted_nets: [],
+    });
+    const fullyVerified = makeResult({
+      schema: 'pcb-agent-board-copper-verification/1', scope: 'all_captured_board_nets',
+      status: 'pass', checked_net_count: 2, expected_net_count: 2,
+      per_net: [{ net_id: 'net:GND', status: 'pass' }, { net_id: 'net:VCC', status: 'pass' }],
+      eda_access: false, design_writes: 0, native_drc: 'not_performed',
+    });
+    ModelValidationTasks.prototype.submitInput = async function (_snapshot, taskType) {
+      assert.equal(taskType, 'routing.ir.plan');
+      const fresh = await this.capture();
+      this.onCapture(fresh);
+      const { targetForSnapshot } = await import('./ipc.js');
+      const target = await targetForSnapshot(fresh);
+      taskManager = this;
+      this.active = { taskId: 'routing-copper-task', taskType, status: 'succeeded', result: fullyVerified,
+        target, events: [], lastSequence: 1 };
+      this.busy = false;
+      this.error = null;
+      this.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: this.active });
+      return this.active;
+    };
+    await nodes.get('submit-routing-ir').click();
+    assert.ok(taskManager, 'The current routed task and captured target are supplied by the task harness.');
+    const renderVerification = verification => {
+      taskManager.active = { ...taskManager.active, result: makeResult(verification) };
+      taskManager.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: taskManager.active });
+    };
+    try {
+      await waitFor(() => {
+        renderVerification(fullyVerified.copper_connectivity_verification);
+        return nodes.get('build-design-apply-plan').disabled === false;
+      });
+    } catch (error) {
+      throw new Error(`${error.message} routing=${nodes.get('routing-ir-result').textContent} task=${nodes.get('task-message').textContent} apply=${nodes.get('design-apply-status').textContent}`);
+    }
+    assert.match(nodes.get('routing-ir-result').textContent, /全板铜接触复核 pass 2\/2/);
+    assert.match(nodes.get('task-message').textContent, /结果目标与当前工程捕获一致/);
+
+    renderVerification({
+      ...fullyVerified.copper_connectivity_verification, status: 'unknown', checked_net_count: 0,
+      per_net: [],
+    });
+    assert.ok(nodes.get('design-apply-status').textContent.includes('写回计划关闭：当前候选铜接触复核 unknown 0/2'));
+    assert.match(nodes.get('routing-ir-result').textContent, /全板铜接触复核 unknown 0\/2/);
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true);
+
+    renderVerification({
+      ...fullyVerified.copper_connectivity_verification, checked_net_count: 1,
+      per_net: [{ net_id: 'net:GND', status: 'pass' }],
+    });
+    assert.ok(nodes.get('design-apply-status').textContent.includes('写回计划关闭：当前候选铜接触复核 incomplete 1/2'));
+    assert.match(nodes.get('routing-ir-result').textContent, /全板铜接触复核 incomplete 1\/2/);
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true);
+  } finally {
+    ModelValidationTasks.prototype.submitInput = previousSubmitInput;
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('incremental autoplan result is presented as a ratline-only route candidate', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));

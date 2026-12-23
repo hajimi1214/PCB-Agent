@@ -59,7 +59,9 @@ function digestValue(value) {
 function planDigestInput(plan) {
   return { target: plan.target, candidate_id: plan.candidate_id, operations: plan.operations,
     ...(plan.routing_retry ? { routing_retry: plan.routing_retry } : {}),
-    ...(plan.incremental_ratline_route ? { incremental_ratline_route: plan.incremental_ratline_route } : {}) };
+    ...(plan.incremental_ratline_route ? { incremental_ratline_route: plan.incremental_ratline_route } : {}),
+    ...(plan.copper_connectivity_verification
+      ? { copper_connectivity_verification: plan.copper_connectivity_verification } : {}) };
 }
 
 function verifiedCandidate(result) {
@@ -71,6 +73,105 @@ function verifiedCandidate(result) {
   }
   if (!Array.isArray(selected.operations) || selected.operations.length === 0 || selected.operations.length > MAX_OPERATIONS) throw fail('design_apply_operations_invalid');
   return selected;
+}
+
+function verifiedCopperConnectivity(result, { ratlineOnly = false } = {}) {
+  const verification = result?.copper_connectivity_verification;
+  const code = ratlineOnly
+    ? 'design_apply_ratline_copper_connectivity_unverified'
+    : 'design_apply_copper_connectivity_unverified';
+  if (!record(verification) || verification.status !== 'pass' ||
+    verification.eda_access !== false || verification.design_writes !== 0 ||
+    verification.native_drc !== 'not_performed') {
+    throw fail(code);
+  }
+  if (!ratlineOnly) {
+    const expected = verification.expected_net_count;
+    const checked = verification.checked_net_count;
+    const rows = verification.per_net;
+    if (verification.schema !== 'pcb-agent-board-copper-verification/1' ||
+      verification.scope !== 'all_captured_board_nets' || !Number.isSafeInteger(expected) || expected <= 0 ||
+      checked !== expected || !Array.isArray(rows) || rows.length !== expected ||
+      rows.some(row => !record(row) || row.status !== 'pass' ||
+        typeof row.net_id !== 'string' || row.net_id.length === 0) ||
+      new Set(rows.map(row => row.net_id)).size !== expected) {
+      throw fail(code);
+    }
+    return { schema: verification.schema, status: 'pass', scope: verification.scope,
+      checked_net_count: checked, expected_net_count: expected,
+      per_net: rows.map(row => ({ net_id: row.net_id, status: 'pass' })),
+      native_drc: verification.native_drc, eda_access: false, design_writes: 0 };
+  }
+  const expected = result?.ratline_pair_count;
+  const checked = verification.checked_pair_count;
+  const rows = verification.pairs;
+  const provenance = result?.ratline_pair_provenance;
+  if (verification.schema !== 'pcb-agent-selected-pair-copper-verification/1' ||
+    verification.scope !== 'selected_ratline_endpoint_pairs_only' ||
+    verification.whole_net_connectivity !== 'not_proven' ||
+    !Number.isSafeInteger(expected) || expected <= 0 || checked !== expected ||
+    verification.expected_pair_count !== expected || !Array.isArray(provenance) ||
+    provenance.length !== expected || !Array.isArray(rows) || rows.length !== expected) {
+    throw fail(code);
+  }
+  const expectedPairs = new Map(provenance.map(pair => [pair?.ratline_id, pair]));
+  const verifiedPairs = new Map(rows.map(pair => [pair?.ratline_id, pair]));
+  if (expectedPairs.size !== expected || verifiedPairs.size !== expected ||
+    [...expectedPairs].some(([id, pair]) => {
+      const verified = verifiedPairs.get(id);
+      return !record(verified) || verified.status !== 'pass' ||
+        verified.scope !== 'selected_ratline_pair' || verified.endpoint_connected !== true ||
+        verified.candidate_route_used !== true || verified.net_id !== pair.net_id ||
+        verified.start_pad_id !== pair.start_pad_id || verified.end_pad_id !== pair.end_pad_id;
+    })) {
+    throw fail(code);
+  }
+  return { schema: verification.schema, status: 'pass', scope: verification.scope,
+    checked_pair_count: checked, expected_pair_count: expected,
+    pairs: [...expectedPairs].map(([ratline_id, pair]) => ({ ratline_id,
+      net_id: pair.net_id, start_pad_id: pair.start_pad_id, end_pad_id: pair.end_pad_id,
+      status: 'pass', scope: 'selected_ratline_pair', endpoint_connected: true,
+      candidate_route_used: true })),
+    native_drc: verification.native_drc, whole_net_connectivity: 'not_proven',
+    eda_access: false, design_writes: 0 };
+}
+
+function verifiedRoutingPlanCopperConnectivity(plan) {
+  if (plan.candidate_id === 'routing-ir-candidate') {
+    return verifiedCopperConnectivity({
+      copper_connectivity_verification: plan.copper_connectivity_verification,
+    });
+  }
+  const incremental = plan.incremental_ratline_route;
+  if (!record(incremental)) throw fail('design_apply_copper_connectivity_unverified');
+  const verification = verifiedCopperConnectivity({
+    ratline_pair_count: incremental.pair_count,
+    ratline_pair_provenance: incremental.pairs,
+    copper_connectivity_verification: plan.copper_connectivity_verification,
+  }, { ratlineOnly: true });
+  if (canonicalJson(verification) !== canonicalJson(incremental.copper_connectivity_verification)) {
+    throw fail('design_apply_ratline_copper_connectivity_unverified');
+  }
+  return verification;
+}
+
+function verifyBoardCopperNetCrosswalk(verification, snapshot, netNames) {
+  const capturedNets = snapshot?.details?.nets;
+  const expected = verification.expected_net_count;
+  if (!(netNames instanceof Map) || netNames.size !== expected ||
+    !Array.isArray(capturedNets) || capturedNets.length !== expected) {
+    throw fail('design_apply_copper_connectivity_scope_mismatch');
+  }
+  const capturedNames = capturedNets.map(row => row?.name?.status === 'observed'
+    ? row.name.value : null);
+  const uniqueCapturedNames = new Set(capturedNames);
+  const mappedNames = verification.per_net.map(row => netNames.get(row.net_id));
+  if (capturedNames.some(name => typeof name !== 'string' || name.length === 0) ||
+    uniqueCapturedNames.size !== expected || mappedNames.some(name => typeof name !== 'string' ||
+      !uniqueCapturedNames.has(name)) || new Set(mappedNames).size !== expected ||
+    [...uniqueCapturedNames].some(name => !mappedNames.includes(name))) {
+    throw fail('design_apply_copper_connectivity_scope_mismatch');
+  }
 }
 
 function routingRetryMetadata(result, { ratlineOnly = false } = {}) {
@@ -112,6 +213,14 @@ function routingRetryMetadata(result, { ratlineOnly = false } = {}) {
         trial.independent_grid_verification, 'design_apply_retry_trial_verification_invalid',
       ),
     };
+    if (trial.eligible) {
+      const copperVerification = verifiedCopperConnectivity(trial.result, { ratlineOnly });
+      summary.copper_connectivity_status = copperVerification.status;
+      summary.copper_connectivity_checked = ratlineOnly
+        ? copperVerification.checked_pair_count : copperVerification.checked_net_count;
+      summary.copper_connectivity_expected = ratlineOnly
+        ? copperVerification.expected_pair_count : copperVerification.expected_net_count;
+    }
     if (trial.error_code !== undefined) {
       summary.error_code = text(trial.error_code, 'design_apply_retry_trial_error_invalid');
     }
@@ -123,6 +232,8 @@ function routingRetryMetadata(result, { ratlineOnly = false } = {}) {
     throw fail('design_apply_retry_selected_trial_invalid');
   }
   const selectedResult = retry.trials[retry.selected_trial_index].result;
+  const resultCopperVerification = verifiedCopperConnectivity(result, { ratlineOnly });
+  const selectedCopperVerification = verifiedCopperConnectivity(selectedResult, { ratlineOnly });
   if (result.selected_trial_index !== retry.selected_trial_index ||
     result.selected_grid_pitch_mm !== retry.selected_grid_pitch_mm ||
     canonicalJson(result.grid_pitch_mm_candidates) !== canonicalJson(pitches) ||
@@ -130,6 +241,7 @@ function routingRetryMetadata(result, { ratlineOnly = false } = {}) {
     selectedResult.status !== (ratlineOnly ? 'partial_candidate' : 'candidate') || selectedResult.candidate_only !== true ||
     selectedResult.eda_written !== false || selectedResult.drc_verified !== false ||
     selectedResult.independent_grid_verification !== 'pass' ||
+    canonicalJson(resultCopperVerification) !== canonicalJson(selectedCopperVerification) ||
     (ratlineOnly && (selectedResult.routing_scope !== 'native_ratline_pairs' ||
       canonicalJson(selectedResult.ratline_pair_provenance) !== canonicalJson(result.ratline_pair_provenance) ||
       canonicalJson(selectedResult.ratline_capture_provenance) !== canonicalJson(result.ratline_capture_provenance))) ||
@@ -244,7 +356,8 @@ export async function buildDesignApplyPlan({ result, target, snapshot, netNames,
   const componentRows = snapshot?.details?.components;
   const operations = selected.operations.map((operation, index) => operationPlan(operation, index, netNames, layerIds, componentRows));
   const planExtras = record(planMetadata) &&
-    (Object.hasOwn(planMetadata, 'routing_retry') || Object.hasOwn(planMetadata, 'incremental_ratline_route'))
+    (Object.hasOwn(planMetadata, 'routing_retry') || Object.hasOwn(planMetadata, 'incremental_ratline_route') ||
+      Object.hasOwn(planMetadata, 'copper_connectivity_verification'))
     ? planMetadata : planMetadata ? { routing_retry: planMetadata } : {};
   const plan = { schema: PLAN_SCHEMA, target: JSON.parse(JSON.stringify(target)),
     candidate_id: text(selected.placement_candidate_id, 'design_apply_candidate_id_invalid'), operations,
@@ -259,6 +372,14 @@ export async function buildRoutingApplyPlan({ result, target, snapshot, netNames
     result.candidate_operations.length === 0) {
     throw fail('design_apply_routing_candidate_not_verified');
   }
+  const copperConnectivity = verifiedCopperConnectivity(result);
+  const capturedNetCount = snapshot?.statistics?.nets?.status === 'observed'
+    ? snapshot.statistics.nets.value?.count : null;
+  if (!Number.isSafeInteger(capturedNetCount) ||
+    copperConnectivity.expected_net_count !== capturedNetCount) {
+    throw fail('design_apply_copper_connectivity_scope_mismatch');
+  }
+  verifyBoardCopperNetCrosswalk(copperConnectivity, snapshot, netNames);
   const retryMetadata = routingRetryMetadata(result);
   return buildDesignApplyPlan({
     result: {
@@ -273,7 +394,10 @@ export async function buildRoutingApplyPlan({ result, target, snapshot, netNames
     snapshot,
     netNames,
     layerIds,
-    planMetadata: retryMetadata,
+    planMetadata: {
+      ...(retryMetadata ? { routing_retry: retryMetadata } : {}),
+      copper_connectivity_verification: copperConnectivity,
+    },
   });
 }
 
@@ -341,6 +465,7 @@ async function incrementalRatlineMetadata(result, target) {
   if (!incrementalRouteOperationsMatch(result)) {
     throw fail('design_apply_ratline_operation_path_mismatch');
   }
+  const copperConnectivity = verifiedCopperConnectivity(result, { ratlineOnly: true });
   if (routesById.size !== pairIds.size || operations.some(operation =>
     !record(operation) || !['track.create', 'via.candidate'].includes(operation.type) ||
     !netIds.has(operation.net_id))) {
@@ -353,6 +478,7 @@ async function incrementalRatlineMetadata(result, target) {
     pair_set_sha256: capture.pair_set_sha256,
     pcb_capture_sha256: capture.pcb_capture_sha256,
     pairs: pairRows,
+    copper_connectivity_verification: copperConnectivity,
   };
 }
 
@@ -438,7 +564,8 @@ export async function buildIncrementalRatlineApplyPlan({ result, target, snapsho
       },
     },
     target, snapshot, netNames, layerIds,
-    planMetadata: { routing_retry: retryMetadata, incremental_ratline_route: incrementalRatlineRoute },
+    planMetadata: { routing_retry: retryMetadata, incremental_ratline_route: incrementalRatlineRoute,
+      copper_connectivity_verification: incrementalRatlineRoute.copper_connectivity_verification },
   });
 }
 
@@ -588,6 +715,9 @@ export function createDesignApplyController({ host, authorize = async () => fals
     async apply(plan, { signal } = {}) {
       const nativeHost = requireHost(host);
       if (!record(plan) || plan.schema !== PLAN_SCHEMA || !Array.isArray(plan.operations)) throw fail('design_apply_plan_invalid');
+      if (plan.candidate_id === 'routing-ir-candidate' || plan.incremental_ratline_route !== undefined) {
+        verifiedRoutingPlanCopperConnectivity(plan);
+      }
       abortIfRequested(signal);
       const currentTarget = await targetForSnapshot(await getSnapshot());
       if (!sameTarget(plan.target, currentTarget)) throw fail('design_apply_target_changed');

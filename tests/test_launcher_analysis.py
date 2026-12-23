@@ -17,10 +17,22 @@ from pcb_agent.ipc.launcher import (analyze_offline_file, main, pcb_ir_inventory
                                     KernelLauncher,
                                     OFFLINE_EXAMPLES)
 from tests.test_pcb_ir_v1 import AdapterVersion, build_ir, project_fixture, to_dict
-from tests.test_routing_from_ir import constrained_board
+from tests.test_routing_from_ir import constrained_board, observed, q
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def with_exact_corner_radius_facts(board):
+    components = []
+    for component in board.components:
+        pads = tuple(replace(
+            pad, shape=replace(pad.shape, corner_radius=observed(
+                q("0"), f"/pads/{pad.pad_id}/corner_radius", pad.pad_id,
+            )),
+        ) for pad in component.pads)
+        components.append(replace(component, pads=pads))
+    return replace(board, components=tuple(components))
 
 
 class LauncherAnalysisTests(unittest.TestCase):
@@ -73,7 +85,7 @@ class LauncherAnalysisTests(unittest.TestCase):
         self.assertEqual(report["retry"]["selected_grid_pitch_mm"], "0.25")
 
     def test_offline_launcher_runs_bounded_routing_retry_request(self):
-        project = replace(project_fixture(), boards=(constrained_board(),))
+        project = replace(project_fixture(), boards=(with_exact_corner_radius_facts(constrained_board()),))
         model = build_ir(project, AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"))
         request = {
             "pcb_ir": to_dict(model),

@@ -6979,6 +6979,47 @@ function renderRoutingIrPreview(container, result) {
   return { routeCount: routes.length, pointCount };
 }
 
+function routingCopperVerificationState(result) {
+  const verification = result?.copper_connectivity_verification;
+  const ratlineOnly = result?.routing_scope === 'native_ratline_pairs';
+  const expected = ratlineOnly ? result?.ratline_pair_count : verification?.expected_net_count;
+  const checked = ratlineOnly ? verification?.checked_pair_count : verification?.checked_net_count;
+  const rows = ratlineOnly ? verification?.pairs : verification?.per_net;
+  const schema = ratlineOnly
+    ? 'pcb-agent-selected-pair-copper-verification/1' : 'pcb-agent-board-copper-verification/1';
+  const scope = ratlineOnly
+    ? 'selected_ratline_endpoint_pairs_only' : 'all_captured_board_nets';
+  const capturedNetCount = lastSnapshot?.statistics?.nets?.status === 'observed'
+    ? lastSnapshot.statistics.nets.value?.count : null;
+  const pairById = ratlineOnly && Array.isArray(result?.ratline_pair_provenance)
+    ? new Map(result.ratline_pair_provenance.map(pair => [pair?.ratline_id, pair])) : null;
+  const nativeNetNames = capturedNativeNetNames(lastSnapshot);
+  const rowsMatchScope = Array.isArray(rows) && rows.length === expected &&
+    (ratlineOnly
+      ? pairById?.size === expected && rows.every(row => {
+        const pair = pairById.get(row?.ratline_id);
+        return row?.status === 'pass' && row.scope === 'selected_ratline_pair' &&
+          row.endpoint_connected === true && row.candidate_route_used === true &&
+          row.net_id === pair?.net_id && row.start_pad_id === pair?.start_pad_id &&
+          row.end_pad_id === pair?.end_pad_id;
+      })
+      : rows.every(row => row?.status === 'pass' && typeof row.net_id === 'string' && row.net_id.length > 0) &&
+        new Set(rows.map(row => row.net_id)).size === expected && nativeNetNames.size === expected &&
+        rows.every(row => typeof nativeNetNames.get(row.net_id) === 'string'));
+  const passed = verification?.schema === schema && verification?.scope === scope &&
+    verification.status === 'pass' && Number.isSafeInteger(expected) && expected > 0 &&
+    Number.isSafeInteger(checked) && checked === expected && rowsMatchScope &&
+    verification.eda_access === false &&
+    verification.design_writes === 0 && (!ratlineOnly
+      ? verification.native_drc === 'not_performed' && expected === capturedNetCount
+      : verification.native_drc === 'not_performed' && verification.whole_net_connectivity === 'not_proven' &&
+        expected === result?.ratline_pair_provenance?.length);
+  return { passed, ratlineOnly, status: passed ? 'pass'
+    : verification?.status === 'pass' ? 'incomplete' : verification?.status || 'unknown',
+    checked: Number.isSafeInteger(checked) ? checked : null,
+    expected: Number.isSafeInteger(expected) ? expected : null };
+}
+
 export function renderTaskState(state) {
   state = {
     ready: modelTasks?.ready ?? false,
@@ -7100,6 +7141,7 @@ export function renderTaskState(state) {
     (typeof result?.grid_retry?.selected_grid_pitch_mm === 'string' &&
       result.grid_retry.selected_grid_pitch_mm.length > 0);
   if (routingIrTask) {
+    const copperCheck = routingCopperVerificationState(result);
     currentRoutingIrResult = result?.schema === 'pcb-agent-routing-ir/1' ? result : null;
     currentRoutingIrResultTaskId = currentRoutingIrResult ? active.taskId : null;
     if (!currentRoutingIrResult) currentDesignApplyPlan = null;
@@ -7107,7 +7149,7 @@ export function renderTaskState(state) {
     const routeRows = Array.isArray(result?.routes) ? result.routes : [];
     const routedCount = routeRows.filter(row => row?.status === 'routed').length;
     const gridStatus = result?.independent_grid_verification || '未知';
-    const complete = result?.status === 'candidate' && gridStatus === 'pass' && retrySelected;
+    const complete = result?.status === 'candidate' && gridStatus === 'pass' && retrySelected && copperCheck.passed;
     const operationCount = Array.isArray(result?.candidate_operations) ? result.candidate_operations.length : '未知';
     const coordinateStatus = result?.grid_transform?.coordinate_status || '未知';
     const ratlinePairScoped = result?.routing_scope === 'native_ratline_pairs';
@@ -7175,12 +7217,17 @@ export function renderTaskState(state) {
       ? ' · 差分对中心距网格复核 ' + result.differential_pair_verification.status +
         ' · Pair ' + result.differential_pair_verification.pair_count +
         ' · 阻抗/原生差分 DRC 未执行' : '';
+    const copperSummary = copperCheck.ratlineOnly
+      ? ' · 选定飞线对铜接触复核 ' + copperCheck.status + ' ' +
+        (copperCheck.checked ?? '未知') + '/' + (copperCheck.expected ?? '未知') + ' · 整网连通未证明'
+      : ' · 全板铜接触复核 ' + copperCheck.status + ' ' +
+        (copperCheck.checked ?? '未知') + '/' + (copperCheck.expected ?? '未知');
     byId('routing-ir-result').textContent = result
       ? 'PCB-IR 软件候选：' + (ratlinePairScoped && gridStatus === 'pass' ? '限定飞线对已复核（不代表整板完成）'
         : complete ? '支持范围内完整' : '部分或失败') +
         routeCountSummary +
         ' · 候选操作 ' + operationCount + ' 条 · 坐标 ' + coordinateStatus +
-        ' · 独立网格复核 ' + gridStatus + differentialPairSummary + retrySummary + ratlineScope +
+        ' · 独立网格复核 ' + gridStatus + copperSummary + differentialPairSummary + retrySummary + ratlineScope +
         '。未写入 EDA，未运行原生 DRC。'
       : routeErrorCode ? routeErrorHint + '（' + routeErrorCode + '）；未生成候选，也未写入 EDA。'
         : '路由任务状态：' + (taskStatusText[status] || '等待操作') + '；没有 EDA 写入。';
@@ -8471,25 +8518,26 @@ function updateDesignApplyControls() {
     currentAutodesignResult?.schema === 'pcb-agent-autodesign/1' && lastSnapshotTarget &&
     active.taskId === currentAutodesignResultTaskId &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256;
+  const currentRoutingCopperReady = routingCopperVerificationState(currentRoutingIrResult).passed;
   const currentRoutingTaskResult = active?.taskType === 'routing.ir.plan' && active.status === 'succeeded' &&
     currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
     active.taskId === currentRoutingIrResultTaskId &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
     currentRoutingIrResult.status === 'candidate' &&
-    currentRoutingIrResult.independent_grid_verification === 'pass';
+    currentRoutingIrResult.independent_grid_verification === 'pass' && currentRoutingCopperReady;
   const currentRoutingRetryTaskResult = active?.taskType === 'routing.ir.retry' && active.status === 'succeeded' &&
     currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
     active.taskId === currentRoutingIrResultTaskId &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
     currentRoutingIrResult.status === 'candidate' &&
-    currentRoutingIrResult.independent_grid_verification === 'pass';
+    currentRoutingIrResult.independent_grid_verification === 'pass' && currentRoutingCopperReady;
   const currentIncrementalRatlineTaskResult = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
     active.taskId === incrementalLockedRouteTaskId && active.taskId === currentRoutingIrResultTaskId &&
     currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
     currentRoutingIrResult.status === 'partial_candidate' &&
     currentRoutingIrResult.incremental_mode === 'locked_native_ratline_routing' &&
-    currentRoutingIrResult.independent_grid_verification === 'pass';
+    currentRoutingIrResult.independent_grid_verification === 'pass' && currentRoutingCopperReady;
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
   buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult ||
@@ -8542,9 +8590,17 @@ function updateDesignApplyControls() {
       ' 项通过，当前不可宣布可生产。' +
       (firstBlocker ? ' 下一项：' + firstBlocker.label + '（' + firstBlocker.reason + '）' : '');
   if (currentNetlistGate?.status === 'blocked') byId('design-apply-status').textContent = currentNetlistGate.title + '。候选生成、写回计划和写回已锁定；请按上方恢复步骤修复同一 Board 的网表关系后重新读取。';
+  else if (active?.status === 'succeeded' && currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' &&
+    active.taskId === currentRoutingIrResultTaskId && lastSnapshotTarget &&
+    active.target?.target_sha256 === lastSnapshotTarget.target_sha256 && !currentRoutingCopperReady) {
+    const copperCheck = routingCopperVerificationState(currentRoutingIrResult);
+    byId('design-apply-status').textContent = '写回计划关闭：当前候选铜接触复核 ' + copperCheck.status + ' ' +
+      (copperCheck.checked ?? '未知') + '/' + (copperCheck.expected ?? '未知') +
+      '，完整覆盖前不会生成计划。请重新捕获并重算受支持候选；该软件复核不替代原生 DRC。';
+  }
   else if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
-  else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格复核；可生成仅追加审核计划，不代表整板完成。';
-  else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选已通过软件复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。';
+  else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格与指定端点铜接触复核；可生成仅追加审核计划，不代表整网、整板或原生 DRC 完成。';
+  else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选需通过独立网格与铜接触复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。铜接触复核不等于原生 DRC 或整网电气验收。';
   else {
     const retryPlan = currentDesignApplyPlan.routing_retry;
     const incrementalPlan = currentDesignApplyPlan.incremental_ratline_route;

@@ -14,6 +14,32 @@ function result(operations) {
   };
 }
 
+function boardCopperVerification(netId = 'net:GND') {
+  return { schema: 'pcb-agent-board-copper-verification/1', status: 'pass',
+    scope: 'all_captured_board_nets', checked_net_count: 1, expected_net_count: 1,
+    per_net: [{ net_id: netId, status: 'pass' }], native_drc: 'not_performed',
+    eda_access: false, design_writes: 0 };
+}
+
+function pairCopperVerification(pair) {
+  return { schema: 'pcb-agent-selected-pair-copper-verification/1', status: 'pass',
+    scope: 'selected_ratline_endpoint_pairs_only', checked_pair_count: 1, expected_pair_count: 1,
+    pairs: [{ ratline_id: pair.ratline_id, net_id: pair.net_id,
+      start_pad_id: pair.start_pad_id, end_pad_id: pair.end_pad_id,
+      status: 'pass', scope: 'selected_ratline_pair', endpoint_connected: true,
+      candidate_route_used: true }], native_drc: 'not_performed',
+    whole_net_connectivity: 'not_proven', eda_access: false, design_writes: 0 };
+}
+
+function digestValue(value) {
+  if (typeof value === 'number') return String(value);
+  if (Array.isArray(value)) return value.map(digestValue);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, digestValue(value[key])]));
+  }
+  return value;
+}
+
 function unlockedSnapshot() {
   const snapshot = captureSnapshot('pcb');
   snapshot.details.components[0].primitiveLock = observed(false);
@@ -137,6 +163,7 @@ test('builds a reviewed writeback plan from a verified PCB-IR routing candidate'
     result: {
       schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
       eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+      copper_connectivity_verification: boardCopperVerification(),
       candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
         start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }],
     },
@@ -145,6 +172,59 @@ test('builds a reviewed writeback plan from a verified PCB-IR routing candidate'
   assert.equal(plan.operation_count, 1);
   assert.equal(plan.operations[0].net, 'GND');
   assert.equal(plan.operations[0].layer, 1);
+  assert.equal(plan.copper_connectivity_verification.status, 'pass');
+  assert.equal(plan.copper_connectivity_verification.expected_net_count, 1);
+  const copperTamperedPlan = { ...plan, copper_connectivity_verification: {
+    ...plan.copper_connectivity_verification,
+    per_net: [{ net_id: 'net:OTHER', status: 'pass' }],
+  } };
+  const copperTamperedHarness = await applyHarness({ plan: copperTamperedPlan });
+  await assert.rejects(copperTamperedHarness.controller.apply(copperTamperedPlan),
+    error => error.code === 'design_apply_plan_digest_invalid');
+  assert.deepEqual(copperTamperedHarness.calls, []);
+  await assert.rejects(buildRoutingApplyPlan({ snapshot, target,
+    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    result: { schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
+      eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+      candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+        start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }] },
+  }), error => error.code === 'design_apply_copper_connectivity_unverified');
+  await assert.rejects(buildRoutingApplyPlan({ snapshot, target,
+    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    result: { schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
+      eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+      copper_connectivity_verification: { ...boardCopperVerification(), status: 'unknown' },
+      candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+        start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }] },
+  }), error => error.code === 'design_apply_copper_connectivity_unverified');
+  await assert.rejects(buildRoutingApplyPlan({ snapshot, target,
+    netNames: new Map([['net:GND', 'WRONG']]), layerIds: new Map([['F.Cu', 1]]),
+    result: { schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
+      eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+      copper_connectivity_verification: boardCopperVerification(),
+      candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+        start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }] },
+  }), error => error.code === 'design_apply_copper_connectivity_scope_mismatch');
+});
+
+test('rejects legacy routing plans without copper verification at execution', async () => {
+  const snapshot = unlockedSnapshot();
+  const target = await targetForSnapshot(snapshot);
+  const plan = await buildRoutingApplyPlan({ snapshot, target,
+    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    result: { schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
+      eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+      copper_connectivity_verification: boardCopperVerification(),
+      candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+        start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }] },
+  });
+  const { copper_connectivity_verification: ignored, ...legacyPlan } = plan;
+  legacyPlan.plan_sha256 = await sha256Hex(canonicalJson(digestValue({ target: plan.target,
+    candidate_id: plan.candidate_id, operations: plan.operations })));
+  const harness = await applyHarness({ plan: legacyPlan });
+  await assert.rejects(harness.controller.apply(legacyPlan),
+    error => error.code === 'design_apply_copper_connectivity_unverified');
+  assert.deepEqual(harness.calls, []);
 });
 
 test('builds a target-bound append-only plan for verified locked native ratlines', async () => {
@@ -174,6 +254,7 @@ test('builds a target-bound append-only plan for verified locked native ratlines
     independent_grid_verification: 'pass', routing_scope: 'native_ratline_pairs',
     ratline_pair_count: 1, ratline_pair_provenance: [pair], ratline_capture_provenance: capture,
     omitted_nets: [], board: { grid_pitch_mm: '0.25' },
+    copper_connectivity_verification: pairCopperVerification(pair),
     grid_transform: { frame_id: 'board-frame', coordinate_status: 'board_frame_grid_cell_centers',
       origin_mm: { x: '0', y: '0' }, pitch_mm: '0.25' },
     candidate_operations: operations, routes: [route] };
@@ -196,6 +277,9 @@ test('builds a target-bound append-only plan for verified locked native ratlines
   assert.equal(plan.incremental_ratline_route.pair_count, 1);
   assert.equal(plan.incremental_ratline_route.locked_component_count, 4);
   assert.equal(plan.incremental_ratline_route.pcb_capture_sha256, capture.pcb_capture_sha256);
+  assert.equal(plan.copper_connectivity_verification.checked_pair_count, 1);
+  assert.deepEqual(plan.copper_connectivity_verification,
+    plan.incremental_ratline_route.copper_connectivity_verification);
   assert.match(plan.plan_sha256, /^[0-9a-f]{64}$/);
   await assert.rejects(buildIncrementalRatlineApplyPlan({ result: { ...result,
     ratline_pair_provenance: [{ ...pair, start_pad_id: 'stale-pad' }] }, target, snapshot,
@@ -209,11 +293,18 @@ test('builds a target-bound append-only plan for verified locked native ratlines
         candidate_operations: alteredOperations } }] } }, target, snapshot,
   netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1], ['B.Cu', 2]]) }),
   error => error.code === 'design_apply_ratline_operation_path_mismatch');
-  const tamperedPlan = { ...plan, incremental_ratline_route: { ...plan.incremental_ratline_route, pair_count: 2 } };
+  const tamperedPlan = { ...plan, incremental_ratline_route: {
+    ...plan.incremental_ratline_route, locked_component_count: 5,
+  } };
   const tamperedHarness = await applyHarness({ plan: tamperedPlan });
   await assert.rejects(tamperedHarness.controller.apply(tamperedPlan),
     error => error.code === 'design_apply_plan_digest_invalid');
   assert.deepEqual(tamperedHarness.calls, []);
+  await assert.rejects(buildIncrementalRatlineApplyPlan({ result: { ...result,
+    copper_connectivity_verification: { ...result.copper_connectivity_verification, status: 'unknown' } },
+  target, snapshot, netNames: new Map([['net:GND', 'GND']]),
+  layerIds: new Map([['F.Cu', 1], ['B.Cu', 2]]) }),
+  error => error.code === 'design_apply_ratline_copper_connectivity_unverified');
 });
 
 test('binds a verified routing retry selection into the writeback plan digest', async () => {
@@ -222,6 +313,7 @@ test('binds a verified routing retry selection into the writeback plan digest', 
   const result = {
     schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
     eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+    copper_connectivity_verification: boardCopperVerification(),
     board: { grid_pitch_mm: '0.25' }, grid_transform: { pitch_mm: '0.25' }, routes: [],
     grid_pitch_mm_candidates: ['0.125', '0.25'], selected_trial_index: 1,
     selected_grid_pitch_mm: '0.25',
@@ -239,6 +331,7 @@ test('binds a verified routing retry selection into the writeback plan digest', 
           eligible: true, independent_grid_verification: 'pass',
           result: { schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
             eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+            copper_connectivity_verification: boardCopperVerification(),
             board: { grid_pitch_mm: '0.25' }, grid_transform: { pitch_mm: '0.25' },
             candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
               start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }],
@@ -259,7 +352,8 @@ test('binds a verified routing retry selection into the writeback plan digest', 
         eligible: false, independent_grid_verification: 'fail', error_code: 'routing_ir_no_route' },
       { trial_index: 1, attempt_id: 'grid-retry-1', grid_pitch_mm: '0.25',
         fresh_problem: true, fresh_router_state: true, status: 'candidate', complete: true,
-        eligible: true, independent_grid_verification: 'pass' },
+        eligible: true, independent_grid_verification: 'pass',
+        copper_connectivity_status: 'pass', copper_connectivity_checked: 1, copper_connectivity_expected: 1 },
     ],
   });
   assert.match(plan.plan_sha256, /^[0-9a-f]{64}$/);
@@ -273,6 +367,14 @@ test('binds a verified routing retry selection into the writeback plan digest', 
     result: { ...result, candidate_operations: [{ ...result.candidate_operations[0],
       end_mm: { x: '4', y: '4' } }] },
   }), error => error.code === 'design_apply_retry_selected_result_mismatch');
+  await assert.rejects(buildRoutingApplyPlan({ snapshot, target,
+    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    result: { ...result, grid_retry: { ...result.grid_retry,
+      trials: result.grid_retry.trials.map((trial, index) => index === 1
+        ? { ...trial, result: { ...trial.result, copper_connectivity_verification: {
+          ...trial.result.copper_connectivity_verification, status: 'unknown',
+        } } } : trial) } },
+  }), error => error.code === 'design_apply_copper_connectivity_unverified');
 });
 
 test('accepts the retry provenance digest and carries its plan into the write transaction', async () => {
@@ -283,6 +385,7 @@ test('accepts the retry provenance digest and carries its plan into the write tr
     result: {
       schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
       eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+      copper_connectivity_verification: boardCopperVerification(),
       board: { grid_pitch_mm: '0.125' }, grid_transform: { pitch_mm: '0.125' }, routes: [],
       grid_pitch_mm_candidates: ['0.125'], selected_trial_index: 0,
       selected_grid_pitch_mm: '0.125',
@@ -296,6 +399,7 @@ test('accepts the retry provenance digest and carries its plan into the write tr
           eligible: true, independent_grid_verification: 'pass',
           result: { schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
             eda_written: false, drc_verified: false, independent_grid_verification: 'pass',
+            copper_connectivity_verification: boardCopperVerification(),
             board: { grid_pitch_mm: '0.125' }, grid_transform: { pitch_mm: '0.125' },
             candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
               start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }],

@@ -1,6 +1,8 @@
 # G2 真实 PCB 自主设计进度
 
-2026-12-23（最新）：源码/固定 SDK 候选 `v0.1.78`，53 成员、537,844 bytes、SHA-256 `c2ec2071dc8e51574004c6b0dafcac1c4748e1d6a9de23309edd6053cb33d966`；双构建可复现且候选校验通过，尚未发布为 Actions artifact 或安装到 Pro。完整多网 candidate retry 加全板接触门禁；工作区相关 Python 回归 94/94 通过。它仅是 PCB-IR 软件验证，不能替代 Pro native DRC、铜平面连通、工程保存重开、CAM/DFM 和制造验收。
+2026-12-23（当前源码）：manifest 升至 `v0.1.79`，补齐 copper connectivity 到 routing apply-plan 的最后一道门禁：全板计划要求当前捕获所有 Net 均通过，且 PCB-IR Net ID 与捕获到的原生 Net 名称一一对应；增量计划要求每个选定原生飞线端点由候选铜接触复核覆盖；retry 顶层与选中试验核验必须一致。面板显示范围及 checked/expected，缺失/unknown/失败/范围漂移禁用计划按钮；复核摘要纳入 plan digest。`design-apply.test.js` 19/19、指定 `panel.test.js` UI 合同 1/1 通过，两个 JS 模块语法检查通过。固定 SDK 1.6.31 / commit `53b8e442452a064418e84ed0abf91f789e3160e2` 构建为 53 成员、542,351 bytes、SHA-256 `6729bf0da3c5a6b1a35b640ea829b5bfc031475801e45d52bfeb6aa6fa151adf`，双构建可复现且候选验证通过；尚非公开 Actions artifact。真实 EDA 写入、native DRC、保存重开及生产仍未验证。
+
+2026-12-23（上一候选）：源码/固定 SDK 候选 `v0.1.78`，53 成员、537,844 bytes、SHA-256 `c2ec2071dc8e51574004c6b0dafcac1c4748e1d6a9de23309edd6053cb33d966`；双构建可复现且候选校验通过，尚未发布为 Actions artifact 或安装到 Pro。完整多网 candidate retry 加全板接触门禁；工作区相关 Python 回归 94/94 通过。它仅是 PCB-IR 软件验证，不能替代 Pro native DRC、铜平面连通、工程保存重开、CAM/DFM 和制造验收。
 
 2026-12-23：源码 manifest 升至 `v0.1.78`，在全板多网 PCB-IR 路由结果增加 exact same-net copper contact verifier；complete retry 选择只有所有捕获 Net 与所有物理 Pad 经当前 candidate route 完整连通、且不含 unknown 时才可通过。缺失封装几何、异网/断层、via drill 不明、Arc/Copper region unsupported 和预算超限均保留 fail/unknown。为正向合成 fixture 加入明确零圆角几何 facts；不降低产品门禁。全板和 selected-ratline 两种工作流的窄 Python suites 93/93 通过：core 11、routing-from-IR 66、retry 16。真实 EDA/native DRC/整网铜平面/写回保存重开/制造仍未验证；新官方包待构建。
 
