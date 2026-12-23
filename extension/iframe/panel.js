@@ -7686,6 +7686,7 @@ async function readCurrentDocument() {
       current_document_unavailable: '请先在嘉立创 EDA 中选中原理图或 PCB 文档，再点击“读取当前文档”重试。',
       current_document_type_not_supported: '当前焦点不是原理图或 PCB；请在工程树打开 Schematic 或 PCB 文档后重试。',
       current_document_project_mismatch: '当前文档与工程焦点不一致；请重新选中同一工程下的原理图或 PCB 后重试。',
+      pcb_document_empty: '当前 PCB 为空，没有器件、网络或板框；请先导入真实原理图或创建布局 Board。',
     };
     showMessage(guidance[message] || message, 'bad');
   } finally {
