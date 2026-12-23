@@ -6993,15 +6993,18 @@ function routingCopperVerificationState(result) {
     ? lastSnapshot.statistics.nets.value?.count : null;
   const pairById = ratlineOnly && Array.isArray(result?.ratline_pair_provenance)
     ? new Map(result.ratline_pair_provenance.map(pair => [pair?.ratline_id, pair])) : null;
+  const verifiedPairById = ratlineOnly && Array.isArray(rows)
+    ? new Map(rows.map(pair => [pair?.ratline_id, pair])) : null;
   const nativeNetNames = capturedNativeNetNames(lastSnapshot);
   const rowsMatchScope = Array.isArray(rows) && rows.length === expected &&
     (ratlineOnly
-      ? pairById?.size === expected && rows.every(row => {
-        const pair = pairById.get(row?.ratline_id);
+      ? verification?.expected_pair_count === expected && pairById?.size === expected &&
+        verifiedPairById?.size === expected && [...pairById].every(([ratlineId, pair]) => {
+        const row = verifiedPairById.get(ratlineId);
         return row?.status === 'pass' && row.scope === 'selected_ratline_pair' &&
           row.endpoint_connected === true && row.candidate_route_used === true &&
-          row.net_id === pair?.net_id && row.start_pad_id === pair?.start_pad_id &&
-          row.end_pad_id === pair?.end_pad_id;
+          row.net_id === pair.net_id && row.start_pad_id === pair.start_pad_id &&
+          row.end_pad_id === pair.end_pad_id;
       })
       : rows.every(row => row?.status === 'pass' && typeof row.net_id === 'string' && row.net_id.length > 0) &&
         new Set(rows.map(row => row.net_id)).size === expected && nativeNetNames.size === expected &&
@@ -7223,7 +7226,8 @@ export function renderTaskState(state) {
       : ' · 全板铜接触复核 ' + copperCheck.status + ' ' +
         (copperCheck.checked ?? '未知') + '/' + (copperCheck.expected ?? '未知');
     byId('routing-ir-result').textContent = result
-      ? 'PCB-IR 软件候选：' + (ratlinePairScoped && gridStatus === 'pass' ? '限定飞线对已复核（不代表整板完成）'
+      ? 'PCB-IR 软件候选：' + (ratlinePairScoped && gridStatus === 'pass' && copperCheck.passed
+        ? '限定飞线对已复核（不代表整板完成）'
         : complete ? '支持范围内完整' : '部分或失败') +
         routeCountSummary +
         ' · 候选操作 ' + operationCount + ' 条 · 坐标 ' + coordinateStatus +

@@ -5409,9 +5409,18 @@ test('incremental autoplan result is presented as a ratline-only route candidate
   globalThis.eda = undefined;
   try {
     const { renderTaskState } = await import('./panel.js?incremental-autoplan-display');
+    const pairOne = { ratline_id: 'pair-1', net_id: 'net:GND', start_pad_id: 'pad-1', end_pad_id: 'pad-2' };
+    const pairTwo = { ratline_id: 'pair-2', net_id: 'net:GND', start_pad_id: 'pad-3', end_pad_id: 'pad-4' };
+    const pairVerification = pair => ({ ...pair, status: 'pass', scope: 'selected_ratline_pair',
+      endpoint_connected: true, candidate_route_used: true });
     const result = {
       schema: 'pcb-agent-routing-ir/1', status: 'partial_candidate', candidate_only: true,
-      routing_scope: 'native_ratline_pairs', ratline_pair_count: 1,
+      routing_scope: 'native_ratline_pairs', ratline_pair_count: 2,
+      ratline_pair_provenance: [pairOne, pairTwo],
+      copper_connectivity_verification: { schema: 'pcb-agent-selected-pair-copper-verification/1',
+        status: 'pass', scope: 'selected_ratline_endpoint_pairs_only', checked_pair_count: 2,
+        expected_pair_count: 2, pairs: [pairVerification(pairOne), pairVerification(pairTwo)],
+        native_drc: 'not_performed', whole_net_connectivity: 'not_proven', eda_access: false, design_writes: 0 },
       incremental_mode: 'locked_native_ratline_routing', locked_component_count: 4,
       existing_geometry_policy: 'preserve_and_block',
       independent_grid_verification: 'pass', eda_written: false, drc_verified: false,
@@ -5429,11 +5438,24 @@ test('incremental autoplan result is presented as a ratline-only route candidate
     } });
     assert.equal(nodes.get('task-conclusion').textContent,
       '受限原生飞线对候选已通过独立网格复核（不是整板完成）');
-    assert.match(nodes.get('routing-ir-result').textContent, /仅覆盖原生飞线 1 对/);
+    assert.match(nodes.get('routing-ir-result').textContent, /仅覆盖原生飞线 2 对/);
+    assert.ok(nodes.get('routing-ir-result').textContent.includes('选定飞线对铜接触复核 pass 2/2'));
     assert.match(nodes.get('routing-ir-result').textContent, /未写入 EDA，未运行原生 DRC/);
     assert.match(nodes.get('routing-ir-result').textContent, /重试 3 个网格 · 选择 0.25/);
     assert.match(nodes.get('task-conclusion-note').textContent, /独立网格复核不是原生 DRC/);
     assert.equal(nodes.get('export-routing-ir-report').disabled, false);
+
+    const duplicatePairResult = { ...result, copper_connectivity_verification: {
+      ...result.copper_connectivity_verification,
+      pairs: [pairVerification(pairOne), pairVerification(pairOne)],
+    } };
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'incremental-route-task', taskType: 'design.autoplan', status: 'succeeded',
+      result: duplicatePairResult, target: { target_sha256: 'c'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.ok(nodes.get('routing-ir-result').textContent.includes('选定飞线对铜接触复核 incomplete 2/2'));
+    assert.match(nodes.get('routing-ir-result').textContent, /部分或失败/);
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

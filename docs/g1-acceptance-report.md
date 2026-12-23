@@ -1,6 +1,6 @@
 # G1 验收台账
 
-2026-12-23 当前源码 `v0.1.79` 加固 routing 写回计划边界：PCB-IR 全板铜接触核验 schema、scope、Net 覆盖和逐 Net pass 必须一致，且 Net ID 必须与唯一捕获原生 Net 名称对应；增量飞线核验所有 selected pair、端点身份与 candidate route；retry 顶层/选中试验的铜核验必须一致。缺失/unknown/fail/范围漂移在 UI 与计划构造及执行端拒绝，验证摘要纳入 plan digest。`design-apply.test.js` 19/19、指定 `panel.test.js` UI 合同 1/1 通过，`panel.js` 与 `design-apply.js` Node 语法检查通过。固定官方 SDK 1.6.31 本机候选 53 成员、542,351 bytes、SHA-256 `6729bf0da3c5a6b1a35b640ea829b5bfc031475801e45d52bfeb6aa6fa151adf`，双构建可复现/结构验证通过，尚非 Actions artifact、未安装到 EDA。此为软件候选合同证据；不代表 G1 真实宿主写入/保存重开/DRC 或生产门槛通过。
+2026-12-23 当前源码 `v0.1.79` 加固 routing 写回计划边界：PCB-IR 全板铜接触核验 schema、scope、Net 覆盖和逐 Net pass 必须一致，且 Net ID 必须与唯一捕获原生 Net 名称对应；增量飞线核验所有 selected pair、数量、唯一 ratline ID、端点身份与 candidate route；retry 顶层/选中试验的铜核验必须一致。缺失/unknown/fail/范围漂移在 UI 与计划构造及执行端拒绝，验证摘要纳入 plan digest。`design-apply.test.js` 19/19、两个指定 `panel.test.js` UI 合同 2/2 通过，JS 语法检查通过。固定官方 SDK 1.6.31 本机候选 53 成员、542,452 bytes、SHA-256 `fd45dc2fd6fae6d3a2f50a1f9a0ce1a3b5445dc302c6f98b3ec016c891ad1fd5`，双构建可复现/结构验证通过，尚非 Actions artifact、未安装到 EDA。此为软件候选合同证据；不代表 G1 真实宿主写入/保存重开/DRC 或生产门槛通过。
 
 状态：**IN PROGRESS；未验收，禁止宣称 G1 PASS。** 本表从用户给出的 G1 强制门槛逐项维护。G0 完成及绿色 G0 CI 只能通过第 9 项，不能代替插件、通信、模型、真实写入或演示验收。
 
