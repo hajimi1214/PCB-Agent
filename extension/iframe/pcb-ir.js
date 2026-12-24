@@ -1850,6 +1850,15 @@ export async function buildCapturePcbIrV1(snapshot, target) {
 
   const netRuleStatistic = snapshot.statistics?.netRules;
   const netRuleRows = snapshot.details?.netRules;
+  const netRuleConfigurationSource = netRuleStatistic?.status === 'observed'
+    ? netRuleStatistic.value?.configurationName : null;
+  const netRuleConfigurationEvidence = evidence(documentType, documentInfo.uuid,
+    '/statistics/netRules/configurationName');
+  const netRuleConfigurationFact = netRuleConfigurationSource?.status === 'observed' &&
+    typeof netRuleConfigurationSource.value === 'string' && netRuleConfigurationSource.value.length > 0
+    ? factObserved(netRuleConfigurationSource.value, netRuleConfigurationEvidence)
+    : factUnknown(netRuleConfigurationSource?.reason || 'net_rule_configuration_name_not_observed',
+      netRuleConfigurationEvidence);
   const netRuleNameCounts = new Map();
   for (const net of nets) {
     const name = net.name?.status === 'observed' ? net.name.value : null;
@@ -1955,7 +1964,8 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       netRuleCoverage = collectionCoverage(status, netRuleRows.length, netRuleRows.length,
         partial ? 'rule_field_mapping_or_coverage_incomplete' : null);
       netRuleCapture = factDerived({ records: ruleRecords, coverage: netRuleCoverage,
-        unrecognized_field_names: [...allUnrecognizedFieldNames].sort() },
+        unrecognized_field_names: [...allUnrecognizedFieldNames].sort(),
+        configuration_name: netRuleConfigurationFact },
       [evidence(documentType, documentInfo.uuid, apiFieldPath('netRules'))],
       ['named_net_rule_references_only_not_numeric_constraints_or_priority']);
     } catch {
