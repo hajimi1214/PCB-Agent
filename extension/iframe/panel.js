@@ -10411,7 +10411,7 @@ function renderCliExtensionStatus(status) {
   }
   const nextStep = byId('cli-extension-next-step');
   if (status.complete && status.dashboard_callback_registered === false) {
-    nextStep.textContent = '重新导入/启用 → panel-check';
+    nextStep.textContent = '开发热推送/首次导入 → panel-check';
     nextStep.className = 'pill neutral';
   } else if (status.complete && status.dashboard_callback_registered === true) {
     nextStep.textContent = '确认面板 → host-check';
@@ -10421,7 +10421,7 @@ function renderCliExtensionStatus(status) {
     nextStep.className = 'pill neutral';
   }
   const recovery = status.complete && status.dashboard_callback_registered === false
-    ? '下一步：在 EDA 扩展管理器重新导入当前 .eext、启用 PCB-Agent 和外部交互并重启 EDA；重跑 panel-check，回调未显示已注册前不要运行 open-panel。'
+    ? '下一步：开发期间先在仓库 extension 目录运行 npm run dev，并确认开发联调端已连接；只有首次安装、入口/权限变化或正式验收才在 EDA 扩展管理器导入 .eext。启用 PCB-Agent 和外部交互并重启 EDA 后重跑 panel-check，回调未显示已注册前不要运行 open-panel。'
     : status.complete && status.dashboard_callback_registered === true
       ? '下一步：确认 EDA 菜单和面板实际显示，再运行 host-check 导出脱敏宿主诊断。'
       : '下一步：保持当前状态为 NOT VERIFIED，打开一个用户 EDA 窗口后重跑 panel-check。';
