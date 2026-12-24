@@ -26,12 +26,18 @@ test('capture reuses the PCB component inventory captured by preflight', async (
     componentInventoryReads += 1;
     return originalGetAll();
   };
-  const preflight = await preflightCurrentScope(api);
+  const progress = [];
+  const recordProgress = message => progress.push(message);
+  const preflight = await preflightCurrentScope(api, recordProgress);
   assert.equal(preflight.status, 'observed');
-  const snapshot = await captureCurrentScope(api, preflight);
+  const snapshot = await captureCurrentScope(api, preflight, recordProgress);
   assert.equal(snapshot.status, 'observed');
   assert.equal(componentInventoryReads, 1);
   assert.deepEqual(snapshot.statistics.components, observedFact({ count: 1, scope: 'current_pcb_document' }));
+  assert.ok(progress.includes('正在读取 PCB 铜层清单…'));
+  assert.ok(progress.includes('正在读取 PCB 走线和圆弧…'));
+  assert.ok(progress.includes('正在读取 PCB 铺铜填充…'));
+  assert.ok(progress.includes('正在核对 PCB 图元清单覆盖…'));
 });
 
 function pad(rotation, parentComponentPrimitiveId = 'component-1') {

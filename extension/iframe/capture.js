@@ -1062,7 +1062,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     }
   }
 
-  emitCaptureProgress(onProgress, '正在读取 PCB 板层与叠层…');
+  emitCaptureProgress(onProgress, '正在读取 PCB 铜层清单…');
   if (hasApi(api, 'pcb_Layer', 'getAllLayers')) {
     try {
       const layers = await api.pcb_Layer.getAllLayers();
@@ -1093,6 +1093,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
 
   if (hasApi(api, 'pcb_Layer', 'getStackup')) {
     try {
+      emitCaptureProgress(onProgress, '正在读取 PCB 物理叠层…');
       const stackup = await api.pcb_Layer.getStackup();
       if (!stackup || typeof stackup !== 'object' || !Array.isArray(stackup.layers)) {
         throw new Error('invalid_stackup');
@@ -1121,6 +1122,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
   const trackApisPresent = hasApi(api, 'pcb_PrimitiveLine', 'getAll') && hasApi(api, 'pcb_PrimitiveArc', 'getAll');
   if (trackApisPresent) {
     try {
+      emitCaptureProgress(onProgress, '正在读取 PCB 走线和圆弧…');
       const [lines, arcs] = await Promise.all([
         api.pcb_PrimitiveLine.getAll(),
         api.pcb_PrimitiveArc.getAll(),
@@ -1147,6 +1149,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
 
   if (hasApi(api, 'pcb_PrimitiveVia', 'getAll')) {
     try {
+      emitCaptureProgress(onProgress, '正在读取 PCB 过孔…');
       const vias = await api.pcb_PrimitiveVia.getAll();
       if (!Array.isArray(vias)) throw new Error('invalid_via_inventory');
       result.details.copperPrimitives.push(...vias.map(item => copperPrimitiveRow('via', item, [
@@ -1164,6 +1167,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
 
   if (hasApi(api, 'pcb_PrimitivePolyline', 'getAll')) {
     try {
+      emitCaptureProgress(onProgress, '正在读取 PCB 板框…');
       // BOARD_OUTLINE is layer 11 in the official Pro API enum.
       const outlines = await api.pcb_PrimitivePolyline.getAll(undefined, 11);
       if (!Array.isArray(outlines)) throw new Error('invalid_board_outline_inventory');
@@ -1180,6 +1184,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
 
   if (hasApi(api, 'pcb_PrimitivePour', 'getAll')) {
     try {
+      emitCaptureProgress(onProgress, '正在读取 PCB 铺铜边界…');
       const pours = await api.pcb_PrimitivePour.getAll();
       if (!Array.isArray(pours)) throw new Error('invalid_copper_pour_inventory');
       result.details.copperPrimitives.push(...pours.map(item => copperPrimitiveRow('copper_pour', item, [
@@ -1196,6 +1201,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
 
   if (hasApi(api, 'pcb_PrimitivePoured', 'getAll')) {
     try {
+      emitCaptureProgress(onProgress, '正在读取 PCB 铺铜填充…');
       const poured = await api.pcb_PrimitivePoured.getAll();
       if (!Array.isArray(poured)) throw new Error('invalid_poured_inventory');
       result.details.pouredCopperRegions = poured.map(item => {
@@ -1233,6 +1239,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
 
   if (hasApi(api, 'pcb_PrimitiveRegion', 'getAll')) {
     try {
+      emitCaptureProgress(onProgress, '正在读取 PCB 规则区域…');
       const regions = await api.pcb_PrimitiveRegion.getAll();
       if (!Array.isArray(regions)) throw new Error('invalid_constraint_region_inventory');
       result.details.constraintRegions = regions.map(region => ({
@@ -1252,6 +1259,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     result.constraintRegions = unknown('api_missing:pcb_PrimitiveRegion.getAll');
   }
 
+  emitCaptureProgress(onProgress, '正在核对 PCB 图元清单覆盖…');
   const primitiveInventory = await capturePrimitiveInventory(api);
   result.primitiveInventory = primitiveInventory.statistic;
   result.details.primitiveInventory = primitiveInventory.rows;
