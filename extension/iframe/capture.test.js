@@ -40,6 +40,54 @@ test('capture reuses the PCB component inventory captured by preflight', async (
   assert.ok(progress.includes('正在核对 PCB 图元清单覆盖…'));
 });
 
+test('captures explicit PCB Net-class memberships without inferring a default class', async () => {
+  const api = pcbApi(-90);
+  api.pcb_Net.getAllNets = async () => [
+    { net: 'GND', length: 0 }, { net: 'VCC', length: 0 },
+  ];
+  api.pcb_Drc = { getAllNetClasses: async () => [
+    { name: 'POWER', nets: ['VCC'], color: null },
+    { name: 'SENSITIVE', nets: [], color: null },
+  ] };
+  const snapshot = await captureCurrentScope(api);
+  assert.equal(snapshot.status, 'observed');
+  assert.deepEqual(snapshot.statistics.netClasses, observedFact({
+    count: 2, memberCount: 1, scope: 'current_pcb_document_explicit_classes',
+  }));
+  assert.deepEqual(snapshot.details.netClasses, [
+    { name: 'POWER', nets: ['VCC'] }, { name: 'SENSITIVE', nets: [] },
+  ]);
+  assert.deepEqual(snapshot.details.nets.map(row => [row.name.value, row.explicitNetClassNames]), [
+    ['GND', observedFact([])], ['VCC', observedFact(['POWER'])],
+  ]);
+
+  const unavailable = pcbApi(-90);
+  const unknownSnapshot = await captureCurrentScope(unavailable);
+  assert.deepEqual(unknownSnapshot.statistics.netClasses,
+    { status: 'unknown', value: null, reason: 'api_missing:pcb_Drc.getAllNetClasses' });
+  assert.deepEqual(unknownSnapshot.details.nets[0].explicitNetClassNames,
+    { status: 'unknown', value: null, reason: 'net_class_inventory_not_observed' });
+});
+
+test('rejects sparse and unmatched PCB Net-class membership arrays', async () => {
+  const sparseMembers = [];
+  sparseMembers.length = 2;
+  sparseMembers[1] = 'VCC';
+  const sparseApi = pcbApi(-90);
+  sparseApi.pcb_Net.getAllNets = async () => [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }];
+  sparseApi.pcb_Drc = { getAllNetClasses: async () => [{ name: 'POWER', nets: sparseMembers }] };
+  const sparseSnapshot = await captureCurrentScope(sparseApi);
+  assert.equal(sparseSnapshot.statistics.netClasses.reason, 'net_class_inventory_read_failed');
+  assert.equal(sparseSnapshot.details.nets[1].explicitNetClassNames.status, 'unknown');
+
+  const unmatchedApi = pcbApi(-90);
+  unmatchedApi.pcb_Net.getAllNets = async () => [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }];
+  unmatchedApi.pcb_Drc = { getAllNetClasses: async () => [{ name: 'POWER', nets: ['MISSING'] }] };
+  const unmatchedSnapshot = await captureCurrentScope(unmatchedApi);
+  assert.equal(unmatchedSnapshot.statistics.netClasses.reason, 'net_class_member_not_uniquely_mapped');
+  assert.equal(unmatchedSnapshot.details.nets[1].explicitNetClassNames.status, 'unknown');
+});
+
 function pad(rotation, parentComponentPrimitiveId = 'component-1') {
   return {
     getState_PrimitiveId: () => 'pad-1',

@@ -1277,6 +1277,56 @@ test('PCB differential-pair inventory stays complete only with unique Net mappin
   assert.equal(mappedBoard.differential_pairs[0].negative_net_id.value.net_id, 'net:CLK');
 });
 
+test('PCB-IR preserves explicit Net-class membership without inventing rule dimensions', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.statistics.netClasses = observed({ count: 1, memberCount: 1,
+    scope: 'current_pcb_document_explicit_classes' });
+  snapshot.details.netClasses = [{ name: 'POWER', nets: ['GND'] }];
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const net = ir.project.boards[0].nets.find(row => row.net_id === 'net:GND');
+  assert.deepEqual(net.explicit_net_class_names.value, ['POWER']);
+  assert.equal(net.explicit_net_class_names.status, 'derived');
+  assert.ok(net.explicit_net_class_names.evidence_refs.some(ref => ref.field_path.endsWith('/netClasses/0/nets')));
+  assert.ok(net.explicit_net_class_names.evidence_refs.some(ref => ref.field_path.endsWith('/nets/0/name')));
+  const validation = runPythonIrValidator(ir);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout), []);
+
+  snapshot.statistics.netClasses = observed({ count: 0, memberCount: 0,
+    scope: 'current_pcb_document_explicit_classes' });
+  snapshot.details.netClasses = [];
+  const noExplicitClasses = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const unlistedNet = noExplicitClasses.project.boards[0].nets.find(row => row.net_id === 'net:GND');
+  assert.deepEqual(unlistedNet.explicit_net_class_names.value, []);
+  assert.match(unlistedNet.explicit_net_class_names.limitation_codes[0], /default_class/);
+  assert.equal(Object.hasOwn(unlistedNet, 'trace_width_mm'), false);
+  assert.equal(Object.hasOwn(unlistedNet, 'clearance_mm'), false);
+});
+
+test('PCB-IR rejects sparse or unmatched Net-class membership evidence', async () => {
+  const sparseMembers = [];
+  sparseMembers.length = 2;
+  sparseMembers[1] = 'GND';
+  const sparseSnapshot = captureSnapshot('pcb');
+  sparseSnapshot.statistics.netClasses = observed({ count: 1, memberCount: 2,
+    scope: 'current_pcb_document_explicit_classes' });
+  sparseSnapshot.details.netClasses = [{ name: 'POWER', nets: sparseMembers }];
+  const sparseIr = await buildCapturePcbIrV1(sparseSnapshot, await targetForSnapshot(sparseSnapshot));
+  const sparseNet = sparseIr.project.boards[0].nets.find(row => row.net_id === 'net:GND');
+  assert.equal(sparseNet.explicit_net_class_names.status, 'unknown');
+  assert.equal(sparseNet.explicit_net_class_names.limitation_codes[0], 'net_class_inventory_invalid');
+
+  const unmatchedSnapshot = captureSnapshot('pcb');
+  unmatchedSnapshot.statistics.netClasses = observed({ count: 1, memberCount: 1,
+    scope: 'current_pcb_document_explicit_classes' });
+  unmatchedSnapshot.details.netClasses = [{ name: 'POWER', nets: ['MISSING'] }];
+  const unmatchedIr = await buildCapturePcbIrV1(unmatchedSnapshot, await targetForSnapshot(unmatchedSnapshot));
+  const unmatchedNet = unmatchedIr.project.boards[0].nets.find(row => row.net_id === 'net:GND');
+  assert.equal(unmatchedNet.explicit_net_class_names.status, 'unknown');
+  assert.equal(unmatchedNet.explicit_net_class_names.limitation_codes[0], 'net_class_member_not_uniquely_mapped');
+});
+
 test('unobserved schematic pin nets stay unknown and mark net coverage partial', async () => {
   const snapshot = captureSnapshot('schematic');
   snapshot.details.pins[0].net = unknown('schematic_pin_net_match_incomplete');

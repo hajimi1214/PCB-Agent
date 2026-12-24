@@ -4530,6 +4530,16 @@
               "type": "null"
             }
           ]
+        },
+        "explicit_net_class_names": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_tuple_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

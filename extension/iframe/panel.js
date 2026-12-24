@@ -1984,6 +1984,9 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   const visible = rows.filter(row => {
     const name = row?.name?.status === 'observed' && typeof row.name.value === 'string'
       ? row.name.value : '';
+    const explicitNetClasses = row?.explicitNetClassNames?.status === 'observed' &&
+      Array.isArray(row.explicitNetClassNames.value)
+      ? row.explicitNetClassNames.value.join(' ').toLowerCase() : '';
     if (selectedNetName !== null) return name === selectedNetName;
     const padFilterMode = netPadFilter.value || 'all';
     if (documentType === 3 && padFilterMode !== 'all') {
@@ -1992,7 +1995,7 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
       if (padFilterMode === 'has-captured-pad' && !hasCapturedPad) return false;
       if (padFilterMode === 'no-captured-pad' && (!noCapturedPadFilterAvailable || hasCapturedPad)) return false;
     }
-    if (!query || name.toLowerCase().includes(query)) return true;
+    if (!query || name.toLowerCase().includes(query) || explicitNetClasses.includes(query)) return true;
     if (!name || netNameCounts.get(name) !== 1) return false;
     return documentType === 3
       ? padsForNet(name).some(pad => netPadSearchText(pad, currentNetComponents).includes(query))
@@ -2001,6 +2004,13 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
   count.textContent = statistic?.status === 'observed'
     ? `显示 ${visible.length} / ${rows.length} 个网络 · 捕获统计 ${statistic.value.count}`
     : `显示 ${visible.length} / ${rows.length} 个网络 · 捕获统计未知`;
+  if (documentType === 3) {
+    const netClassStatistic = lastSnapshot?.statistics?.netClasses;
+    count.textContent += netClassStatistic?.status === 'observed' &&
+      Number.isSafeInteger(netClassStatistic.value?.count) && Number.isSafeInteger(netClassStatistic.value?.memberCount)
+      ? ' · 显式 Net-class ' + netClassStatistic.value.count + ' 个 / ' + netClassStatistic.value.memberCount + ' 条成员关系（不包含规则尺寸）'
+      : ' · 显式 Net-class 清单未知：' + (netClassStatistic?.reason || 'not_observed');
+  }
   if (documentType === 3 && netPadFilter.value === 'no-captured-pad' && !noCapturedPadFilterAvailable) {
     count.textContent += ' · 无同名 Pad 筛选不可判定：Net 名称或 Net/Pad 覆盖不完整';
   }
@@ -2041,6 +2051,19 @@ export function renderNetInventory(statistic, rows, currentDocument, pads = [], 
       ? `当前页 Wire 数：${textFact(row?.wireCount, value => String(value))}`
       : `PCB API 原始长度（JSON；单位和含义未知）：${nativeNetLengthJson(row?.length)}`;
     article.append(detail);
+    if (documentType === 3) {
+      const netClassDetail = document.createElement('p');
+      netClassDetail.className = 'object-list';
+      const netClassFact = row?.explicitNetClassNames;
+      if (netClassFact?.status === 'observed' && Array.isArray(netClassFact.value)) {
+        netClassDetail.textContent = netClassFact.value.length
+          ? '显式 Net-class 成员：' + netClassFact.value.join('、') + '（默认类归属与规则尺寸未推断）'
+          : '显式 Net-class 清单未列出该 Net；默认类归属与规则尺寸未知。';
+      } else {
+        netClassDetail.textContent = '显式 Net-class 成员未知 · ' + (netClassFact?.reason || 'not_observed');
+      }
+      article.append(netClassDetail);
+    }
     if (documentType === 1) {
       const pinDetail = document.createElement('div');
       pinDetail.className = 'object-list';

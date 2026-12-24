@@ -8,6 +8,8 @@ const MAX_PRIMITIVE_INVENTORY_ROWS = 100000;
 const MAX_PRIMITIVE_INVENTORY_PAGES = 500;
 const MAX_DIFFERENTIAL_PAIR_ROWS = 4096;
 const MAX_DIFFERENTIAL_PAIR_STRING_LENGTH = 256;
+const MAX_NET_CLASS_ROWS = 256;
+const MAX_NET_CLASS_MEMBERS = 8192;
 
 function read(object, getter) {
   if (!object || typeof object[getter] !== 'function') return unknown(`api_missing:${getter}`);
@@ -24,6 +26,19 @@ function readPlain(object, property) {
   const value = object[property];
   if (value === undefined) return unknown(`value_undefined:${property}`);
   return observed(value);
+}
+
+function isDenseArray(values) {
+  if (!Array.isArray(values)) return false;
+  for (let index = 0; index < values.length; index += 1) {
+    if (!Object.prototype.hasOwnProperty.call(values, index)) return false;
+  }
+  return true;
+}
+
+function isBoundedNonEmptyStringArray(values, maximumLength) {
+  return isDenseArray(values) && values.every(value =>
+    typeof value === 'string' && value.length > 0 && value.length <= maximumLength);
 }
 
 function readFootprintGeometryField(pad, property, type) {
@@ -909,7 +924,8 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     constraintRegions: unknown('api_missing:pcb_PrimitiveRegion.getAll'),
     primitiveInventory: unknown('api_missing:pcb_Primitive.findPrimitives'),
     differentialPairs: unknown('api_missing:pcb_Drc.getAllDifferentialPairs'),
-    details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
+    netClasses: unknown('api_missing:pcb_Drc.getAllNetClasses'),
+    details: { components: [], pins: [], pads: [], footprints: [], nets: [], netClasses: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
   };
   emitCaptureProgress(onProgress, '正在读取 PCB 差分对规则…');
   if (hasApi(api, 'pcb_Drc', 'getAllDifferentialPairs')) {
@@ -1051,14 +1067,66 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
   if (netsApi) {
     try {
       const nets = await api.pcb_Net.getAllNets();
-      if (!Array.isArray(nets) || nets.some(net => typeof net?.net !== 'string')) throw new Error('invalid_net_inventory');
+      if (!Array.isArray(nets) || !isDenseArray(nets) || nets.some(net => typeof net?.net !== 'string')) {
+        throw new Error('invalid_net_inventory');
+      }
       result.details.nets = nets.map(net => ({
         name: observed(net.net),
         length: readPlain(net, 'length'),
+        explicitNetClassNames: unknown('net_class_inventory_not_observed'),
       }));
       result.nets = observed({ count: nets.length, scope: 'current_pcb_document' });
     } catch {
       result.nets = unknown('net_inventory_read_failed');
+    }
+  }
+
+  emitCaptureProgress(onProgress, '正在读取 PCB 显式 Net-class 成员（Beta API）…');
+  if (hasApi(api, 'pcb_Drc', 'getAllNetClasses')) {
+    try {
+      const rawClasses = await api.pcb_Drc.getAllNetClasses();
+      if (!Array.isArray(rawClasses) || rawClasses.length > MAX_NET_CLASS_ROWS || !isDenseArray(rawClasses)) {
+        throw new Error('invalid_net_class_inventory');
+      }
+      const classNames = new Set();
+      let memberCount = 0;
+      const netClassRows = rawClasses.map(netClass => {
+        const name = netClass?.name;
+        const members = netClass?.nets;
+        if (typeof name !== 'string' || !name || name.length > MAX_DIFFERENTIAL_PAIR_STRING_LENGTH ||
+          !Array.isArray(members) || members.length > MAX_NET_CLASS_MEMBERS || classNames.has(name) ||
+          !isBoundedNonEmptyStringArray(members, MAX_DIFFERENTIAL_PAIR_STRING_LENGTH) ||
+          new Set(members).size !== members.length) {
+          throw new Error('invalid_net_class_inventory');
+        }
+        classNames.add(name);
+        memberCount += members.length;
+        if (memberCount > MAX_NET_CLASS_MEMBERS) throw new Error('net_class_member_limit_exceeded');
+        return { name, nets: [...members] };
+      });
+      result.details.netClasses = netClassRows;
+      const membershipsByNet = new Map();
+      const netNameCounts = new Map();
+      for (const net of result.details.nets) {
+        const netName = net?.name?.status === 'observed' ? net.name.value : null;
+        if (typeof netName === 'string') netNameCounts.set(netName, (netNameCounts.get(netName) || 0) + 1);
+      }
+      for (const netClass of netClassRows) {
+        for (const netName of netClass.nets) {
+          if (netNameCounts.get(netName) !== 1) throw new Error('net_class_member_not_uniquely_mapped');
+          membershipsByNet.set(netName, [...(membershipsByNet.get(netName) || []), netClass.name]);
+        }
+      }
+      for (const net of result.details.nets) {
+        net.explicitNetClassNames = observed(membershipsByNet.get(net.name.value) || []);
+      }
+      result.netClasses = observed({ count: netClassRows.length, memberCount,
+        scope: 'current_pcb_document_explicit_classes' });
+    } catch (error) {
+      const reason = error instanceof Error && error.message === 'net_class_member_not_uniquely_mapped'
+        ? error.message : 'net_class_inventory_read_failed';
+      result.netClasses = unknown(reason);
+      result.details.netClasses = [];
     }
   }
 
@@ -1336,7 +1404,8 @@ export async function captureCurrentScope(api, preflight = null, onProgress = nu
         physicalStackup: none,
         explicitNoConnects: none,
         differentialPairs: unknown('not_applicable_without_pcb_document'),
-        details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: none,
+        netClasses: unknown('not_applicable_without_pcb_document'),
+        details: { components: [], pins: [], pads: [], footprints: [], nets: [], netClasses: [], layers: [], stackup: none,
           copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [], boardInventory },
       };
     }
@@ -1372,6 +1441,7 @@ export async function captureCurrentScope(api, preflight = null, onProgress = nu
         physicalStackup: facts.physicalStackup ?? unknown('not_applicable_without_pcb_document'),
         explicitNoConnects: facts.explicitNoConnects ?? unknown('only_available_on_current_schematic_page'),
         differentialPairs: facts.differentialPairs ?? unknown('not_applicable_without_pcb_document'),
+        netClasses: facts.netClasses ?? unknown('not_applicable_without_pcb_document'),
       },
       details: facts.details,
       diagnostics: association.reason ? [association.reason] : [],

@@ -66,7 +66,9 @@ async function waitFor(predicate, attempts = 100) {
     if (predicate()) return;
     await new Promise(resolve => setTimeout(resolve, 10));
   }
-  throw new Error('Panel did not reach the expected state.');
+  throw new Error('Panel did not reach the expected state: ' +
+    (panelNodes?.get('runtime-state')?.textContent || 'runtime-unknown') + ' · ' +
+    (panelNodes?.get('message')?.textContent || 'message-unknown'));
 }
 
 test('authentication failure state callback immediately disables the real task controls', async () => {
@@ -226,7 +228,10 @@ test('authentication failure state callback immediately disables the real task c
         kind: 'copper', material: 'Copper', thickness: '0.035', permittivity: '4.2',
         lossTangent: '0.02', isKeepIsland: false, zIndex: 0 }],
     }; } },
-    pcb_Drc: { async getAllDifferentialPairs() { return structuredClone(differentialPairRows); } },
+    pcb_Drc: {
+      async getAllDifferentialPairs() { return structuredClone(differentialPairRows); },
+      async getAllNetClasses() { return [{ name: 'POWER', nets: ['GND'], color: null }]; },
+    },
     pcb_Document: { async getRatlines() { return { items: [], hasMore: false, total: 0 }; } },
     sys_Storage: {
       async getExtensionUserConfig(key) { return structuredClone(storageValues.get(key)); },
@@ -330,13 +335,18 @@ test('authentication failure state callback immediately disables the real task c
     const panel = await import('./panel.js');
     importedPanel = panel;
     panelNodes = nodes;
-    await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    await waitFor(() => nodes.get('runtime-state').textContent === '等待读取');
+    await nodes.get('refresh').click();
+    await waitFor(() => ['已读取', '读取失败'].includes(nodes.get('runtime-state').textContent));
+    assert.equal(nodes.get('runtime-state').textContent, '已读取', nodes.get('message').textContent);
+    assert.match(deepText(nodes.get('net-inventory')), /显式 Net-class 成员：POWER.*规则尺寸未推断/);
+    assert.match(nodes.get('net-browser-count').textContent, /显式 Net-class 1 个 \/ 1 条成员关系/);
     await waitFor(() => nodes.get('isolated-copy-status').textContent.includes('模式为在线'));
     assert.equal(nodes.get('prepare-isolated-copy').disabled, true);
     assert.match(nodes.get('isolated-copy-status').textContent, /离线模式.*不会切换全局模式/);
     projectUnavailable = true;
     await nodes.get('refresh').click();
-    assert.equal(nodes.get('message').textContent, '请先在嘉立创 EDA 中打开并选中原理图或 PCB 文档，然后点击“读取当前文档”重试。');
+    assert.equal(nodes.get('message').textContent, '请先在嘉立创 EDA 中打开工程，再点击“读取当前文档”重试。');
     assert.equal(nodes.get('runtime-state').textContent, '读取失败');
     projectUnavailable = false;
     await nodes.get('refresh').click();

@@ -126,7 +126,7 @@ test('kernel probe verifies one unauthenticated challenge without submitting cre
     client = new KernelConnection(api, state => states.push(state));
     const result = await client.probe({
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.95',
+      extensionVersion: '0.1.96',
       coreVersion: '0.1.0',
     });
     assert.deepEqual(result, { reachable: true, authenticated: false, protocol: 'pcb-agent-ipc/1' });

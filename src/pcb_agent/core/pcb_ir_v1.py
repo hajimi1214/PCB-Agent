@@ -410,6 +410,7 @@ class Net:
     member_coverage: Coverage
     evidence_refs: tuple[EvidenceRef, ...]
     native_length_json: Fact[str] | None = field(default=None, metadata={"omit_none": True})
+    explicit_net_class_names: Fact[tuple[str, ...]] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1740,6 +1741,15 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
             _fact(out, net.name, "net", net.net_id, "name")
             if net.native_length_json is not None:
                 _fact(out, net.native_length_json, "net", net.net_id, "native_length_json")
+            if net.explicit_net_class_names is not None:
+                _fact(out, net.explicit_net_class_names, "net", net.net_id, "explicit_net_class_names")
+                if (net.explicit_net_class_names.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) and
+                        (not isinstance(net.explicit_net_class_names.value, tuple) or
+                         any(not isinstance(name, str) or not name or len(name) > 256
+                             for name in net.explicit_net_class_names.value) or
+                         len(set(net.explicit_net_class_names.value)) != len(net.explicit_net_class_names.value))):
+                    _add(out, DiagnosticLevel.ERROR, "explicit_net_class_membership_invalid",
+                         "Observed explicit Net-class names must be unique non-empty strings.", "net", net.net_id)
             _coverage(out, net.member_coverage, f"net[{net.net_id}].members")
             _collection_coverage(out, {"members": net.member_coverage}, "members", len(net.members), f"net[{net.net_id}]")
             member_keys: set[tuple[str, str, str]] = set()

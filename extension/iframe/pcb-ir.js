@@ -6,6 +6,9 @@ const UNKNOWN_EDITOR_VERSION = 'unknown';
 const CANONICAL_DECIMAL = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/;
 const LENGTH_UNITS = new Set(['mm', 'mil', 'um', 'inch']);
 const MULTI_COPPER_LAYER_ID = 12;
+const MAX_EXPLICIT_NET_CLASSES = 256;
+const MAX_EXPLICIT_NET_CLASS_MEMBERS = 8192;
+const MAX_EXPLICIT_NET_CLASS_NAME_LENGTH = 256;
 
 function factUnknown(reason, evidence = null) {
   const evidenceRefs = Array.isArray(evidence) ? evidence : evidence ? [evidence] : [];
@@ -113,6 +116,19 @@ function footprintRows(snapshot) {
 
 function netRows(snapshot) {
   return Array.isArray(snapshot.details?.nets) ? snapshot.details.nets : [];
+}
+
+function isDenseArray(values) {
+  if (!Array.isArray(values)) return false;
+  for (let index = 0; index < values.length; index += 1) {
+    if (!Object.prototype.hasOwnProperty.call(values, index)) return false;
+  }
+  return true;
+}
+
+function isBoundedNonEmptyStringArray(values, maximumLength) {
+  return isDenseArray(values) && values.every(value =>
+    typeof value === 'string' && value.length > 0 && value.length <= maximumLength);
 }
 
 function copperPrimitiveRows(snapshot) {
@@ -1307,6 +1323,78 @@ export async function buildCapturePcbIrV1(snapshot, target) {
   }
 
   const nets = [];
+  const netClassMembershipByName = new Map();
+  let netClassInventoryEvidence = null;
+  let netClassInventoryValid = false;
+  let netClassInvalidReason = snapshot.statistics.netClasses?.status === 'unknown'
+    ? snapshot.statistics.netClasses.reason || 'net_class_inventory_not_observed'
+    : 'net_class_inventory_invalid';
+  if (isPcb) {
+    const netClassStatistic = snapshot.statistics.netClasses;
+    const netClassRows = snapshot.details?.netClasses;
+    const boardNetRows = netRows(snapshot);
+    const boardNetStatistic = snapshot.statistics.nets;
+    const boardNetInventoryComplete = boardNetStatistic?.status === 'observed' &&
+      Number.isSafeInteger(boardNetStatistic.value?.count) && boardNetStatistic.value.count === boardNetRows.length &&
+      isDenseArray(boardNetRows) && boardNetRows.every(row => row?.name?.status === 'observed' &&
+        typeof row.name.value === 'string' && row.name.value.length > 0);
+    const boardNetNameCounts = new Map();
+    if (boardNetInventoryComplete) {
+      for (const row of boardNetRows) {
+        boardNetNameCounts.set(row.name.value, (boardNetNameCounts.get(row.name.value) || 0) + 1);
+      }
+    }
+    const names = new Set();
+    let memberCount = 0;
+    if (netClassStatistic?.status === 'observed' && Array.isArray(netClassRows) &&
+      isDenseArray(netClassRows) &&
+      netClassRows.length <= MAX_EXPLICIT_NET_CLASSES &&
+      Number.isSafeInteger(netClassStatistic.value?.count) && netClassStatistic.value.count === netClassRows.length &&
+      Number.isSafeInteger(netClassStatistic.value?.memberCount)) {
+      netClassInventoryValid = true;
+      netClassInventoryEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('netClasses'));
+      for (const [classIndex, netClass] of netClassRows.entries()) {
+        if (!netClass || typeof netClass.name !== 'string' || !netClass.name ||
+          netClass.name.length > MAX_EXPLICIT_NET_CLASS_NAME_LENGTH || names.has(netClass.name) ||
+          !Array.isArray(netClass.nets) || netClass.nets.length > MAX_EXPLICIT_NET_CLASS_MEMBERS ||
+          !isBoundedNonEmptyStringArray(netClass.nets, MAX_EXPLICIT_NET_CLASS_NAME_LENGTH) ||
+          new Set(netClass.nets).size !== netClass.nets.length) {
+          netClassInventoryValid = false;
+          break;
+        }
+        names.add(netClass.name);
+        memberCount += netClass.nets.length;
+        if (memberCount > MAX_EXPLICIT_NET_CLASS_MEMBERS) {
+          netClassInventoryValid = false;
+          break;
+        }
+        const classEvidence = evidence(documentType, documentInfo.uuid,
+          apiFieldPath('netClasses', classIndex, 'nets'));
+        for (const name of netClass.nets) {
+          if (!boardNetInventoryComplete || boardNetNameCounts.get(name) !== 1) {
+            netClassInventoryValid = false;
+            netClassInvalidReason = 'net_class_member_not_uniquely_mapped';
+            break;
+          }
+          const current = netClassMembershipByName.get(name) || { names: [], evidence: [] };
+          current.names.push(netClass.name);
+          current.evidence.push(classEvidence);
+          netClassMembershipByName.set(name, current);
+        }
+        if (!netClassInventoryValid) break;
+      }
+      if (memberCount !== netClassStatistic.value.memberCount) netClassInventoryValid = false;
+    }
+    if (!netClassInventoryValid) netClassMembershipByName.clear();
+  }
+  const explicitNetClassNamesFact = (name, netEvidence) => {
+    if (!netClassInventoryValid) return factUnknown(
+      snapshot.statistics.netClasses?.reason || netClassInvalidReason, netEvidence);
+    const membership = netClassMembershipByName.get(name);
+    return factDerived(membership?.names || [], membership?.evidence?.length
+      ? [netEvidence, ...membership.evidence] : [netEvidence, netClassInventoryEvidence],
+    ['explicit_net_class_membership_only_default_class_and_rule_dimensions_not_inferred']);
+  };
   if (isPcb && snapshot.statistics.nets?.status === 'observed') {
     for (const [index, row] of netRows(snapshot).entries()) {
       const name = row.name?.status === 'observed' && typeof row.name.value === 'string' ? row.name.value : '';
@@ -1339,6 +1427,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         member_coverage: partialCoverage(null, members.length, 'logical_pin_and_non_component_membership_not_read'),
         evidence_refs: [netEvidence],
         native_length_json: nativeLengthJson,
+        explicit_net_class_names: explicitNetClassNamesFact(name, netEvidence),
       });
     }
   }
