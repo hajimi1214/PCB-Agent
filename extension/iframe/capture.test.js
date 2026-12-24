@@ -122,6 +122,50 @@ test('captures PCB Net-rule references by class and Net without numeric inferenc
   assert.equal(Object.hasOwn(snapshot.details.netRules[0].fields.track.value, 'width_mm'), false);
 });
 
+test('captures numeric routing rules only when every PCB Net resolves to the same configured value', async () => {
+  const config = { Physics: {
+    Track: { Wide: { form: { data: {
+      '1': { defaultValue: 4 }, '2': { defaultValue: 4 },
+    } } } },
+    'Via Size': { Small: { form: { viaOuterdiameterDefault: 8 } } },
+  } };
+  const makeApi = rules => {
+    const api = pcbApi(-90);
+    api.pcb_Drc = {
+      getCurrentRuleConfigurationName: async () => 'Rules',
+      getCurrentRuleConfiguration: async () => config,
+      getNetRules: async () => rules,
+    };
+    return api;
+  };
+  const matched = await captureCurrentScope(makeApi([
+    { type: 'net', name: 'GND', Track: 'Wide', 'Via Size': 'Small' },
+  ]));
+  assert.deepEqual(matched.statistics.routingRuleFacts.value.trace_width_mm, observedFact({
+    value: '1.016', sources: ['Wide'], unit: 'mm', conversion: 'explicit_or_internal_unit_normalized',
+  }));
+  assert.deepEqual(matched.statistics.routingRuleFacts.value.via_diameter_mm, observedFact({
+    value: '2.032', sources: ['Small'], unit: 'mm', conversion: 'explicit_or_internal_unit_normalized',
+  }));
+  assert.equal(matched.statistics.routingRuleFacts.value.clearance_mm.status, 'unknown');
+  assert.equal(matched.statistics.routingRuleFacts.value.via_clearance_mm.status, 'unknown');
+
+  const mixed = pcbApi(-90);
+  mixed.pcb_Net.getAllNets = async () => [{ net: 'GND' }, { net: 'VCC' }];
+  mixed.pcb_Drc = {
+    getCurrentRuleConfigurationName: async () => 'Rules',
+    getCurrentRuleConfiguration: async () => config,
+    getNetRules: async () => [
+      { type: 'net', name: 'GND', Track: 'Wide', 'Via Size': 'Small' },
+      { type: 'net', name: 'VCC', Track: 'default', 'Via Size': 'Small' },
+    ],
+  };
+  const mixedSnapshot = await captureCurrentScope(mixed);
+  assert.equal(mixedSnapshot.statistics.routingRuleFacts.value.trace_width_mm.status, 'unknown');
+  assert.equal(mixedSnapshot.statistics.routingRuleFacts.value.trace_width_mm.reason,
+    'net_rule_numeric_track_default_or_unset');
+});
+
 test('keeps Net-rule configuration name unknown when the active configuration changes mid-capture', async () => {
   let reads = 0;
   const api = pcbApi(-90);

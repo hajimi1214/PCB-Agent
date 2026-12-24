@@ -1372,6 +1372,26 @@ test('PCB-IR retains hierarchical Net-rule references without converting them to
   assert.ok(JSON.parse(invalidValidation.stdout).some(item => item.code === 'net_rule_selection_invalid'));
 });
 
+test('PCB-IR keeps captured routing dimensions but marks incomplete global rules partial', async () => {
+  const snapshot = captureSnapshot('pcb');
+  const numeric = value => ({ status: 'observed', value: { value, unit: 'mm', sources: ['explicit-rule'],
+    conversion: 'explicit_or_internal_unit_normalized' }, evidence_refs: [], limitation_codes: [] });
+  const missing = reason => ({ status: 'unknown', value: null, evidence_refs: [], limitation_codes: [reason] });
+  snapshot.statistics.routingRuleFacts = { status: 'observed', value: {
+    trace_width_mm: numeric('0.2'), clearance_mm: missing('safe_spacing_not_resolved'),
+    via_diameter_mm: numeric('0.6'), via_clearance_mm: missing('via_clearance_not_resolved'),
+  }, evidence_refs: [], limitation_codes: [] };
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const board = ir.project.boards[0];
+  assert.ok(board.constraints.some(row => row.constraint_id === 'captured:trace_width_mm'));
+  assert.ok(board.constraints.some(row => row.constraint_id === 'captured:via_diameter_mm'));
+  assert.equal(board.coverage.constraints.status, 'partial');
+  assert.equal(board.coverage.constraints.omitted_reason, 'global_routing_rule_facts_incomplete');
+  const validation = runPythonIrValidator(ir);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout), []);
+});
+
 test('PCB-IR rule-name mapping fails closed when captured board Net names are ambiguous', async () => {
   const snapshot = captureSnapshot('pcb');
   const allUnknownFields = Object.fromEntries([

@@ -1705,6 +1705,39 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         : partialCoverage(regionCount, uniqueRegionRows.length,
           allRegionIdsUnique ? 'constraint_region_rows_incomplete' : 'constraint_region_identity_incomplete');
 
+  const capturedRoutingRuleFacts = snapshot.statistics?.routingRuleFacts;
+  const numericRoutingConstraints = [];
+  const numericRuleParameters = [
+    ['trace_width_mm', 'width'], ['clearance_mm', 'clearance'],
+    ['via_diameter_mm', 'via'], ['via_clearance_mm', 'clearance'],
+  ];
+  if (capturedRoutingRuleFacts?.status === 'observed' &&
+      capturedRoutingRuleFacts.value && typeof capturedRoutingRuleFacts.value === 'object') {
+    for (const [parameter, kind] of numericRuleParameters) {
+      const fact = capturedRoutingRuleFacts.value[parameter];
+      if (fact?.status !== 'observed' || typeof fact.value?.value !== 'string' ||
+          fact.value.unit !== 'mm') continue;
+      const ruleEvidence = evidence(documentType, documentInfo.uuid,
+        '/statistics/routingRuleFacts/' + parameter);
+      numericRoutingConstraints.push({
+        constraint_id: 'captured:' + parameter,
+        kind: factObserved(kind, ruleEvidence),
+        value: factObserved({ parameter, value: fact.value.value, unit: 'mm' }, ruleEvidence),
+        applicability: factObserved('all_nets', ruleEvidence),
+        evidence_refs: [ruleEvidence],
+      });
+    }
+  }
+  const allConstraintRows = [...uniqueRegionRows, ...numericRoutingConstraints];
+  const capturedNumericRulesComplete = numericRoutingConstraints.length === numericRuleParameters.length;
+  const allConstraintsCoverage = capturedRoutingRuleFacts?.status === 'observed'
+    ? capturedNumericRulesComplete && constraintsCoverage.status === 'complete'
+      ? exactCoverage(allConstraintRows.length)
+      : partialCoverage(Number.isInteger(regionCount) && regionCount >= 0
+        ? regionCount + numericRuleParameters.length : null, allConstraintRows.length,
+      capturedNumericRulesComplete ? 'constraint_region_rows_incomplete' : 'global_routing_rule_facts_incomplete')
+    : constraintsCoverage;
+
   const capturedStackup = snapshot.details?.stackup?.status === 'observed'
     ? snapshot.details.stackup.value : null;
   const physicalLayers = stackupRows(snapshot);
@@ -1990,7 +2023,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     bindings: [],
     ...(isPcb ? { unassigned_pads: unassignedPads } : {}),
     no_connects: schematicNoConnects,
-    constraints: uniqueRegionRows,
+    constraints: allConstraintRows,
     differential_pairs: differentialPairs,
     net_rule_capture: netRuleCapture,
     coverage: {
@@ -2007,7 +2040,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       primitives: primitiveCoverage,
       bindings: unknownCoverage('logical_pin_to_physical_pad_binding_not_provided_by_current_capture'),
       no_connects: noConnectCoverage,
-      constraints: constraintsCoverage,
+      constraints: allConstraintsCoverage,
       pads: boardPadCoverage,
       differential_pairs: differentialPairCoverage,
       net_rules: netRuleCoverage,

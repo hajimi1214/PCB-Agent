@@ -29,6 +29,119 @@ const NET_RULE_FIELDS = Object.freeze([
   ['paste_mask_expansion', 'Paste Mask Expansion'],
 ]);
 const NET_RULE_FIELD_LABELS = new Set(NET_RULE_FIELDS.map(([, label]) => label));
+const RULE_INTERNAL_MM = 0.254;
+
+function normalizeRuleLength(value, unit) {
+  let raw = value;
+  let rawUnit = unit;
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    raw = value.value ?? value.defaultValue ?? value.default;
+    rawUnit = value.unit ?? unit;
+  }
+  if (typeof raw !== 'number' && typeof raw !== 'string' || raw === '' || !Number.isFinite(Number(raw))) {
+    return null;
+  }
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric)) return null;
+  if (rawUnit === 'mm') return numeric;
+  if (rawUnit === 'mil') return numeric * 0.0254;
+  if (rawUnit === 'um') return numeric * 0.001;
+  if (rawUnit === 'inch') return numeric * 25.4;
+  if (rawUnit === undefined || rawUnit === 'internal') return numeric * RULE_INTERNAL_MM;
+  return null;
+}
+
+function decimalRuleText(value) {
+  if (!Number.isFinite(value) || value < 0) return null;
+  const text = value.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
+  return text || '0';
+}
+
+function resolveRuleConfigEntry(config, category, name) {
+  const group = config?.Physics?.[category];
+  if (!group || typeof group !== 'object' || Array.isArray(group) ||
+    !Object.hasOwn(group, name) || !group[name] || typeof group[name] !== 'object') return null;
+  return group[name];
+}
+
+function resolveTrackRule(config, name) {
+  const entry = resolveRuleConfigEntry(config, 'Track', name);
+  const data = entry?.form?.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const rows = Object.values(data);
+  if (!rows.length) return null;
+  const values = rows.map(row => normalizeRuleLength(
+    row?.defaultValue ?? row?.value ?? row?.default, row?.unit ?? entry.unit,
+  ));
+  if (values.some(value => value === null || value <= 0) || values.some(value => value !== values[0])) return null;
+  return decimalRuleText(values[0]);
+}
+
+function resolveViaRule(config, name) {
+  const entry = resolveRuleConfigEntry(config, 'Via Size', name);
+  const form = entry?.form;
+  const value = form?.viaOuterdiameterDefault ?? form?.outerDiameterDefault ?? form?.defaultValue;
+  const normalized = normalizeRuleLength(value, form?.unit ?? entry?.unit);
+  return normalized === null || normalized <= 0 ? null : decimalRuleText(normalized);
+}
+
+function resolveNamedRoutingRuleFacts(config, records, netNames) {
+  const facts = {
+    trace_width_mm: unknown('net_rule_numeric_track_not_resolved'),
+    clearance_mm: unknown('net_rule_numeric_safe_spacing_not_resolved'),
+    via_diameter_mm: unknown('net_rule_numeric_via_not_resolved'),
+    via_clearance_mm: unknown('net_rule_numeric_via_clearance_not_resolved'),
+  };
+  if (!config || typeof config !== 'object' || !Array.isArray(records) ||
+    !Array.isArray(netNames) || !netNames.length || netNames.some(name => typeof name !== 'string' || !name) ||
+    new Set(netNames).size !== netNames.length) return facts;
+  const assignments = records.flatMap(record => record.type === 'net'
+    ? [{ name: record.name, fields: record.fields }]
+    : record.type === 'netClass' && Array.isArray(record.sub)
+      ? record.sub.map(member => ({ name: member.name, fields: member.fields })) : []);
+  const assignmentNames = assignments.map(assignment => assignment.name);
+  const capturedNetNames = new Set(netNames);
+  if (assignmentNames.length !== netNames.length || new Set(assignmentNames).size !== assignmentNames.length ||
+    assignmentNames.some(name => !capturedNetNames.has(name))) {
+    facts.trace_width_mm = unknown('net_rule_numeric_net_coverage_incomplete');
+    facts.via_diameter_mm = unknown('net_rule_numeric_net_coverage_incomplete');
+    return facts;
+  }
+  const resolveEffectiveValues = (fieldName, resolveRule, label) => {
+    const ruleNames = [];
+    for (const assignment of assignments) {
+      const selection = assignment.fields?.[fieldName];
+      if (selection?.status !== 'observed' || selection.value?.kind !== 'configured' ||
+        typeof selection.value.name !== 'string') {
+        return { value: null, reason: `net_rule_numeric_${label}_default_or_unset` };
+      }
+      ruleNames.push(selection.value.name);
+    }
+    const values = ruleNames.map(resolveRule);
+    if (values.some(value => value === null)) {
+      return { value: null, reason: `net_rule_numeric_${label}_rule_not_resolved` };
+    }
+    if (values.some(value => value !== values[0])) {
+      return { value: null, reason: `net_rule_numeric_${label}_conflict` };
+    }
+    return { value: values[0], sources: [...new Set(ruleNames)] };
+  };
+  const track = resolveEffectiveValues('track', name => resolveTrackRule(config, name), 'track');
+  const via = resolveEffectiveValues('via_size', name => resolveViaRule(config, name), 'via');
+  if (track.value !== null) {
+    facts.trace_width_mm = observed({ value: track.value, sources: track.sources, unit: 'mm',
+      conversion: 'explicit_or_internal_unit_normalized' });
+  } else {
+    facts.trace_width_mm = unknown(track.reason);
+  }
+  if (via.value !== null) {
+    facts.via_diameter_mm = observed({ value: via.value, sources: via.sources, unit: 'mm',
+      conversion: 'explicit_or_internal_unit_normalized' });
+  } else {
+    facts.via_diameter_mm = unknown(via.reason);
+  }
+  return facts;
+}
 
 function read(object, getter) {
   if (!object || typeof object[getter] !== 'function') return unknown(`api_missing:${getter}`);
@@ -1009,6 +1122,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     differentialPairs: unknown('api_missing:pcb_Drc.getAllDifferentialPairs'),
     netClasses: unknown('api_missing:pcb_Drc.getAllNetClasses'),
     netRules: unknown('api_missing:pcb_Drc.getNetRules'),
+    routingRuleFacts: unknown('api_missing:pcb_Drc.getCurrentRuleConfiguration'),
     details: { components: [], pins: [], pads: [], footprints: [], nets: [], netClasses: [], netRules: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
   };
   emitCaptureProgress(onProgress, '正在读取 PCB 差分对规则…');
@@ -1230,6 +1344,14 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     };
     let netRuleConfigurationName = unknown('api_missing:pcb_Drc.getCurrentRuleConfigurationName');
     netRuleConfigurationName = await getRuleConfigurationName();
+    let rawRuleConfiguration;
+    let ruleConfigurationRead = false;
+    if (hasApi(api, 'pcb_Drc', 'getCurrentRuleConfiguration')) {
+      try {
+        rawRuleConfiguration = await api.pcb_Drc.getCurrentRuleConfiguration();
+        ruleConfigurationRead = rawRuleConfiguration !== undefined;
+      } catch { /* Keep numeric rule facts unknown. */ }
+    }
     let netRuleConfigurationChanged = false;
     let rawNetRules;
     let netRulesRead = false;
@@ -1295,6 +1417,10 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
           record.sub.reduce((subCount, entry) => subCount +
             Object.values(entry.fields).filter(field => field.status === 'unknown').length, 0), 0);
         result.details.netRules = records;
+        const netNames = result.details.nets.map(net => net.name?.status === 'observed' ? net.name.value : null);
+        result.routingRuleFacts = ruleConfigurationRead && !netRuleConfigurationChanged
+          ? observed(resolveNamedRoutingRuleFacts(rawRuleConfiguration?.config ?? rawRuleConfiguration, records, netNames))
+          : unknown('net_rule_configuration_not_observed');
         result.netRules = observed({
           count: records.length, classCount, netCount, memberCount,
           unrecognizedFieldCount: unrecognizedFieldNames.length, unsupportedFieldCount, missingFieldCount,
@@ -1309,6 +1435,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
           ? error.message : 'net_rule_payload_unsupported';
         result.netRules = unsupported(reason);
         result.details.netRules = [];
+        result.routingRuleFacts = unknown('net_rule_numeric_resolution_not_available');
       }
     }
   }
@@ -1589,6 +1716,7 @@ export async function captureCurrentScope(api, preflight = null, onProgress = nu
         differentialPairs: unknown('not_applicable_without_pcb_document'),
         netClasses: unknown('not_applicable_without_pcb_document'),
         netRules: unknown('not_applicable_without_pcb_document'),
+        routingRuleFacts: unknown('not_applicable_without_pcb_document'),
         details: { components: [], pins: [], pads: [], footprints: [], nets: [], netClasses: [], netRules: [], layers: [], stackup: none,
           copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [], boardInventory },
       };
@@ -1627,6 +1755,7 @@ export async function captureCurrentScope(api, preflight = null, onProgress = nu
         differentialPairs: facts.differentialPairs ?? unknown('not_applicable_without_pcb_document'),
         netClasses: facts.netClasses ?? unknown('not_applicable_without_pcb_document'),
         netRules: facts.netRules ?? unknown('not_applicable_without_pcb_document'),
+        routingRuleFacts: facts.routingRuleFacts ?? unknown('not_applicable_without_pcb_document'),
       },
       details: facts.details,
       diagnostics: association.reason ? [association.reason] : [],
