@@ -7,7 +7,9 @@ import WebSocket, { WebSocketServer } from 'ws';
 
 const root = path.resolve(import.meta.dirname, '..');
 const manifest = JSON.parse(await readFile(path.join(root, 'extension.json'), 'utf8'));
-const fileName = `${manifest.name}_v${manifest.version}.eext`;
+const devVersion = `${manifest.version}-dev.${new Date().toISOString()
+  .replace(/[-:TZ.]/g, '').slice(0, 12)}`;
+const fileName = `${manifest.name}_v${devVersion}.eext`;
 const packagePath = path.join(root, 'build', 'dist', fileName);
 const port = 59394;
 const server = new WebSocketServer({ host: '127.0.0.1', port });
@@ -48,12 +50,14 @@ function broadcastLatest() {
 function runBuild() {
   return new Promise((resolve, reject) => {
     const npmExecPath = process.env.npm_execpath;
+    const env = { ...process.env, PCB_AGENT_BUILD_VERSION: devVersion };
     const child = npmExecPath
-      ? spawn(process.execPath, [npmExecPath, 'run', 'build'], { cwd: root, stdio: 'inherit' })
+      ? spawn(process.execPath, [npmExecPath, 'run', 'build'], { cwd: root, stdio: 'inherit', env })
       : spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], {
         cwd: root,
         stdio: 'inherit',
         shell: process.platform === 'win32',
+        env,
       });
     child.once('error', reject);
     child.once('exit', (code, signal) => {

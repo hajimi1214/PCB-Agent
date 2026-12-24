@@ -16,6 +16,13 @@ const packageTimestamp = new Date('1980-01-01T00:00:00.000Z');
 
 async function main() {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const buildVersion = process.env.PCB_AGENT_BUILD_VERSION;
+  if (buildVersion !== undefined) {
+    if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(buildVersion)) {
+      throw new Error('PCB_AGENT_BUILD_VERSION must be a semver-like extension version.');
+    }
+    manifest.version = buildVersion;
+  }
   if (!/^[a-z0-9]{32}$/.test(manifest.uuid)) {
     throw new Error('extension.json must contain a stable 32-character lowercase extension UUID.');
   }
