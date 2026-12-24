@@ -57,15 +57,15 @@ function decimalRuleText(value) {
   return text || '0';
 }
 
-function resolveRuleConfigEntry(config, category, name) {
-  const group = config?.Physics?.[category];
+function resolveRuleConfigEntry(config, groupName, category, name) {
+  const group = config?.[groupName]?.[category];
   if (!group || typeof group !== 'object' || Array.isArray(group) ||
     !Object.hasOwn(group, name) || !group[name] || typeof group[name] !== 'object') return null;
   return group[name];
 }
 
 function resolveTrackRule(config, name) {
-  const entry = resolveRuleConfigEntry(config, 'Track', name);
+  const entry = resolveRuleConfigEntry(config, 'Physics', 'Track', name);
   const data = entry?.form?.data;
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   const rows = Object.values(data);
@@ -78,27 +78,98 @@ function resolveTrackRule(config, name) {
 }
 
 function resolveViaRule(config, name) {
-  const entry = resolveRuleConfigEntry(config, 'Via Size', name);
+  const entry = resolveRuleConfigEntry(config, 'Physics', 'Via Size', name);
   const form = entry?.form;
   const value = form?.viaOuterdiameterDefault ?? form?.outerDiameterDefault ?? form?.defaultValue;
   const normalized = normalizeRuleLength(value, form?.unit ?? entry?.unit);
   return normalized === null || normalized <= 0 ? null : decimalRuleText(normalized);
 }
 
+function resolveSafeSpacingRule(config, name) {
+  const entry = resolveRuleConfigEntry(config, 'Spacing', 'Safe Spacing', name);
+  const rowNames = entry?.column;
+  const columnNames = entry?.row;
+  const tables = entry?.tables;
+  const conductorNames = ['Track', 'SMD Pad', 'TH Pad', 'SMD Test Point', 'TH Test Point', 'Via',
+    'Fill Region/Teardrop', 'Copper/Plane Zone'];
+  if (!Array.isArray(rowNames) || !Array.isArray(columnNames) || !tables || typeof tables !== 'object' ||
+    Array.isArray(tables) || ![0, 1].includes(entry.status) || rowNames.length !== columnNames.length ||
+    rowNames.some((name, index) => name !== columnNames[index])) return null;
+  const trackRow = rowNames.indexOf('Track');
+  const viaRow = rowNames.indexOf('Via');
+  if (trackRow < 0 || viaRow < 0 ||
+    rowNames.lastIndexOf('Track') !== trackRow || rowNames.lastIndexOf('Via') !== viaRow ||
+    conductorNames.some(name => rowNames.filter(label => label === name).length !== 1 ||
+      columnNames.filter(label => label === name).length !== 1)) return null;
+  const tableRows = entry.status === 1
+    ? Object.values(tables) : [tables['1']];
+  if (!tableRows.length || tableRows.some(table => !table || typeof table !== 'object' ||
+    !Array.isArray(table.content))) return null;
+  const cell = (content, first, second) => {
+    const row = Math.max(first.row, second.row);
+    const column = Math.min(first.column, second.column);
+    const values = content[row];
+    if (!Array.isArray(values) || column >= values.length) return null;
+    const numeric = normalizeRuleLength(values[column], entry.unit);
+    return numeric === null ? null : decimalRuleText(numeric);
+  };
+  const resolveMaximum = (firstName, secondNames) => {
+    const pairs = secondNames.map(name => ({
+      row: rowNames.indexOf(firstName), column: columnNames.indexOf(firstName),
+      otherRow: rowNames.indexOf(name), otherColumn: columnNames.indexOf(name),
+    }));
+    const values = [];
+    for (const table of tableRows) {
+      for (const pair of pairs) {
+        const value = cell(table.content, pair, { row: pair.otherRow, column: pair.otherColumn });
+        if (value === null) return null;
+        values.push(value);
+      }
+    }
+    if (!values.length) return null;
+    return decimalRuleText(Math.max(...values.map(Number)));
+  };
+  return {
+    trackConductor: resolveMaximum('Track', conductorNames),
+    viaConductor: resolveMaximum('Via', conductorNames),
+  };
+}
+
+function resolveNetRuleName(config, groupName, category, selection, parentSelection = null) {
+  if (selection?.status !== 'observed' || !selection.value ||
+    !['configured', 'default', 'unset'].includes(selection.value.kind)) return null;
+  if (selection.value.kind === 'configured' && typeof selection.value.name === 'string') {
+    return selection.value.name;
+  }
+  if (parentSelection?.status !== null && parentSelection?.status !== undefined) {
+    if (parentSelection.status !== 'observed' || !parentSelection.value ||
+      !['configured', 'default', 'unset'].includes(parentSelection.value.kind)) return null;
+    if (parentSelection.value.kind === 'configured' && typeof parentSelection.value.name === 'string') {
+      return parentSelection.value.name;
+    }
+  }
+  if (!['default', 'unset'].includes(selection.value.kind)) return null;
+  const group = config?.[groupName]?.[category];
+  if (!group || typeof group !== 'object' || Array.isArray(group)) return null;
+  const defaults = Object.entries(group).filter(([, rule]) => rule?.isSetDefault === true)
+    .map(([name]) => name);
+  return defaults.length === 1 ? defaults[0] : null;
+}
+
 function resolveNamedRoutingRuleFacts(config, records, netNames) {
   const facts = {
     trace_width_mm: unknown('net_rule_numeric_track_not_resolved'),
-    clearance_mm: unknown('net_rule_numeric_safe_spacing_not_resolved'),
+    clearance_mm: unknown('net_rule_numeric_safe_spacing_track_track_not_resolved'),
     via_diameter_mm: unknown('net_rule_numeric_via_not_resolved'),
-    via_clearance_mm: unknown('net_rule_numeric_via_clearance_not_resolved'),
+    via_clearance_mm: unknown('net_rule_numeric_safe_spacing_via_track_not_resolved'),
   };
   if (!config || typeof config !== 'object' || !Array.isArray(records) ||
     !Array.isArray(netNames) || !netNames.length || netNames.some(name => typeof name !== 'string' || !name) ||
     new Set(netNames).size !== netNames.length) return facts;
   const assignments = records.flatMap(record => record.type === 'net'
-    ? [{ name: record.name, fields: record.fields }]
+    ? [{ name: record.name, fields: record.fields, parentFields: null }]
     : record.type === 'netClass' && Array.isArray(record.sub)
-      ? record.sub.map(member => ({ name: member.name, fields: member.fields })) : []);
+      ? record.sub.map(member => ({ name: member.name, fields: member.fields, parentFields: record.fields })) : []);
   const assignmentNames = assignments.map(assignment => assignment.name);
   const capturedNetNames = new Set(netNames);
   if (assignmentNames.length !== netNames.length || new Set(assignmentNames).size !== assignmentNames.length ||
@@ -107,27 +178,32 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
     facts.via_diameter_mm = unknown('net_rule_numeric_net_coverage_incomplete');
     return facts;
   }
-  const resolveEffectiveValues = (fieldName, resolveRule, label) => {
+  const resolveEffectiveValues = (fieldName, groupName, category, resolveRule, label) => {
     const ruleNames = [];
     for (const assignment of assignments) {
-      const selection = assignment.fields?.[fieldName];
-      if (selection?.status !== 'observed' || selection.value?.kind !== 'configured' ||
-        typeof selection.value.name !== 'string') {
+      const name = resolveNetRuleName(config, groupName, category, assignment.fields?.[fieldName],
+        assignment.parentFields?.[fieldName]);
+      if (!name) {
         return { value: null, reason: `net_rule_numeric_${label}_default_or_unset` };
       }
-      ruleNames.push(selection.value.name);
+      ruleNames.push(name);
     }
     const values = ruleNames.map(resolveRule);
     if (values.some(value => value === null)) {
       return { value: null, reason: `net_rule_numeric_${label}_rule_not_resolved` };
     }
-    if (values.some(value => value !== values[0])) {
+    const identities = values.map(value => value && typeof value === 'object' ? JSON.stringify(value) : value);
+    if (identities.some(value => value !== identities[0])) {
       return { value: null, reason: `net_rule_numeric_${label}_conflict` };
     }
     return { value: values[0], sources: [...new Set(ruleNames)] };
   };
-  const track = resolveEffectiveValues('track', name => resolveTrackRule(config, name), 'track');
-  const via = resolveEffectiveValues('via_size', name => resolveViaRule(config, name), 'via');
+  const track = resolveEffectiveValues('track', 'Physics', 'Track',
+    name => resolveTrackRule(config, name), 'track');
+  const via = resolveEffectiveValues('via_size', 'Physics', 'Via Size',
+    name => resolveViaRule(config, name), 'via');
+  const safeSpacing = resolveEffectiveValues('safe_spacing', 'Spacing', 'Safe Spacing',
+    name => resolveSafeSpacingRule(config, name), 'safe_spacing');
   if (track.value !== null) {
     facts.trace_width_mm = observed({ value: track.value, sources: track.sources, unit: 'mm',
       conversion: 'explicit_or_internal_unit_normalized' });
@@ -139,6 +215,19 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
       conversion: 'explicit_or_internal_unit_normalized' });
   } else {
     facts.via_diameter_mm = unknown(via.reason);
+  }
+  if (safeSpacing.value !== null) {
+    facts.clearance_mm = safeSpacing.value.trackConductor !== null
+      ? observed({ value: safeSpacing.value.trackConductor, sources: safeSpacing.sources, unit: 'mm',
+        conversion: 'explicit_or_internal_unit_normalized', pair: 'Track-all_conductor_categories_max' })
+      : unknown('net_rule_numeric_safe_spacing_track_conductor_incomplete');
+    facts.via_clearance_mm = safeSpacing.value.viaConductor !== null
+      ? observed({ value: safeSpacing.value.viaConductor, sources: safeSpacing.sources, unit: 'mm',
+        conversion: 'explicit_or_internal_unit_normalized', pair: 'Via-all_conductor_categories_max' })
+      : unknown('net_rule_numeric_safe_spacing_via_conductor_incomplete');
+  } else {
+    facts.clearance_mm = unknown(safeSpacing.reason);
+    facts.via_clearance_mm = unknown(safeSpacing.reason);
   }
   return facts;
 }

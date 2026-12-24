@@ -123,12 +123,21 @@ test('captures PCB Net-rule references by class and Net without numeric inferenc
 });
 
 test('captures numeric routing rules only when every PCB Net resolves to the same configured value', async () => {
+  const spacingLabels = ['Track', 'SMD Pad', 'TH Pad', 'SMD Test Point', 'TH Test Point', 'Via',
+    'Fill Region/Teardrop', 'Copper/Plane Zone', 'Slot Region', 'Line', 'Text/Image', 'Board Outline', 'Hole'];
+  const spacingContent = spacingLabels.map((_, row) => Array.from({ length: row + 1 }, () => 1));
+  spacingContent[0][0] = 1;
+  spacingContent[5][0] = 2;
   const config = { Physics: {
-    Track: { Wide: { form: { data: {
-      '1': { defaultValue: 4 }, '2': { defaultValue: 4 },
-    } } } },
-    'Via Size': { Small: { form: { viaOuterdiameterDefault: 8 } } },
-  } };
+    Track: {
+      Standard: { isSetDefault: true, form: { data: {
+        '1': { defaultValue: 4 }, '2': { defaultValue: 4 },
+      } } },
+      Wide: { form: { data: { '1': { defaultValue: 8 }, '2': { defaultValue: 8 } } } },
+    },
+    'Via Size': { Standard: { isSetDefault: true, form: { viaOuterdiameterDefault: 8 } } },
+  }, Spacing: { 'Safe Spacing': { Standard: { isSetDefault: true, status: 0, unit: 'internal',
+    row: spacingLabels, column: spacingLabels, tables: { '1': { status: 0, content: spacingContent } } } } } };
   const makeApi = rules => {
     const api = pcbApi(-90);
     api.pcb_Drc = {
@@ -139,16 +148,52 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
     return api;
   };
   const matched = await captureCurrentScope(makeApi([
-    { type: 'net', name: 'GND', Track: 'Wide', 'Via Size': 'Small' },
+    { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
   ]));
+  assert.equal(matched.statistics.routingRuleFacts.status, 'observed',
+    JSON.stringify({ rules: matched.statistics.netRules, facts: matched.statistics.routingRuleFacts }));
   assert.deepEqual(matched.statistics.routingRuleFacts.value.trace_width_mm, observedFact({
-    value: '1.016', sources: ['Wide'], unit: 'mm', conversion: 'explicit_or_internal_unit_normalized',
+    value: '1.016', sources: ['Standard'], unit: 'mm', conversion: 'explicit_or_internal_unit_normalized',
   }));
   assert.deepEqual(matched.statistics.routingRuleFacts.value.via_diameter_mm, observedFact({
-    value: '2.032', sources: ['Small'], unit: 'mm', conversion: 'explicit_or_internal_unit_normalized',
+    value: '2.032', sources: ['Standard'], unit: 'mm', conversion: 'explicit_or_internal_unit_normalized',
   }));
-  assert.equal(matched.statistics.routingRuleFacts.value.clearance_mm.status, 'unknown');
-  assert.equal(matched.statistics.routingRuleFacts.value.via_clearance_mm.status, 'unknown');
+  assert.deepEqual(matched.statistics.routingRuleFacts.value.clearance_mm, observedFact({
+    value: '0.508', sources: ['Standard'], unit: 'mm', conversion: 'explicit_or_internal_unit_normalized',
+    pair: 'Track-all_conductor_categories_max',
+  }));
+  assert.deepEqual(matched.statistics.routingRuleFacts.value.via_clearance_mm, observedFact({
+    value: '0.508', sources: ['Standard'], unit: 'mm', conversion: 'explicit_or_internal_unit_normalized',
+    pair: 'Via-all_conductor_categories_max',
+  }));
+
+  const inherited = pcbApi(-90);
+  inherited.pcb_Net.getAllNets = async () => [{ net: 'GND' }];
+  inherited.pcb_Drc = {
+    getCurrentRuleConfigurationName: async () => 'Rules',
+    getCurrentRuleConfiguration: async () => config,
+    getNetRules: async () => [{ type: 'netClass', name: 'POWER', Track: 'Wide',
+      'Via Size': 'default', 'Safe Spacing': 'default',
+      sub: [{ name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' }] }],
+  };
+  const inheritedSnapshot = await captureCurrentScope(inherited);
+  assert.deepEqual(inheritedSnapshot.statistics.routingRuleFacts.value.trace_width_mm, observedFact({
+    value: '2.032', sources: ['Wide'], unit: 'mm', conversion: 'explicit_or_internal_unit_normalized',
+  }));
+
+  config.Spacing['Safe Spacing'].Standard.status = 1;
+  config.Spacing['Safe Spacing'].Standard.tables = {
+    '1': { status: 1, content: spacingContent },
+    '2': { status: 1, content: spacingContent.map((row, index) =>
+      row.map(value => index === 0 ? value + 3 : value)) },
+  };
+  const multilayer = await captureCurrentScope(makeApi([
+    { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
+  ]));
+  assert.deepEqual(multilayer.statistics.routingRuleFacts.value.clearance_mm, observedFact({
+    value: '1.016', sources: ['Standard'], unit: 'mm', conversion: 'explicit_or_internal_unit_normalized',
+    pair: 'Track-all_conductor_categories_max',
+  }));
 
   const mixed = pcbApi(-90);
   mixed.pcb_Net.getAllNets = async () => [{ net: 'GND' }, { net: 'VCC' }];
@@ -156,14 +201,14 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
     getCurrentRuleConfigurationName: async () => 'Rules',
     getCurrentRuleConfiguration: async () => config,
     getNetRules: async () => [
-      { type: 'net', name: 'GND', Track: 'Wide', 'Via Size': 'Small' },
-      { type: 'net', name: 'VCC', Track: 'default', 'Via Size': 'Small' },
+      { type: 'net', name: 'GND', Track: 'Wide', 'Via Size': 'default', 'Safe Spacing': 'default' },
+      { type: 'net', name: 'VCC', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
     ],
   };
   const mixedSnapshot = await captureCurrentScope(mixed);
   assert.equal(mixedSnapshot.statistics.routingRuleFacts.value.trace_width_mm.status, 'unknown');
   assert.equal(mixedSnapshot.statistics.routingRuleFacts.value.trace_width_mm.reason,
-    'net_rule_numeric_track_default_or_unset');
+    'net_rule_numeric_track_conflict');
 });
 
 test('keeps Net-rule configuration name unknown when the active configuration changes mid-capture', async () => {
