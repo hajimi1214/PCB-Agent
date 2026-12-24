@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { captureCurrentScope } from './capture.js';
+import { captureCurrentScope, preflightCurrentScope } from './capture.js';
 
 const observedFact = value => ({ status: 'observed', value, reason: null });
 
@@ -16,6 +16,22 @@ test('capture without a focused document skips project and Board API calls', asy
   assert.equal(snapshot.currentDocument.reason, 'current_document_unavailable');
   assert.equal(projectRead, false);
   assert.equal(boardsRead, false);
+});
+
+test('capture reuses the PCB component inventory captured by preflight', async () => {
+  const api = pcbApi(-90);
+  let componentInventoryReads = 0;
+  const originalGetAll = api.pcb_PrimitiveComponent.getAll;
+  api.pcb_PrimitiveComponent.getAll = async () => {
+    componentInventoryReads += 1;
+    return originalGetAll();
+  };
+  const preflight = await preflightCurrentScope(api);
+  assert.equal(preflight.status, 'observed');
+  const snapshot = await captureCurrentScope(api, preflight);
+  assert.equal(snapshot.status, 'observed');
+  assert.equal(componentInventoryReads, 1);
+  assert.deepEqual(snapshot.statistics.components, observedFact({ count: 1, scope: 'current_pcb_document' }));
 });
 
 function pad(rotation, parentComponentPrimitiveId = 'component-1') {
