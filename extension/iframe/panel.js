@@ -1228,7 +1228,8 @@ export function renderInventory(snapshot) {
     snapshot.details?.pads, components, snapshot.details?.pins,
     snapshot.statistics?.logicalPins, snapshot.statistics?.explicitNoConnects, copperPrimitives,
     snapshot.statistics?.physicalPads);
-  renderNetRuleInventory(snapshot.statistics?.netRules, snapshot.details?.netRules);
+  renderNetRuleInventory(snapshot.statistics?.netRules, snapshot.details?.netRules,
+    snapshot.statistics?.routingRuleFacts);
   renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
   renderPouredCopperInventory(snapshot.statistics?.pouredCopperRegions,
     snapshot.details?.pouredCopperRegions, snapshot.currentDocument);
@@ -1883,16 +1884,38 @@ function renderComponentRollup(snapshot) {
   }
 }
 
-export function renderNetRuleInventory(statistic, rows) {
+export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null) {
   const container = byId('net-rule-inventory');
   if (!container) return;
   container.replaceChildren();
+  const routingValues = routingRuleFacts?.status === 'observed' &&
+    routingRuleFacts.value && typeof routingRuleFacts.value === 'object' ? routingRuleFacts.value : null;
+  const numericRuleLabels = [
+    ['trace_width_mm', '线宽'], ['clearance_mm', 'Track/导电间距'],
+    ['via_diameter_mm', '过孔外径'], ['via_clearance_mm', '过孔/导电间距'],
+  ];
+  const numericRows = numericRuleLabels.map(([key, label]) => {
+    const fact = routingValues?.[key];
+    const value = fact?.status === 'observed' && typeof fact.value?.value === 'string' &&
+      fact.value.unit === 'mm' ? `${fact.value.value} mm` : '未知';
+    return `${label}：${value}`;
+  });
+  const allNumericRulesObserved = numericRuleLabels.every(([key]) =>
+    routingValues?.[key]?.status === 'observed' &&
+    typeof routingValues[key].value?.value === 'string' && routingValues[key].value.unit === 'mm');
+  const numericSummary = document.createElement('p');
+  numericSummary.className = 'message';
+  numericSummary.textContent = `保守全局路由规则：${numericRows.join(' · ')}。` +
+    (allNumericRulesObserved
+      ? '四项数值已观测；仍需满足 PCB-IR 其他硬门槛，且不代表原生 DRC 通过。'
+      : '四项规则未完整观测，自动路由门槛保持关闭。');
+  container.append(numericSummary);
   if (statistic?.status !== 'observed' || !Array.isArray(rows) || statistic.value?.count !== rows.length) {
     const message = document.createElement('p');
     message.className = 'message';
     message.textContent = 'Net 规则引用：' + (statistic?.reason ||
       (statistic?.status === 'unsupported' ? '当前 API 返回结构不支持安全解析' : '未知或未读取')) +
-      '；不推断规则优先级、线宽、孔径或净空。';
+      '；引用信息和未观测数值保持未知。';
     container.append(message);
     return;
   }
