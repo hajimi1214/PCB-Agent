@@ -1390,6 +1390,19 @@ test('PCB-IR keeps captured routing dimensions but marks incomplete global rules
   const validation = runPythonIrValidator(ir);
   assert.equal(validation.status, 0, validation.stderr);
   assert.deepEqual(JSON.parse(validation.stdout), []);
+
+  const completeSnapshot = captureSnapshot('pcb');
+  completeSnapshot.statistics.routingRuleFacts = { status: 'observed', value: {
+    trace_width_mm: numeric('0.2'), clearance_mm: numeric('0.25'),
+    via_diameter_mm: numeric('0.6'), via_clearance_mm: numeric('0.3'),
+  }, evidence_refs: [], limitation_codes: [] };
+  const completeIr = await buildCapturePcbIrV1(completeSnapshot, await targetForSnapshot(completeSnapshot));
+  const completeBoard = completeIr.project.boards[0];
+  assert.equal(completeBoard.constraints.filter(row => row.constraint_id.startsWith('captured:')).length, 4);
+  assert.equal(completeBoard.coverage.constraints.status, 'complete');
+  const completeValidation = runPythonIrValidator(completeIr);
+  assert.equal(completeValidation.status, 0, completeValidation.stderr);
+  assert.deepEqual(JSON.parse(completeValidation.stdout), []);
 });
 
 test('PCB-IR rule-name mapping fails closed when captured board Net names are ambiguous', async () => {
