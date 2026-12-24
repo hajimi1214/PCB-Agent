@@ -86,12 +86,12 @@ function pythonExecutable() {
   return candidates.find(existsSync) || process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 }
 
-function runPythonIrValidator(ir) {
+function runPythonIrValidator(ir, validate = true) {
   const python = pythonExecutable();
   const script = [
     'import json,sys',
     'from pcb_agent.core.pcb_ir_v1 import decode_ir, validate_ir',
-    'model=decode_ir(sys.stdin.read())',
+    `model=decode_ir(sys.stdin.read(),validate=${validate ? 'True' : 'False'})`,
     'diagnostics=validate_ir(model)',
     'print(json.dumps([{"level":d.level.value,"code":d.code} for d in diagnostics]))',
   ].join('\n');
@@ -1325,6 +1325,68 @@ test('PCB-IR rejects sparse or unmatched Net-class membership evidence', async (
   const unmatchedNet = unmatchedIr.project.boards[0].nets.find(row => row.net_id === 'net:GND');
   assert.equal(unmatchedNet.explicit_net_class_names.status, 'unknown');
   assert.equal(unmatchedNet.explicit_net_class_names.limitation_codes[0], 'net_class_member_not_uniquely_mapped');
+});
+
+test('PCB-IR retains hierarchical Net-rule references without converting them to dimensions', async () => {
+  const snapshot = captureSnapshot('pcb');
+  const sourceFields = selections => Object.fromEntries([
+    ['safe_spacing', 'Safe Spacing'], ['track', 'Track'], ['via_size', 'Via Size'],
+    ['copper_zone', 'Copper Zone'], ['plane_zone', 'Plane Zone'],
+    ['blind_buried_via', 'Blind/Buried Via'], ['net_length_range', 'Net Length Range'],
+    ['solder_mask_expansion', 'Solder Mask Expansion'], ['paste_mask_expansion', 'Paste Mask Expansion'],
+  ].map(([key]) => [key, observed(selections[key] ?? { kind: 'unset', name: null })]));
+  snapshot.statistics.netRules = observed({ count: 2, classCount: 1, netCount: 1, memberCount: 1,
+    unrecognizedFieldCount: 0, unsupportedFieldCount: 0, missingFieldCount: 0,
+    coverage: 'complete', scope: 'current_pcb_document_named_rule_references' });
+  snapshot.details.netRules = [
+    { sourceIndex: 0, type: 'netClass', name: 'POWER',
+      fields: sourceFields({ track: { kind: 'configured', name: 'WideTracks' } }),
+      sub: [{ sourceIndex: 0, name: 'GND', fields: sourceFields({ via_size: { kind: 'default', name: null } }),
+        unrecognizedFieldNames: [], unsupportedFieldCount: 0 }],
+      unrecognizedFieldNames: [], unsupportedFieldCount: 0, memberCount: 1 },
+    { sourceIndex: 1, type: 'net', name: 'GND',
+      fields: sourceFields({ track: { kind: 'configured', name: 'SmallTracks' } }), sub: [],
+      unrecognizedFieldNames: [], unsupportedFieldCount: 0, memberCount: 0 },
+  ];
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const capture = ir.project.boards[0].net_rule_capture;
+  assert.equal(capture.status, 'derived');
+  assert.equal(capture.value.records[0].scope, 'net_class');
+  assert.equal(capture.value.records[0].fields.track.value.kind, 'configured');
+  assert.equal(capture.value.records[0].fields.track.value.name, 'WideTracks');
+  assert.equal(capture.value.records[0].sub[0].net_identity.value.native_id, 'GND');
+  assert.equal(capture.value.records[0].sub[0].fields.via_size.value.kind, 'default');
+  assert.equal(capture.value.records[1].net_identity.value.native_id, 'GND');
+  assert.equal(Object.hasOwn(capture.value.records[0].fields.track.value, 'width_mm'), false);
+  assert.equal(capture.value.coverage.status, 'complete');
+  const validation = runPythonIrValidator(ir);
+  assert.equal(validation.status, 0, validation.stderr);
+  assert.deepEqual(JSON.parse(validation.stdout), []);
+  const invalidIr = structuredClone(ir);
+  invalidIr.project.boards[0].net_rule_capture.value.records[0].fields.track.value.name = null;
+  invalidIr.payload_sha256 = await sha256Hex(canonicalJson(invalidIr.project));
+  const invalidValidation = runPythonIrValidator(invalidIr, false);
+  assert.equal(invalidValidation.status, 0, invalidValidation.stderr);
+  assert.ok(JSON.parse(invalidValidation.stdout).some(item => item.code === 'net_rule_selection_invalid'));
+});
+
+test('PCB-IR rule-name mapping fails closed when captured board Net names are ambiguous', async () => {
+  const snapshot = captureSnapshot('pcb');
+  const allUnknownFields = Object.fromEntries([
+    'safe_spacing', 'track', 'via_size', 'copper_zone', 'plane_zone', 'blind_buried_via',
+    'net_length_range', 'solder_mask_expansion', 'paste_mask_expansion',
+  ].map(key => [key, unknown('rule_field_not_returned')]));
+  snapshot.statistics.netRules = observed({ count: 1, classCount: 0, netCount: 1, memberCount: 0,
+    unrecognizedFieldCount: 0, unsupportedFieldCount: 0, missingFieldCount: 9,
+    coverage: 'partial', scope: 'current_pcb_document_named_rule_references' });
+  snapshot.details.netRules = [{ sourceIndex: 0, type: 'net', name: 'GND', fields: allUnknownFields, sub: [],
+    unrecognizedFieldNames: [], unsupportedFieldCount: 0, memberCount: 0 }];
+  snapshot.details.nets.push({ name: observed('GND'), length: unknown('length_not_read') });
+  const ir = await buildCapturePcbIrV1(snapshot, await targetForSnapshot(snapshot));
+  const capture = ir.project.boards[0].net_rule_capture;
+  assert.equal(capture.value.records[0].net_identity.status, 'unknown');
+  assert.equal(capture.value.records[0].net_identity.limitation_codes[0], 'net_rule_name_not_uniquely_mapped');
+  assert.equal(capture.value.coverage.status, 'partial');
 });
 
 test('unobserved schematic pin nets stay unknown and mark net coverage partial', async () => {

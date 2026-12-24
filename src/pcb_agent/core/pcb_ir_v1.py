@@ -120,6 +120,23 @@ class ConstraintKind(str, Enum):
     OTHER = "other"
 
 
+class NetRuleScope(str, Enum):
+    NET_CLASS = "net_class"
+    NET = "net"
+
+
+class NetRuleSelectionKind(str, Enum):
+    CONFIGURED = "configured"
+    UNSET = "unset"
+    DEFAULT = "default"
+
+
+_NET_RULE_FIELD_IDS = frozenset({
+    "safe_spacing", "track", "via_size", "copper_zone", "plane_zone",
+    "blind_buried_via", "net_length_range", "solder_mask_expansion", "paste_mask_expansion",
+})
+
+
 @dataclass(frozen=True)
 class Diagnostic:
     level: DiagnosticLevel
@@ -414,6 +431,37 @@ class Net:
 
 
 @dataclass(frozen=True)
+class NetRuleSelection:
+    kind: NetRuleSelectionKind
+    name: str | None = None
+
+
+@dataclass(frozen=True)
+class NetRuleEntry:
+    source_index: int
+    name: Fact[str]
+    fields: Mapping[str, Fact[NetRuleSelection]]
+    net_identity: Fact[NativeIdentity]
+
+
+@dataclass(frozen=True)
+class NetRuleRecord:
+    source_index: int
+    scope: NetRuleScope
+    name: Fact[str]
+    fields: Mapping[str, Fact[NetRuleSelection]]
+    net_identity: Fact[NativeIdentity] | None = field(default=None, metadata={"omit_none": True})
+    sub: tuple[NetRuleEntry, ...] | None = field(default=None, metadata={"omit_none": True})
+
+
+@dataclass(frozen=True)
+class NetRuleCapture:
+    records: tuple[NetRuleRecord, ...]
+    coverage: Coverage
+    unrecognized_field_names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class DifferentialPair:
     pair_id: str
     name: Fact[str]
@@ -560,6 +608,7 @@ class Board:
     unassigned_pads: tuple[UnassignedPad, ...] | None = field(default=None, metadata={"omit_none": True})
     # Optional for backwards compatibility; absent means the inventory was not captured.
     differential_pairs: tuple[DifferentialPair, ...] | None = field(default=None, metadata={"omit_none": True})
+    net_rule_capture: Fact[NetRuleCapture] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -949,6 +998,105 @@ def _collection_coverage(out: list[Diagnostic], coverage: Mapping[str, Coverage]
         _add(out, DiagnosticLevel.ERROR, "coverage_observed_count_mismatch",
              f"{path}.{key} observed count does not match the number of records retained in its tuple.",
              "coverage", f"{path}.{key}")
+
+
+def _validate_net_rule_capture(out: list[Diagnostic], board: Board) -> None:
+    fact = board.net_rule_capture
+    if fact is None:
+        return
+    _fact(out, fact, "board", board.board_id, "net_rule_capture")
+    capture = fact.value
+    if fact.status not in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) or capture is None:
+        return
+    if not isinstance(capture, NetRuleCapture):
+        _add(out, DiagnosticLevel.ERROR, "net_rule_capture_invalid",
+             "Net-rule capture must use the typed snapshot model.", "board", board.board_id)
+        return
+    _coverage(out, capture.coverage, f"board[{board.board_id}].net_rule_capture")
+    if not isinstance(capture.records, tuple):
+        _add(out, DiagnosticLevel.ERROR, "net_rule_records_invalid",
+             "Net-rule records must be an immutable tuple.", "board", board.board_id)
+        return
+    _collection_coverage(out, board.coverage, "net_rules", len(capture.records),
+                         f"board[{board.board_id}]")
+    unrecognized = capture.unrecognized_field_names
+    if (not isinstance(unrecognized, tuple) or
+            any(not isinstance(name, str) or not name or len(name) > 128 for name in unrecognized) or
+            len(set(unrecognized)) != len(unrecognized)):
+        _add(out, DiagnosticLevel.ERROR, "net_rule_unrecognized_field_names_invalid",
+             "Unrecognized net-rule field names must be unique bounded strings.", "board", board.board_id)
+    identities = {net.identity for net in board.nets}
+    root_indices = set()
+    fields_partial = False
+    for record in capture.records:
+        if (not isinstance(record, NetRuleRecord) or not isinstance(record.source_index, int) or
+                isinstance(record.source_index, bool) or record.source_index < 0 or record.source_index in root_indices):
+            _add(out, DiagnosticLevel.ERROR, "net_rule_record_invalid",
+                 "Net-rule records require unique non-negative source indices.", "board", board.board_id)
+            continue
+        root_indices.add(record.source_index)
+        _fact(out, record.name, "net_rule_record", str(record.source_index), "name")
+        if record.name.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) and (
+                not isinstance(record.name.value, str) or not record.name.value or len(record.name.value) > 256):
+            _add(out, DiagnosticLevel.ERROR, "net_rule_record_name_invalid",
+                 "Observed net-rule record names must be bounded non-empty strings.", "board", board.board_id)
+        if not isinstance(record.fields, Mapping) or any(key not in _NET_RULE_FIELD_IDS for key in record.fields):
+            _add(out, DiagnosticLevel.ERROR, "net_rule_fields_invalid",
+                 "Net-rule fields must use documented normalized field IDs.", "board", board.board_id)
+            continue
+        fields_partial = fields_partial or set(record.fields) != _NET_RULE_FIELD_IDS
+        for key, value in record.fields.items():
+            _fact(out, value, "net_rule_record", str(record.source_index), f"fields.{key}")
+            if value.status not in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED):
+                fields_partial = True
+            elif (not isinstance(value.value, NetRuleSelection) or
+                  not isinstance(value.value.kind, NetRuleSelectionKind) or
+                  value.value.kind is NetRuleSelectionKind.CONFIGURED and
+                  (not isinstance(value.value.name, str) or not value.value.name or len(value.value.name) > 256) or
+                  value.value.kind is not NetRuleSelectionKind.CONFIGURED and value.value.name is not None):
+                _add(out, DiagnosticLevel.ERROR, "net_rule_selection_invalid",
+                     "Observed net-rule selection must use a valid configured/unset/default union.", "board", board.board_id)
+        if record.scope is NetRuleScope.NET:
+            if record.net_identity is None or record.sub is not None:
+                _add(out, DiagnosticLevel.ERROR, "net_rule_net_structure_invalid",
+                     "Net-rule record requires a Net identity and cannot have sub entries.", "board", board.board_id)
+            else:
+                _fact(out, record.net_identity, "net_rule_record", str(record.source_index), "net_identity")
+                if (record.net_identity.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) and
+                        record.net_identity.value not in identities):
+                    _add(out, DiagnosticLevel.ERROR, "net_rule_net_identity_missing",
+                         "Net-rule record must resolve to a unique Board Net.", "board", board.board_id)
+            continue
+        if record.scope is not NetRuleScope.NET_CLASS or record.net_identity is not None or not isinstance(record.sub, tuple):
+            _add(out, DiagnosticLevel.ERROR, "net_rule_class_structure_invalid",
+                 "Net-class rule record requires sub entries and cannot carry a Net identity.", "board", board.board_id)
+            continue
+        sub_indices = set()
+        for entry in record.sub:
+            if (not isinstance(entry, NetRuleEntry) or not isinstance(entry.source_index, int) or
+                    isinstance(entry.source_index, bool) or entry.source_index < 0 or entry.source_index in sub_indices):
+                _add(out, DiagnosticLevel.ERROR, "net_rule_sub_entry_invalid",
+                     "Net-rule sub entries require unique non-negative source indices.", "board", board.board_id)
+                continue
+            sub_indices.add(entry.source_index)
+            entry_id = f"{record.source_index}:{entry.source_index}"
+            _fact(out, entry.name, "net_rule_sub_entry", entry_id, "name")
+            _fact(out, entry.net_identity, "net_rule_sub_entry", entry_id, "net_identity")
+            if (entry.net_identity.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) and
+                    entry.net_identity.value not in identities):
+                _add(out, DiagnosticLevel.ERROR, "net_rule_sub_net_identity_missing",
+                     "Net-rule sub entry must resolve to a unique Board Net.", "board", board.board_id)
+            if not isinstance(entry.fields, Mapping) or any(key not in _NET_RULE_FIELD_IDS for key in entry.fields):
+                _add(out, DiagnosticLevel.ERROR, "net_rule_sub_fields_invalid",
+                     "Net-rule sub fields must use documented normalized field IDs.", "board", board.board_id)
+                continue
+            fields_partial = fields_partial or set(entry.fields) != _NET_RULE_FIELD_IDS
+            for key, value in entry.fields.items():
+                _fact(out, value, "net_rule_sub_entry", entry_id, f"fields.{key}")
+                fields_partial = fields_partial or value.status not in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED)
+    if (fields_partial or unrecognized) and capture.coverage.status is CoverageStatus.COMPLETE:
+        _add(out, DiagnosticLevel.ERROR, "net_rule_capture_coverage_overstated",
+             "Partial or unrecognized rule data cannot claim complete coverage.", "board", board.board_id)
 
 
 def _iter_evidence(value: Any):
@@ -1418,10 +1566,13 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
         required_board_coverage = (
             "frames", "components", "nets", "layers", "stackup", "primitives",
             "bindings", "no_connects", "constraints", "pads",
-        ) + (("physical_stackup",) if board.physical_stackup is not None else ())
+        ) + (("physical_stackup",) if board.physical_stackup is not None else ()) + (
+            ("net_rules",) if board.net_rule_capture is not None else ())
         _require_coverage(out, board.coverage, required_board_coverage, f"board[{board.board_id}]")
         for path, row in board.coverage.items():
             _coverage(out, row, f"board[{board.board_id}].{path}")
+        if board.net_rule_capture is not None and board.net_rule_capture.value is None:
+            _collection_coverage(out, board.coverage, "net_rules", 0, f"board[{board.board_id}]")
         for key, collection in (("frames", board.frames), ("components", board.components), ("nets", board.nets),
                                 ("layers", board.layers), ("stackup", board.stackup), ("primitives", board.primitives),
                                 ("bindings", board.bindings), ("no_connects", board.no_connects),
@@ -1994,6 +2145,8 @@ def validate_ir(ir: PcbProjectIRV1) -> tuple[Diagnostic, ...]:
         for constraint in board.constraints:
             for field_name in ("kind", "value", "applicability"):
                 _fact(out, getattr(constraint, field_name), "constraint", constraint.constraint_id, field_name)
+
+        _validate_net_rule_capture(out, board)
 
     for path, fact in _iter_facts(ir):
         if isinstance(fact.value, Decimal) and not fact.value.is_finite():

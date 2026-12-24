@@ -231,6 +231,9 @@ test('authentication failure state callback immediately disables the real task c
     pcb_Drc: {
       async getAllDifferentialPairs() { return structuredClone(differentialPairRows); },
       async getAllNetClasses() { return [{ name: 'POWER', nets: ['GND'], color: null }]; },
+      async getNetRules() { return [{ type: 'netClass', name: 'POWER', Track: 'WideTracks',
+        sub: [{ name: 'GND', Track: 'Default Track' }] },
+      { type: 'net', name: 'GND', Track: 'default' }]; },
     },
     pcb_Document: { async getRatlines() { return { items: [], hasMore: false, total: 0 }; } },
     sys_Storage: {
@@ -340,6 +343,9 @@ test('authentication failure state callback immediately disables the real task c
     await waitFor(() => ['已读取', '读取失败'].includes(nodes.get('runtime-state').textContent));
     assert.equal(nodes.get('runtime-state').textContent, '已读取', nodes.get('message').textContent);
     assert.match(deepText(nodes.get('net-inventory')), /显式 Net-class 成员：POWER.*规则尺寸未推断/);
+    assert.match(deepText(nodes.get('net-rule-inventory')), /Net 规则引用：1 个类、1 个独立 Net、1 条类成员；覆盖部分/);
+    assert.match(deepText(nodes.get('net-rule-inventory')), /Track：WideTracks/);
+    assert.match(deepText(nodes.get('net-rule-inventory')), /成员 Net · GND：.*Track Default Track/);
     assert.match(nodes.get('net-browser-count').textContent, /显式 Net-class 1 个 \/ 1 条成员关系/);
     await waitFor(() => nodes.get('isolated-copy-status').textContent.includes('模式为在线'));
     assert.equal(nodes.get('prepare-isolated-copy').disabled, true);

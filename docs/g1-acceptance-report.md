@@ -1,6 +1,6 @@
 # G1 验收台账
 
-2026-12-24 Net-class 成员事实增量 `v0.1.96`：Beta `getAllNetClasses()` 类型仅声明类名、成员 Net 名和颜色；实现保留精确成员映射及原始列表证据，显式 Net Fact 在面板和 PCB-IR 中可见。稀疏成员数组及不能唯一映射到已捕获 PCB Net 的类成员均 fail-closed 为 unknown；未列入显式类的 Net 不推断默认类。捕获与 PCB-IR 边界回归共 4 项通过，schema 已由生成器重建。本机开发候选包 51 个成员、554,124 bytes，SHA-256 `d360133e9d8efd79854415d767c4d21b06275e442392472dd8a3fb48f83eb11b`。`getNetRules()` 仍为泛型响应，规则优先级及类级线宽/净空未知；路由不消费 Net-class 字段。空白 Pro `4.1.126` CLI 会话在线但无工程，SDK 开发通道没有真实 EDA 客户端连接；没有导入 `v0.1.96` 或设计写入。真实工程读取、开发热推送宿主接入、认证 IPC、写回/保存重开、DRC、CAM/DFM 与生产仍 NOT VERIFIED。
+2026-12-24 Net-class / Net-rule 只读数据切片 `v0.1.96`：`getAllNetClasses()` 的显式成员事实和 `getNetRules()` 的类/成员/独立 Net 规则名引用进入面板、PCB-IR typed model 与 schema；`configured/default/unset` 使用 tagged union，保留源顺序和 evidence refs，不将规则名换算为数值或推定优先级。稀疏数组、非法结构和不能唯一映射到已捕获 PCB Net 的名称 fail-closed；未知字段只保留有界键名并降为 partial，不写入原始未知值。Net-rule 捕获、IR 层级/歧义、UI 的定向 Node 回归 9 项通过；Python PCB-IR 65/65 通过，schema 由生成器重建，本机 `.eext` 候选 51 成员、562,770 bytes，SHA-256 `c23f18fe258ce1ee7a0cad35808921b5860fc38568b7c967c710a874ebb2378e`。安装端 help 描述了字段名/默认/未设置含义，但实际工程 API 返回、规则配置数值映射、单位与优先级尚未验证；路由不消费这些规则引用。空白 Pro `4.1.126` CLI 会话在线但无工程，开发通道无 EDA 客户端连接；未导入候选，也没有设计写入。真实工程读取、IPC、写回/保存重开、原生 DRC、CAM/DFM 和生产仍 NOT VERIFIED。
 
 2026-12-24 `v0.1.95` PCB 捕获状态细化：面板阶段提示区分铜层、物理叠层、走线/圆弧、过孔、板框、铺铜边界/填充、规则区域与图元清单覆盖。与组件复用共用的定向回归 1/1 通过，断言复用仅读一次且阶段文案出现；`node --check` 对 `capture.js` 通过。官方本机候选 51 成员、549,814 bytes，SHA-256 `329a2f18387f504b8f5bce511f5919be159340167d1b9328e67764376116087a`。阶段 UI 尚未在 EDA 实际显示验证；主机捕获、IPC、写回、保存/重开、DRC、CAM/DFM 与生产仍 NOT VERIFIED。
 

@@ -9,6 +9,17 @@ const MULTI_COPPER_LAYER_ID = 12;
 const MAX_EXPLICIT_NET_CLASSES = 256;
 const MAX_EXPLICIT_NET_CLASS_MEMBERS = 8192;
 const MAX_EXPLICIT_NET_CLASS_NAME_LENGTH = 256;
+const NET_RULE_FIELD_SOURCES = Object.freeze({
+  safe_spacing: 'Safe Spacing',
+  track: 'Track',
+  via_size: 'Via Size',
+  copper_zone: 'Copper Zone',
+  plane_zone: 'Plane Zone',
+  blind_buried_via: 'Blind/Buried Via',
+  net_length_range: 'Net Length Range',
+  solder_mask_expansion: 'Solder Mask Expansion',
+  paste_mask_expansion: 'Paste Mask Expansion',
+});
 
 function factUnknown(reason, evidence = null) {
   const evidenceRefs = Array.isArray(evidence) ? evidence : evidence ? [evidence] : [];
@@ -17,6 +28,11 @@ function factUnknown(reason, evidence = null) {
 
 function factObserved(value, evidence) {
   return { status: 'observed', value, evidence_refs: [evidence], limitation_codes: [] };
+}
+
+function factUnsupported(reason, evidence = null) {
+  const evidenceRefs = Array.isArray(evidence) ? evidence : evidence ? [evidence] : [];
+  return { status: 'unsupported', evidence_refs: evidenceRefs, limitation_codes: [reason] };
 }
 
 function factDerived(value, evidenceRefs, limitationCodes) {
@@ -1832,6 +1848,124 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     : { status: 'partial', expected: snapshot.statistics?.differentialPairs?.value?.count ?? null,
       observed: differentialPairs.length, omitted_reason: 'differential_pair_net_or_identity_mapping_incomplete' };
 
+  const netRuleStatistic = snapshot.statistics?.netRules;
+  const netRuleRows = snapshot.details?.netRules;
+  const netRuleNameCounts = new Map();
+  for (const net of nets) {
+    const name = net.name?.status === 'observed' ? net.name.value : null;
+    if (typeof name === 'string') netRuleNameCounts.set(name, (netRuleNameCounts.get(name) || 0) + 1);
+  }
+  const netRuleIdentity = (name, ruleNameEvidence) => {
+    if (netRuleNameCounts.get(name) !== 1) return factUnknown('net_rule_name_not_uniquely_mapped', ruleNameEvidence);
+    const net = nets.find(row => row.name?.status === 'observed' && row.name.value === name);
+    const netIndex = netRows(snapshot).findIndex(row =>
+      row?.name?.status === 'observed' && row.name.value === name);
+    if (netIndex < 0) return factUnknown('net_rule_name_not_uniquely_mapped', ruleNameEvidence);
+    const netEvidence = evidence(documentType, documentInfo.uuid, apiFieldPath('nets', netIndex, 'name'));
+    return factDerived(net.identity, [ruleNameEvidence, netEvidence],
+      ['net_rule_name_exactly_matched_to_unique_captured_net']);
+  };
+  const netRuleFields = (rawFields, rootIndex, subIndex = null) => Object.fromEntries(
+    Object.entries(NET_RULE_FIELD_SOURCES).map(([fieldId, sourceName]) => {
+      const source = rawFields?.[fieldId];
+      const fieldPath = subIndex === null
+        ? apiFieldPath('netRules', rootIndex, sourceName)
+        : `/details/netRules/${rootIndex}/sub/${subIndex}/${sourceName}`;
+      const sourceEvidence = evidence(documentType, documentInfo.uuid, fieldPath);
+      if (!source || source.status === 'unknown') {
+        return [fieldId, factUnknown(source?.reason || 'net_rule_field_not_returned', sourceEvidence)];
+      }
+      if (source.status === 'unsupported') {
+        return [fieldId, factUnsupported(source.reason || 'net_rule_field_value_unsupported', sourceEvidence)];
+      }
+      if (source.status !== 'observed' || !source.value ||
+        !['configured', 'default', 'unset'].includes(source.value.kind) ||
+        source.value.kind === 'configured' &&
+          (typeof source.value.name !== 'string' || !source.value.name || source.value.name.length > 256) ||
+        source.value.kind !== 'configured' && source.value.name !== null) {
+        return [fieldId, factUnsupported('net_rule_field_value_unsupported', sourceEvidence)];
+      }
+      return [fieldId, factObserved({ kind: source.value.kind, name: source.value.name }, sourceEvidence)];
+    }),
+  );
+  let netRuleCapture = factUnknown(
+    netRuleStatistic?.status === 'unknown' ? netRuleStatistic.reason || 'net_rule_inventory_not_observed'
+      : 'net_rule_inventory_not_observed',
+    evidence(documentType, documentInfo.uuid, apiFieldPath('netRules')));
+  let netRuleCoverage = unknownCoverage('net_rule_inventory_not_observed');
+  if (netRuleStatistic?.status === 'unsupported') {
+    netRuleCapture = factUnsupported(netRuleStatistic.reason || 'net_rule_payload_unsupported',
+      evidence(documentType, documentInfo.uuid, apiFieldPath('netRules')));
+    netRuleCoverage = { status: 'unsupported', expected: null, observed: null,
+      omitted_reason: netRuleStatistic.reason || 'net_rule_payload_unsupported' };
+  } else if (netRuleStatistic?.status === 'observed' && Array.isArray(netRuleRows) &&
+    Number.isSafeInteger(netRuleStatistic.value?.count) && netRuleStatistic.value.count === netRuleRows.length) {
+    try {
+      const ruleRecords = [];
+      const allUnrecognizedFieldNames = new Set();
+      let partial = netRuleStatistic.value.coverage === 'partial';
+      for (const row of netRuleRows) {
+        if (!row || !Number.isSafeInteger(row.sourceIndex) || row.sourceIndex < 0 ||
+          !['net', 'netClass'].includes(row.type) || typeof row.name !== 'string' || !row.name ||
+          !Array.isArray(row.sub) || row.sub.some(entry => !entry || !Number.isSafeInteger(entry.sourceIndex) ||
+            entry.sourceIndex < 0 || typeof entry.name !== 'string' || !entry.name)) {
+          throw new Error('net_rule_snapshot_invalid');
+        }
+        const rootNamePath = apiFieldPath('netRules', row.sourceIndex, 'name');
+        const rootNameEvidence = evidence(documentType, documentInfo.uuid, rootNamePath);
+        for (const fieldName of row.unrecognizedFieldNames || []) {
+          if (typeof fieldName !== 'string' || !fieldName || fieldName.length > 128) {
+            throw new Error('net_rule_snapshot_invalid');
+          }
+          allUnrecognizedFieldNames.add(fieldName);
+          partial = true;
+        }
+        if ((row.unsupportedFieldCount || 0) > 0) partial = true;
+        const fields = netRuleFields(row.fields, row.sourceIndex);
+        partial ||= Object.values(fields).some(field => field.status !== 'observed');
+        if (row.type === 'netClass') {
+          const sub = row.sub.map(entry => {
+            const subPath = `/details/netRules/${row.sourceIndex}/sub/${entry.sourceIndex}`;
+            const nameEvidence = evidence(documentType, documentInfo.uuid, `${subPath}/name`);
+            for (const fieldName of entry.unrecognizedFieldNames || []) {
+              if (typeof fieldName !== 'string' || !fieldName || fieldName.length > 128) {
+                throw new Error('net_rule_snapshot_invalid');
+              }
+              allUnrecognizedFieldNames.add(fieldName);
+              partial = true;
+            }
+            if ((entry.unsupportedFieldCount || 0) > 0) partial = true;
+            const entryFields = netRuleFields(entry.fields, row.sourceIndex, entry.sourceIndex);
+            partial ||= Object.values(entryFields).some(field => field.status !== 'observed');
+            const identity = netRuleIdentity(entry.name, nameEvidence);
+            partial ||= identity.status !== 'derived';
+            return { source_index: entry.sourceIndex, name: factObserved(entry.name, nameEvidence),
+              fields: entryFields, net_identity: identity };
+          });
+          ruleRecords.push({ source_index: row.sourceIndex, scope: 'net_class',
+            name: factObserved(row.name, rootNameEvidence), fields, sub });
+        } else {
+          const identity = netRuleIdentity(row.name, rootNameEvidence);
+          partial ||= identity.status !== 'derived';
+          ruleRecords.push({ source_index: row.sourceIndex, scope: 'net',
+            name: factObserved(row.name, rootNameEvidence), fields, net_identity: identity });
+        }
+      }
+      const status = partial ? 'partial' : 'complete';
+      netRuleCoverage = collectionCoverage(status, netRuleRows.length, netRuleRows.length,
+        partial ? 'rule_field_mapping_or_coverage_incomplete' : null);
+      netRuleCapture = factDerived({ records: ruleRecords, coverage: netRuleCoverage,
+        unrecognized_field_names: [...allUnrecognizedFieldNames].sort() },
+      [evidence(documentType, documentInfo.uuid, apiFieldPath('netRules'))],
+      ['named_net_rule_references_only_not_numeric_constraints_or_priority']);
+    } catch {
+      netRuleCapture = factUnsupported('net_rule_snapshot_invalid',
+        evidence(documentType, documentInfo.uuid, apiFieldPath('netRules')));
+      netRuleCoverage = { status: 'unsupported', expected: null, observed: null,
+        omitted_reason: 'net_rule_snapshot_invalid' };
+    }
+  }
+
   const board = {
     board_id: boardId,
     identity: nativeIdentity('board_relationship', boardNativeId),
@@ -1848,6 +1982,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     no_connects: schematicNoConnects,
     constraints: uniqueRegionRows,
     differential_pairs: differentialPairs,
+    net_rule_capture: netRuleCapture,
     coverage: {
       frames: boardFrames.length
         ? partialCoverage(null, boardFrames.length,
@@ -1865,6 +2000,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       constraints: constraintsCoverage,
       pads: boardPadCoverage,
       differential_pairs: differentialPairCoverage,
+      net_rules: netRuleCoverage,
     },
     evidence_refs: [boardEvidence],
     ...(physicalStackup ? { physical_stackup: physicalStackup } : {}),

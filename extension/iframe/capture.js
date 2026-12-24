@@ -1,5 +1,6 @@
 const unknown = reason => ({ status: 'unknown', value: null, reason });
 const observed = value => ({ status: 'observed', value, reason: null });
+const unsupported = reason => ({ status: 'unsupported', value: null, reason });
 const PCB_PRIMITIVE_TYPES = Object.freeze([
   'Arc', 'Component', 'Pad', 'ComponentPad', 'Polyline', 'Pour', 'Fill', 'Region',
   'Line', 'Via', 'Dimension', 'Image', 'Object', 'Poured', 'String', 'Attribute',
@@ -10,6 +11,24 @@ const MAX_DIFFERENTIAL_PAIR_ROWS = 4096;
 const MAX_DIFFERENTIAL_PAIR_STRING_LENGTH = 256;
 const MAX_NET_CLASS_ROWS = 256;
 const MAX_NET_CLASS_MEMBERS = 8192;
+const MAX_NET_RULE_CLASS_ROWS = 256;
+const MAX_NET_RULE_NET_ROWS = 8192;
+const MAX_NET_RULE_MEMBERS = 8192;
+const MAX_NET_RULE_FIELDS = 64;
+const MAX_NET_RULE_FIELD_NAME_LENGTH = 128;
+const MAX_NET_RULE_NAME_LENGTH = 256;
+const NET_RULE_FIELDS = Object.freeze([
+  ['safe_spacing', 'Safe Spacing'],
+  ['track', 'Track'],
+  ['via_size', 'Via Size'],
+  ['copper_zone', 'Copper Zone'],
+  ['plane_zone', 'Plane Zone'],
+  ['blind_buried_via', 'Blind/Buried Via'],
+  ['net_length_range', 'Net Length Range'],
+  ['solder_mask_expansion', 'Solder Mask Expansion'],
+  ['paste_mask_expansion', 'Paste Mask Expansion'],
+]);
+const NET_RULE_FIELD_LABELS = new Set(NET_RULE_FIELDS.map(([, label]) => label));
 
 function read(object, getter) {
   if (!object || typeof object[getter] !== 'function') return unknown(`api_missing:${getter}`);
@@ -39,6 +58,68 @@ function isDenseArray(values) {
 function isBoundedNonEmptyStringArray(values, maximumLength) {
   return isDenseArray(values) && values.every(value =>
     typeof value === 'string' && value.length > 0 && value.length <= maximumLength);
+}
+
+function normalizeNetRuleFields(record, reservedFields) {
+  const ruleFieldNames = Object.keys(record).filter(fieldName => !reservedFields.has(fieldName));
+  if (ruleFieldNames.length > MAX_NET_RULE_FIELDS ||
+    ruleFieldNames.some(fieldName => !fieldName || fieldName.length > MAX_NET_RULE_FIELD_NAME_LENGTH)) {
+    throw new Error('net_rule_field_limit_exceeded');
+  }
+  const fields = Object.fromEntries(NET_RULE_FIELDS.map(([fieldId, fieldName]) => {
+    if (!Object.hasOwn(record, fieldName)) return [fieldId, unknown('rule_field_not_returned')];
+    const value = record[fieldName];
+    if (value === null) return [fieldId, observed({ kind: 'unset', name: null })];
+    if (typeof value !== 'string' || !value || value.length > MAX_NET_RULE_NAME_LENGTH) {
+      return [fieldId, unsupported('rule_field_value_unsupported')];
+    }
+    return [fieldId, observed(value === 'default'
+      ? { kind: 'default', name: null }
+      : { kind: 'configured', name: value })];
+  }));
+  const unrecognizedFieldNames = ruleFieldNames.filter(fieldName => !NET_RULE_FIELD_LABELS.has(fieldName));
+  const unsupportedFieldCount = Object.values(fields).filter(field => field.status === 'unsupported').length;
+  return { fields, unrecognizedFieldNames, unsupportedFieldCount };
+}
+
+function normalizeNetRuleEntry(entry, sourceIndex) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+    Object.hasOwn(entry, 'type') && entry.type !== 'net') {
+    throw new Error('invalid_net_rule_entry');
+  }
+  if (typeof entry.name !== 'string' || !entry.name || entry.name.length > MAX_NET_RULE_NAME_LENGTH ||
+    Object.hasOwn(entry, 'sub')) {
+    throw new Error('invalid_net_rule_entry');
+  }
+  const normalized = normalizeNetRuleFields(entry, new Set(['name', 'type']));
+  return { sourceIndex, name: entry.name, fields: normalized.fields,
+    unrecognizedFieldNames: normalized.unrecognizedFieldNames, unsupportedFieldCount: normalized.unsupportedFieldCount };
+}
+
+function normalizeNetRuleRecord(record, sourceIndex) {
+  if (!record || typeof record !== 'object' || Array.isArray(record) ||
+    typeof record.name !== 'string' || !record.name || record.name.length > MAX_NET_RULE_NAME_LENGTH) {
+    throw new Error('invalid_net_rule_record');
+  }
+  if (record.type === 'net') {
+    if (Object.hasOwn(record, 'sub')) throw new Error('invalid_net_rule_record');
+    const normalized = normalizeNetRuleFields(record, new Set(['type', 'name']));
+    return { sourceIndex, type: 'net', name: record.name, fields: normalized.fields, sub: [],
+      unrecognizedFieldNames: normalized.unrecognizedFieldNames, unsupportedFieldCount: normalized.unsupportedFieldCount,
+      memberCount: 0 };
+  }
+  if (record.type !== 'netClass' || !Array.isArray(record.sub) || !isDenseArray(record.sub) ||
+    record.sub.length > MAX_NET_RULE_MEMBERS) {
+    throw new Error('invalid_net_rule_record');
+  }
+  const normalized = normalizeNetRuleFields(record, new Set(['type', 'name', 'sub']));
+  const sub = record.sub.map((entry, index) => normalizeNetRuleEntry(entry, index));
+  const names = sub.map(entry => entry.name);
+  if (new Set(names).size !== names.length) throw new Error('duplicate_net_rule_member');
+  return { sourceIndex, type: 'netClass', name: record.name, fields: normalized.fields, sub,
+    unrecognizedFieldNames: [...normalized.unrecognizedFieldNames, ...sub.flatMap(entry => entry.unrecognizedFieldNames)],
+    unsupportedFieldCount: normalized.unsupportedFieldCount + sub.reduce((count, entry) => count + entry.unsupportedFieldCount, 0),
+    memberCount: sub.length };
 }
 
 function readFootprintGeometryField(pad, property, type) {
@@ -254,8 +335,9 @@ function failure(reason, project = unknown(reason), document = unknown(reason)) 
       primitiveInventory: { ...field, scope: 'current_document' },
       physicalStackup: { ...field },
       differentialPairs: { ...field, scope: 'current_document' },
+      netRules: { ...field, scope: 'current_document' },
     },
-    details: { components: [], pins: [], pads: [], footprints: [], nets: [], layers: [], stackup: unknown(reason),
+    details: { components: [], pins: [], pads: [], footprints: [], nets: [], netRules: [], layers: [], stackup: unknown(reason),
       copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [],
       boardInventory: field },
     diagnostics: [reason],
@@ -766,7 +848,8 @@ async function captureSchematic(api, projectUuid, pageUuid, schematicUuid) {
       primitiveInventory: unknown('not_applicable_without_pcb_document'),
       physicalStackup: unknown('not_applicable_without_pcb_document'),
       differentialPairs: unknown('not_applicable_without_pcb_document'),
-      details: { components, pins, pads: [], nets: schematicNets, layers: [], stackup: unknown('not_applicable_without_pcb_document'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
+      netRules: unknown('not_applicable_without_pcb_document'),
+      details: { components, pins, pads: [], nets: schematicNets, netRules: [], layers: [], stackup: unknown('not_applicable_without_pcb_document'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
     };
   } catch {
     return unavailable('schematic_capture_failed');
@@ -925,7 +1008,8 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     primitiveInventory: unknown('api_missing:pcb_Primitive.findPrimitives'),
     differentialPairs: unknown('api_missing:pcb_Drc.getAllDifferentialPairs'),
     netClasses: unknown('api_missing:pcb_Drc.getAllNetClasses'),
-    details: { components: [], pins: [], pads: [], footprints: [], nets: [], netClasses: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
+    netRules: unknown('api_missing:pcb_Drc.getNetRules'),
+    details: { components: [], pins: [], pads: [], footprints: [], nets: [], netClasses: [], netRules: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
   };
   emitCaptureProgress(onProgress, '正在读取 PCB 差分对规则…');
   if (hasApi(api, 'pcb_Drc', 'getAllDifferentialPairs')) {
@@ -1127,6 +1211,78 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
         ? error.message : 'net_class_inventory_read_failed';
       result.netClasses = unknown(reason);
       result.details.netClasses = [];
+    }
+  }
+
+  emitCaptureProgress(onProgress, '正在读取 PCB 网络规则引用（Beta API）…');
+  if (hasApi(api, 'pcb_Drc', 'getNetRules')) {
+    let rawNetRules;
+    let netRulesRead = false;
+    try {
+      rawNetRules = await api.pcb_Drc.getNetRules();
+      netRulesRead = true;
+    } catch {
+      result.netRules = unknown('net_rule_inventory_read_failed');
+    }
+    if (netRulesRead && rawNetRules === undefined) {
+      result.netRules = unknown('net_rule_inventory_undefined');
+    }
+    if (netRulesRead && rawNetRules !== undefined) {
+      try {
+        if (!Array.isArray(rawNetRules) || !isDenseArray(rawNetRules) ||
+          rawNetRules.length > MAX_NET_RULE_CLASS_ROWS + MAX_NET_RULE_NET_ROWS) {
+          throw new Error('net_rule_payload_unsupported');
+        }
+        let rawClassCount = 0;
+        let rawNetCount = 0;
+        let rawMemberCount = 0;
+        for (const record of rawNetRules) {
+          if (record?.type === 'netClass') {
+            rawClassCount += 1;
+            if (!Array.isArray(record.sub) || !isDenseArray(record.sub) ||
+              record.sub.length > MAX_NET_RULE_MEMBERS) {
+              throw new Error('net_rule_payload_unsupported');
+            }
+            rawMemberCount += record.sub.length;
+            if (rawMemberCount > MAX_NET_RULE_MEMBERS) {
+              throw new Error('net_rule_payload_limit_exceeded');
+            }
+          } else if (record?.type === 'net') {
+            rawNetCount += 1;
+          } else {
+            throw new Error('net_rule_payload_unsupported');
+          }
+          if (rawClassCount > MAX_NET_RULE_CLASS_ROWS || rawNetCount > MAX_NET_RULE_NET_ROWS) {
+            throw new Error('net_rule_payload_limit_exceeded');
+          }
+        }
+        const records = rawNetRules.map((record, index) => normalizeNetRuleRecord(record, index));
+        const classCount = records.filter(record => record.type === 'netClass').length;
+        const netCount = records.filter(record => record.type === 'net').length;
+        const memberCount = records.reduce((count, record) => count + record.memberCount, 0);
+        if (classCount > MAX_NET_RULE_CLASS_ROWS || netCount > MAX_NET_RULE_NET_ROWS ||
+          memberCount > MAX_NET_RULE_MEMBERS) {
+          throw new Error('net_rule_payload_limit_exceeded');
+        }
+        const unrecognizedFieldNames = [...new Set(records.flatMap(record => record.unrecognizedFieldNames))];
+        const unsupportedFieldCount = records.reduce((count, record) => count + record.unsupportedFieldCount, 0);
+        const missingFieldCount = records.reduce((count, record) => count +
+          Object.values(record.fields).filter(field => field.status === 'unknown').length +
+          record.sub.reduce((subCount, entry) => subCount +
+            Object.values(entry.fields).filter(field => field.status === 'unknown').length, 0), 0);
+        result.details.netRules = records;
+        result.netRules = observed({
+          count: records.length, classCount, netCount, memberCount,
+          unrecognizedFieldCount: unrecognizedFieldNames.length, unsupportedFieldCount, missingFieldCount,
+          coverage: unrecognizedFieldNames.length || unsupportedFieldCount || missingFieldCount ? 'partial' : 'complete',
+          scope: 'current_pcb_document_named_rule_references',
+        });
+      } catch (error) {
+        const reason = error instanceof Error && error.message === 'net_rule_payload_limit_exceeded'
+          ? error.message : 'net_rule_payload_unsupported';
+        result.netRules = unsupported(reason);
+        result.details.netRules = [];
+      }
     }
   }
 
@@ -1405,7 +1561,8 @@ export async function captureCurrentScope(api, preflight = null, onProgress = nu
         explicitNoConnects: none,
         differentialPairs: unknown('not_applicable_without_pcb_document'),
         netClasses: unknown('not_applicable_without_pcb_document'),
-        details: { components: [], pins: [], pads: [], footprints: [], nets: [], netClasses: [], layers: [], stackup: none,
+        netRules: unknown('not_applicable_without_pcb_document'),
+        details: { components: [], pins: [], pads: [], footprints: [], nets: [], netClasses: [], netRules: [], layers: [], stackup: none,
           copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [], boardInventory },
       };
     }
@@ -1442,6 +1599,7 @@ export async function captureCurrentScope(api, preflight = null, onProgress = nu
         explicitNoConnects: facts.explicitNoConnects ?? unknown('only_available_on_current_schematic_page'),
         differentialPairs: facts.differentialPairs ?? unknown('not_applicable_without_pcb_document'),
         netClasses: facts.netClasses ?? unknown('not_applicable_without_pcb_document'),
+        netRules: facts.netRules ?? unknown('not_applicable_without_pcb_document'),
       },
       details: facts.details,
       diagnostics: association.reason ? [association.reason] : [],

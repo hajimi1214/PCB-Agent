@@ -1228,6 +1228,7 @@ export function renderInventory(snapshot) {
     snapshot.details?.pads, components, snapshot.details?.pins,
     snapshot.statistics?.logicalPins, snapshot.statistics?.explicitNoConnects, copperPrimitives,
     snapshot.statistics?.physicalPads);
+  renderNetRuleInventory(snapshot.statistics?.netRules, snapshot.details?.netRules);
   renderCopperPrimitiveInventory(copperPrimitives, snapshot.currentDocument);
   renderPouredCopperInventory(snapshot.statistics?.pouredCopperRegions,
     snapshot.details?.pouredCopperRegions, snapshot.currentDocument);
@@ -1879,6 +1880,74 @@ function renderComponentRollup(snapshot) {
     note.className = 'empty';
     note.textContent = '本次捕获没有器件明细。';
     container.append(note);
+  }
+}
+
+export function renderNetRuleInventory(statistic, rows) {
+  const container = byId('net-rule-inventory');
+  if (!container) return;
+  container.replaceChildren();
+  if (statistic?.status !== 'observed' || !Array.isArray(rows) || statistic.value?.count !== rows.length) {
+    const message = document.createElement('p');
+    message.className = 'message';
+    message.textContent = 'Net 规则引用：' + (statistic?.reason ||
+      (statistic?.status === 'unsupported' ? '当前 API 返回结构不支持安全解析' : '未知或未读取')) +
+      '；不推断规则优先级、线宽、孔径或净空。';
+    container.append(message);
+    return;
+  }
+  const summary = document.createElement('p');
+  summary.className = 'message';
+  summary.textContent = `Net 规则引用：${statistic.value.classCount} 个类、${statistic.value.netCount} 个独立 Net、` +
+    `${statistic.value.memberCount} 条类成员；覆盖${statistic.value.coverage === 'complete' ? '完整' : '部分'}。` +
+    '规则名/默认/未设置是 EDA 引用，不是尺寸或优先级结论。';
+  container.append(summary);
+  const labels = {
+    safe_spacing: '安全间距', track: 'Track', via_size: 'Via Size', copper_zone: 'Copper Zone',
+    plane_zone: 'Plane Zone', blind_buried_via: 'Blind/Buried Via', net_length_range: 'Net Length Range',
+    solder_mask_expansion: 'Solder Mask Expansion', paste_mask_expansion: 'Paste Mask Expansion',
+  };
+  const displayField = fact => fact?.status === 'observed'
+    ? fact.value?.kind === 'unset' ? '未设置' : fact.value?.kind === 'default' ? '默认'
+      : fact.value?.kind === 'configured' && typeof fact.value.name === 'string'
+        ? fact.value.name : '未知'
+    : fact?.status === 'unsupported' ? '不支持' : '未知';
+  let renderedMembers = 0;
+  for (const record of rows.slice(0, 256)) {
+    const item = document.createElement('article');
+    item.className = 'component-row';
+    const title = document.createElement('h4');
+    title.textContent = (record.type === 'netClass' ? 'Net-class · ' : 'Net · ') + record.name;
+    item.append(title);
+    const fields = document.createElement('p');
+    fields.className = 'object-list';
+    fields.textContent = Object.entries(labels).map(([key, label]) =>
+      `${label}：${displayField(record.fields?.[key])}`).join(' · ');
+    item.append(fields);
+    if (record.type === 'netClass' && Array.isArray(record.sub)) {
+      for (const entry of record.sub) {
+        if (renderedMembers >= 512) break;
+        renderedMembers += 1;
+        const sub = document.createElement('p');
+        sub.className = 'object-list';
+        sub.textContent = '成员 Net · ' + entry.name + '：' + Object.entries(labels)
+          .map(([key, label]) => `${label} ${displayField(entry.fields?.[key])}`).join(' · ');
+        item.append(sub);
+      }
+      if (record.sub.length > Math.min(512, renderedMembers)) {
+        const omitted = document.createElement('p');
+        omitted.className = 'message';
+        omitted.textContent = '部分成员规则未展开，以保持面板响应。';
+        item.append(omitted);
+      }
+    }
+    container.append(item);
+  }
+  if (rows.length > 256) {
+    const omitted = document.createElement('p');
+    omitted.className = 'message';
+    omitted.textContent = `其余 ${rows.length - 256} 条规则未展开。`;
+    container.append(omitted);
   }
 }
 
