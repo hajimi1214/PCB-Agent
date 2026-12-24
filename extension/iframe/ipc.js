@@ -438,8 +438,13 @@ export class KernelConnection {
       this.rejectConnect?.(error);
       await opened.catch(() => {});
       const reason = error instanceof Error ? error.message : '内核可达性检查失败。';
-      this.onState('disconnected', reason);
-      throw error;
+      const message = reason === '连接本地计算内核超时。'
+        ? '没有建立本机连接；请确认内核正在运行，并将面板显示的精确 Origin 加入白名单。'
+        : reason === '内核请求超时：session.hello'
+          ? 'WebSocket 已连接但内核没有返回协议挑战；请确认内核端口和协议版本后再检查。'
+          : reason;
+      this.onState('disconnected', message);
+      throw new Error(message);
     } finally {
       this.disconnect();
     }
