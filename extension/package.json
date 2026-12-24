@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "description": "嘉立创 EDA Pro native extension for PCB-Agent",
   "scripts": {
+    "dev": "node ./scripts/dev.mjs",
     "typecheck": "tsc --noEmit",
     "build": "node ./scripts/build.mjs",
     "test": "node --experimental-websocket --test --test-concurrency=1"
@@ -13,6 +14,7 @@
     "@jlceda/pro-api-types": "0.4.29",
     "esbuild": "0.28.2",
     "jszip": "3.10.1",
-    "typescript": "5.7.3"
+    "typescript": "5.7.3",
+    "ws": "8.23.4"
   }
 }
