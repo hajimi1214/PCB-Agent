@@ -8,6 +8,7 @@ if "%~1"=="" if exist "%~dp0PCB-Agent.exe" (
 
 if /i "%~1"=="offline" goto offline
 if /i "%~1"=="kernel" goto kernel
+if /i "%~1"=="dev" goto extension_dev
 if /i "%~1"=="analyze" goto portable_cli
 if /i "%~1"=="inventory-csv" goto portable_cli
 if /i "%~1"=="geometry-csv" goto portable_cli
@@ -64,6 +65,23 @@ if exist "%~dp0PCB-Agent.exe" goto portable_gui
 powershell.exe -NoProfile -File "%~dp0tools\start-kernel.ps1"
 if errorlevel 1 pause
 exit /b %ERRORLEVEL%
+
+:extension_dev
+if not exist "%~dp0extension\package.json" (
+    echo Development hot reload requires the PCB-Agent source checkout.
+    echo The extracted preview package does not include the extension toolchain.
+    exit /b 2
+)
+where npm >nul 2>&1
+if errorlevel 1 (
+    echo npm was not found. Install Node.js, then run this command again.
+    exit /b 2
+)
+pushd "%~dp0extension"
+npm run dev
+set "result=%ERRORLEVEL%"
+popd
+exit /b %result%
 
 :portable_gui
 start "" "%~dp0PCB-Agent.exe"

@@ -27,6 +27,8 @@ python -m venv .venv
 
 本仓库生成的 `.eext` 是开发候选包；**普通源码改动不应重新导入**。首次安装一个版本后，开发者在另一个终端运行 `cd extension; npm run dev`，让嘉立创 EDA 的开发联调端连接 `ws://127.0.0.1:59394`；源码变化会自动重新打包并推送，EDA 端无需再次走扩展管理器。终端若持续显示 `Updated 0 connected EDA development client(s)`，说明宿主尚未连接开发通道，此时不能把“热更新”误报为已生效。
 
+源码检出目录也可直接运行 `Start-PCB-Agent.cmd dev` 启动同一开发通道；便携预览包不包含 Node.js 和扩展源码，因此该命令会明确提示不可用，不会尝试覆盖已安装扩展。
+
 只有以下情况才需要重新导入正式 `.eext`：扩展 UUID、入口、菜单/权限、宿主兼容范围发生变化，或要做一次正式宿主验收/发布。正式构建仍使用 `npm run build`，不因每个小修复递增正式版本。嘉立创公开 API 没有提供扩展自我替换/静默安装 API；市场版本是否自动升级由 EDA 扩展管理器决定，插件代码不能强行完成。因此本项目将“开发热推送”作为日常研发路径，将“正式包导入”限制为发布门槛。参考[官方 SDK 开发推送源码](https://github.com/easyeda/easyeda-api-sdk/blob/53b8e442452a064418e84ed0abf91f789e3160e2/build/dev.ts)、[扩展使用指南](https://prodocs.easyeda.com/cn/api/user-guide/using-extension.html)与[扩展广场说明](https://prodocs.easyeda.com/cn/api/guide/extensions-marketplace.html)。
 
 Windows 可交付预览包把 `.eext`、本地内核、KiCad 合成示例和启动入口放在同一 ZIP；解压后双击 `Start-PCB-Agent.cmd`，无需克隆仓库。运行 `Start-PCB-Agent.cmd demo-kicad-bundle` 可一键走完包内合成 KiCad 板导入、PCB-IR V1 校验与分析包导出。便携启动器也可只读导入自己的 KiCad `.kicad_pcb`，搜索板上 Pad、查看形状/尺寸/图层/声明网络/封装局部坐标，并在 **KiCad Net 清单** 页检查每个声明 Net 的 Pad、走线段、圆弧和过孔计数；可导出分析回执、器件清单、几何、Pad 明细和 Net 成员 CSV，也能从面板按钮或 `export-kicad-ir` 命令导出经 PCB-IR V1 校验的 partial JSON。源文件没有提供的字段会保留为 unknown；Net 摘要只统计源文件声明的对象归属，不计算电气连通或 DRC。KiCad 转换器只解析支持的 `.kicad_pcb` 子集，不读取原理图、不验证电气连通、DRC、制造或 EDA 工程身份。它也可运行几何与 PCB-IR 示例、绘制 A/B 几何输入，并在 PCB-IR 有同一 Board frame 和单位的 typed pose 时显示器件位置。具体步骤见[预览包快速开始](docs/preview-quickstart.md)。开发者先生成官方 SDK `.eext`，再运行 `python tools/build_preview_bundle.py`，产物位于忽略目录 `local/releases/`。便携流程不修改输入或调用 EDA；插件的真实宿主运行尚未验收。
