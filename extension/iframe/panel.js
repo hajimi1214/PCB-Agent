@@ -1898,9 +1898,11 @@ export function renderNetRuleInventory(statistic, rows) {
   }
   const summary = document.createElement('p');
   summary.className = 'message';
+  const configurationName = statistic.value.configurationName?.status === 'observed'
+    ? statistic.value.configurationName.value : '未知';
   summary.textContent = `Net 规则引用：${statistic.value.classCount} 个类、${statistic.value.netCount} 个独立 Net、` +
     `${statistic.value.memberCount} 条类成员；覆盖${statistic.value.coverage === 'complete' ? '完整' : '部分'}。` +
-    '规则名/默认/未设置是 EDA 引用，不是尺寸或优先级结论。';
+    `当前配置：${configurationName}。规则名/默认/未设置是 EDA 引用，不是尺寸或优先级结论。`;
   container.append(summary);
   const labels = {
     safe_spacing: '安全间距', track: 'Track', via_size: 'Via Size', copper_zone: 'Copper Zone',

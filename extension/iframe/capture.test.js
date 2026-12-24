@@ -91,7 +91,7 @@ test('rejects sparse and unmatched PCB Net-class membership arrays', async () =>
 test('captures PCB Net-rule references by class and Net without numeric inference', async () => {
   const api = pcbApi(-90);
   api.pcb_Net.getAllNets = async () => [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }];
-  api.pcb_Drc = { getNetRules: async () => [
+  api.pcb_Drc = { getCurrentRuleConfigurationName: async () => 'Panel Rules', getNetRules: async () => [
     {
       type: 'netClass', name: 'POWER', Track: 'WideTracks', 'Safe Spacing': null,
       'Unrecognized Rule': { raw: 'must-not-leak' },
@@ -105,6 +105,8 @@ test('captures PCB Net-rule references by class and Net without numeric inferenc
   assert.equal(snapshot.statistics.netRules.value.netCount, 1);
   assert.equal(snapshot.statistics.netRules.value.memberCount, 1);
   assert.equal(snapshot.statistics.netRules.value.coverage, 'partial');
+  assert.deepEqual(snapshot.statistics.netRules.value.configurationName,
+    { status: 'observed', value: 'Panel Rules', reason: null });
   assert.deepEqual(snapshot.details.netRules[0].unrecognizedFieldNames, ['Unrecognized Rule']);
   assert.equal(JSON.stringify(snapshot.details.netRules).includes('must-not-leak'), false);
   assert.equal(snapshot.details.netRules[0].type, 'netClass');
@@ -118,6 +120,22 @@ test('captures PCB Net-rule references by class and Net without numeric inferenc
   assert.deepEqual(snapshot.details.netRules[1].fields.net_length_range,
     { status: 'observed', value: { kind: 'unset', name: null }, reason: null });
   assert.equal(Object.hasOwn(snapshot.details.netRules[0].fields.track.value, 'width_mm'), false);
+});
+
+test('keeps Net-rule configuration name unknown when the active configuration changes mid-capture', async () => {
+  let reads = 0;
+  const api = pcbApi(-90);
+  api.pcb_Net.getAllNets = async () => [{ net: 'GND', length: 0 }];
+  api.pcb_Drc = {
+    async getCurrentRuleConfigurationName() { reads += 1; return reads === 1 ? 'Rules A' : 'Rules B'; },
+    async getNetRules() { return [{ type: 'net', name: 'GND', Track: 'default' }]; },
+  };
+  const snapshot = await captureCurrentScope(api);
+  assert.equal(reads, 2);
+  assert.equal(snapshot.statistics.netRules.value.configurationChanged, true);
+  assert.equal(snapshot.statistics.netRules.value.coverage, 'partial');
+  assert.deepEqual(snapshot.statistics.netRules.value.configurationName,
+    { status: 'unknown', value: null, reason: 'net_rule_configuration_changed_during_capture' });
 });
 
 test('marks malformed PCB Net-rule payloads unsupported without partial retention', async () => {

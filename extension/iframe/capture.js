@@ -1216,6 +1216,21 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
 
   emitCaptureProgress(onProgress, '正在读取 PCB 网络规则引用（Beta API）…');
   if (hasApi(api, 'pcb_Drc', 'getNetRules')) {
+    const getRuleConfigurationName = async () => {
+      if (!hasApi(api, 'pcb_Drc', 'getCurrentRuleConfigurationName')) {
+        return unknown('api_missing:pcb_Drc.getCurrentRuleConfigurationName');
+      }
+      try {
+        const name = await api.pcb_Drc.getCurrentRuleConfigurationName();
+        return typeof name === 'string' && name.length > 0 && name.length <= MAX_NET_RULE_NAME_LENGTH
+          ? observed(name) : unknown('net_rule_configuration_name_not_observed');
+      } catch {
+        return unknown('net_rule_configuration_name_read_failed');
+      }
+    };
+    let netRuleConfigurationName = unknown('api_missing:pcb_Drc.getCurrentRuleConfigurationName');
+    netRuleConfigurationName = await getRuleConfigurationName();
+    let netRuleConfigurationChanged = false;
     let rawNetRules;
     let netRulesRead = false;
     try {
@@ -1229,6 +1244,15 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     }
     if (netRulesRead && rawNetRules !== undefined) {
       try {
+        const configurationAfterRules = await getRuleConfigurationName();
+        if (netRuleConfigurationName.status !== 'observed' || configurationAfterRules.status !== 'observed' ||
+          configurationAfterRules.value !== netRuleConfigurationName.value) {
+          netRuleConfigurationChanged = netRuleConfigurationName.status === 'observed' ||
+            configurationAfterRules.status === 'observed';
+          netRuleConfigurationName = unknown(netRuleConfigurationChanged
+            ? 'net_rule_configuration_changed_during_capture'
+            : 'net_rule_configuration_name_not_consistently_observed');
+        }
         if (!Array.isArray(rawNetRules) || !isDenseArray(rawNetRules) ||
           rawNetRules.length > MAX_NET_RULE_CLASS_ROWS + MAX_NET_RULE_NET_ROWS) {
           throw new Error('net_rule_payload_unsupported');
@@ -1274,7 +1298,10 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
         result.netRules = observed({
           count: records.length, classCount, netCount, memberCount,
           unrecognizedFieldCount: unrecognizedFieldNames.length, unsupportedFieldCount, missingFieldCount,
-          coverage: unrecognizedFieldNames.length || unsupportedFieldCount || missingFieldCount ? 'partial' : 'complete',
+          coverage: unrecognizedFieldNames.length || unsupportedFieldCount || missingFieldCount ||
+            netRuleConfigurationName.status !== 'observed' ? 'partial' : 'complete',
+          configurationChanged: netRuleConfigurationChanged,
+          configurationName: netRuleConfigurationName,
           scope: 'current_pcb_document_named_rule_references',
         });
       } catch (error) {

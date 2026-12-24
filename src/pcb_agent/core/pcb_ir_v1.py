@@ -459,6 +459,7 @@ class NetRuleCapture:
     records: tuple[NetRuleRecord, ...]
     coverage: Coverage
     unrecognized_field_names: tuple[str, ...]
+    configuration_name: Fact[str] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)
@@ -1019,6 +1020,15 @@ def _validate_net_rule_capture(out: list[Diagnostic], board: Board) -> None:
         return
     _collection_coverage(out, board.coverage, "net_rules", len(capture.records),
                          f"board[{board.board_id}]")
+    if capture.configuration_name is not None:
+        _fact(out, capture.configuration_name, "board", board.board_id,
+              "net_rule_capture.configuration_name")
+        if (capture.configuration_name.status in (EvidenceStatus.OBSERVED, EvidenceStatus.DERIVED) and
+                (not isinstance(capture.configuration_name.value, str) or
+                 not capture.configuration_name.value or len(capture.configuration_name.value) > 256)):
+            _add(out, DiagnosticLevel.ERROR, "net_rule_configuration_name_invalid",
+                 "Observed Net-rule configuration names must be bounded non-empty strings.",
+                 "board", board.board_id)
     unrecognized = capture.unrecognized_field_names
     if (not isinstance(unrecognized, tuple) or
             any(not isinstance(name, str) or not name or len(name) > 128 for name in unrecognized) or

@@ -1337,7 +1337,8 @@ test('PCB-IR retains hierarchical Net-rule references without converting them to
   ].map(([key]) => [key, observed(selections[key] ?? { kind: 'unset', name: null })]));
   snapshot.statistics.netRules = observed({ count: 2, classCount: 1, netCount: 1, memberCount: 1,
     unrecognizedFieldCount: 0, unsupportedFieldCount: 0, missingFieldCount: 0,
-    coverage: 'complete', scope: 'current_pcb_document_named_rule_references' });
+    configurationName: observed('Panel Rules'), coverage: 'complete',
+    scope: 'current_pcb_document_named_rule_references' });
   snapshot.details.netRules = [
     { sourceIndex: 0, type: 'netClass', name: 'POWER',
       fields: sourceFields({ track: { kind: 'configured', name: 'WideTracks' } }),
@@ -1359,6 +1360,7 @@ test('PCB-IR retains hierarchical Net-rule references without converting them to
   assert.equal(capture.value.records[1].net_identity.value.native_id, 'GND');
   assert.equal(Object.hasOwn(capture.value.records[0].fields.track.value, 'width_mm'), false);
   assert.equal(capture.value.coverage.status, 'complete');
+  assert.equal(capture.value.configuration_name.value, 'Panel Rules');
   const validation = runPythonIrValidator(ir);
   assert.equal(validation.status, 0, validation.stderr);
   assert.deepEqual(JSON.parse(validation.stdout), []);

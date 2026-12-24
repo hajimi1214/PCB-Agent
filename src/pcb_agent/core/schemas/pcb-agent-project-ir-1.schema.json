@@ -4949,6 +4949,16 @@
           "items": {
             "type": "string"
           }
+        },
+        "configuration_name": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fact_str"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
