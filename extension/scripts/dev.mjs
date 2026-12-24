@@ -45,6 +45,9 @@ function broadcastLatest() {
     }
   }
   console.log(`[dev] Updated ${clientCount} connected EDA development client(s): ${fileName}`);
+  if (clientCount === 0) {
+    console.log('[dev] No EDA debug client connected; open the editor with cll=debug. A cll=warn session will not subscribe to hot reload.');
+  }
 }
 
 function runBuild() {
