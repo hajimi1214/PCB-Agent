@@ -8,7 +8,7 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 当前源码 manifest 为 `v0.1.96`；本机开发候选包 51 个成员、563,573 bytes，SHA-256 `c1eb4ee9cd1825d5c4f41df9ad8590af21e210ed38ac6a55e30dc07f4bae47a7`。PCB 只读捕获把当前激活的 Net-rule 配置名称、Net-class 显式成员和 `getNetRules()` 规则名称/默认/未设置引用按类、成员 Net 与独立 Net 分层记录进 PCB-IR 和面板。配置名称前后采样变化时降为 unknown/partial；稀疏、无法唯一映射或未知字段也 fail-closed。配置名不是数值尺寸，当前规则优先级、单位映射和路由消费仍未实现。真实 EDA 中的 Net-rule API 返回尚未验证。
 
-最近已验证的固定官方 SDK 1.6.31 候选为 `v0.1.78`：53 个成员、537,844 bytes，SHA-256 `c2ec2071dc8e51574004c6b0dafcac1c4748e1d6a9de23309edd6053cb33d966`；固定 SDK commit `53b8e442452a064418e84ed0abf91f789e3160e2`，双构建可复现且候选结构校验通过。它尚非公开 Actions artifact，也未更新安装到 EDA Pro；其全板铜接触检查是 PCB-IR 软件证据，不替代原生 DRC 或制造验收。
+最近已验证的固定官方 SDK 1.6.31 候选为 `v0.1.96`：51 个成员、563,573 bytes，SHA-256 `c1eb4ee9cd1825d5c4f41df9ad8590af21e210ed38ac6a55e30dc07f4bae47a7`；固定 SDK commit `53b8e442452a064418e84ed0abf91f789e3160e2`，双构建可复现且候选结构校验通过。它尚非公开 Actions artifact，也未更新安装到 EDA Pro；其全板铜接触检查是 PCB-IR 软件证据，不替代原生 DRC 或制造验收。
 
 2026-12-23 真实宿主观察：Pro `4.1.126` 上安装启用的 `v0.1.88` 面板可打开；在隔离空白演示工程中点击读取后宿主无响应，没有读回结果。2026-12-24 通过 CLI 打开 `path=null` 的空白会话，`doctor connected=true`，未打开工程；扩展索引识别到 PCB-Agent，但本机开发通道未观察到 EDA 客户端连接。未导入 `v0.1.96`，没有设计写入。真实工程读取、热推送宿主接入、规则 API 实读、认证 IPC、写回、保存重开、DRC、CAM/DFM 和生产仍 **NOT VERIFIED**。
 
