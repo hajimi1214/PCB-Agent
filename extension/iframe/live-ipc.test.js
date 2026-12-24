@@ -94,6 +94,59 @@ function originRewritingProxy(targetPort) {
   return server;
 }
 
+test('kernel probe verifies one unauthenticated challenge without submitting credentials', async () => {
+  const python = findPython();
+  assert.ok(python, 'Python 3 with project dependencies must be available.');
+  const child = spawn(python, ['-u', '-c', pythonServer], {
+    cwd: projectRoot,
+    env: { ...process.env, PYTHONPATH: [path.join(projectRoot, 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) },
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  let proxy;
+  let socket;
+  let client;
+  const sentMessages = [];
+  const states = [];
+  try {
+    const ready = await readReadyLine(child);
+    proxy = originRewritingProxy(ready.port);
+    await new Promise((resolve, reject) => {
+      proxy.once('error', reject);
+      proxy.listen(0, '127.0.0.1', resolve);
+    });
+    const api = { sys_WebSocket: {
+      register(_id, _uri, messageHandler, connectedHandler) {
+        socket = new WebSocket('ws://127.0.0.1:' + proxy.address().port + '/');
+        socket.addEventListener('message', messageHandler);
+        socket.addEventListener('open', connectedHandler, { once: true });
+      },
+      send(_id, data) { sentMessages.push(data); socket.send(data); },
+      close(_id, code, reason) { socket?.close(code, reason); },
+    } };
+    client = new KernelConnection(api, state => states.push(state));
+    const result = await client.probe({
+      extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
+      extensionVersion: '0.1.93',
+      coreVersion: '0.1.0',
+    });
+    assert.deepEqual(result, { reachable: true, authenticated: false, protocol: 'pcb-agent-ipc/1' });
+    assert.deepEqual(sentMessages.map(message => JSON.parse(message).operation), ['session.hello']);
+    assert.equal(sentMessages.join('').includes(ready.token), false);
+    assert.equal(client.connected, false);
+    assert.deepEqual(states, ['connecting', 'disconnected']);
+  } finally {
+    client?.disconnect();
+    socket?.close();
+    proxy?.closeAllConnections?.();
+    if (proxy?.listening) await new Promise(resolve => proxy.close(resolve));
+    if (child.exitCode === null && !child.killed) {
+      const exited = new Promise(resolve => child.once('exit', resolve));
+      child.kill();
+      await exited;
+    }
+  }
+});
+
 test('JavaScript IPC client authenticates against the running Python kernel over loopback WebSocket', async () => {
   const python = findPython();
   assert.ok(python, 'Python 3 with project dependencies must be available.');

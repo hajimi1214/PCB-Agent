@@ -323,6 +323,7 @@ function showMessage(text, tone = 'neutral') {
 function setKernelState(state, message) {
   kernelState = state;
   byId('pairing-token').disabled = state !== 'disconnected';
+  byId('probe-kernel').disabled = state !== 'disconnected';
   byId('connect-kernel').disabled = state !== 'disconnected';
   byId('disconnect-kernel').disabled = state === 'disconnected';
   const badge = byId('kernel-state');
@@ -10116,6 +10117,28 @@ async function connectKernel() {
   }
 }
 
+async function probeKernel() {
+  if (kernelState !== 'disconnected') return;
+  const api = globalThis.eda;
+  if (!api) {
+    setKernelState('disconnected', 'IFrame 未发现 globalThis.eda，无法探测本机内核。');
+    return;
+  }
+  if (!kernel) {
+    kernel = new KernelConnection(api, kernelStateChanged);
+    initializeModelTasks();
+  }
+  try {
+    await kernel.probe({
+      extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
+      extensionVersion: extensionManifest.version,
+      coreVersion: '0.1.0',
+    });
+  } catch (error) {
+    setKernelState('disconnected', error instanceof Error ? error.message : '内核可达性检查失败。');
+  }
+}
+
 function renderEdaCliStatus(status) {
   const connected = byId('eda-cli-connected');
   connected.textContent = status.connected ? '已连接' : '未连接';
@@ -10543,6 +10566,7 @@ function snapshotIdentityIsObserved(snapshot) {
     snapshot?.board?.status === 'observed';
 }
 
+byId('probe-kernel').addEventListener('click', probeKernel);
 byId('connect-kernel').addEventListener('click', connectKernel);
 byId('pairing-token').addEventListener('keydown', event => {
   if (event.key !== 'Enter' || event.isComposing || event.repeat) return;

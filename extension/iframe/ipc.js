@@ -396,6 +396,55 @@ export class KernelConnection {
     });
   }
 
+  async probe(identity) {
+    if (this.connected) throw new Error('内核已处于认证连接；请先断开后再进行未认证探测。');
+    if (!this.api?.sys_WebSocket?.register || !this.api?.sys_WebSocket?.send || !this.api?.sys_WebSocket?.close) {
+      throw new Error('当前 iframe 没有可用的嘉立创 EDA WebSocket API。');
+    }
+    this.disconnect();
+    this.onState('connecting', '正在检查本机内核 WebSocket 与未认证协议挑战；不会使用配对口令。');
+    const opened = this.waitForConnection();
+    try {
+      try {
+        this.api.sys_WebSocket.register(
+          SOCKET_ID,
+          SERVICE_URI,
+          event => this.receiveMessage(event),
+          () => this.nextConnect?.(),
+        );
+      } catch {
+        throw new Error('嘉立创 EDA 拒绝创建 IPC 连接；请在扩展管理器检查“外部交互”权限。');
+      }
+      await opened;
+      const clientNonce = nonce();
+      const hello = await this.sendRequest('session.hello', {
+        client_id: identity.extensionUuid,
+        client_version: identity.extensionVersion,
+        core_version: identity.coreVersion,
+        client_nonce: clientNonce,
+        protocol_versions: [PROTOCOL],
+        capabilities: ['session.hello', 'session.prove', 'health.get', 'eda.status.get', 'eda.capabilities.get'],
+      });
+      const challenge = hello.result;
+      if (hello.status !== 'challenge' || challenge.protocol !== PROTOCOL ||
+        challenge.client_nonce !== clientNonce || typeof challenge.challenge_id !== 'string' ||
+        typeof challenge.session_id !== 'string' || typeof challenge.server_nonce !== 'string' ||
+        challenge.expires_in_ms !== 60_000) {
+        throw new Error('内核 challenge 与预期握手合同不符。');
+      }
+      this.onState('disconnected', '本机内核已响应未认证协议挑战；尚未配对，未提交口令。');
+      return { reachable: true, authenticated: false, protocol: PROTOCOL };
+    } catch (error) {
+      this.rejectConnect?.(error);
+      await opened.catch(() => {});
+      const reason = error instanceof Error ? error.message : '内核可达性检查失败。';
+      this.onState('disconnected', reason);
+      throw error;
+    } finally {
+      this.disconnect();
+    }
+  }
+
   async connect(pairingToken, identity) {
     if (!pairingToken || pairingToken.length < 32) throw new Error('配对口令至少需要 32 个字符。');
     if (!this.api?.sys_WebSocket?.register || !this.api?.sys_WebSocket?.send || !this.api?.sys_WebSocket?.close) {
