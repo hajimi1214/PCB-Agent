@@ -8519,8 +8519,9 @@ function prepareAutodesignInputDraft() {
     status.textContent = '当前铜层名称重复或与已捕获数量不一致；未生成草稿。';
     return;
   }
-  if (!selectedLayers.length || new Set(selectedLayers).size !== selectedLayers.length) {
-    status.textContent = '请明确选择至少一个可路由铜层；未生成或覆盖输入草稿。';
+  if (new Set(selectedLayers).size !== selectedLayers.length ||
+      selectedLayers.some(layer => !capturedAvailableLayers.has(layer))) {
+    status.textContent = '所选可路由铜层重复或不在当前捕获中；未生成或覆盖输入草稿。';
     return;
   }
   const pitch = autodesignGridPitch.value.trim();
@@ -8549,8 +8550,13 @@ function prepareAutodesignInputDraft() {
     status.textContent = '现有逐网策略包含当前捕获中不存在的 Net ID；未覆盖草稿，请清理陈旧策略或刷新 PCB。';
     return;
   }
+  const netsMissingLayerPolicy = [...nativeNetIds].filter(netId => allowedLayersByNet[netId] === undefined);
+  if (netsMissingLayerPolicy.length && !selectedLayers.length) {
+    status.textContent = '尚有 ' + netsMissingLayerPolicy.length + ' 个网络缺少层策略；请选择至少一个当前可用铜层，未生成草稿。';
+    return;
+  }
   for (const netId of netNames.keys()) {
-    if (allowedLayersByNet[netId] === undefined) allowedLayersByNet[netId] = allowedLayers;
+    if (allowedLayersByNet[netId] === undefined) allowedLayersByNet[netId] = [...allowedLayers];
     if (maxViasByNet[netId] === undefined) maxViasByNet[netId] = viaBudget;
     if (!Array.isArray(allowedLayersByNet[netId]) || !allowedLayersByNet[netId].length ||
         new Set(allowedLayersByNet[netId]).size !== allowedLayersByNet[netId].length ||

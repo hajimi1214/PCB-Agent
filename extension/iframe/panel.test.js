@@ -467,11 +467,15 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('autodesign-input-helper-status').textContent, /尚未提交/);
     const firstCapturedNet = Object.keys(designDraft.rules.max_vias_by_net)[0];
     designDraft.rules.max_vias_by_net[firstCapturedNet] = 3;
+    for (const option of nodes.get('autodesign-allowed-layers').children) option.selected = false;
     nodes.get('autodesign-input').value = JSON.stringify(designDraft);
     await nodes.get('prepare-autodesign-input').click();
     const mergedDesignDraft = JSON.parse(nodes.get('autodesign-input').value);
     assert.equal(mergedDesignDraft.rules.max_vias_by_net[firstCapturedNet], 3,
       'Draft generation preserves explicit per-Net budgets.');
+    assert.deepEqual(mergedDesignDraft.rules.allowed_layers_by_net[firstCapturedNet],
+      designDraft.rules.allowed_layers_by_net[firstCapturedNet],
+      'Complete per-Net layer policies do not require a redundant global layer selection.');
     assert.match(nodes.get('autodesign-input-helper-status').textContent, /原样保留/);
     const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
     const routingInputs = [];
