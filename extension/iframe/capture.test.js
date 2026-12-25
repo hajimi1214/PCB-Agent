@@ -863,7 +863,7 @@ test('PCB capture reads footprint geometry from the exact captured library ident
   const calls = [];
   api.lib_Footprint = { getGeometry: async (...args) => {
     calls.push(args);
-    return { uuid: 'footprint-uuid', pads: [{
+    return { uuid: 'footprint-uuid', fullBBox: { minX: -40, minY: -25, maxX: 50, maxY: 35 }, pads: [{
       padId: 'library-pad-1', padNumber: '1', shape: 'RECT', type: 'NORMAL', plated: true,
       x: 25, y: -50, rotation: 90, width: 40, height: 20, layerIds: [1], holeType: 'SLOT',
       holeDiameter: 10, slotSize: { length: 15.5, width: 2.5 },
@@ -875,6 +875,9 @@ test('PCB capture reads footprint geometry from the exact captured library ident
 
   const snapshot = await captureCurrentScope(api);
   assert.deepEqual(calls, [['footprint-uuid', 'footprint-lib']]);
+  assert.deepEqual(snapshot.details.footprints[0].geometry.value.fullBBox, observedFact({
+    minX: -40, minY: -25, maxX: 50, maxY: 35,
+  }));
   const capturedPad = snapshot.details.footprints[0].geometry.value.pads.value[0];
   assert.deepEqual(capturedPad.x, observedFact(25));
   assert.deepEqual(capturedPad.bbox, observedFact({ minX: 5, minY: -60, maxX: 45, maxY: -40 }));
@@ -923,8 +926,10 @@ test('PCB footprint geometry API failures and malformed rows remain unknown', as
   const mismatched = await captureCurrentScope(api);
   assert.equal(mismatched.details.footprints[0].geometry.reason, 'footprint_geometry_identity_mismatch_or_invalid');
 
-  api.lib_Footprint.getGeometry = async () => ({ uuid: 'footprint-uuid', pads: [{}] });
+  api.lib_Footprint.getGeometry = async () => ({ uuid: 'footprint-uuid', fullBBox: null, pads: [{}] });
   const partial = await captureCurrentScope(api);
+  assert.equal(partial.details.footprints[0].geometry.value.fullBBox.reason,
+    'value_invalid:footprint_geometry.fullBBox');
   const pad = partial.details.footprints[0].geometry.value.pads.value[0];
   assert.equal(pad.padId.reason, 'property_missing:padId');
   assert.equal(pad.x.status, 'unknown');

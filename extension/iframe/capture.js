@@ -359,6 +359,18 @@ function readFootprintPadBounds(pad) {
   return observed({ minX: value.minX, minY: value.minY, maxX: value.maxX, maxY: value.maxY });
 }
 
+function readFootprintBounds(geometry, property) {
+  const bounds = readPlain(geometry, property);
+  if (bounds.status !== 'observed') return bounds;
+  const value = bounds.value;
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+    !['minX', 'minY', 'maxX', 'maxY'].every(key => Number.isFinite(value[key])) ||
+    value.minX > value.maxX || value.minY > value.maxY) {
+    return unknown(`value_invalid:footprint_geometry.${property}`);
+  }
+  return observed({ minX: value.minX, minY: value.minY, maxX: value.maxX, maxY: value.maxY });
+}
+
 function footprintGeometryPad(pad) {
   if (!pad || typeof pad !== 'object' || Array.isArray(pad)) {
     return { padId: unknown('footprint_pad_entry_invalid') };
@@ -421,6 +433,7 @@ async function captureFootprintGeometries(api, components) {
       }
       footprint.geometry = observed({
         uuid: returnedUuid,
+        fullBBox: readFootprintBounds(geometry, 'fullBBox'),
         pads: observed(padRows.value.map(footprintGeometryPad)),
       });
     } catch {

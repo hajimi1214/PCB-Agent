@@ -514,6 +514,7 @@ class FootprintDefinition:
     attributes: Fact[Mapping[str, Any]]
     coverage: Mapping[str, Coverage]
     evidence_refs: tuple[EvidenceRef, ...]
+    full_bbox: Fact[Mapping[str, Quantity]] | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True)

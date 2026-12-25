@@ -852,6 +852,7 @@ function footprintDefinition(captured, footprintIndex, documentType, documentInf
       attributes: factUnknown('footprint_library_attributes_not_read'),
       coverage: { pads: unknownCoverage(geometry?.reason || 'footprint_library_pad_definition_not_read') },
       evidence_refs: identityEvidence,
+      full_bbox: factUnknown(geometry?.reason || 'footprint_geometry_not_read', identityEvidence[1]),
     };
   }
   if (geometry.value.uuid?.status !== 'observed' || geometry.value.uuid.value !== row.uuid.value) {
@@ -863,6 +864,7 @@ function footprintDefinition(captured, footprintIndex, documentType, documentInf
       attributes: factUnknown('footprint_library_attributes_not_read'),
       coverage: { pads: unknownCoverage('footprint_geometry_identity_mismatch') },
       evidence_refs: identityEvidence,
+      full_bbox: factUnknown('footprint_geometry_identity_mismatch', identityEvidence[1]),
     };
   }
   const frameId = `footprint:${captured.identity.native_id}`;
@@ -870,6 +872,19 @@ function footprintDefinition(captured, footprintIndex, documentType, documentInf
     `/details/footprints/${footprintIndex}/geometry`);
   const rows = geometry.value.pads?.status === 'observed' && Array.isArray(geometry.value.pads.value)
     ? geometry.value.pads.value : null;
+  const rawFullBounds = geometry.value.fullBBox;
+  const fullBoundsEvidence = evidence(documentType, documentInfo.uuid,
+    `/details/footprints/${footprintIndex}/geometry/fullBBox`);
+  const fullBounds = rawFullBounds?.status === 'observed' && rawFullBounds.value &&
+    typeof rawFullBounds.value === 'object' &&
+    ['minX', 'minY', 'maxX', 'maxY'].every(key => Number.isFinite(rawFullBounds.value[key])) &&
+    rawFullBounds.value.minX <= rawFullBounds.value.maxX &&
+    rawFullBounds.value.minY <= rawFullBounds.value.maxY
+    ? factObserved(Object.fromEntries(Object.entries({
+      minX: rawFullBounds.value.minX, minY: rawFullBounds.value.minY,
+      maxX: rawFullBounds.value.maxX, maxY: rawFullBounds.value.maxY,
+    }).map(([key, value]) => [key, { value: String(value), unit: 'mil' }])), fullBoundsEvidence)
+    : factUnknown(rawFullBounds?.reason || 'footprint_full_bbox_not_observed', fullBoundsEvidence);
   const pads = [];
   const seenIds = new Set();
   let identityComplete = rows !== null;
@@ -891,6 +906,7 @@ function footprintDefinition(captured, footprintIndex, documentType, documentInf
     coverage: { pads: identityComplete ? exactCoverage(pads.length)
       : partialCoverage(rows?.length ?? null, pads.length, 'footprint_pad_identity_incomplete') },
     evidence_refs: [...identityEvidence, geometryEvidence],
+    full_bbox: fullBounds,
     frame: {
       frame_id: frameId,
       kind: 'footprint_local',

@@ -7,7 +7,7 @@ from typing import Mapping, Sequence
 
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
-    Board, CoverageStatus, Fact, FrameKind, Handedness,
+    Board, CoverageStatus, Fact, FootprintDefinition, FrameKind, Handedness,
     LengthUnit, NetReference, Quantity, ShapeKind, Side, _decode, decode_ir,
 )
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
@@ -51,10 +51,10 @@ def decode_autodesign_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
     if len(matches) != 1:
         raise AutodesignIrError("autodesign_ir_board_identity_ambiguous")
     raw_rules = value["rules"]
-    required_keys = {"footprint_envelopes", "allowed_layers_by_net", "max_vias_by_net"}
+    required_keys = {"allowed_layers_by_net", "max_vias_by_net"}
     allowed_keys = (required_keys | set(_ROUTE_RULES) | {"edge_clearance_mm"} |
                     set(_OPTIONAL_ROUTE_RULES) | {"differential_pair_rules", "pad_kinds_by_id",
-                                                  "allowed_rotations"})
+                                                  "allowed_rotations", "footprint_envelopes"})
     if not required_keys <= set(raw_rules) or not set(raw_rules) <= allowed_keys:
         raise AutodesignIrError("autodesign_ir_rules_invalid")
     try:
@@ -62,10 +62,11 @@ def decode_autodesign_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
             *_ROUTE_RULES, "edge_clearance_mm") if key in raw_rules}
         rules.update({key: _decode(Fact[Quantity], raw_rules[key])
                       for key in _OPTIONAL_ROUTE_RULES if key in raw_rules})
-        if not isinstance(raw_rules["footprint_envelopes"], dict):
+        raw_envelopes = raw_rules.get("footprint_envelopes", {})
+        if not isinstance(raw_envelopes, dict):
             raise ValueError("footprint_envelopes_invalid")
         envelopes = {}
-        for footprint_id, item in raw_rules["footprint_envelopes"].items():
+        for footprint_id, item in raw_envelopes.items():
             if not isinstance(item, dict) or set(item) != {"width", "height"}:
                 raise ValueError("footprint_envelope_invalid")
             envelopes[footprint_id] = FootprintEnvelope(
@@ -89,6 +90,10 @@ def decode_autodesign_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
             if not isinstance(raw_rules["differential_pair_rules"], dict):
                 raise ValueError("differential_pair_rules_invalid")
             rules["differential_pair_rules"] = raw_rules["differential_pair_rules"]
+        rules["_captured_footprint_definitions"] = {
+            row.identity.native_id: row for row in ir.project.footprints
+            if row.identity.adapter_id == matches[0].identity.adapter_id
+        }
         return matches[0], rules, Decimal(value["grid_pitch_mm"])
     except (KeyError, TypeError, ValueError, InvalidOperation):
         raise AutodesignIrError("autodesign_ir_rules_invalid") from None
@@ -262,7 +267,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     """Construct ``run_autodesign`` input without deriving missing hard facts.
 
     In addition to canonical routing rule facts, ``rules`` must provide explicit
-    ``footprint_envelopes``, optional ``allowed_rotations`` and ``pad_kinds_by_id``,
+    optional ``footprint_envelopes``, ``allowed_rotations`` and ``pad_kinds_by_id``,
     ``allowed_layers_by_net`` and ``max_vias_by_net`` mappings. Pad kinds are
     retained as input facts because the PCB-IR shape alone cannot certify SMD.
     Supported non-circular SMD shapes use a circumscribed-circle routing
@@ -308,8 +313,36 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     pad_kinds = rules.get("pad_kinds_by_id", {})
     layers_by_net = rules.get("allowed_layers_by_net")
     vias_by_net = rules.get("max_vias_by_net")
-    if not all(isinstance(value, Mapping) for value in (envelopes, rotations, pad_kinds, layers_by_net, vias_by_net)):
+    if not all(isinstance(value, Mapping) for value in (rotations, pad_kinds, layers_by_net, vias_by_net)) or \
+            (envelopes is not None and not isinstance(envelopes, Mapping)):
         raise AutodesignIrError("autodesign_ir_explicit_design_facts_required")
+    envelope_by_identity = dict(envelopes or {})
+    footprint_definitions = rules.get("_captured_footprint_definitions", {})
+    if not isinstance(footprint_definitions, Mapping):
+        footprint_definitions = {}
+    for footprint_id, definition in footprint_definitions.items():
+        if not isinstance(definition, FootprintDefinition) or definition.identity.adapter_id != board.identity.adapter_id:
+            continue
+        if footprint_id in envelope_by_identity:
+            continue
+        bounds = definition.full_bbox
+        if not isinstance(bounds, Fact) or bounds.status not in _USABLE or not isinstance(bounds.value, Mapping):
+            continue
+        quantities = [bounds.value.get(key) for key in ("minX", "minY", "maxX", "maxY")]
+        if any(not isinstance(item, Quantity) or item.unit not in {LengthUnit.MM, LengthUnit.MIL,
+                LengthUnit.UM, LengthUnit.INCH} for item in quantities) or not bounds.evidence_refs:
+            continue
+        coordinates = [_mm(item, "autodesign_ir_component_envelope_invalid") for item in quantities]
+        width = max(abs(coordinates[0]), abs(coordinates[2])) * 2
+        height = max(abs(coordinates[1]), abs(coordinates[3])) * 2
+        if width <= 0 or height <= 0:
+            continue
+        width_fact = Fact(EvidenceStatus.DERIVED, Quantity(width, LengthUnit.MM), bounds.evidence_refs,
+                          ("footprint_full_bbox_symmetric_anchor_envelope",))
+        height_fact = Fact(EvidenceStatus.DERIVED, Quantity(height, LengthUnit.MM), bounds.evidence_refs,
+                           ("footprint_full_bbox_symmetric_anchor_envelope",))
+        envelope_by_identity[footprint_id] = FootprintEnvelope(footprint_id, width_fact, height_fact)
+    envelopes = envelope_by_identity
 
     board_frames = [frame for frame in board.frames if frame.kind is FrameKind.BOARD]
     if len(board_frames) != 1:

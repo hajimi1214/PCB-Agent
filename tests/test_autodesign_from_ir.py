@@ -15,7 +15,7 @@ from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, Coverage, CoverageStatus, Geometry,
     DifferentialPair, FrameKind, Handedness, LengthUnit, NativeIdentity, NetMember, NetMemberKind, NetReference,
-    PadShape, Pin, PinPadBinding, Point2D, PrimitiveKind, ShapeKind, UnassignedPad, _canonical, build_ir, to_dict,
+    PadShape, Pin, PinPadBinding, Point2D, PrimitiveKind, Quantity, ShapeKind, UnassignedPad, _canonical, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import build_routing_problem
 from pcb_agent.core.routing import RoutingError
@@ -84,17 +84,23 @@ class AutodesignFromIrTests(unittest.TestCase):
     def test_complete_captured_routing_rules_fill_omitted_request_values(self):
         board, rules = ir_board_and_rules(source_board=constrained_board())
         for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
-                    "edge_clearance_mm", "pad_kinds_by_id"):
+                    "edge_clearance_mm", "pad_kinds_by_id", "footprint_envelopes"):
             rules.pop(key)
         rules.pop("allowed_rotations")
+        project = project_fixture()
+        footprint = project.footprints[0]
+        full_bbox = observed({
+            "minX": Quantity(Decimal(-40), LengthUnit.MIL),
+            "minY": Quantity(Decimal(-25), LengthUnit.MIL),
+            "maxX": Quantity(Decimal(50), LengthUnit.MIL),
+            "maxY": Quantity(Decimal(35), LengthUnit.MIL),
+        }, f"/footprints/{footprint.identity.native_id}/full_bbox")
+        project = replace(project, footprints=(replace(footprint, full_bbox=full_bbox),))
         ir = build_ir(
-            replace(project_fixture(), boards=(board,)),
+            replace(project, boards=(board,)),
             AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"),
         )
         raw_rules = {
-            "footprint_envelopes": {identity: {
-                "width": _canonical(envelope.width), "height": _canonical(envelope.height),
-            } for identity, envelope in rules["footprint_envelopes"].items()},
             "allowed_layers_by_net": rules["allowed_layers_by_net"],
             "max_vias_by_net": rules["max_vias_by_net"],
         }
@@ -109,6 +115,9 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(problem["routing"]["rules"]["via_diameter_mm"], "0.2")
         self.assertEqual(problem["routing"]["rules"]["via_clearance_mm"], "0.3")
         self.assertTrue(all(pad["kind"] == "smd" for pad in problem["pads"]))
+        self.assertTrue(all(component["width"] == "2.5400" and component["height"] == "1.7780"
+                            for component in problem["placement"]["components"]),
+                        repr(problem["placement"]["components"]))
         self.assertTrue(all(component["allowed_rotations"] == [component["pose"]["rotation"]]
                             for component in problem["placement"]["components"]))
         conflicting_rules = dict(decoded_rules)
