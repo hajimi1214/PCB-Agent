@@ -477,6 +477,12 @@ test('authentication failure state callback immediately disables the real task c
       designDraft.rules.allowed_layers_by_net[firstCapturedNet],
       'Complete per-Net layer policies do not require a redundant global layer selection.');
     assert.match(nodes.get('autodesign-input-helper-status').textContent, /原样保留/);
+    const malformedDesignDraft = { ...mergedDesignDraft, rules: { ...mergedDesignDraft.rules, allowed_layers_by_net: null } };
+    nodes.get('autodesign-input').value = JSON.stringify(malformedDesignDraft);
+    await nodes.get('prepare-autodesign-input').click();
+    assert.deepEqual(JSON.parse(nodes.get('autodesign-input').value), malformedDesignDraft,
+      'Malformed existing policy JSON must not be silently replaced.');
+    assert.match(nodes.get('autodesign-input-helper-status').textContent, /未覆盖草稿/);
     const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
     const routingInputs = [];
     const autodesignInputs = [];

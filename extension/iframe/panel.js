@@ -8540,6 +8540,15 @@ function prepareAutodesignInputDraft() {
   }
   const allowedLayers = [...new Set(selectedLayers)];
   const rules = previousDraft.rules ? { ...previousDraft.rules } : {};
+  if (Object.hasOwn(rules, 'allowed_layers_by_net') &&
+      (!rules.allowed_layers_by_net || typeof rules.allowed_layers_by_net !== 'object' ||
+        Array.isArray(rules.allowed_layers_by_net)) ||
+      Object.hasOwn(rules, 'max_vias_by_net') &&
+      (!rules.max_vias_by_net || typeof rules.max_vias_by_net !== 'object' ||
+        Array.isArray(rules.max_vias_by_net))) {
+    status.textContent = '现有逐网层或过孔策略格式无效；为保留手工输入，未覆盖草稿。';
+    return;
+  }
   const allowedLayersByNet = rules.allowed_layers_by_net && typeof rules.allowed_layers_by_net === 'object' &&
     !Array.isArray(rules.allowed_layers_by_net) ? { ...rules.allowed_layers_by_net } : {};
   const maxViasByNet = rules.max_vias_by_net && typeof rules.max_vias_by_net === 'object' &&
