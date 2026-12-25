@@ -4866,6 +4866,19 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     });
     assert.deepEqual(failedReceipt.events, []);
     assert.equal('result' in failedReceipt, false);
+    render({ ...task('task-5b', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_global_rules_incomplete' } });
+    assert.ok(nodes.get('task-message').textContent.includes('过孔尺寸/间距或板边距缺少完整同板约束'));
+    assert.ok(nodes.get('task-message').textContent.includes('不能用求解器搜索选项替代制造/电气规则'));
+    render({ ...task('task-5c', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_captured_rule_override' } });
+    assert.match(nodes.get('task-message').textContent, /手填规则与当前 PCB 捕获的同板规则冲突/);
+    render({ ...task('task-5d', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_component_envelope_unknown' } });
+    assert.match(nodes.get('task-message').textContent, /封装没有可用的整体布局包络/);
+    render({ ...task('task-5e', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_net_routing_policy_unknown' } });
+    assert.match(nodes.get('task-message').textContent, /缺少合法的允许铜层或过孔搜索上限/);
     render({ ...task('task-6', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_primitive_fill_unsupported' } });
     assert.match(nodes.get('task-message').textContent, /尚无保守障碍模型的图元类型 fill/);
