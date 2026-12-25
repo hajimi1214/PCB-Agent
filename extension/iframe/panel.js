@@ -8505,13 +8505,20 @@ function prepareAutodesignInputDraft() {
   }
   if (currentDesignInputPreflight?.ready !== true || !snapshot ||
       snapshot.statistics?.nets?.status !== 'observed' ||
-      snapshot.statistics.nets.value?.count !== snapshot.details?.nets?.length) {
+      snapshot.statistics.nets.value?.count !== snapshot.details?.nets?.length ||
+      snapshot.statistics?.copperLayers?.status !== 'observed') {
     status.textContent = '当前网络/PCB 捕获不完整；未生成或覆盖输入草稿。';
     return;
   }
   const selectedLayers = Array.from(autodesignAllowedLayers.children || [])
     .filter(option => option.selected).map(option => option.value);
-  const capturedAvailableLayers = new Set(Array.from(autodesignAllowedLayers.children || [], option => option.value));
+  const capturedLayerNames = Array.from(autodesignAllowedLayers.children || [], option => option.value);
+  const capturedAvailableLayers = new Set(capturedLayerNames);
+  if (capturedAvailableLayers.size !== capturedLayerNames.length ||
+      capturedLayerNames.length !== snapshot.statistics.copperLayers.value?.count) {
+    status.textContent = '当前铜层名称重复或与已捕获数量不一致；未生成草稿。';
+    return;
+  }
   if (!selectedLayers.length || new Set(selectedLayers).size !== selectedLayers.length) {
     status.textContent = '请明确选择至少一个可路由铜层；未生成或覆盖输入草稿。';
     return;
