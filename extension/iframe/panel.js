@@ -7548,6 +7548,8 @@ export function renderTaskState(state) {
   })) : [];
   const errorCode = typeof active?.error?.code === 'string' && /^[a-z0-9_]{1,64}$/.test(active.error.code)
     ? active.error.code : null;
+  const failureRecovery = errorCode && active?.status === 'failed' && active.taskType === 'design.autoplan'
+    ? taskFailureSummary(active) : null;
   const receipt = active && (result || errorCode || eventReceipt.length) ? {
     schema: 'pcb-agent-task-receipt/1',
     task_id: typeof active.taskId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(active.taskId)
@@ -7562,7 +7564,8 @@ export function renderTaskState(state) {
     result_sha256: result && /^[a-f0-9]{64}$/.test(active.resultSha256 || '') ? active.resultSha256 : null,
     events: eventReceipt,
     ...(result ? { result } : {}),
-    ...(errorCode ? { error: { code: errorCode, retryable: active.error.retryable === true } } : {}),
+    ...(errorCode ? { error: { code: errorCode, retryable: active.error.retryable === true,
+      ...(failureRecovery ? { recovery: failureRecovery } : {}) } } : {}),
   } : null;
   currentTaskReceipt = receipt;
   byId('export-task-result').disabled = !receipt;

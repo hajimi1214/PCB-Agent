@@ -4864,6 +4864,7 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.equal(failedReceipt.task_type, 'design.autoplan');
     assert.deepEqual(failedReceipt.error, {
       code: 'autodesign_ir_primitive_inventory_api_unavailable', retryable: false,
+      recovery: nodes.get('task-message').textContent,
     });
     assert.deepEqual(failedReceipt.events, []);
     assert.equal('result' in failedReceipt, false);
