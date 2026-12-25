@@ -8563,13 +8563,41 @@ function prepareAutodesignInputDraft() {
   rules.allowed_layers_by_net = allowedLayersByNet;
   rules.max_vias_by_net = maxViasByNet;
   const draft = { ...previousDraft, pcb_ir: previousDraft.pcb_ir || {}, grid_pitch_mm: pitch, rules };
+  const footprintGeometry = new Map();
+  for (const footprint of Array.isArray(snapshot.details?.footprints) ? snapshot.details.footprints : []) {
+    const uuid = footprint?.uuid;
+    const libraryUuid = footprint?.libraryUuid;
+    if (uuid?.status !== 'observed' || typeof uuid.value !== 'string' ||
+        libraryUuid?.status !== 'observed' || typeof libraryUuid.value !== 'string') continue;
+    footprintGeometry.set(JSON.stringify([libraryUuid.value, uuid.value]), footprint.geometry);
+  }
+  const missingEnvelopeReferences = [];
+  const seenFootprints = new Set();
+  for (const component of Array.isArray(snapshot.details?.components) ? snapshot.details.components : []) {
+    const uuid = component?.footprintUuid;
+    const libraryUuid = component?.footprintLibraryUuid;
+    const reference = component?.designator?.status === 'observed' ? component.designator.value : null;
+    const footprintKey = uuid?.status === 'observed' && libraryUuid?.status === 'observed'
+      ? JSON.stringify([libraryUuid.value, uuid.value]) : null;
+    if (footprintKey) seenFootprints.add(footprintKey);
+    const geometry = footprintKey ? footprintGeometry.get(footprintKey) : null;
+    if (geometry?.status !== 'observed' || geometry.value?.fullBBox?.status !== 'observed') {
+      missingEnvelopeReferences.push(typeof reference === 'string' && reference ? reference : '位号未知');
+    }
+  }
+  const observedEnvelopeCount = [...seenFootprints].filter(key =>
+    footprintGeometry.get(key)?.status === 'observed' &&
+    footprintGeometry.get(key)?.value?.fullBBox?.status === 'observed').length;
   autodesignInput.value = JSON.stringify(draft, null, 2);
   if (typeof autodesignInput.dispatchEvent === 'function') {
     autodesignInput.dispatchEvent(new Event('input', { bubbles: true }));
   } else {
     autodesignInput.listeners?.get('input')?.();
   }
-  status.textContent = '草稿已生成：逐网手工策略与其他规则原样保留，只补缺失项；所选铜层/默认过孔搜索上限仅补到未配置网络。封装 fullBBox 与已读 PCB 约束将在同次 IR 重新捕获后绑定，尚未提交。';
+  const missingReferences = [...new Set(missingEnvelopeReferences)];
+  status.textContent = `草稿已生成：逐网手工策略与其他规则原样保留，只补缺失项；${observedEnvelopeCount} 个唯一封装可从 fullBBox 自动生成包络。` +
+    (missingReferences.length ? `缺少封装边界的位号：${missingReferences.slice(0, 12).join('、')}${missingReferences.length > 12 ? '等' : ''}；请提供同源 footprint_envelopes，候选否则会被拒绝。`
+      : '封装 fullBBox 可在内核侧绑定。') + '尚未提交任务。';
 }
 
 function capturedNativeNetNames(snapshot) {
