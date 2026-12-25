@@ -538,7 +538,7 @@
         </details>
         <details id="autodesign-input-details" class="task-details">
           <summary>自主布局与布线候选</summary>
-          <p class="message">将有证据支持的 Board、封装外形/器件位姿、网络端点及制造规则作为显式 JSON 输入本地确定性算法。不会猜坐标或放宽规则；输出为布局/布线候选与独立网格复核，不写入 EDA，也不代替原生 DRC、电气连通或制造验证。</p>
+          <p class="message">将有证据支持的 Board、封装外形/器件位姿、网络端点及设计策略作为显式 JSON 输入本地确定性算法。线宽、导电间距、过孔和板边距可省略，并从本次完整 PCB-IR 约束自动读取；若约束未知/不完整则拒绝，不猜默认值。不会猜坐标或放宽规则；输出为布局/布线候选与独立网格复核，不写入 EDA，也不代替原生 DRC、电气连通或制造验证。</p>
           <label for="autodesign-input">PCB 自动设计输入 JSON</label>
           <textarea id="autodesign-input" class="task-result" spellcheck="false" placeholder="完整布局请输入 pcb-agent-autodesign/1 显式事实；仅为当前 PCB 补布原生飞线时可选 incremental_locked_route、1–3 个 grid_pitch_mm_candidates 与路由 rules（需所有器件已锁定）。两种模式均不会写入 EDA。"></textarea>
           <p id="design-input-preflight-status" class="message" role="status" aria-live="polite">设计输入预检：尚未读取当前 PCB；候选生成保持关闭。</p>
