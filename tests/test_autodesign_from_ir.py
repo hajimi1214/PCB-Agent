@@ -86,6 +86,7 @@ class AutodesignFromIrTests(unittest.TestCase):
         for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
                     "edge_clearance_mm", "pad_kinds_by_id"):
             rules.pop(key)
+        rules.pop("allowed_rotations")
         ir = build_ir(
             replace(project_fixture(), boards=(board,)),
             AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"),
@@ -94,7 +95,6 @@ class AutodesignFromIrTests(unittest.TestCase):
             "footprint_envelopes": {identity: {
                 "width": _canonical(envelope.width), "height": _canonical(envelope.height),
             } for identity, envelope in rules["footprint_envelopes"].items()},
-            "allowed_rotations": rules["allowed_rotations"],
             "allowed_layers_by_net": rules["allowed_layers_by_net"],
             "max_vias_by_net": rules["max_vias_by_net"],
         }
@@ -109,6 +109,8 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(problem["routing"]["rules"]["via_diameter_mm"], "0.2")
         self.assertEqual(problem["routing"]["rules"]["via_clearance_mm"], "0.3")
         self.assertTrue(all(pad["kind"] == "smd" for pad in problem["pads"]))
+        self.assertTrue(all(component["allowed_rotations"] == [component["pose"]["rotation"]]
+                            for component in problem["placement"]["components"]))
         conflicting_rules = dict(decoded_rules)
         conflicting_rules["trace_width_mm"] = observed(q("0.15"), "/rules/manual_trace_width")
         with self.assertRaisesRegex(AutodesignIrError, "autodesign_ir_captured_rule_override"):

@@ -51,10 +51,10 @@ def decode_autodesign_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
     if len(matches) != 1:
         raise AutodesignIrError("autodesign_ir_board_identity_ambiguous")
     raw_rules = value["rules"]
-    required_keys = {"footprint_envelopes", "allowed_rotations",
-                     "allowed_layers_by_net", "max_vias_by_net"}
+    required_keys = {"footprint_envelopes", "allowed_layers_by_net", "max_vias_by_net"}
     allowed_keys = (required_keys | set(_ROUTE_RULES) | {"edge_clearance_mm"} |
-                    set(_OPTIONAL_ROUTE_RULES) | {"differential_pair_rules", "pad_kinds_by_id"})
+                    set(_OPTIONAL_ROUTE_RULES) | {"differential_pair_rules", "pad_kinds_by_id",
+                                                  "allowed_rotations"})
     if not required_keys <= set(raw_rules) or not set(raw_rules) <= allowed_keys:
         raise AutodesignIrError("autodesign_ir_rules_invalid")
     try:
@@ -74,11 +74,14 @@ def decode_autodesign_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
         if not isinstance(raw_pad_kinds, dict):
             raise ValueError("pad_kinds_invalid")
         pad_kinds = {key: _decode(Fact[str], item) for key, item in raw_pad_kinds.items()}
-        for key in ("allowed_rotations", "allowed_layers_by_net", "max_vias_by_net"):
+        raw_rotations = raw_rules.get("allowed_rotations", {})
+        if not isinstance(raw_rotations, dict):
+            raise ValueError("allowed_rotations_invalid")
+        for key in ("allowed_layers_by_net", "max_vias_by_net"):
             if not isinstance(raw_rules[key], dict):
                 raise ValueError("design_policy_invalid")
         rules.update({"footprint_envelopes": envelopes,
-                      "allowed_rotations": raw_rules["allowed_rotations"],
+                      "allowed_rotations": raw_rotations,
                       "pad_kinds_by_id": pad_kinds,
                       "allowed_layers_by_net": raw_rules["allowed_layers_by_net"],
                       "max_vias_by_net": raw_rules["max_vias_by_net"]})
@@ -259,7 +262,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
     """Construct ``run_autodesign`` input without deriving missing hard facts.
 
     In addition to canonical routing rule facts, ``rules`` must provide explicit
-    ``footprint_envelopes``, ``allowed_rotations``, optional ``pad_kinds_by_id``,
+    ``footprint_envelopes``, optional ``allowed_rotations`` and ``pad_kinds_by_id``,
     ``allowed_layers_by_net`` and ``max_vias_by_net`` mappings. Pad kinds are
     retained as input facts because the PCB-IR shape alone cannot certify SMD.
     Supported non-circular SMD shapes use a circumscribed-circle routing
@@ -301,7 +304,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             raise AutodesignIrError(f"autodesign_ir_{key}_coverage_incomplete")
     supplied_rules = _rules_for_board(board, rules)
     envelopes = rules.get("footprint_envelopes")
-    rotations = rules.get("allowed_rotations")
+    rotations = rules.get("allowed_rotations", {})
     pad_kinds = rules.get("pad_kinds_by_id", {})
     layers_by_net = rules.get("allowed_layers_by_net")
     vias_by_net = rules.get("max_vias_by_net")
@@ -347,7 +350,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             (component.evidence_refs,), "autodesign_ir_component_evidence_target_mismatch",
             component=component, scoped_facts=(component.reference, component.pose, pose.side,
                                                pose.mirrored_x, component.locked, component.fixed))
-        allowed = [int(angle)] if locked else rotations.get(reference)
+        allowed = [int(angle)] if locked else rotations.get(reference, [int(angle)])
         if (not isinstance(allowed, Sequence) or isinstance(allowed, (str, bytes)) or not allowed or
                 any(type(item) is not int or item not in (0, 90, 180, 270) for item in allowed)):
             raise AutodesignIrError("autodesign_ir_allowed_rotations_unknown")
