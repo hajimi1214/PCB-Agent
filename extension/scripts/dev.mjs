@@ -114,6 +114,10 @@ function isWatchedFile(fileNameValue) {
 }
 
 server.on('connection', client => {
+  console.log(`[dev] EDA debug client connected (${server.clients.size} active).`);
+  client.on('close', () => {
+    console.log(`[dev] EDA debug client disconnected (${server.clients.size} active).`);
+  });
   client.on('error', () => console.error('[dev] EDA development connection error.'));
   sendLatest(client);
 });
