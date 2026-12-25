@@ -84,7 +84,7 @@ class AutodesignFromIrTests(unittest.TestCase):
     def test_complete_captured_routing_rules_fill_omitted_request_values(self):
         board, rules = ir_board_and_rules(source_board=constrained_board())
         for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
-                    "edge_clearance_mm"):
+                    "edge_clearance_mm", "pad_kinds_by_id"):
             rules.pop(key)
         ir = build_ir(
             replace(project_fixture(), boards=(board,)),
@@ -95,7 +95,6 @@ class AutodesignFromIrTests(unittest.TestCase):
                 "width": _canonical(envelope.width), "height": _canonical(envelope.height),
             } for identity, envelope in rules["footprint_envelopes"].items()},
             "allowed_rotations": rules["allowed_rotations"],
-            "pad_kinds_by_id": {key: _canonical(value) for key, value in rules["pad_kinds_by_id"].items()},
             "allowed_layers_by_net": rules["allowed_layers_by_net"],
             "max_vias_by_net": rules["max_vias_by_net"],
         }
@@ -109,6 +108,7 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(problem["routing"]["rules"]["clearance_mm"], "0.3")
         self.assertEqual(problem["routing"]["rules"]["via_diameter_mm"], "0.2")
         self.assertEqual(problem["routing"]["rules"]["via_clearance_mm"], "0.3")
+        self.assertTrue(all(pad["kind"] == "smd" for pad in problem["pads"]))
         conflicting_rules = dict(decoded_rules)
         conflicting_rules["trace_width_mm"] = observed(q("0.15"), "/rules/manual_trace_width")
         with self.assertRaisesRegex(AutodesignIrError, "autodesign_ir_captured_rule_override"):
