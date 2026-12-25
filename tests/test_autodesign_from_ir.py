@@ -20,7 +20,8 @@ from pcb_agent.core.pcb_ir_v1 import (
 from pcb_agent.core.routing_from_ir import build_routing_problem
 from pcb_agent.core.routing import RoutingError
 from tests.test_routing_from_ir import (
-    board_fixture, board_with_two_nets, differential_pair_board, evidence, global_rules, observed, q, ratline_capture_for,
+    board_fixture, board_with_two_nets, constrained_board, differential_pair_board, evidence, global_rules,
+    observed, q, ratline_capture_for,
     ratline_ready_board, unknown,
 )
 from tests.test_pcb_ir_v1 import project_fixture
@@ -80,6 +81,39 @@ def with_exact_corner_radius_facts(board):
 
 
 class AutodesignFromIrTests(unittest.TestCase):
+    def test_complete_captured_routing_rules_fill_omitted_request_values(self):
+        board, rules = ir_board_and_rules(source_board=constrained_board())
+        for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
+                    "edge_clearance_mm"):
+            rules.pop(key)
+        ir = build_ir(
+            replace(project_fixture(), boards=(board,)),
+            AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"),
+        )
+        raw_rules = {
+            "footprint_envelopes": {identity: {
+                "width": _canonical(envelope.width), "height": _canonical(envelope.height),
+            } for identity, envelope in rules["footprint_envelopes"].items()},
+            "allowed_rotations": rules["allowed_rotations"],
+            "pad_kinds_by_id": {key: _canonical(value) for key, value in rules["pad_kinds_by_id"].items()},
+            "allowed_layers_by_net": rules["allowed_layers_by_net"],
+            "max_vias_by_net": rules["max_vias_by_net"],
+        }
+        request = {"pcb_ir": to_dict(ir), "board_id": board.board_id,
+                   "grid_pitch_mm": "0.5", "rules": raw_rules}
+
+        decoded_board, decoded_rules, pitch = decode_autodesign_ir_request(request)
+        problem = build_autodesign_problem(decoded_board, decoded_rules, pitch)
+
+        self.assertEqual(problem["routing"]["rules"]["trace_width_mm"], "0.1")
+        self.assertEqual(problem["routing"]["rules"]["clearance_mm"], "0.3")
+        self.assertEqual(problem["routing"]["rules"]["via_diameter_mm"], "0.2")
+        self.assertEqual(problem["routing"]["rules"]["via_clearance_mm"], "0.3")
+        conflicting_rules = dict(decoded_rules)
+        conflicting_rules["trace_width_mm"] = observed(q("0.15"), "/rules/manual_trace_width")
+        with self.assertRaisesRegex(AutodesignIrError, "autodesign_ir_captured_rule_override"):
+            build_autodesign_problem(decoded_board, conflicting_rules, pitch)
+
     def test_observed_differential_pair_rules_reach_constrained_autodesign_kernel(self):
         board, rules = ir_board_and_rules(source_board=differential_pair_board())
         rules["differential_pair_rules"] = {

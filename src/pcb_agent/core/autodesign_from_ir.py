@@ -51,15 +51,15 @@ def decode_autodesign_ir_request(value: dict) -> tuple[Board, dict, Decimal]:
     if len(matches) != 1:
         raise AutodesignIrError("autodesign_ir_board_identity_ambiguous")
     raw_rules = value["rules"]
-    required_keys = {"trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
-                     "edge_clearance_mm", "footprint_envelopes", "allowed_rotations", "pad_kinds_by_id",
+    required_keys = {"footprint_envelopes", "allowed_rotations", "pad_kinds_by_id",
                      "allowed_layers_by_net", "max_vias_by_net"}
-    allowed_keys = required_keys | set(_OPTIONAL_ROUTE_RULES) | {"differential_pair_rules"}
+    allowed_keys = (required_keys | set(_ROUTE_RULES) | {"edge_clearance_mm"} |
+                    set(_OPTIONAL_ROUTE_RULES) | {"differential_pair_rules"})
     if not required_keys <= set(raw_rules) or not set(raw_rules) <= allowed_keys:
         raise AutodesignIrError("autodesign_ir_rules_invalid")
     try:
         rules = {key: _decode(Fact[Quantity], raw_rules[key]) for key in (
-            "trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm", "edge_clearance_mm")}
+            *_ROUTE_RULES, "edge_clearance_mm") if key in raw_rules}
         rules.update({key: _decode(Fact[Quantity], raw_rules[key])
                       for key in _OPTIONAL_ROUTE_RULES if key in raw_rules})
         if not isinstance(raw_rules["footprint_envelopes"], dict):
@@ -192,22 +192,34 @@ def _rules_for_board(board: Board, rules: Mapping) -> dict:
         raise AutodesignIrError("autodesign_ir_rules_required")
     route_rules = {key: value for key, value in rules.items()
                    if key in {*_ROUTE_RULES, "edge_clearance_mm", *_OPTIONAL_ROUTE_RULES}}
-    for key in (*_ROUTE_RULES, "edge_clearance_mm"):
-        if key not in route_rules:
-            raise AutodesignIrError("autodesign_ir_global_rules_incomplete")
     report = extract_design_constraints(board)
     if board.constraints:
         if report.unresolved_constraints:
             raise AutodesignIrError("autodesign_ir_constraints_unresolved")
+        captured_rules = report.routing_input_facts()
+        for key in (*_ROUTE_RULES, "edge_clearance_mm"):
+            captured = captured_rules.get(key)
+            supplied = route_rules.get(key)
+            if captured is None:
+                continue
+            if supplied is not None and (not isinstance(supplied, Fact) or supplied.status not in _USABLE or
+                    supplied.value is None or _mm(supplied.value, "autodesign_ir_global_rule_invalid") !=
+                    _mm(captured.value, "autodesign_ir_global_rule_invalid")):
+                raise AutodesignIrError("autodesign_ir_captured_rule_override")
+            route_rules[key] = captured
         for key in ("clearance_mm", "edge_clearance_mm"):
             fact = report.placement[key]
             if fact.status is not EvidenceStatus.OBSERVED or not fact.evidence_refs:
                 raise AutodesignIrError("autodesign_ir_placement_rules_incomplete")
-            supplied = route_rules[key]
+            supplied = route_rules.get(key)
+            if supplied is None:
+                raise AutodesignIrError("autodesign_ir_global_rules_incomplete")
             if not isinstance(supplied, Fact) or supplied.status not in _USABLE or supplied.value is None or \
                     _mm(supplied.value, "autodesign_ir_placement_rules_invalid") != Decimal(str(fact.value)):
                 # The routing adapter below independently checks all four rule facts.
                 raise AutodesignIrError("autodesign_ir_captured_rule_override")
+    if any(key not in route_rules for key in (*_ROUTE_RULES, "edge_clearance_mm")):
+        raise AutodesignIrError("autodesign_ir_global_rules_incomplete")
     values = {key: _mm(_known(route_rules[key], "autodesign_ir_global_rule_unknown"),
                        "autodesign_ir_global_rule_invalid") for key in (*_ROUTE_RULES, "edge_clearance_mm")}
     if values["trace_width_mm"] <= 0 or values["via_diameter_mm"] <= 0 or any(
