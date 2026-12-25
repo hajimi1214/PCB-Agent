@@ -4880,6 +4880,15 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     render({ ...task('task-5e', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_net_routing_policy_unknown' } });
     assert.match(nodes.get('task-message').textContent, /缺少合法的允许铜层或过孔搜索上限/);
+    render({ ...task('task-5f', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_global_rule_invalid' } });
+    assert.ok(nodes.get('task-message').textContent.includes('线宽、间距、过孔尺寸或板边距数值/单位无效'));
+    render({ ...task('task-5g', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_component_envelope_invalid' } });
+    assert.ok(nodes.get('task-message').textContent.includes('封装整体包络的宽/高不是有效正数'));
+    render({ ...task('task-5h', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_allowed_rotations_unknown' } });
+    assert.match(nodes.get('task-message').textContent, /器件旋转策略未能确定/);
     render({ ...task('task-6', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_primitive_fill_unsupported' } });
     assert.match(nodes.get('task-message').textContent, /尚无保守障碍模型的图元类型 fill/);

@@ -5902,8 +5902,12 @@ function taskFailureSummary(active) {
       '自动设计未生成候选：线宽、导电间距、过孔尺寸/间距或板边距缺少完整同板约束。请确认 PCB 规则已被捕获；不能用求解器搜索选项替代制造/电气规则。',
     autodesign_ir_global_rule_unknown:
       '自动设计未生成候选：至少一项硬路由规则仍为 unknown。请检查当前捕获的 PCB 规则事实，不会猜测默认值。',
+    autodesign_ir_global_rule_invalid:
+      '自动设计未生成候选：线宽、间距、过孔尺寸或板边距数值/单位无效。请提供有限的非负尺寸（线宽与过孔直径须大于 0），并检查单位。',
     autodesign_ir_placement_rules_incomplete:
       '自动设计未生成候选：板边距或布局间距缺少带证据的完整约束；请补齐同板规则并重新捕获。',
+    autodesign_ir_placement_rules_invalid:
+      '自动设计未生成候选：布局间距/板边距数值无效，或板边距不适用于当前板尺寸。请复核明确的机械规则。',
     autodesign_ir_constraints_unresolved:
       '自动设计未生成候选：有 PCB 约束字段/适用范围无法解释。请查看捕获规则清单并补齐受支持的明确数值，不会跳过未知约束。',
     autodesign_ir_captured_rule_override:
@@ -5912,10 +5916,14 @@ function taskFailureSummary(active) {
       '自动设计未生成候选：路由规则输入与 PCB-IR 中完整捕获的约束值/证据不一致。请重新捕获并使用当前规则。',
     autodesign_ir_component_envelope_unknown:
       '自动设计未生成候选：至少一个封装没有可用的整体布局包络。请核对封装库几何，或提供与本次捕获身份绑定的 footprint_envelopes。',
+    autodesign_ir_component_envelope_invalid:
+      '自动设计未生成候选：封装整体包络的宽/高不是有效正数。请检查 fullBBox 或同源显式封装尺寸。',
     autodesign_ir_component_envelope_evidence_target_mismatch:
       '自动设计未生成候选：封装包络的证据没有绑定到当前 PCB/封装身份。请从当前 PCB 重新捕获，不要复用其他工程的尺寸。',
     autodesign_ir_net_routing_policy_unknown:
       '自动设计未生成候选：至少一个 Net 缺少合法的允许铜层或过孔搜索上限。请按当前捕获逐网补齐策略；搜索上限不是制造规则。',
+    autodesign_ir_allowed_rotations_unknown:
+      '自动设计未生成候选：器件旋转策略未能确定。请在输入中为可旋转器件填写 0/90/180/270 度的合法策略，或仅使用已捕获角度。',
     autodesign_ir_tht_pad_layer_span_unknown:
       '自动设计已停止：当前 PCB 捕获没有提供通孔 Pad 的完整铜层跨度。请使用能核对完整活动铜层身份的捕获后重试；不会按默认叠层猜测，也没有生成候选。',
     autodesign_ir_tht_pad_layer_span_incomplete:
