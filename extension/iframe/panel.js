@@ -198,6 +198,10 @@ const routingIrDifferentialPairRules = byId('routing-ir-differential-pair-rules'
 const routingIrRatlineOnly = byId('routing-ir-ratline-only');
 const exportRoutingIrReportButton = byId('export-routing-ir-report');
 const autodesignInput = byId('autodesign-input');
+const autodesignGridPitch = byId('autodesign-grid-pitch');
+const autodesignViaBudget = byId('autodesign-via-budget');
+const autodesignAllowedLayers = byId('autodesign-allowed-layers');
+const prepareAutodesignInputButton = byId('prepare-autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
 const exportAutodesignReviewButton = byId('export-autodesign-review');
 const exportDesignReportButton = byId('export-design-report');
@@ -4648,6 +4652,23 @@ function renderSnapshot(snapshot) {
   const preflightStatus = byId('design-input-preflight-status');
   preflightStatus.textContent = designInputPreflightMessage(currentDesignInputPreflight);
   preflightStatus.className = 'message ' + (currentDesignInputPreflight.ready ? 'good' : 'bad');
+  const activeCopperLayers = snapshot?.details?.layers?.filter(layer =>
+    layer?.name?.status === 'observed' && typeof layer.name.value === 'string' &&
+    layer?.type?.status === 'observed' && ['SIGNAL', 'PLANE'].includes(layer.type.value) &&
+    layer?.layerStatus?.status === 'observed' && layer.layerStatus.value !== 0) || [];
+  const previousLayerSelection = new Set(Array.from(autodesignAllowedLayers.selectedOptions || [], option => option.value));
+  autodesignAllowedLayers.replaceChildren();
+  for (const layer of activeCopperLayers) {
+    const option = document.createElement('option');
+    option.value = layer.name.value;
+    option.textContent = layer.name.value;
+    option.selected = previousLayerSelection.has(option.value);
+    autodesignAllowedLayers.append(option);
+  }
+  prepareAutodesignInputButton.disabled = !currentDesignInputPreflight.ready || !activeCopperLayers.length;
+  byId('autodesign-input-helper-status').textContent = activeCopperLayers.length
+    ? '本次 PCB 捕获有 ' + activeCopperLayers.length + ' 个可用铜层；请选择路由策略层。草稿只引用当前捕获 ID/同板已读规则，不会自动提交。'
+    : '可路由铜层尚未完整捕获；草稿生成保持关闭。';
   trustedIsolatedBinding = null;
   routingIrDifferentialPairRulesBoundSnapshot = null;
   currentDesignApplyPlan = null;
@@ -8462,6 +8483,56 @@ async function submitAutodesignTask(inputOverride) {
   }
 }
 
+function prepareAutodesignInputDraft() {
+  const status = byId('autodesign-input-helper-status');
+  const snapshot = lastSnapshot;
+  if (currentDesignInputPreflight?.ready !== true || !snapshot ||
+      snapshot.statistics?.nets?.status !== 'observed' ||
+      snapshot.statistics.nets.value?.count !== snapshot.details?.nets?.length) {
+    status.textContent = '当前网络/PCB 捕获不完整；未生成或覆盖输入草稿。';
+    return;
+  }
+  const selectedLayers = Array.from(autodesignAllowedLayers.children || [])
+    .filter(option => option.selected).map(option => option.value);
+  if (!selectedLayers.length || new Set(selectedLayers).size !== selectedLayers.length) {
+    status.textContent = '请明确选择至少一个可路由铜层；未生成或覆盖输入草稿。';
+    return;
+  }
+  const pitch = autodesignGridPitch.value.trim();
+  const viaBudgetText = autodesignViaBudget.value.trim();
+  const viaBudget = Number(viaBudgetText);
+  if (!/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(pitch) || Number(pitch) <= 0 || Number(pitch) > 2 ||
+      !/^(?:0|[1-9][0-9]*)$/.test(viaBudgetText) || !Number.isSafeInteger(viaBudget) ||
+      viaBudget < 0 || viaBudget > 32) {
+    status.textContent = '求解网格须为 (0, 2] mm，过孔搜索上限须为 0–32；未生成或覆盖输入草稿。';
+    return;
+  }
+  const netNames = capturedNativeNetNames(snapshot);
+  if (netNames.size !== snapshot.statistics.nets.value.count) {
+    status.textContent = '捕获 Net 名称不能唯一映射至原生 Net ID；未生成输入草稿。';
+    return;
+  }
+  const allowedLayers = [...new Set(selectedLayers)];
+  const allowedLayersByNet = {};
+  const maxViasByNet = {};
+  for (const netId of netNames.keys()) {
+    allowedLayersByNet[netId] = allowedLayers;
+    maxViasByNet[netId] = viaBudget;
+  }
+  const draft = {
+    pcb_ir: {},
+    grid_pitch_mm: pitch,
+    rules: { allowed_layers_by_net: allowedLayersByNet, max_vias_by_net: maxViasByNet },
+  };
+  autodesignInput.value = JSON.stringify(draft, null, 2);
+  if (typeof autodesignInput.dispatchEvent === 'function') {
+    autodesignInput.dispatchEvent(new Event('input', { bubbles: true }));
+  } else {
+    autodesignInput.listeners?.get('input')?.();
+  }
+  status.textContent = '已生成并填入草稿：允许层与 0–32 过孔搜索上限来自你的显式选择；封装 fullBBox 与已读 PCB 约束将在同次 IR 重新捕获后绑定。尚未提交任务。';
+}
+
 function capturedNativeNetNames(snapshot) {
   const counts = new Map();
   for (const row of Array.isArray(snapshot?.details?.nets) ? snapshot.details.nets : []) {
@@ -10721,6 +10792,7 @@ byId('refresh-task').addEventListener('click', () => runTaskAction(() => modelTa
 byId('cancel-task').addEventListener('click', () => runTaskAction(() => modelTasks.cancel()));
 submitGeometryButton.addEventListener('click', submitGeometryTask);
 submitAutodesignButton.addEventListener('click', () => runTaskAction(submitAutodesignTask));
+prepareAutodesignInputButton.addEventListener('click', prepareAutodesignInputDraft);
 submitIncrementalRouteButton.addEventListener('click', () => runTaskAction(async () => {
   const pitches = routingIrRetryPitches.value.split(',').map(value => value.trim()).filter(Boolean);
   if (pitches.length < 1 || pitches.length > 3 || pitches.some(value =>

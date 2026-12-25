@@ -455,6 +455,16 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(nodes.get('submit-ir').disabled, false);
     assert.equal(nodes.get('submit-geometry').disabled, false);
     assert.equal(nodes.get('submit-routing-ir').disabled, false);
+    assert.equal(nodes.get('prepare-autodesign-input').disabled, false);
+    for (const option of nodes.get('autodesign-allowed-layers').children) option.selected = true;
+    nodes.get('autodesign-grid-pitch').value = '0.2';
+    nodes.get('autodesign-via-budget').value = '0';
+    await nodes.get('prepare-autodesign-input').click();
+    const designDraft = JSON.parse(nodes.get('autodesign-input').value);
+    assert.equal(designDraft.grid_pitch_mm, '0.2');
+    assert.ok(Object.keys(designDraft.rules.allowed_layers_by_net).length > 0);
+    assert.ok(Object.values(designDraft.rules.max_vias_by_net).every(value => value === 0));
+    assert.match(nodes.get('autodesign-input-helper-status').textContent, /尚未提交任务/);
     const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
     const routingInputs = [];
     const autodesignInputs = [];
