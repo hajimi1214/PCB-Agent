@@ -465,6 +465,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.ok(Object.keys(designDraft.rules.allowed_layers_by_net).length > 0);
     assert.ok(Object.values(designDraft.rules.max_vias_by_net).every(value => value === 0));
     assert.match(nodes.get('autodesign-input-helper-status').textContent, /尚未提交/);
+    assert.ok(nodes.get('autodesign-input-helper-status').textContent.includes('板边距 edge_clearance_mm 仍需用户提供带来源的硬规则'));
     const firstCapturedNet = Object.keys(designDraft.rules.max_vias_by_net)[0];
     designDraft.rules.max_vias_by_net[firstCapturedNet] = 3;
     for (const option of nodes.get('autodesign-allowed-layers').children) option.selected = false;

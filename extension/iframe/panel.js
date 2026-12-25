@@ -8621,6 +8621,11 @@ function prepareAutodesignInputDraft() {
   const observedEnvelopeCount = [...seenFootprints].filter(key =>
     footprintGeometry.get(key)?.status === 'observed' &&
     footprintGeometry.get(key)?.value?.fullBBox?.status === 'observed').length;
+  const edgeFact = draft.rules.edge_clearance_mm;
+  const edgeClearanceReady = edgeFact?.status === 'observed' &&
+    edgeFact.value && typeof edgeFact.value.value === 'string' &&
+    ['mm', 'mil', 'um', 'inch'].includes(edgeFact.value.unit) &&
+    edgeFact.evidence_refs?.length > 0;
   autodesignInput.value = JSON.stringify(draft, null, 2);
   if (typeof autodesignInput.dispatchEvent === 'function') {
     autodesignInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -8631,6 +8636,9 @@ function prepareAutodesignInputDraft() {
   status.textContent = `草稿已生成：逐网手工策略与其他规则原样保留，只补缺失项；${observedEnvelopeCount} 个唯一封装可从 fullBBox 自动生成包络。` +
     (missingReferences.length ? `缺少封装边界的位号：${missingReferences.slice(0, 12).join('、')}${missingReferences.length > 12 ? '等' : ''}；请提供同源 footprint_envelopes，候选否则会被拒绝。`
       : '封装 fullBBox 可在内核侧绑定。') + '尚未提交任务。';
+  if (!edgeClearanceReady) {
+    status.textContent += ' 板边距 edge_clearance_mm 仍需用户提供带来源的硬规则；不能用走线净空代替。';
+  }
 }
 
 function capturedNativeNetNames(snapshot) {
