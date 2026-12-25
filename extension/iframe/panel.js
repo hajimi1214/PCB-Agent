@@ -4655,7 +4655,8 @@ function renderSnapshot(snapshot) {
   const activeCopperLayers = snapshot?.details?.layers?.filter(layer =>
     layer?.name?.status === 'observed' && typeof layer.name.value === 'string' &&
     layer?.type?.status === 'observed' && ['SIGNAL', 'PLANE'].includes(layer.type.value) &&
-    layer?.layerStatus?.status === 'observed' && layer.layerStatus.value !== 0) || [];
+    layer?.layerStatus?.status === 'observed' && Number.isSafeInteger(layer.layerStatus.value) &&
+    layer.layerStatus.value !== 0) || [];
   const previousLayerSelection = new Set(Array.from(autodesignAllowedLayers.selectedOptions || [], option => option.value));
   autodesignAllowedLayers.replaceChildren();
   for (const layer of activeCopperLayers) {
