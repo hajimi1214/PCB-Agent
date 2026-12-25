@@ -8487,6 +8487,22 @@ async function submitAutodesignTask(inputOverride) {
 function prepareAutodesignInputDraft() {
   const status = byId('autodesign-input-helper-status');
   const snapshot = lastSnapshot;
+  let previousDraft = {};
+  if (autodesignInput.value.trim()) {
+    try {
+      previousDraft = JSON.parse(autodesignInput.value);
+    } catch {
+      status.textContent = '现有自动设计 JSON 格式错误；为避免覆盖手工输入，请先修复或清空再生成草稿。';
+      return;
+    }
+    if (!previousDraft || typeof previousDraft !== 'object' || Array.isArray(previousDraft) ||
+        previousDraft.mode !== undefined ||
+        previousDraft.rules !== undefined && (!previousDraft.rules || typeof previousDraft.rules !== 'object' ||
+          Array.isArray(previousDraft.rules))) {
+      status.textContent = '现有输入不是全板自动设计规则对象；未覆盖草稿。请另存策略后再生成。';
+      return;
+    }
+  }
   if (currentDesignInputPreflight?.ready !== true || !snapshot ||
       snapshot.statistics?.nets?.status !== 'observed' ||
       snapshot.statistics.nets.value?.count !== snapshot.details?.nets?.length) {
@@ -8495,6 +8511,7 @@ function prepareAutodesignInputDraft() {
   }
   const selectedLayers = Array.from(autodesignAllowedLayers.children || [])
     .filter(option => option.selected).map(option => option.value);
+  const capturedAvailableLayers = new Set(Array.from(autodesignAllowedLayers.children || [], option => option.value));
   if (!selectedLayers.length || new Set(selectedLayers).size !== selectedLayers.length) {
     status.textContent = '请明确选择至少一个可路由铜层；未生成或覆盖输入草稿。';
     return;
@@ -8514,24 +8531,38 @@ function prepareAutodesignInputDraft() {
     return;
   }
   const allowedLayers = [...new Set(selectedLayers)];
-  const allowedLayersByNet = {};
-  const maxViasByNet = {};
-  for (const netId of netNames.keys()) {
-    allowedLayersByNet[netId] = allowedLayers;
-    maxViasByNet[netId] = viaBudget;
+  const rules = previousDraft.rules ? { ...previousDraft.rules } : {};
+  const allowedLayersByNet = rules.allowed_layers_by_net && typeof rules.allowed_layers_by_net === 'object' &&
+    !Array.isArray(rules.allowed_layers_by_net) ? { ...rules.allowed_layers_by_net } : {};
+  const maxViasByNet = rules.max_vias_by_net && typeof rules.max_vias_by_net === 'object' &&
+    !Array.isArray(rules.max_vias_by_net) ? { ...rules.max_vias_by_net } : {};
+  const nativeNetIds = new Set(netNames.keys());
+  if (Object.keys(allowedLayersByNet).some(netId => !nativeNetIds.has(netId)) ||
+      Object.keys(maxViasByNet).some(netId => !nativeNetIds.has(netId))) {
+    status.textContent = '现有逐网策略包含当前捕获中不存在的 Net ID；未覆盖草稿，请清理陈旧策略或刷新 PCB。';
+    return;
   }
-  const draft = {
-    pcb_ir: {},
-    grid_pitch_mm: pitch,
-    rules: { allowed_layers_by_net: allowedLayersByNet, max_vias_by_net: maxViasByNet },
-  };
+  for (const netId of netNames.keys()) {
+    if (allowedLayersByNet[netId] === undefined) allowedLayersByNet[netId] = allowedLayers;
+    if (maxViasByNet[netId] === undefined) maxViasByNet[netId] = viaBudget;
+    if (!Array.isArray(allowedLayersByNet[netId]) || !allowedLayersByNet[netId].length ||
+        new Set(allowedLayersByNet[netId]).size !== allowedLayersByNet[netId].length ||
+        allowedLayersByNet[netId].some(layer => typeof layer !== 'string' || !capturedAvailableLayers.has(layer)) ||
+        !Number.isSafeInteger(maxViasByNet[netId]) || maxViasByNet[netId] < 0 || maxViasByNet[netId] > 32) {
+      status.textContent = '现有逐网策略格式或铜层选择无效；未覆盖草稿。';
+      return;
+    }
+  }
+  rules.allowed_layers_by_net = allowedLayersByNet;
+  rules.max_vias_by_net = maxViasByNet;
+  const draft = { ...previousDraft, pcb_ir: previousDraft.pcb_ir || {}, grid_pitch_mm: pitch, rules };
   autodesignInput.value = JSON.stringify(draft, null, 2);
   if (typeof autodesignInput.dispatchEvent === 'function') {
     autodesignInput.dispatchEvent(new Event('input', { bubbles: true }));
   } else {
     autodesignInput.listeners?.get('input')?.();
   }
-  status.textContent = '已生成并填入草稿：允许层与 0–32 过孔搜索上限来自你的显式选择；封装 fullBBox 与已读 PCB 约束将在同次 IR 重新捕获后绑定。尚未提交任务。';
+  status.textContent = '草稿已生成：逐网手工策略与其他规则原样保留，只补缺失项；所选铜层/默认过孔搜索上限仅补到未配置网络。封装 fullBBox 与已读 PCB 约束将在同次 IR 重新捕获后绑定，尚未提交。';
 }
 
 function capturedNativeNetNames(snapshot) {

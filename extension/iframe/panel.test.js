@@ -464,7 +464,15 @@ test('authentication failure state callback immediately disables the real task c
     assert.equal(designDraft.grid_pitch_mm, '0.2');
     assert.ok(Object.keys(designDraft.rules.allowed_layers_by_net).length > 0);
     assert.ok(Object.values(designDraft.rules.max_vias_by_net).every(value => value === 0));
-    assert.match(nodes.get('autodesign-input-helper-status').textContent, /尚未提交任务/);
+    assert.match(nodes.get('autodesign-input-helper-status').textContent, /尚未提交/);
+    const firstCapturedNet = Object.keys(designDraft.rules.max_vias_by_net)[0];
+    designDraft.rules.max_vias_by_net[firstCapturedNet] = 3;
+    nodes.get('autodesign-input').value = JSON.stringify(designDraft);
+    await nodes.get('prepare-autodesign-input').click();
+    const mergedDesignDraft = JSON.parse(nodes.get('autodesign-input').value);
+    assert.equal(mergedDesignDraft.rules.max_vias_by_net[firstCapturedNet], 3,
+      'Draft generation preserves explicit per-Net budgets.');
+    assert.match(nodes.get('autodesign-input-helper-status').textContent, /原样保留/);
     const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
     const routingInputs = [];
     const autodesignInputs = [];
