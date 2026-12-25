@@ -29,8 +29,6 @@ const NET_RULE_FIELDS = Object.freeze([
   ['paste_mask_expansion', 'Paste Mask Expansion'],
 ]);
 const NET_RULE_FIELD_LABELS = new Set(NET_RULE_FIELDS.map(([, label]) => label));
-const RULE_INTERNAL_MM = 0.254;
-
 function normalizeRuleLength(value, unit) {
   let raw = value;
   let rawUnit = unit;
@@ -47,7 +45,6 @@ function normalizeRuleLength(value, unit) {
   if (rawUnit === 'mil') return numeric * 0.0254;
   if (rawUnit === 'um') return numeric * 0.001;
   if (rawUnit === 'inch') return numeric * 25.4;
-  if (rawUnit === undefined || rawUnit === 'internal') return numeric * RULE_INTERNAL_MM;
   return null;
 }
 
@@ -206,24 +203,24 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
     name => resolveSafeSpacingRule(config, name), 'safe_spacing');
   if (track.value !== null) {
     facts.trace_width_mm = observed({ value: track.value, sources: track.sources, unit: 'mm',
-      conversion: 'explicit_or_internal_unit_normalized' });
+      conversion: 'explicit_api_unit_normalized' });
   } else {
     facts.trace_width_mm = unknown(track.reason);
   }
   if (via.value !== null) {
     facts.via_diameter_mm = observed({ value: via.value, sources: via.sources, unit: 'mm',
-      conversion: 'explicit_or_internal_unit_normalized' });
+      conversion: 'explicit_api_unit_normalized' });
   } else {
     facts.via_diameter_mm = unknown(via.reason);
   }
   if (safeSpacing.value !== null) {
     facts.clearance_mm = safeSpacing.value.trackConductor !== null
       ? observed({ value: safeSpacing.value.trackConductor, sources: safeSpacing.sources, unit: 'mm',
-        conversion: 'explicit_or_internal_unit_normalized', pair: 'Track-all_conductor_categories_max' })
+        conversion: 'explicit_api_unit_normalized', pair: 'Track-all_conductor_categories_max' })
       : unknown('net_rule_numeric_safe_spacing_track_conductor_incomplete');
     facts.via_clearance_mm = safeSpacing.value.viaConductor !== null
       ? observed({ value: safeSpacing.value.viaConductor, sources: safeSpacing.sources, unit: 'mm',
-        conversion: 'explicit_or_internal_unit_normalized', pair: 'Via-all_conductor_categories_max' })
+        conversion: 'explicit_api_unit_normalized', pair: 'Via-all_conductor_categories_max' })
       : unknown('net_rule_numeric_safe_spacing_via_conductor_incomplete');
   } else {
     facts.clearance_mm = unknown(safeSpacing.reason);
