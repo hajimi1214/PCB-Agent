@@ -5922,6 +5922,46 @@ function taskFailureSummary(active) {
       '自动设计未生成候选：封装包络的证据没有绑定到当前 PCB/封装身份。请从当前 PCB 重新捕获，不要复用其他工程的尺寸。',
     autodesign_ir_net_routing_policy_unknown:
       '自动设计未生成候选：至少一个 Net 缺少合法的允许铜层或过孔搜索上限。请按当前捕获逐网补齐策略；搜索上限不是制造规则。',
+    autodesign_ir_net_inventory_incomplete:
+      '自动设计未生成候选：Pad 的 Net 成员没有完整对账。请补齐 Net/Pad 映射并重读 PCB。',
+    autodesign_ir_net_topology_unsupported:
+      '自动设计未生成候选：存在当前路由子集不能解释的网络端点拓扑。请查看 PCB-IR Net/Pad 成员并处理未知端点。',
+    autodesign_ir_component_identity_invalid:
+      '自动设计未生成候选：器件图元与 PCB-IR 器件/封装身份不匹配。请从当前 PCB 重新捕获。',
+    autodesign_ir_footprint_identity_unknown:
+      '自动设计未生成候选：至少一个器件没有唯一的库封装身份，无法安全应用封装外形。请核对封装分配后重读 PCB。',
+    autodesign_ir_component_envelope_evidence_target_mismatch:
+      '自动设计未生成候选：封装边界证据不属于该器件关联的封装。请重捕获当前工程，不要复用其他封装尺寸。',
+    autodesign_ir_component_pose_unsupported:
+      '自动设计未生成候选：器件姿态含不支持的镜像/底层/角度事实。请核对位姿或提供受支持的显式策略。',
+    autodesign_ir_pad_shape_unsupported:
+      '自动设计未生成候选：至少一个 Pad 形状不在当前保守几何支持范围。请补齐该形状模型或更换受支持封装。',
+    autodesign_ir_pad_kind_unknown:
+      '自动设计未生成候选：Pad 类型无法从镀层、孔与层跨度事实唯一确定；请补齐同板 Pad-kind 来源。',
+    autodesign_ir_pad_kind_hole_conflict:
+      '自动设计未生成候选：Pad 分类与原生镀层/孔事实矛盾。请检查封装与孔数据并重读 PCB。',
+    autodesign_ir_pad_layer_span_unknown:
+      '自动设计未生成候选：Pad 的活动铜层跨度未知，无法安全构建焊盘接触。请补齐层身份捕获。',
+    autodesign_ir_pad_layer_identity_incomplete:
+      '自动设计未生成候选：Pad 层 ID 无法唯一映射到已捕获铜层。请重新捕获并核对层清单。',
+    autodesign_ir_pad_position_unknown:
+      '自动设计未生成候选：Pad 局部坐标未知，无法安全计算器件移动后的焊盘位置。',
+    autodesign_ir_pad_shape_unknown:
+      '自动设计未生成候选：Pad 形状事实缺失；不会用圆形默认值替代。请重新读取封装/Pad 几何。',
+    autodesign_ir_pad_dimension_unknown:
+      '自动设计未生成候选：Pad 尺寸未观测；请补齐真实封装几何，不能按典型尺寸猜测。',
+    autodesign_ir_pad_dimension_invalid:
+      '自动设计未生成候选：Pad 宽/高不是合法正尺寸。请检查 PCB 原生几何与单位。',
+    autodesign_ir_pad_frame_unsupported:
+      '自动设计未生成候选：Pad 局部坐标系与 Board 坐标系的父子变换未被支持。请更新捕获模型，不能把坐标直接相加。',
+    autodesign_ir_pad_frame_component_pose_mismatch:
+      '自动设计未生成候选：封装坐标变换与器件当前位姿不一致。请刷新捕获并核实板上器件坐标。',
+    autodesign_ir_outline_obstacle_limit_exceeded:
+      '自动设计未生成候选：板框网格障碍超过计算上限。请降低网格精度或简化板框几何；未执行任何写入。',
+    autodesign_ir_routing_obstacle_limit_exceeded:
+      '自动设计未生成候选：PCB 障碍数量超过当前求解器上限。请减少障碍复杂度或使用更粗求解网格。',
+    autodesign_ir_placement_obstacle_limit_exceeded:
+      '自动设计未生成候选：布局障碍数量超过当前计算上限。请简化规则区域/板框几何后重试。',
     autodesign_ir_allowed_rotations_unknown:
       '自动设计未生成候选：器件旋转策略未能确定。请在输入中为可旋转器件填写 0/90/180/270 度的合法策略，或仅使用已捕获角度。',
     autodesign_ir_tht_pad_layer_span_unknown:
@@ -5969,12 +6009,29 @@ function taskFailureSummary(active) {
     autodesign_ir_unassigned_pad_obstacle_invalid:
       '自动设计已停止：未分配 Pad 的障碍层或边界无效。请重读当前 PCB 并核对层映射。',
   };
+  const recoveryGroups = [
+    ['autodesign_ir_request', '自动设计未生成候选：请求不符合当前 PCB-IR 自动设计输入契约。请检查 board_id、grid_pitch_mm 和 rules 结构；不会从缺失字段推断电气事实。'],
+    ['autodesign_ir_rules', '自动设计未生成候选：规则对象缺字段、含不支持字段或结构无效。请检查全局硬规则、逐网策略及封装包络是否来自当前 PCB。'],
+    ['autodesign_ir_board_', '自动设计未生成候选：Board 身份、坐标框或坐标方向不唯一/不受支持。请确保当前捕获只有唯一目标 Board 与受支持的 Board frame。'],
+    ['autodesign_ir_component_', '自动设计未生成候选：器件位号、封装身份、位姿、旋转或关联证据不完整。请核对当前 PCB 器件数据并重新捕获。'],
+    ['autodesign_ir_layer_', '自动设计未生成候选：铜层身份/名称未知或无法映射。请刷新完整铜层清单并检查逐网允许层策略。'],
+    ['autodesign_ir_net_', '自动设计未生成候选：网络库存、Pad 成员或逐网策略不完整/不受支持。请检查 Net-to-Pad 映射和每网层/via 搜索策略。'],
+    ['autodesign_ir_npth_', '自动设计未生成候选：NPTH 必须是非镀层、无 Net 且具有有效孔/层几何；请核对原生孔事实。'],
+    ['autodesign_ir_tht_', '自动设计未生成候选：THT 必须镀层、形状受支持且完整跨越活动铜层；请补齐同源孔径/层跨度事实。'],
+    ['autodesign_ir_pad_', '自动设计未生成候选：Pad 形状、位置、尺寸、层、Net 或孔事实缺失/矛盾。请核对封装几何与捕获字段，不要用默认尺寸代替。'],
+    ['autodesign_ir_via_drill_', '自动设计未生成候选：过孔钻孔值无效或来源未绑定当前 PCB；请检查 drill 小于外径且证据来自同板。'],
+    ['autodesign_ir_polygon_obstacle_', '自动设计未生成候选：板上 Polygon 障碍几何/层无效或超出支持上限。请检查封闭轮廓与层映射。'],
+    ['autodesign_ir_outline_obstacle_', '自动设计未生成候选：板框障碍几何无法转换到当前求解网格；请核对 Board frame、尺寸和求解间距。'],
+    ['autodesign_ir_evidence_', '自动设计未生成候选：关键几何或规则缺少可追溯证据。请由当前 PCB 捕获重新生成输入，不能复用无来源数字。'],
+    ['autodesign_ir_grid_', '自动设计未生成候选：求解网格间距无效或范围不受支持。请输入有限正数，并确保网格规模未超过内核上限。'],
+  ];
   const unsupportedPrimitive = /^autodesign_ir_primitive_([a-z0-9_]+)_unsupported$/.exec(active.error.code);
+  const groupedRecovery = recoveryGroups.find(([prefix]) => active.error.code.startsWith(prefix))?.[1] || null;
   const message = messages[active.error.code] || (unsupportedPrimitive
     ? '自动设计已停止：板上存在当前尚无保守障碍模型的图元类型 ' + unsupportedPrimitive[1] + '。请补齐该类型模型后重试；本次没有生成候选。'
     : active.error.code === 'autodesign_ir_multiple_primitive_kinds_unsupported'
       ? '自动设计已停止：板上存在多类尚无保守障碍模型的图元。请补齐图元模型后重试；本次没有生成候选。'
-      : '自动设计任务失败（' + active.error.code + '）；没有生成可用候选。');
+      : groupedRecovery || '自动设计任务失败（' + active.error.code + '）；没有生成可用候选。');
   return message + ' 诊断码：' + active.error.code;
 }
 

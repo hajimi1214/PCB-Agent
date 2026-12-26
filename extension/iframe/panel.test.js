@@ -4890,6 +4890,21 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     render({ ...task('task-5h', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_allowed_rotations_unknown' } });
     assert.match(nodes.get('task-message').textContent, /器件旋转策略未能确定/);
+    render({ ...task('task-5i', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_net_topology_unsupported' } });
+    assert.match(nodes.get('task-message').textContent, /不能解释的网络端点拓扑/);
+    render({ ...task('task-5j', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_pad_shape_unsupported' } });
+    assert.match(nodes.get('task-message').textContent, /Pad 形状不在当前保守几何支持范围/);
+    render({ ...task('task-5k', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_board_frame_unsupported' } });
+    assert.match(nodes.get('task-message').textContent, /Board 身份、坐标框或坐标方向/);
+    render({ ...task('task-5l', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_via_drill_evidence_target_mismatch' } });
+    assert.match(nodes.get('task-message').textContent, /过孔钻孔值无效或来源未绑定当前 PCB/);
+    render({ ...task('task-5m', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_polygon_obstacle_invalid' } });
+    assert.ok(nodes.get('task-message').textContent.includes('Polygon 障碍几何/层无效'));
     render({ ...task('task-6', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_primitive_fill_unsupported' } });
     assert.match(nodes.get('task-message').textContent, /尚无保守障碍模型的图元类型 fill/);
