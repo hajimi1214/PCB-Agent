@@ -23,7 +23,7 @@ from tests.test_routing_from_ir import (
 )
 
 
-def _result(status, verification, route_status, via_count=0, length="1"):
+def _result(status, verification, route_status, via_count=0, length="1", bend_count=0):
     return {
         "schema": "pcb-agent-routing-ir/1",
         "status": status,
@@ -33,6 +33,7 @@ def _result(status, verification, route_status, via_count=0, length="1"):
         "independent_grid_verification": verification,
         "routes": [{"status": route_status, "cost": {
             "via_count": via_count, "length_mm_estimate": length,
+            "bend_count": bend_count,
         }}],
         "omitted_nets": [],
         "candidate_operations": [],
@@ -247,6 +248,35 @@ class RoutingRetryTests(unittest.TestCase):
             )
         self.assertEqual(result["selected_trial_index"], 2)
         self.assertEqual(result["selected_grid_pitch_mm"], "0.3")
+
+    def test_prefers_fewer_turns_after_length_and_preserves_trial_order_for_ties(self):
+        candidates = [
+            _result("candidate", "pass", "routed", length="3.000", bend_count=2),
+            _result("candidate", "pass", "routed", length="3", bend_count=1),
+            _result("candidate", "pass", "routed", length="3.0", bend_count=1),
+        ]
+        for candidate in candidates:
+            candidate["copper_connectivity_verification"] = _board_copper_verification()
+        with patch("pcb_agent.core.routing_retry.route_board_ir", side_effect=candidates):
+            result = route_board_ir_with_grid_retries(
+                board_fixture(), grid_pitch_mm_candidates=["0.1", "0.2", "0.3"],
+                rules=global_rules(),
+            )
+
+        self.assertEqual(result["selected_trial_index"], 1)
+        self.assertEqual(result["selected_grid_pitch_mm"], "0.2")
+
+    def test_candidate_without_turn_count_is_not_eligible(self):
+        candidate = _result("candidate", "pass", "routed")
+        candidate["copper_connectivity_verification"] = _board_copper_verification()
+        candidate["routes"][0]["cost"].pop("bend_count")
+        with patch("pcb_agent.core.routing_retry.route_board_ir", return_value=candidate):
+            result = route_board_ir_with_grid_retries(
+                board_fixture(), grid_pitch_mm_candidates=["0.25"], rules=global_rules(),
+            )
+
+        self.assertIsNone(result["selected_trial_index"])
+        self.assertFalse(result["grid_retry"]["trials"][0]["eligible"])
 
     def test_selects_only_fully_routed_ratline_pair_trials_without_claiming_board_complete(self):
         pairs = [{"ratline_id": "pair-1", "net_name": "N1",

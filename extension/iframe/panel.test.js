@@ -5334,6 +5334,18 @@ test('PCB-IR route task displays partial software results without implying DRC',
       target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
     } });
     assert.match(nodes.get('routing-ir-result').textContent, /规则 Fact JSON 结构或单位无效/);
+    for (const [code, hint] of [
+      ['routing_ir_annular_pad_terminal_option_invalid', /端点选项不是有效布尔值/],
+      ['routing_ir_captured_rules_override_rejected', /硬规则与 PCB-IR 同板规则事实/],
+      ['routing_ir_duplicate_frame', /坐标框 ID 重复/],
+      ['routing_ir_npth_pad_net_unsupported', /NPTH Pad 仍绑定了网络/],
+    ]) {
+      renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+        taskId: code, taskType: 'routing.ir.plan', status: 'failed', error: { code },
+        target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+      } });
+      assert.match(nodes.get('routing-ir-result').textContent, hint);
+    }
 
     renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
       taskId: 'routing-frame-cycle', taskType: 'routing.ir.plan', status: 'failed',
@@ -5368,10 +5380,11 @@ test('PCB-IR route task displays partial software results without implying DRC',
       },
       target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
     } });
-    assert.match(nodes.get('task-conclusion').textContent, /受限原生飞线对候选已通过.*不是整板完成/);
+    assert.match(nodes.get('task-conclusion').textContent, /候选部分完成或未通过复核/);
     assert.match(nodes.get('routing-ir-result').textContent, /部分或失败.*选定飞线对铜接触复核 unknown.*整网连通未证明.*仅覆盖原生飞线 2 对/);
     assert.match(nodes.get('routing-ir-result').textContent, /已布 1\/2 条捕获飞线对 · 整板网络未统计/);
     assert.doesNotMatch(nodes.get('routing-ir-result').textContent, /未处理网络 0/);
+    assert.doesNotMatch(nodes.get('task-conclusion').textContent, /已通过独立网格复核/);
     assert.equal(nodes.get('build-design-apply-plan').disabled, true,
       'Scoped pair routing is not treated as a complete board candidate for write-plan generation.');
 
@@ -5392,7 +5405,7 @@ test('PCB-IR route task displays partial software results without implying DRC',
     } });
     assert.match(nodes.get('routing-ir-result').textContent, /重试 2 个网格 · 选择 0.5/);
     assert.match(nodes.get('routing-ir-result').textContent, /整板网络未统计/);
-    assert.match(nodes.get('task-conclusion').textContent, /受限原生飞线对候选已通过.*不是整板完成/);
+    assert.match(nodes.get('task-conclusion').textContent, /候选部分完成或未通过复核/);
     assert.equal(nodes.get('export-routing-ir-report').disabled, false);
     await nodes.get('export-routing-ir-report').click();
     const report = JSON.parse(await exportedRoutingReview);
@@ -5578,6 +5591,7 @@ test('incremental autoplan result is presented as a ratline-only route candidate
     } });
     assert.ok(nodes.get('routing-ir-result').textContent.includes('选定飞线对铜接触复核 incomplete 2/2'));
     assert.match(nodes.get('routing-ir-result').textContent, /部分或失败/);
+    assert.doesNotMatch(nodes.get('task-conclusion').textContent, /候选已通过/);
     assert.equal(nodes.get('build-design-apply-plan').disabled, true);
   } finally {
     globalThis.document = previousDocument;

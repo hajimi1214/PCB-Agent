@@ -93,10 +93,11 @@ def decode_routing_retry_request(
     return board, rules, pitches, ratline_pairs, ratline_capture
 
 
-def _candidate_quality(trial: dict) -> tuple[int, Decimal, int] | None:
+def _candidate_quality(trial: dict) -> tuple[int, Decimal, int, int] | None:
     result = trial.get("result")
     via_count = 0
     length = Decimal(0)
+    bend_count = 0
     if not isinstance(result, dict) or not isinstance(result.get("routes"), list):
         return None
     for route in result["routes"]:
@@ -105,7 +106,10 @@ def _candidate_quality(trial: dict) -> tuple[int, Decimal, int] | None:
             return None
         raw_vias = cost.get("via_count")
         raw_length = cost.get("length_mm_estimate")
+        raw_bends = cost.get("bend_count")
         if isinstance(raw_vias, bool) or not isinstance(raw_vias, int) or raw_vias < 0:
+            return None
+        if isinstance(raw_bends, bool) or not isinstance(raw_bends, int) or raw_bends < 0:
             return None
         try:
             parsed_length = Decimal(str(raw_length))
@@ -115,7 +119,8 @@ def _candidate_quality(trial: dict) -> tuple[int, Decimal, int] | None:
             return None
         via_count += raw_vias
         length += parsed_length
-    return via_count, length, int(trial["trial_index"])
+        bend_count += raw_bends
+    return via_count, length, bend_count, int(trial["trial_index"])
 
 
 def _complete_candidate(result: Any) -> bool:

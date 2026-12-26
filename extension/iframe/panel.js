@@ -7487,6 +7487,9 @@ export function renderTaskState(state) {
       routing_ir_design_constraints_unresolved: '存在当前路由无法解释的设计约束；请先核对同板约束字段及适用对象',
       routing_ir_differential_pair_ratline_mode_unsupported: '差分对不能按单条飞线对模式局部布线；请使用完整差分路由输入',
       routing_ir_differential_pair_net_invalid: '差分对正负网络身份不完整或冲突；请重新捕获并核对 Pair/Net 映射',
+      routing_ir_annular_pad_terminal_option_invalid: '镀通孔环形铜端点选项不是有效布尔值；请修正固定路由请求参数后重试',
+      routing_ir_captured_rules_override_rejected: '请求硬规则与 PCB-IR 同板规则事实/证据不一致；请使用当前捕获值，不能覆盖原生规则',
+      routing_ir_duplicate_frame: 'PCB-IR 坐标框 ID 重复，无法唯一组成 Pad 到 Board 变换链；请刷新坐标框库存',
       routing_ir_edge_clearance_unknown: '板边距约束未知；需提供同板捕获且带明确长度单位的板边距',
       routing_ir_edge_clearance_invalid: '板边距约束数值无效；请检查有限值、非负范围与长度单位',
       routing_ir_global_rule_unknown: '至少一项全局硬路由规则仍未知；请补齐捕获的线宽、间距和过孔规则',
@@ -7501,6 +7504,7 @@ export function renderTaskState(state) {
       routing_ir_no_supported_two_terminal_nets: '当前输入没有受支持的两端可路由网络；请核对 Net-to-Pad 物理端点',
       routing_ir_multi_terminal_option_invalid: '多端网络选项无效；请使用当前路由 API 支持的布尔设置',
       routing_ir_multiple_primitive_kinds_unsupported: '板上有多类图元没有受支持的保守障碍模型；本次没有生成路由候选',
+      routing_ir_npth_pad_net_unsupported: 'NPTH Pad 仍绑定了网络；请核对原生孔/焊盘分类与 Net 归属后重捕获',
       routing_ir_npth_pad_net_evidence_invalid: 'NPTH 的网络状态缺少有效同源证据；请核对镀层、孔与 Net 事实',
       routing_ir_outline_evidence_target_mismatch: '板框证据不属于当前 Board；请重新捕获当前板框，不要复用其它 Board 几何',
       routing_ir_outline_frame_mismatch: '板框与 Board 坐标框不一致；请核对原生板框坐标变换',
@@ -7545,11 +7549,6 @@ export function renderTaskState(state) {
       routing_ir_polygon_raster_complexity_exceeded: 'Polygon 栅格化复杂度超过上限；请核对几何并选择更粗网格',
       routing_ir_polygon_vertex_limit_exceeded: 'Polygon 顶点数超出安全上限；请检查异常轮廓或简化几何',
       routing_ir_primitive_identity_ambiguous: 'PCB 图元身份不唯一；请重新捕获并完成对象 ID 对账',
-      routing_ir_ratline_capture_invalid: '飞线捕获结构无效；请在当前 PCB 重新读取飞线',
-      routing_ir_ratline_capture_source_mismatch: '飞线、Net 与 Pad 证据没有绑定到同一 PCB 内容；请重新捕获后重试',
-      routing_ir_ratline_net_identity_invalid: '飞线引用的 Net 身份无效；请刷新并核对网络映射',
-      routing_ir_ratline_pair_schema_invalid: '飞线对字段结构无效；请重新捕获原生飞线端点',
-      routing_ir_ratline_pairs_invalid: '飞线端点列表格式无效；整批请求已拒绝',
       routing_ir_track_frame_mismatch: '既有走线不属于 Board 坐标框；请刷新铜几何及坐标映射',
       routing_ir_track_frame_unknown: '既有走线坐标框未知；请补齐当前 Board frame',
       routing_ir_track_geometry_unknown: '既有走线几何未完整观测；请重新捕获线段与弧形',
@@ -7560,7 +7559,6 @@ export function renderTaskState(state) {
       routing_ir_track_net_invalid: '既有走线网络身份无效；请核对 PCB Net 映射',
       routing_ir_track_raster_complexity_exceeded: '已有走线栅格化复杂度超过上限；请核对几何并选择可接受的更粗网格',
       routing_ir_track_width_invalid: '已有走线宽度不是合法正数；请核对原生走线尺寸',
-      routing_ir_track_width_unknown: '已有走线线宽未观测，无法安全建立间距障碍；请重新捕获当前铜线几何',
       routing_ir_via_center_unknown: '既有过孔中心位置未知；请重新读取过孔坐标和 Board frame',
       routing_ir_via_drill_evidence_target_mismatch: '过孔钻孔值证据未绑定当前 PCB/过孔对象；请重新捕获',
       routing_ir_via_drill_unit_required: '过孔钻孔尺寸缺少明确单位；请提供同源的长度 Quantity Fact',
@@ -7731,9 +7729,11 @@ export function renderTaskState(state) {
     }
   } else if (routingIrTask) {
     const complete = result?.status === 'candidate' &&
-      result?.independent_grid_verification === 'pass' && retrySelected;
+      result?.independent_grid_verification === 'pass' && retrySelected &&
+      routingCopperVerificationState(result).passed;
     const ratlinePairPass = result?.routing_scope === 'native_ratline_pairs' &&
-      result?.independent_grid_verification === 'pass' && retrySelected;
+      result?.independent_grid_verification === 'pass' && retrySelected &&
+      routingCopperVerificationState(result).passed;
     conclusion.textContent = result
       ? (ratlinePairPass ? '受限原生飞线对候选已通过独立网格复核（不是整板完成）'
         : complete ? 'PCB-IR 路由候选已通过独立网格复核' : 'PCB-IR 路由候选部分完成或未通过复核')
