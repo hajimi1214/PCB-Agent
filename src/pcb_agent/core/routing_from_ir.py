@@ -2131,6 +2131,53 @@ def _route_candidate_operations(routes, problem: dict, provenance: dict) -> tupl
     return transform, operations
 
 
+def _differential_pair_quality(pair: Mapping, routes: list[dict]) -> dict:
+    summary = {
+        "pair_id": pair.get("pair_id"),
+        "status": "unknown",
+        "scope": "software_grid_estimate_only",
+        "length_skew_mm_estimate": None,
+        "via_count_per_leg": None,
+        "bend_count_per_leg": None,
+    }
+    if not isinstance(routes, list) or len(routes) != 2 or any(not isinstance(route, dict) for route in routes):
+        return summary
+    expected_nets = {pair.get("positive_net_id"), pair.get("negative_net_id")}
+    if (len(expected_nets) != 2 or
+            {route.get("net_id") for route in routes} != expected_nets):
+        return summary
+    if any(route.get("status") == "unrouted" for route in routes):
+        summary["status"] = "not_routed"
+        return summary
+    if any(route.get("status") != "routed" for route in routes):
+        return summary
+    costs = [route.get("cost") for route in routes]
+    if any(not isinstance(cost, dict) for cost in costs):
+        return summary
+    via_counts = [cost.get("via_count") for cost in costs]
+    bend_counts = [cost.get("bend_count") for cost in costs]
+    raw_lengths = [cost.get("length_mm_estimate") for cost in costs]
+    if (any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in via_counts) or
+            any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in bend_counts) or
+            any(not isinstance(value, str) for value in raw_lengths)):
+        return summary
+    try:
+        lengths = [Decimal(value) for value in raw_lengths]
+    except (InvalidOperation, ValueError):
+        return summary
+    if any(not value.is_finite() or value < 0 for value in lengths):
+        return summary
+    if via_counts[0] != via_counts[1] or bend_counts[0] != bend_counts[1]:
+        return summary
+    summary.update({
+        "status": "observed",
+        "length_skew_mm_estimate": format(abs(lengths[0] - lengths[1]).normalize(), "f"),
+        "via_count_per_leg": via_counts[0],
+        "bend_count_per_leg": bend_counts[0],
+    })
+    return summary
+
+
 def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                    rules: Mapping[str, Fact] | None = None,
                    ratline_pairs: list[dict] | None = None,
@@ -2158,6 +2205,7 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                          for net_id in (pair["positive_net_id"], pair["negative_net_id"])}
     route_spec_by_net = {row["id"]: row for row in route_nets}
     pair_terminal_ids = {}
+    differential_pair_quality = []
     for pair in pair_specs:
         positive = route_spec_by_net.get(pair["positive_net_id"])
         negative = route_spec_by_net.get(pair["negative_net_id"])
@@ -2198,6 +2246,7 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
             except RoutingError as error:
                 raise RoutingIrError("routing_ir_" + str(error)) from None
             pair_routes = pair_result["routes"]
+            differential_pair_quality.append(_differential_pair_quality(pair, pair_routes))
             for pair_route in pair_routes:
                 single_payload = {**pair_payload, "nets": [
                     positive if pair_route["net_id"] == positive["id"] else negative,
@@ -2366,6 +2415,7 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         result["differential_pair_verification"] = {
             "status": "pass" if pair_check["status"] == "pass" else "fail",
             "pair_count": len(pair_specs),
+            "pairs": differential_pair_quality,
             "diagnostics": [row for row in pair_check.get("diagnostics", [])
                             if str(row.get("code", "")).startswith("differential_pair_")],
             "scope": "software_grid_centerline_spacing_only",

@@ -5291,6 +5291,15 @@ test('PCB-IR route task displays partial software results without implying DRC',
           { status: 'unrouted' },
         ],
         omitted_nets: [{ id: 'logical-net', reason: 'multi_terminal_net_unsupported' }],
+        differential_pair_verification: { status: 'pass', pair_count: 3,
+          scope: 'software_grid_centerline_spacing_only',
+          pairs: [{ pair_id: 'pair-usb', status: 'observed',
+            scope: 'software_grid_estimate_only', length_skew_mm_estimate: '0.000',
+            via_count_per_leg: 2, bend_count_per_leg: 5 },
+            { pair_id: 'pair-unknown', status: 'unknown', scope: 'software_grid_estimate_only',
+              length_skew_mm_estimate: null, via_count_per_leg: null, bend_count_per_leg: null },
+            { pair_id: 'pair-unrouted', status: 'not_routed', scope: 'software_grid_estimate_only',
+              length_skew_mm_estimate: null, via_count_per_leg: null, bend_count_per_leg: null }] },
       },
       target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
     } });
@@ -5298,10 +5307,36 @@ test('PCB-IR route task displays partial software results without implying DRC',
     assert.match(nodes.get('routing-ir-result').textContent, /没有|未写入 EDA/);
     assert.match(nodes.get('task-conclusion-note').textContent, /不是原生 DRC/);
     assert.match(nodes.get('routing-ir-preview-note').textContent, /2 个网格点/);
+    assert.match(nodes.get('routing-ir-result').textContent,
+      /差分对估算状态：可用 1\/3 对、未知 1 对、未布通 1 对 · 已观测对中两腿偏斜估算最大≈0\.000 mm · 已观测对每腿过孔数总和 2 · 每腿最多转弯 5 · 非阻抗或原生差分 DRC 结果/);
     assert.equal(nodes.get('routing-ir-preview').children.length, 1);
     const receipt = JSON.parse(nodes.get('task-result').textContent);
     assert.equal(receipt.task_type, 'routing.ir.plan');
     assert.equal(receipt.result.eda_written, false);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-differential-metrics-unknown', taskType: 'routing.ir.plan', status: 'succeeded',
+      result: { status: 'partial_candidate', candidate_only: true, drc_verified: false, eda_written: false,
+        independent_grid_verification: 'pass', routes: [], omitted_nets: [], candidate_operations: [],
+        differential_pair_verification: { status: 'pass', pair_count: 1,
+          scope: 'software_grid_centerline_spacing_only',
+          pairs: [{ pair_id: 'pair-usb', status: 'unknown', scope: 'software_grid_estimate_only',
+            length_skew_mm_estimate: null, via_count_per_leg: null, bend_count_per_leg: null }] } },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /差分对估算状态：可用 0\/1 对、未知 1 对、未布通 0 对 · 无可用软件网格估算/);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-differential-metrics-not-routed', taskType: 'routing.ir.plan', status: 'succeeded',
+      result: { status: 'partial_candidate', candidate_only: true, drc_verified: false, eda_written: false,
+        independent_grid_verification: 'pass', routes: [], omitted_nets: [], candidate_operations: [],
+        differential_pair_verification: { status: 'pass', pair_count: 1,
+          scope: 'software_grid_centerline_spacing_only',
+          pairs: [{ pair_id: 'pair-usb', status: 'not_routed', scope: 'software_grid_estimate_only',
+            length_skew_mm_estimate: null, via_count_per_leg: null, bend_count_per_leg: null }] } },
+      target: { target_sha256: 'c'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /差分对估算状态：可用 0\/1 对、未知 0 对、未布通 1 对 · 无可用软件网格估算/);
 
     renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
       taskId: 'routing-retry-task', taskType: 'routing.ir.retry', status: 'succeeded',

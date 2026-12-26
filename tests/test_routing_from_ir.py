@@ -1866,6 +1866,11 @@ class RoutingFromIrTests(unittest.TestCase):
         verification = result["differential_pair_verification"]
         self.assertEqual(verification["status"], "pass")
         self.assertEqual(verification["pair_count"], 1)
+        self.assertEqual(verification["pairs"], [{
+            "pair_id": "pair-usb", "status": "observed", "scope": "software_grid_estimate_only",
+            "length_skew_mm_estimate": "0", "via_count_per_leg": 0,
+            "bend_count_per_leg": result["routes"][0]["cost"]["bend_count"],
+        }])
         self.assertEqual(len(result["routes"]), 2)
         self.assertTrue(all(route["status"] == "routed" for route in result["routes"]))
         self.assertTrue(all(route["vias"] == [] for route in result["routes"]))
@@ -1877,6 +1882,24 @@ class RoutingFromIrTests(unittest.TestCase):
             self.assertEqual(positive_point["layer"], negative_point["layer"])
             self.assertEqual(negative_point["x"] - positive_point["x"], 0)
             self.assertEqual(negative_point["y"] - positive_point["y"], 8)
+
+        invalid_routes = [dict(route) for route in result["routes"]]
+        invalid_routes[1] = {**invalid_routes[1],
+                             "cost": {**invalid_routes[1]["cost"], "bend_count": None}}
+        with patch("pcb_agent.core.routing_from_ir.route_differential_pair", return_value={
+            "status": "routed", "pair_id": "pair-usb", "routes": invalid_routes,
+        }):
+            incomplete = route_board_ir(
+                differential_pair_board(), grid_pitch_mm="0.25", rules=global_rules(),
+                differential_pair_rules={
+                    "pair-usb": {"pair_spacing_mm": "2", "pair_spacing_tolerance_mm": "0"},
+                },
+            )
+        self.assertEqual(incomplete["differential_pair_verification"]["status"], "pass")
+        self.assertEqual(incomplete["differential_pair_verification"]["pairs"], [{
+            "pair_id": "pair-usb", "status": "unknown", "scope": "software_grid_estimate_only",
+            "length_skew_mm_estimate": None, "via_count_per_leg": None, "bend_count_per_leg": None,
+        }])
 
     def test_differential_pair_route_requires_explicit_center_distance_facts(self):
         board = differential_pair_board()

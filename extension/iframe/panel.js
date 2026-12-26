@@ -7355,6 +7355,48 @@ function routingRetryQualitySummary(retryMetadata) {
   return '过孔 ' + viaCount + ' · 线长 ' + lengthMm.toFixed(3) + ' mm · 转弯 ' + bendCount;
 }
 
+function differentialPairQualitySummary(verification) {
+  if (verification?.scope !== 'software_grid_centerline_spacing_only' ||
+    verification.status !== 'pass' || !Number.isSafeInteger(verification.pair_count) ||
+    !Array.isArray(verification.pairs) || verification.pairs.length !== verification.pair_count ||
+    verification.pair_count < 1) return '';
+  let maximumSkew = 0;
+  let perLegViaTotal = 0;
+  let maximumBendsPerLeg = 0;
+  let observedPairCount = 0;
+  let unknownPairCount = 0;
+  let notRoutedPairCount = 0;
+  for (const pair of verification.pairs) {
+    if (pair?.scope !== 'software_grid_estimate_only') return '';
+    if (pair.status === 'unknown') {
+      unknownPairCount += 1;
+      continue;
+    }
+    if (pair.status === 'not_routed') {
+      notRoutedPairCount += 1;
+      continue;
+    }
+    if (pair.status !== 'observed' ||
+      typeof pair.length_skew_mm_estimate !== 'string' ||
+      !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(pair.length_skew_mm_estimate) ||
+      !Number.isSafeInteger(pair.via_count_per_leg) || pair.via_count_per_leg < 0 ||
+      !Number.isSafeInteger(pair.bend_count_per_leg) || pair.bend_count_per_leg < 0) return '';
+    const skew = Number(pair.length_skew_mm_estimate);
+    if (!Number.isFinite(skew)) return '';
+    maximumSkew = Math.max(maximumSkew, skew);
+    perLegViaTotal += pair.via_count_per_leg;
+    maximumBendsPerLeg = Math.max(maximumBendsPerLeg, pair.bend_count_per_leg);
+    if (!Number.isSafeInteger(perLegViaTotal)) return '';
+    observedPairCount += 1;
+  }
+  const statusSummary = ' · 差分对估算状态：可用 ' + observedPairCount + '/' +
+    verification.pair_count + ' 对、未知 ' + unknownPairCount + ' 对、未布通 ' + notRoutedPairCount + ' 对';
+  if (observedPairCount === 0) return statusSummary + ' · 无可用软件网格估算';
+  return statusSummary + ' · 已观测对中两腿偏斜估算最大≈' + maximumSkew.toFixed(3) +
+    ' mm · 已观测对每腿过孔数总和 ' + perLegViaTotal + ' · 每腿最多转弯 ' +
+    maximumBendsPerLeg + ' · 非阻抗或原生差分 DRC 结果';
+}
+
 export function renderTaskState(state) {
   state = {
     ready: modelTasks?.ready ?? false,
@@ -7689,6 +7731,7 @@ export function renderTaskState(state) {
     const differentialPairSummary = result?.differential_pair_verification
       ? ' · 差分对中心距网格复核 ' + result.differential_pair_verification.status +
         ' · Pair ' + result.differential_pair_verification.pair_count +
+        differentialPairQualitySummary(result.differential_pair_verification) +
         ' · 阻抗/原生差分 DRC 未执行' : '';
     const copperSummary = copperCheck.ratlineOnly
       ? ' · 选定飞线对铜接触复核 ' + copperCheck.status + ' ' +
