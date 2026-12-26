@@ -5310,11 +5310,18 @@ test('PCB-IR route task displays partial software results without implying DRC',
         drc_verified: false, eda_written: false, independent_grid_verification: 'pass',
         routes: [{ status: 'routed', path: [{ x: 1, y: 1, layer: 'F.Cu' }, { x: 2, y: 1, layer: 'F.Cu' }] }],
         omitted_nets: [], candidate_operations: [],
-        grid_retry: { candidate_grid_pitch_mm: ['0.125', '0.25'], selected_grid_pitch_mm: '0.25', trials: [{}, {}] },
+        grid_retry: { candidate_grid_pitch_mm: ['0.125', '0.25'], selected_trial_index: 1,
+          selected_grid_pitch_mm: '0.25', selection_status: 'verified_candidate_selected',
+          trials: [
+            { trial_index: 0, eligible: false, independent_grid_verification: 'fail' },
+            { trial_index: 1, eligible: true, independent_grid_verification: 'pass',
+              result: { routes: [{ status: 'routed', cost: { via_count: 0,
+                length_mm_estimate: '1', bend_count: 0 } }] } },
+          ] },
       },
       target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
     } });
-    assert.match(nodes.get('routing-ir-result').textContent, /重试 2 个网格 · 选择 0\.25/);
+    assert.match(nodes.get('routing-ir-result').textContent, /重试 2 个网格 · 选择 无通过候选/);
     assert.match(nodes.get('routing-ir-result').textContent, /未写入 EDA，未运行原生 DRC/);
     const retryReceipt = JSON.parse(nodes.get('task-result').textContent);
     assert.equal(retryReceipt.task_type, 'routing.ir.retry');
@@ -5399,11 +5406,18 @@ test('PCB-IR route task displays partial software results without implying DRC',
           { status: 'routed', path: [{ x: 2, y: 1, layer: 'F.Cu' }, { x: 3, y: 1, layer: 'F.Cu' }] },
         ],
         omitted_nets: [], candidate_operations: [],
-        grid_retry: { candidate_grid_pitch_mm: ['0.25', '0.5'], selected_grid_pitch_mm: '0.5', trials: [{}, {}] },
+        grid_retry: { candidate_grid_pitch_mm: ['0.25', '0.5'], selected_trial_index: 1,
+          selected_grid_pitch_mm: '0.5', selection_status: 'verified_ratline_pair_candidate_selected',
+          trials: [
+            { trial_index: 0, eligible: false, independent_grid_verification: 'fail' },
+            { trial_index: 1, eligible: true, independent_grid_verification: 'pass',
+              result: { routes: [{ status: 'routed', cost: { via_count: 0,
+                length_mm_estimate: '1', bend_count: 0 } }] } },
+          ] },
       },
       target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
     } });
-    assert.match(nodes.get('routing-ir-result').textContent, /重试 2 个网格 · 选择 0.5/);
+    assert.match(nodes.get('routing-ir-result').textContent, /重试 2 个网格 · 选择 无通过候选/);
     assert.match(nodes.get('routing-ir-result').textContent, /整板网络未统计/);
     assert.match(nodes.get('task-conclusion').textContent, /候选部分完成或未通过复核/);
     assert.equal(nodes.get('export-routing-ir-report').disabled, false);
@@ -5457,7 +5471,9 @@ test('routing plan requires complete copper coverage for captured Nets before en
       return [{ name: 'Routing Board', parentProjectUuid: project.uuid,
         schematic: { uuid: 'routing-copper-sch', page: [] }, pcb: { uuid: 'routing-copper-pcb' } }];
     } },
-    pcb_PrimitiveComponent: { async getAll() { return []; } },
+    pcb_PrimitiveComponent: { async getAll() { return [{
+      getState_PrimitiveId() { return 'routing-copper-component'; },
+    }]; } },
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
     pcb_Drc: { async getAllDifferentialPairs() { return []; } },
     sys_Storage: {
@@ -5498,7 +5514,8 @@ test('routing plan requires complete copper coverage for captured Nets before en
       return this.active;
     };
     await nodes.get('submit-routing-ir').click();
-    assert.ok(taskManager, 'The current routed task and captured target are supplied by the task harness.');
+    assert.ok(taskManager, 'The current routed task and captured target are supplied by the task harness: ' +
+      nodes.get('routing-ir-result').textContent + ' · ' + nodes.get('task-message').textContent);
     const renderVerification = verification => {
       taskManager.active = { ...taskManager.active, result: makeResult(verification) };
       taskManager.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: taskManager.active });
@@ -5552,6 +5569,7 @@ test('incremental autoplan result is presented as a ratline-only route candidate
     const result = {
       schema: 'pcb-agent-routing-ir/1', status: 'partial_candidate', candidate_only: true,
       routing_scope: 'native_ratline_pairs', ratline_pair_count: 2,
+      ratline_capture_provenance: { pcb_capture_sha256: 'a'.repeat(64), pair_set_sha256: 'b'.repeat(64) },
       ratline_pair_provenance: [pairOne, pairTwo],
       copper_connectivity_verification: { schema: 'pcb-agent-selected-pair-copper-verification/1',
         status: 'pass', scope: 'selected_ratline_endpoint_pairs_only', checked_pair_count: 2,
@@ -5560,14 +5578,37 @@ test('incremental autoplan result is presented as a ratline-only route candidate
       incremental_mode: 'locked_native_ratline_routing', locked_component_count: 4,
       existing_geometry_policy: 'preserve_and_block',
       independent_grid_verification: 'pass', eda_written: false, drc_verified: false,
-      board: { width_cells: 20, height_cells: 12, grid_pitch_mm: '0.5', layers: ['F.Cu'] },
+      board: { width_cells: 20, height_cells: 12, grid_pitch_mm: '0.25', layers: ['F.Cu'] },
+      grid_transform: { pitch_mm: '0.25', coordinate_status: 'observed' },
       routes: [{ status: 'routed', ratline_id: 'pair-1',
+        cost: { via_count: 1, length_mm_estimate: '4.125', bend_count: 2 },
         path: [{ x: 2, y: 6, layer: 'F.Cu' }, { x: 3, y: 6, layer: 'F.Cu' }] }],
       candidate_operations: [{ type: 'track.create' }],
       omitted_nets: [], selected_grid_pitch_mm: '0.25',
+      selected_trial_index: 1, grid_pitch_mm_candidates: ['0.125', '0.25', '0.5'],
       grid_retry: { candidate_grid_pitch_mm: ['0.125', '0.25', '0.5'],
-        selected_grid_pitch_mm: '0.25', selected_trial_index: 1 },
+        selected_grid_pitch_mm: '0.25', selected_trial_index: 1,
+        selection_status: 'verified_ratline_pair_candidate_selected',
+        trials: [
+          { trial_index: 0, eligible: false, fresh_problem: true, fresh_router_state: true,
+            status: 'partial_candidate', complete: false, independent_grid_verification: 'fail' },
+          { trial_index: 1, eligible: true, grid_pitch_mm: '0.25', fresh_problem: true, fresh_router_state: true,
+            status: 'partial_candidate', complete: false, independent_grid_verification: 'pass',
+            result: { status: 'partial_candidate', candidate_only: true, eda_written: false,
+              drc_verified: false, independent_grid_verification: 'pass',
+              board: { grid_pitch_mm: '0.25' }, grid_transform: { pitch_mm: '0.25' },
+              routes: [{ status: 'routed', cost: { via_count: 1, length_mm_estimate: '4.125', bend_count: 2 } }] } },
+          { trial_index: 2, eligible: false, fresh_problem: true, fresh_router_state: true,
+            status: 'partial_candidate', complete: false, independent_grid_verification: 'fail' },
+        ] },
     };
+    result.grid_retry.trials[1].result.routes = result.routes;
+    result.grid_retry.trials[1].result.candidate_operations = result.candidate_operations;
+    result.grid_retry.trials[1].result.copper_connectivity_verification = result.copper_connectivity_verification;
+    result.grid_retry.trials[1].result.ratline_pair_provenance = result.ratline_pair_provenance;
+    result.grid_retry.trials[1].result.ratline_capture_provenance = result.ratline_capture_provenance;
+    result.grid_retry.trials[1].result.routing_scope = result.routing_scope;
+    result.grid_retry.trials[1].result.ratline_pair_count = result.ratline_pair_count;
     renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
       taskId: 'incremental-route-task', taskType: 'design.autoplan', status: 'succeeded', result,
       target: { target_sha256: 'c'.repeat(64) }, events: [], lastSequence: 1,
@@ -5578,6 +5619,7 @@ test('incremental autoplan result is presented as a ratline-only route candidate
     assert.ok(nodes.get('routing-ir-result').textContent.includes('选定飞线对铜接触复核 pass 2/2'));
     assert.match(nodes.get('routing-ir-result').textContent, /未写入 EDA，未运行原生 DRC/);
     assert.match(nodes.get('routing-ir-result').textContent, /重试 3 个网格 · 选择 0.25/);
+    assert.match(nodes.get('routing-ir-result').textContent, /选中估算 过孔 1 · 线长 4\.125 mm · 转弯 2/);
     assert.match(nodes.get('task-conclusion-note').textContent, /独立网格复核不是原生 DRC/);
     assert.equal(nodes.get('export-routing-ir-report').disabled, false);
 
@@ -5591,6 +5633,28 @@ test('incremental autoplan result is presented as a ratline-only route candidate
     } });
     assert.ok(nodes.get('routing-ir-result').textContent.includes('选定飞线对铜接触复核 incomplete 2/2'));
     assert.match(nodes.get('routing-ir-result').textContent, /部分或失败/);
+    assert.doesNotMatch(nodes.get('task-conclusion').textContent, /候选已通过/);
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'incremental-route-task', taskType: 'design.autoplan', status: 'succeeded',
+      result: { ...result, selected_trial_index: 0 },
+      target: { target_sha256: 'c'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /选择 无通过候选/);
+    assert.doesNotMatch(nodes.get('task-conclusion').textContent, /候选已通过/);
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true);
+
+    const mismatchedTrialResult = { ...result, grid_retry: { ...result.grid_retry,
+      trials: result.grid_retry.trials.map((trial, index) => index === 1
+        ? { ...trial, result: { ...trial.result, candidate_operations: [] } } : trial),
+    } };
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'incremental-route-task', taskType: 'design.autoplan', status: 'succeeded',
+      result: mismatchedTrialResult,
+      target: { target_sha256: 'c'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /选择 无通过候选/);
     assert.doesNotMatch(nodes.get('task-conclusion').textContent, /候选已通过/);
     assert.equal(nodes.get('build-design-apply-plan').disabled, true);
   } finally {

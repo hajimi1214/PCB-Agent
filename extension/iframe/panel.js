@@ -7280,6 +7280,81 @@ function routingCopperVerificationState(result) {
     expected: Number.isSafeInteger(expected) ? expected : null };
 }
 
+function hasVerifiedRoutingRetrySelection(result, ratlineOnly = false) {
+  const retryMetadata = result?.grid_retry;
+  const pitches = retryMetadata?.candidate_grid_pitch_mm;
+  const trials = retryMetadata?.trials;
+  const index = retryMetadata?.selected_trial_index;
+  const trial = Number.isSafeInteger(index) && Array.isArray(trials) ? trials[index] : null;
+  const selected = trial?.result;
+  const selectedStatus = ratlineOnly ? 'partial_candidate' : 'candidate';
+  const selectionIsVerified = Array.isArray(pitches) && pitches.length > 0 && pitches.length <= 3 &&
+    Array.isArray(trials) && trials.length === pitches.length &&
+    Number.isSafeInteger(index) && index >= 0 && index < pitches.length &&
+    Array.isArray(result?.grid_pitch_mm_candidates) && result.grid_pitch_mm_candidates.length === pitches.length &&
+    result.grid_pitch_mm_candidates.every((pitch, pitchIndex) => pitch === pitches[pitchIndex]) &&
+    result.selected_trial_index === index && result.selected_grid_pitch_mm === pitches[index] &&
+    result.status === selectedStatus && result.candidate_only === true && result.eda_written === false &&
+    result.drc_verified === false && result.independent_grid_verification === 'pass' &&
+    result.board?.grid_pitch_mm === pitches[index] && result.grid_transform?.pitch_mm === pitches[index] &&
+    (ratlineOnly ? result.routing_scope === 'native_ratline_pairs' : result.routing_scope !== 'native_ratline_pairs') &&
+    typeof retryMetadata.selected_grid_pitch_mm === 'string' &&
+    retryMetadata.selected_grid_pitch_mm === pitches[index] &&
+    retryMetadata.selection_status === (ratlineOnly
+      ? 'verified_ratline_pair_candidate_selected' : 'verified_candidate_selected') &&
+    trial?.trial_index === index && trial.eligible === true &&
+    trial.grid_pitch_mm === pitches[index] &&
+    trial.fresh_problem === true && trial.fresh_router_state === true &&
+    trial.independent_grid_verification === 'pass' && trial.status === selectedStatus &&
+    trial.complete === !ratlineOnly && selected?.status === selectedStatus && selected.candidate_only === true &&
+    selected.eda_written === false && selected.drc_verified === false &&
+    selected.independent_grid_verification === 'pass' && selected.board?.grid_pitch_mm === pitches[index] &&
+    selected.grid_transform?.pitch_mm === pitches[index] && Array.isArray(selected.routes) && selected.routes.length > 0 &&
+    selected.routes.every(route => route?.status === 'routed');
+  if (!selectionIsVerified || !Array.isArray(result.routes) || !Array.isArray(selected.candidate_operations) ||
+    !Array.isArray(result.candidate_operations)) return false;
+  try {
+    if (canonicalJson(selected.routes) !== canonicalJson(result.routes) ||
+      canonicalJson(selected.candidate_operations) !== canonicalJson(result.candidate_operations) ||
+      canonicalJson(selected.copper_connectivity_verification) !==
+        canonicalJson(result.copper_connectivity_verification)) return false;
+    if (ratlineOnly && (canonicalJson(selected.ratline_pair_provenance) !==
+      canonicalJson(result.ratline_pair_provenance) || canonicalJson(selected.ratline_capture_provenance) !==
+      canonicalJson(result.ratline_capture_provenance))) return false;
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function routingRetryQualitySummary(retryMetadata) {
+  const index = retryMetadata?.selected_trial_index;
+  const trial = Number.isSafeInteger(index) && Array.isArray(retryMetadata.trials)
+    ? retryMetadata.trials[index] : null;
+  const routes = trial?.result?.routes;
+  if (trial?.eligible !== true || trial.independent_grid_verification !== 'pass' ||
+    !Array.isArray(routes) || routes.length === 0) return null;
+  let viaCount = 0;
+  let bendCount = 0;
+  let lengthMm = 0;
+  for (const route of routes) {
+    const cost = route?.cost;
+    if (route?.status !== 'routed' || !cost ||
+      !Number.isSafeInteger(cost.via_count) || cost.via_count < 0 ||
+      !Number.isSafeInteger(cost.bend_count) || cost.bend_count < 0 ||
+      typeof cost.length_mm_estimate !== 'string' ||
+      !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(cost.length_mm_estimate)) return null;
+    const routeLength = Number(cost.length_mm_estimate);
+    if (!Number.isFinite(routeLength) || routeLength < 0) return null;
+    viaCount += cost.via_count;
+    bendCount += cost.bend_count;
+    lengthMm += routeLength;
+    if (!Number.isSafeInteger(viaCount) || !Number.isSafeInteger(bendCount) ||
+      !Number.isFinite(lengthMm)) return null;
+  }
+  return '过孔 ' + viaCount + ' · 线长 ' + lengthMm.toFixed(3) + ' mm · 转弯 ' + bendCount;
+}
+
 export function renderTaskState(state) {
   state = {
     ready: modelTasks?.ready ?? false,
@@ -7397,9 +7472,10 @@ export function renderTaskState(state) {
       ? '当前有内核自动设计结果，可保存原结果 JSON；不含任务回执或工程身份。'
       : '尚无可保存的自动设计结果。';
   }
-  const retrySelected = !routingIrRetryTask ||
-    (typeof result?.grid_retry?.selected_grid_pitch_mm === 'string' &&
-      result.grid_retry.selected_grid_pitch_mm.length > 0);
+  const retryMetadata = result?.grid_retry;
+  const retrySelected = !(routingIrRetryTask || incrementalLockedRouteTask) ||
+    hasVerifiedRoutingRetrySelection(result,
+      incrementalLockedRouteTask || result?.routing_scope === 'native_ratline_pairs');
   if (routingIrTask) {
     const copperCheck = routingCopperVerificationState(result);
     currentRoutingIrResult = result?.schema === 'pcb-agent-routing-ir/1' ? result : null;
@@ -7421,8 +7497,9 @@ export function renderTaskState(state) {
         ? result.ratline_pair_count : routeRows.length) + ' 条捕获飞线对 · 整板网络未统计'
       : ' · 已布 ' + routedCount + '/' + routeRows.length + ' 条两端网络 · 未处理网络 ' +
         (Array.isArray(result?.omitted_nets) ? result.omitted_nets.length : '未知');
-    const retryMetadata = result?.grid_retry;
     const routeErrorCode = active?.error?.code;
+    const retryQuality = retrySelected && copperCheck.passed
+      ? routingRetryQualitySummary(retryMetadata) : null;
     const unsupportedRoutePrimitive = /^routing_ir_primitive_([a-z0-9_]+)_unsupported$/.exec(routeErrorCode || '');
     const routeErrorGroups = [
       ['routing_ir_arc_', '既有弧形铜线的几何、宽度、网络、坐标框或层事实不完整/不受支持；请重新捕获弧线几何，不会跳过障碍'],
@@ -7607,7 +7684,8 @@ export function renderTaskState(state) {
     const retrySummary = (routingIrRetryTask || incrementalLockedRouteTask) && retryMetadata
       ? ' · 重试 ' + (Array.isArray(retryMetadata.candidate_grid_pitch_mm)
         ? retryMetadata.candidate_grid_pitch_mm.length : '未知') + ' 个网格 · 选择 ' +
-        (retryMetadata.selected_grid_pitch_mm || '无通过候选') : '';
+        (retrySelected ? retryMetadata.selected_grid_pitch_mm : '无通过候选') +
+        (retryQuality ? ' · 选中估算 ' + retryQuality : '') : '';
     const differentialPairSummary = result?.differential_pair_verification
       ? ' · 差分对中心距网格复核 ' + result.differential_pair_verification.status +
         ' · Pair ' + result.differential_pair_verification.pair_count +
@@ -9138,6 +9216,7 @@ function updateDesignApplyControls() {
     active.taskId === currentRoutingIrResultTaskId &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
     currentRoutingIrResult.status === 'candidate' &&
+    hasVerifiedRoutingRetrySelection(currentRoutingIrResult) &&
     currentRoutingIrResult.independent_grid_verification === 'pass' && currentRoutingCopperReady;
   const currentIncrementalRatlineTaskResult = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
     active.taskId === incrementalLockedRouteTaskId && active.taskId === currentRoutingIrResultTaskId &&
@@ -9145,6 +9224,7 @@ function updateDesignApplyControls() {
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
     currentRoutingIrResult.status === 'partial_candidate' &&
     currentRoutingIrResult.incremental_mode === 'locked_native_ratline_routing' &&
+    hasVerifiedRoutingRetrySelection(currentRoutingIrResult, true) &&
     currentRoutingIrResult.independent_grid_verification === 'pass' && currentRoutingCopperReady;
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
@@ -9198,6 +9278,15 @@ function updateDesignApplyControls() {
       ' 项通过，当前不可宣布可生产。' +
       (firstBlocker ? ' 下一项：' + firstBlocker.label + '（' + firstBlocker.reason + '）' : '');
   if (currentNetlistGate?.status === 'blocked') byId('design-apply-status').textContent = currentNetlistGate.title + '。候选生成、写回计划和写回已锁定；请按上方恢复步骤修复同一 Board 的网表关系后重新读取。';
+  else if (active?.status === 'succeeded' && currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' &&
+    active.taskId === currentRoutingIrResultTaskId && lastSnapshotTarget &&
+    active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
+    (active.taskType === 'routing.ir.retry' || active.taskId === incrementalLockedRouteTaskId) &&
+    !hasVerifiedRoutingRetrySelection(currentRoutingIrResult,
+      active.taskId === incrementalLockedRouteTaskId ||
+      currentRoutingIrResult.routing_scope === 'native_ratline_pairs')) {
+    byId('design-apply-status').textContent = '写回计划关闭：重试没有返回独立网格复核通过的选中试验回执；未验证的基线结果不能代替择优候选。';
+  }
   else if (active?.status === 'succeeded' && currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' &&
     active.taskId === currentRoutingIrResultTaskId && lastSnapshotTarget &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 && !currentRoutingCopperReady) {
