@@ -5657,6 +5657,21 @@ test('incremental autoplan result is presented as a ratline-only route candidate
     assert.match(nodes.get('routing-ir-result').textContent, /选择 无通过候选/);
     assert.doesNotMatch(nodes.get('task-conclusion').textContent, /候选已通过/);
     assert.equal(nodes.get('build-design-apply-plan').disabled, true);
+
+    const mismatchedTrialCopperResult = { ...result, grid_retry: { ...result.grid_retry,
+      trials: result.grid_retry.trials.map((trial, index) => index === 1
+        ? { ...trial, result: { ...trial.result, copper_connectivity_verification: {
+          ...result.copper_connectivity_verification, status: 'unknown', pairs: [],
+        } } } : trial),
+    } };
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'incremental-route-task', taskType: 'design.autoplan', status: 'succeeded',
+      result: mismatchedTrialCopperResult,
+      target: { target_sha256: 'c'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /选择 无通过候选/);
+    assert.doesNotMatch(nodes.get('task-conclusion').textContent, /候选已通过/);
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true);
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;
