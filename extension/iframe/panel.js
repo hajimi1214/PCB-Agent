@@ -7357,7 +7357,7 @@ function routingRetryQualitySummary(retryMetadata) {
 
 function differentialPairQualitySummary(verification) {
   if (verification?.scope !== 'software_grid_centerline_spacing_only' ||
-    verification.status !== 'pass' || !Number.isSafeInteger(verification.pair_count) ||
+    !Number.isSafeInteger(verification.pair_count) ||
     !Array.isArray(verification.pairs) || verification.pairs.length !== verification.pair_count ||
     verification.pair_count < 1) return '';
   let maximumSkew = 0;
@@ -7812,7 +7812,12 @@ export function renderTaskState(state) {
     const differentialPairText = Array.isArray(differentialPairVerification) && differentialPairVerification.length
       ? ' · 差分对网格复核 ' +
         (differentialPairVerification.every(row => row?.status === 'pass') ? 'pass' : 'fail') +
-        ' (' + differentialPairVerification.length + ')' : '';
+        ' (' + differentialPairVerification.length + ')' +
+        differentialPairQualitySummary({
+          scope: 'software_grid_centerline_spacing_only',
+          pair_count: differentialPairVerification.length,
+          pairs: differentialPairVerification.map(row => row?.software_grid_estimate),
+        }) : '';
     const selectedPairOrderTrials = selected?.routing?.differential_pair_routing_order_trials;
     const pairOrderTrials = Array.isArray(selectedPairOrderTrials) ? selectedPairOrderTrials :
       Array.isArray(result?.candidates) ? result.candidates.flatMap(candidate =>

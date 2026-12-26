@@ -5189,7 +5189,10 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
         selected: {
           eligible: true,
           routing: { independent_verification: { status: 'pass' },
-            differential_pair_verification: [{ pair_id: 'pair-usb', status: 'pass' }],
+            differential_pair_verification: [{ pair_id: 'pair-usb', status: 'pass',
+              software_grid_estimate: { pair_id: 'pair-usb', status: 'observed',
+                scope: 'software_grid_estimate_only', length_skew_mm_estimate: '0.125',
+                via_count_per_leg: 1, bend_count_per_leg: 3 } }],
             differential_pair_routing_order_trials: [
               { order: 'stable_pair_id', selected: false, eligible: false, status: 'partial' },
               { order: 'constraint_first', selected: true, eligible: true, status: 'pass' },
@@ -5216,6 +5219,8 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
       /软件候选估算：布局候选 2 个 · 可行 2 个 · Pareto 前沿 2 个 · 布线状态 routed · 预计走线 1\.25 mm · 过孔 0 个 · 转弯 2 次 · 拥塞搜索代价 40 · HPWL 1\.25 mm/);
     assert.match(nodes.get('autodesign-result').textContent, /独立网格复核 pass/);
     assert.match(nodes.get('autodesign-result').textContent, /差分对网格复核 pass \(1\)/);
+    assert.match(nodes.get('autodesign-result').textContent,
+      /差分对估算状态：可用 1\/1 对、未知 0 对、未布通 0 对 · 已观测对中两腿偏斜估算最大≈0\.125 mm · 已观测对每腿过孔数总和 1 · 每腿最多转弯 3 · 非阻抗或原生差分 DRC 结果/);
     assert.match(nodes.get('autodesign-result').textContent,
       /Pair 顺序 constraint_first · 试验 2 次 · 不通过 1 次/);
     const noSelectedPairCandidate = {

@@ -892,6 +892,52 @@ def _route_net_spec(pads, net):
             "max_vias": net["max_vias"]}
 
 
+def _differential_pair_quality(pair, routes):
+    summary = {
+        "pair_id": pair.get("pair_id"),
+        "status": "unknown",
+        "scope": "software_grid_estimate_only",
+        "length_skew_mm_estimate": None,
+        "via_count_per_leg": None,
+        "bend_count_per_leg": None,
+    }
+    if not isinstance(routes, list) or len(routes) != 2 or any(not isinstance(route, dict) for route in routes):
+        return summary
+    expected_nets = {pair.get("positive_net_id"), pair.get("negative_net_id")}
+    if len(expected_nets) != 2 or {route.get("net_id") for route in routes} != expected_nets:
+        return summary
+    if any(route.get("status") == "unrouted" for route in routes):
+        summary["status"] = "not_routed"
+        return summary
+    if any(route.get("status") != "routed" for route in routes):
+        return summary
+    costs = [route.get("cost") for route in routes]
+    if any(not isinstance(cost, dict) for cost in costs):
+        return summary
+    via_counts = [cost.get("via_count") for cost in costs]
+    bend_counts = [cost.get("bend_count") for cost in costs]
+    raw_lengths = [cost.get("length_mm_estimate") for cost in costs]
+    if (any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in via_counts) or
+            any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in bend_counts) or
+            any(not isinstance(value, str) for value in raw_lengths)):
+        return summary
+    try:
+        lengths = [Decimal(value) for value in raw_lengths]
+    except (InvalidOperation, ValueError):
+        return summary
+    if any(not value.is_finite() or value < 0 for value in lengths):
+        return summary
+    if via_counts[0] != via_counts[1] or bend_counts[0] != bend_counts[1]:
+        return summary
+    summary.update({
+        "status": "observed",
+        "length_skew_mm_estimate": format(abs(lengths[0] - lengths[1]).normalize(), "f"),
+        "via_count_per_leg": via_counts[0],
+        "bend_count_per_leg": bend_counts[0],
+    })
+    return summary
+
+
 def _differential_pair_route_failure(nets, pair, error_code):
     if error_code in {
         "differential_pair_endpoint_alignment_unsupported",
@@ -924,6 +970,7 @@ def _differential_pair_route_failure(nets, pair, error_code):
         "differential_pair_verification": [{
             "pair_id": pair["pair_id"], "status": "fail",
             "diagnostics": [diagnostic],
+            "software_grid_estimate": _differential_pair_quality(pair, routes),
         }],
         "eligible": False,
         "summary": {
@@ -1019,7 +1066,10 @@ def _route_layout_differential_pair_attempt(pads, nets, request, pad_obstacles, 
         pair_check = verify_route_candidate(pair_request, paired)
         pair_routes.extend(paired["routes"])
         pair_checks.append({"pair_id": pair["pair_id"], "status": pair_check["status"],
-                            "diagnostics": pair_check["diagnostics"]})
+                            "diagnostics": pair_check["diagnostics"],
+                            "software_grid_estimate": _differential_pair_quality(
+                                pair, paired["routes"]),
+                            })
         for route_index, route in enumerate(paired["routes"]):
             if route["status"] == "routed":
                 routed_obstacles.extend(_branch_obstacles(

@@ -6,7 +6,7 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 本仓库 `hajimi1214/PCB-Agent` 按项目负责人于 2026-12-07 提供的最新要求保持 **公开**。远端曾由 public 改为 private，随后于北京时间 2026-12-07 20:29 按最新指令恢复 public 并回读确认；完整状态变化和公开前扫描记录见[迁移报告](docs/migration-report.md)。每个实质研发里程碑均须提交、推送并核对远端提交，私有工程和运行证据继续留在 Git 忽略目录。
 
-当前源码 manifest 为 `v0.1.96`；本机开发候选包 51 个成员、563,573 bytes，SHA-256 `c1eb4ee9cd1825d5c4f41df9ad8590af21e210ed38ac6a55e30dc07f4bae47a7`。PCB 只读捕获把当前激活的 Net-rule 配置名称、Net-class 显式成员和 `getNetRules()` 规则名称/默认/未设置引用按类、成员 Net 与独立 Net 分层记录进 PCB-IR 和面板。配置名称前后采样变化时降为 unknown/partial；稀疏、无法唯一映射或未知字段也 fail-closed。配置名不是数值尺寸，当前规则优先级、单位映射和路由消费仍未实现。真实 EDA 中的 Net-rule API 返回尚未验证。
+当前源码 manifest 仍为 `v0.1.96`；本机该版候选包为 51 个成员、563,573 bytes，SHA-256 `c1eb4ee9cd1825d5c4f41df9ad8590af21e210ed38ac6a55e30dc07f4bae47a7`，不包含后续分支源码改动。PCB 只读捕获将当前激活的 Net-rule 配置名称、Net-class 显式成员和 `getNetRules()` 的规则名/默认/未设置引用按类、成员 Net 与独立 Net 分层记录。只有全部已捕获 Net 的有效规则数值一致、显式单位可解析、配置前后采样稳定且结构受支持时，才把线宽、Track 导体最保守净空、过孔外径和 Via 导体最保守净空写为 PCB-IR 全局约束；冲突、缺单位、覆盖不完整或未知结构继续 fail-closed。该读取/转换/路由接线目前只有软件合同证据，真实 EDA 的规则 API 返回、规则优先级和宿主行为仍未验证。
 
 最近已验证的固定官方 SDK 1.6.31 候选为 `v0.1.96`：51 个成员、563,573 bytes，SHA-256 `c1eb4ee9cd1825d5c4f41df9ad8590af21e210ed38ac6a55e30dc07f4bae47a7`；固定 SDK commit `53b8e442452a064418e84ed0abf91f789e3160e2`，双构建可复现且候选结构校验通过。它尚非公开 Actions artifact，也未更新安装到 EDA Pro；其全板铜接触检查是 PCB-IR 软件证据，不替代原生 DRC 或制造验收。
 

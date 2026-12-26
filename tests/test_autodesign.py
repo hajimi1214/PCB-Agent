@@ -222,6 +222,8 @@ class AutodesignTests(unittest.TestCase):
         self.assertFalse(result["eligible"])
         self.assertEqual([row["status"] for row in result["routes"]],
                          ["unrouted", "unrouted", "routed"])
+        self.assertEqual(result["differential_pair_verification"][0]
+                         ["software_grid_estimate"]["status"], "not_routed")
         self.assertEqual(result["routes"][2]["net_id"], "single")
         diagnostic = next(row for row in result["independent_verification"]["diagnostics"]
                           if row.get("code") == "differential_pair_spacing_violation")
@@ -238,6 +240,13 @@ class AutodesignTests(unittest.TestCase):
         self.assertTrue(result["eligible"])
         self.assertEqual(result["independent_verification"]["status"], "pass")
         self.assertEqual(result["differential_pair_verification"][0]["status"], "pass")
+        pair_estimate = result["differential_pair_verification"][0]["software_grid_estimate"]
+        self.assertEqual(pair_estimate["status"], "observed")
+        self.assertEqual(pair_estimate["scope"], "software_grid_estimate_only")
+        self.assertEqual(pair_estimate["length_skew_mm_estimate"], "0")
+        self.assertEqual(pair_estimate["via_count_per_leg"], 0)
+        self.assertEqual(pair_estimate["bend_count_per_leg"],
+                         result["routes"][0]["cost"]["bend_count"])
         routes = {row["net_id"]: row for row in result["routes"]}
         self.assertEqual(set(routes), {"positive", "negative", "single"})
         self.assertTrue(all(row["status"] == "routed" for row in routes.values()))
