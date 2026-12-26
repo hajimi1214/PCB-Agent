@@ -4870,17 +4870,30 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.equal('result' in failedReceipt, false);
     render({ ...task('task-5b', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_global_rules_incomplete' } });
-    assert.ok(nodes.get('task-message').textContent.includes('过孔尺寸/间距或板边距缺少完整同板约束'));
-    assert.ok(nodes.get('task-message').textContent.includes('不能用求解器搜索选项替代制造/电气规则'));
+    assert.ok(nodes.get('task-message').textContent.includes('没有完整数值'));
+    assert.ok(nodes.get('task-message').textContent.includes('补齐请求中的明确硬规则'));
+    assert.ok(nodes.get('task-message').textContent.includes('求解器搜索选项不是制造/电气规则'));
     render({ ...task('task-5c', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_captured_rule_override' } });
     assert.match(nodes.get('task-message').textContent, /手填规则与当前 PCB 捕获的同板规则冲突/);
+    render({ ...task('task-5c2', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_captured_rules_override_rejected' } });
+    assert.match(nodes.get('task-message').textContent, /规则输入与 PCB-IR 中完整捕获的约束值/);
+    render({ ...task('task-5c3', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_global_rule_evidence_target_mismatch' } });
+    assert.match(nodes.get('task-message').textContent, /规则的来源证据不属于当前 PCB/);
+    render({ ...task('task-5c4', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_components_coverage_incomplete' } });
+    assert.match(nodes.get('task-message').textContent, /器件清单或器件相关几何覆盖不完整/);
+    render({ ...task('task-5c5', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_incremental_ratline_capture_binding_mismatch' } });
+    assert.match(nodes.get('task-message').textContent, /增量飞线路由未生成候选/);
     render({ ...task('task-5d', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_component_envelope_unknown' } });
     assert.match(nodes.get('task-message').textContent, /封装没有可用的整体布局包络/);
     render({ ...task('task-5e', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_net_routing_policy_unknown' } });
-    assert.match(nodes.get('task-message').textContent, /缺少合法的允许铜层或过孔搜索上限/);
+    assert.match(nodes.get('task-message').textContent, /allowed_layers_by_net 或 max_vias_by_net/);
     render({ ...task('task-5f', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_global_rule_invalid' } });
     assert.ok(nodes.get('task-message').textContent.includes('线宽、间距、过孔尺寸或板边距数值/单位无效'));
@@ -4892,13 +4905,16 @@ test('task execution status is separate from PCB-IR result and clears stale diag
     assert.match(nodes.get('task-message').textContent, /器件旋转策略未能确定/);
     render({ ...task('task-5i', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_net_topology_unsupported' } });
-    assert.match(nodes.get('task-message').textContent, /不能解释的网络端点拓扑/);
+    assert.match(nodes.get('task-message').textContent, /至少两个可路由 Pad/);
     render({ ...task('task-5j', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_pad_shape_unsupported' } });
     assert.match(nodes.get('task-message').textContent, /Pad 形状不在当前保守几何支持范围/);
     render({ ...task('task-5k', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_board_frame_unsupported' } });
     assert.match(nodes.get('task-message').textContent, /Board 身份、坐标框或坐标方向/);
+    render({ ...task('task-5k2', 'failed', null), taskType: 'design.autoplan',
+      error: { code: 'autodesign_ir_frame_cycle' } });
+    assert.match(nodes.get('task-message').textContent, /坐标变换链无效、循环或单位不一致/);
     render({ ...task('task-5l', 'failed', null), taskType: 'design.autoplan',
       error: { code: 'autodesign_ir_via_drill_evidence_target_mismatch' } });
     assert.match(nodes.get('task-message').textContent, /过孔钻孔值无效或来源未绑定当前 PCB/);
@@ -5320,6 +5336,27 @@ test('PCB-IR route task displays partial software results without implying DRC',
     assert.match(nodes.get('routing-ir-result').textContent, /规则 Fact JSON 结构或单位无效/);
 
     renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-frame-cycle', taskType: 'routing.ir.plan', status: 'failed',
+      error: { code: 'routing_ir_frame_cycle' },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /坐标框父链存在循环/);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-differential-spacing', taskType: 'routing.ir.plan', status: 'failed',
+      error: { code: 'routing_ir_differential_pair_spacing_violation' },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /未通过差分对网格复核/);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-primitive-unsupported', taskType: 'routing.ir.plan', status: 'failed',
+      error: { code: 'routing_ir_primitive_fill_unsupported' },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /图元类型 fill 尚无受支持的保守障碍模型/);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
       taskId: 'routing-ratline-pair-task', taskType: 'routing.ir.plan', status: 'succeeded',
       result: {
         schema: 'pcb-agent-routing-ir/1', status: 'partial_candidate', candidate_only: true,
@@ -5332,7 +5369,7 @@ test('PCB-IR route task displays partial software results without implying DRC',
       target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
     } });
     assert.match(nodes.get('task-conclusion').textContent, /受限原生飞线对候选已通过.*不是整板完成/);
-    assert.match(nodes.get('routing-ir-result').textContent, /限定飞线对已复核.*不代表整板完成.*仅覆盖原生飞线 2 对/);
+    assert.match(nodes.get('routing-ir-result').textContent, /部分或失败.*选定飞线对铜接触复核 unknown.*整网连通未证明.*仅覆盖原生飞线 2 对/);
     assert.match(nodes.get('routing-ir-result').textContent, /已布 1\/2 条捕获飞线对 · 整板网络未统计/);
     assert.doesNotMatch(nodes.get('routing-ir-result').textContent, /未处理网络 0/);
     assert.equal(nodes.get('build-design-apply-plan').disabled, true,

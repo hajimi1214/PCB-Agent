@@ -5899,20 +5899,28 @@ function taskFailureSummary(active) {
     autodesign_ir_primitive_categories_unenumerated:
       '自动设计已停止：PCB 图元类别清单未完整枚举。当前数据不能安全用于自动布线。',
     autodesign_ir_global_rules_incomplete:
-      '自动设计未生成候选：线宽、导电间距、过孔尺寸/间距或板边距缺少完整同板约束。请确认 PCB 规则已被捕获；不能用求解器搜索选项替代制造/电气规则。',
+      '自动设计未生成候选：线宽、导电间距、过孔尺寸/间距或板边距没有完整数值。请补齐请求中的明确硬规则，或提供完整的同板规则事实；仅重新读取但仍未提供数值不会解除阻塞。求解器搜索选项不是制造/电气规则。',
     autodesign_ir_global_rule_unknown:
       '自动设计未生成候选：至少一项硬路由规则仍为 unknown。请检查当前捕获的 PCB 规则事实，不会猜测默认值。',
     autodesign_ir_global_rule_invalid:
       '自动设计未生成候选：线宽、间距、过孔尺寸或板边距数值/单位无效。请提供有限的非负尺寸（线宽与过孔直径须大于 0），并检查单位。',
+    autodesign_ir_global_rule_unit_unsupported:
+      '自动设计未生成候选：硬路由规则使用当前接口无法安全解释的单位。请按 API 约定提供带明确长度单位的规则值；系统不会猜测或换算未知单位。',
+    autodesign_ir_global_rule_evidence_target_mismatch:
+      '自动设计未生成候选：硬规则的来源证据不属于当前 PCB。请从当前工程重新捕获规则，不要复用其他 Board 的尺寸或间距。',
     autodesign_ir_placement_rules_incomplete:
       '自动设计未生成候选：板边距或布局间距缺少带证据的完整约束；请补齐同板规则并重新捕获。',
     autodesign_ir_placement_rules_invalid:
       '自动设计未生成候选：布局间距/板边距数值无效，或板边距不适用于当前板尺寸。请复核明确的机械规则。',
     autodesign_ir_constraints_unresolved:
       '自动设计未生成候选：有 PCB 约束字段/适用范围无法解释。请查看捕获规则清单并补齐受支持的明确数值，不会跳过未知约束。',
+    autodesign_ir_document_invalid:
+      '自动设计未生成候选：PCB-IR 文档无法解码或结构无效。请从当前 PCB 重新捕获并重新生成请求，不要复用旧 JSON。',
+    autodesign_ir_explicit_design_facts_required:
+      '自动设计未生成候选：请求缺少旋转策略、Pad 类型、逐网布线策略或封装包络等必需事实。请补齐 rules 中对应字段；不能从缺失值推断。',
     autodesign_ir_captured_rule_override:
       '自动设计未生成候选：手填规则与当前 PCB 捕获的同板规则冲突。请保留原生捕获事实或核对手工值，不会覆盖工程规则。',
-    autodesign_ir_captured_rule_override_rejected:
+    autodesign_ir_captured_rules_override_rejected:
       '自动设计未生成候选：路由规则输入与 PCB-IR 中完整捕获的约束值/证据不一致。请重新捕获并使用当前规则。',
     autodesign_ir_component_envelope_unknown:
       '自动设计未生成候选：至少一个封装没有可用的整体布局包络。请核对封装库几何，或提供与本次捕获身份绑定的 footprint_envelopes。',
@@ -5921,25 +5929,27 @@ function taskFailureSummary(active) {
     autodesign_ir_component_envelope_evidence_target_mismatch:
       '自动设计未生成候选：封装包络的证据没有绑定到当前 PCB/封装身份。请从当前 PCB 重新捕获，不要复用其他工程的尺寸。',
     autodesign_ir_net_routing_policy_unknown:
-      '自动设计未生成候选：至少一个 Net 缺少合法的允许铜层或过孔搜索上限。请按当前捕获逐网补齐策略；搜索上限不是制造规则。',
+      '自动设计未生成候选：请求 rules 中至少一个 Net 缺少合法的 allowed_layers_by_net 或 max_vias_by_net。请在输入中补齐逐网策略，并按本次捕获的铜层名称核对；这些策略不是 PCB 捕获事实，搜索上限也不是制造规则。',
     autodesign_ir_net_inventory_incomplete:
       '自动设计未生成候选：Pad 的 Net 成员没有完整对账。请补齐 Net/Pad 映射并重读 PCB。',
     autodesign_ir_net_topology_unsupported:
-      '自动设计未生成候选：存在当前路由子集不能解释的网络端点拓扑。请查看 PCB-IR Net/Pad 成员并处理未知端点。',
+      '自动设计未生成候选：至少一个网络被当前受支持的路由子集省略，可能是物理 Pad 数量不足或端点成员不适用。请核对 Net-to-Pad 映射，并确认目标网络有至少两个可路由 Pad；不一定是未知端点。',
     autodesign_ir_component_identity_invalid:
       '自动设计未生成候选：器件图元与 PCB-IR 器件/封装身份不匹配。请从当前 PCB 重新捕获。',
     autodesign_ir_footprint_identity_unknown:
       '自动设计未生成候选：至少一个器件没有唯一的库封装身份，无法安全应用封装外形。请核对封装分配后重读 PCB。',
-    autodesign_ir_component_envelope_evidence_target_mismatch:
-      '自动设计未生成候选：封装边界证据不属于该器件关联的封装。请重捕获当前工程，不要复用其他封装尺寸。',
     autodesign_ir_component_pose_unsupported:
       '自动设计未生成候选：器件姿态含不支持的镜像/底层/角度事实。请核对位姿或提供受支持的显式策略。',
     autodesign_ir_pad_shape_unsupported:
       '自动设计未生成候选：至少一个 Pad 形状不在当前保守几何支持范围。请补齐该形状模型或更换受支持封装。',
     autodesign_ir_pad_kind_unknown:
       '自动设计未生成候选：Pad 类型无法从镀层、孔与层跨度事实唯一确定；请补齐同板 Pad-kind 来源。',
+    autodesign_ir_nonplated_smd_pad_required:
+      '自动设计未生成候选：当前 SMD Pad 必须有明确的非镀层事实。请检查原生 Pad 类型/镀层捕获，不要将孔或镀层状态留空。',
+    autodesign_ir_single_active_pad_layer_required:
+      '自动设计未生成候选：当前 SMD Pad 必须且只能落在一个活动铜层。请核对 Pad 层跨度和已捕获的活动铜层身份。',
     autodesign_ir_pad_kind_hole_conflict:
-      '自动设计未生成候选：Pad 分类与原生镀层/孔事实矛盾。请检查封装与孔数据并重读 PCB。',
+      '自动设计已停止：Pad-kind 标签与已观测的钻孔/镀层事实矛盾。请修正 Pad 分类或复核原生孔/镀层数据；本次没有生成候选。',
     autodesign_ir_pad_layer_span_unknown:
       '自动设计未生成候选：Pad 的活动铜层跨度未知，无法安全构建焊盘接触。请补齐层身份捕获。',
     autodesign_ir_pad_layer_identity_incomplete:
@@ -5957,7 +5967,7 @@ function taskFailureSummary(active) {
     autodesign_ir_pad_frame_component_pose_mismatch:
       '自动设计未生成候选：封装坐标变换与器件当前位姿不一致。请刷新捕获并核实板上器件坐标。',
     autodesign_ir_outline_obstacle_limit_exceeded:
-      '自动设计未生成候选：板框网格障碍超过计算上限。请降低网格精度或简化板框几何；未执行任何写入。',
+      '自动设计未生成候选：板框保守网格障碍为空/无法建立，或生成数量超过计算上限。请核对板框几何；若确认只是数量过多，可用更粗求解网格或简化轮廓。未执行任何写入。',
     autodesign_ir_routing_obstacle_limit_exceeded:
       '自动设计未生成候选：PCB 障碍数量超过当前求解器上限。请减少障碍复杂度或使用更粗求解网格。',
     autodesign_ir_placement_obstacle_limit_exceeded:
@@ -5976,8 +5986,6 @@ function taskFailureSummary(active) {
       '自动设计已停止：当前路由模型不支持偏心通孔，未生成候选。',
     autodesign_ir_pad_plating_hole_conflict:
       '自动设计已停止：焊盘声明为非镀层但原生孔数据不为空。请复核 Pad 钻孔/镀层事实后重读；本次没有生成候选。',
-    autodesign_ir_pad_kind_hole_conflict:
-      '自动设计已停止：Pad-kind 标签与已观测的钻孔/镀层事实矛盾。请修正该 Pad 分类或复核原生事实；本次没有生成候选。',
     autodesign_ir_pad_kind_conflict:
       '自动设计已停止：Pad-kind 事实本身存在冲突，不能从孔数据推导分类。请重读当前 PCB 并核实 Pad 类型来源；本次没有生成候选。',
     autodesign_ir_unassigned_pad_net_unknown:
@@ -6012,7 +6020,31 @@ function taskFailureSummary(active) {
   const recoveryGroups = [
     ['autodesign_ir_request', '自动设计未生成候选：请求不符合当前 PCB-IR 自动设计输入契约。请检查 board_id、grid_pitch_mm 和 rules 结构；不会从缺失字段推断电气事实。'],
     ['autodesign_ir_rules', '自动设计未生成候选：规则对象缺字段、含不支持字段或结构无效。请检查全局硬规则、逐网策略及封装包络是否来自当前 PCB。'],
+    ['autodesign_ir_global_rule_', '自动设计未生成候选：全局路由硬规则的数值或单位无效/不受支持。请提供与当前 PCB 一致、带明确单位的线宽、间距、过孔或板边约束。'],
+    ['autodesign_ir_frames_coverage_', '自动设计未生成候选：PCB 坐标框清单覆盖不完整。请刷新当前 Board 与器件/Pad 坐标框捕获后重试。'],
+    ['autodesign_ir_components_coverage_', '自动设计未生成候选：器件清单或器件相关几何覆盖不完整。请重新捕获完整 PCB 器件库存。'],
+    ['autodesign_ir_nets_coverage_', '自动设计未生成候选：网络清单或 Net-to-Pad 成员覆盖不完整。请重新捕获并核对网络成员对账。'],
+    ['autodesign_ir_layers_coverage_', '自动设计未生成候选：活动铜层清单覆盖不完整。请重新捕获完整层库存，不要推断缺失层。'],
+    ['autodesign_ir_primitives_coverage_', '自动设计未生成候选：PCB 图元目录覆盖不完整。请刷新图元清单并确认所有类别与分页均完成。'],
+    ['autodesign_ir_pads_coverage_', '自动设计未生成候选：物理 Pad 清单覆盖不完整。请重新捕获所有 Pad 并核对与网络/封装成员的对应关系。'],
+    ['autodesign_ir_constraints_coverage_', '自动设计未生成候选：PCB 约束库存覆盖不完整。请重新捕获完整同板规则，不能忽略未解释的约束。'],
     ['autodesign_ir_board_', '自动设计未生成候选：Board 身份、坐标框或坐标方向不唯一/不受支持。请确保当前捕获只有唯一目标 Board 与受支持的 Board frame。'],
+    ['autodesign_ir_frame_', '自动设计未生成候选：Pad 到 Board 的坐标变换链无效、循环或单位不一致。请重新捕获并核对 Board/封装坐标框，不要直接拼接坐标。'],
+    ['autodesign_ir_arc_', '自动设计未生成候选：已有弧形铜线的中心、半径、宽度、网络、坐标框或层事实不完整/不受支持。请补齐当前原生弧线几何，不会忽略障碍。'],
+    ['autodesign_ir_copper_region_', '自动设计未生成候选：覆铜区域轮廓、洞区、坐标框、层或 Net 事实不完整/不受支持。请重新捕获完整覆铜几何与映射。'],
+    ['autodesign_ir_cutout_', '自动设计未生成候选：板框开槽/内孔几何事实不完整。请补齐当前 Board 的 cutout 几何后重试。'],
+    ['autodesign_ir_keepout_', '自动设计未生成候选：禁止布线区域几何或适用铜层不完整。请补齐原生 keepout 外形与层范围。'],
+    ['autodesign_ir_logical_pin_', '自动设计未生成候选：逻辑 Pin 与物理 Pad/Net 的交叉绑定不完整或冲突。请核对原理图 Pin、封装 Pad 和当前 PCB 网络映射。'],
+    ['autodesign_ir_net_member_', '自动设计未生成候选：Net 成员身份/类型或成员证据无法唯一对应物理 Pad。请重新捕获并核对网络成员。'],
+    ['autodesign_ir_net_pad_', '自动设计未生成候选：Net-to-Pad 绑定缺失或所有者/成员关系冲突。请补齐器件、Pad 和网络交叉表。'],
+    ['autodesign_ir_circle_', '自动设计未生成候选：圆形障碍无法正确映射到网格或栅格复杂度超限。请核对圆心/半径并调整求解网格。'],
+    ['autodesign_ir_edge_clearance_', '自动设计未生成候选：板边距硬约束缺失、无效或单位不受支持。请提供同板、带明确长度单位的边距。'],
+    ['autodesign_ir_endpoint_', '自动设计未生成候选：路由端点没有对齐到合法网格位置。请核对 Pad 坐标及求解网格精度。'],
+    ['autodesign_ir_hole_', '自动设计未生成候选：孔几何或孔内轮廓未完整观测。请捕获完整孔径、偏移和洞区事实。'],
+    ['autodesign_ir_physical_region_', '自动设计未生成候选：实体障碍区域尺寸、位置、形状或栅格化无效/超限。请核对原生障碍几何。'],
+    ['autodesign_ir_polygon_obstacle_', '自动设计未生成候选：板上 Polygon 障碍几何/层无效或超出支持上限。请检查封闭轮廓与层映射。'],
+    ['autodesign_ir_polygon_', '自动设计未生成候选：Polygon 外环/洞区/坐标框或网格表示不完整。请核对封闭轮廓与完整障碍范围。'],
+    ['autodesign_ir_track_', '自动设计未生成候选：已有走线的几何、线宽、层或 Net 身份不完整/不受支持。请刷新现有铜线库存，不会忽略障碍。'],
     ['autodesign_ir_component_', '自动设计未生成候选：器件位号、封装身份、位姿、旋转或关联证据不完整。请核对当前 PCB 器件数据并重新捕获。'],
     ['autodesign_ir_layer_', '自动设计未生成候选：铜层身份/名称未知或无法映射。请刷新完整铜层清单并检查逐网允许层策略。'],
     ['autodesign_ir_net_', '自动设计未生成候选：网络库存、Pad 成员或逐网策略不完整/不受支持。请检查 Net-to-Pad 映射和每网层/via 搜索策略。'],
@@ -6020,10 +6052,11 @@ function taskFailureSummary(active) {
     ['autodesign_ir_tht_', '自动设计未生成候选：THT 必须镀层、形状受支持且完整跨越活动铜层；请补齐同源孔径/层跨度事实。'],
     ['autodesign_ir_pad_', '自动设计未生成候选：Pad 形状、位置、尺寸、层、Net 或孔事实缺失/矛盾。请核对封装几何与捕获字段，不要用默认尺寸代替。'],
     ['autodesign_ir_via_drill_', '自动设计未生成候选：过孔钻孔值无效或来源未绑定当前 PCB；请检查 drill 小于外径且证据来自同板。'],
-    ['autodesign_ir_polygon_obstacle_', '自动设计未生成候选：板上 Polygon 障碍几何/层无效或超出支持上限。请检查封闭轮廓与层映射。'],
+    ['autodesign_ir_via_', '自动设计未生成候选：已有过孔的中心、外径、钻孔、层跨度或 Net 身份不完整/无效。请重新捕获当前过孔几何。'],
     ['autodesign_ir_outline_obstacle_', '自动设计未生成候选：板框障碍几何无法转换到当前求解网格；请核对 Board frame、尺寸和求解间距。'],
     ['autodesign_ir_evidence_', '自动设计未生成候选：关键几何或规则缺少可追溯证据。请由当前 PCB 捕获重新生成输入，不能复用无来源数字。'],
     ['autodesign_ir_grid_', '自动设计未生成候选：求解网格间距无效或范围不受支持。请输入有限正数，并确保网格规模未超过内核上限。'],
+    ['autodesign_incremental_', '增量飞线路由未生成候选：当前 PCB 绑定、飞线端点或路由证据不完整/不一致。请刷新当前 PCB 与对应飞线捕获后重试；未执行工程写入。'],
   ];
   const unsupportedPrimitive = /^autodesign_ir_primitive_([a-z0-9_]+)_unsupported$/.exec(active.error.code);
   const groupedRecovery = recoveryGroups.find(([prefix]) => active.error.code.startsWith(prefix))?.[1] || null;
@@ -7390,6 +7423,35 @@ export function renderTaskState(state) {
         (Array.isArray(result?.omitted_nets) ? result.omitted_nets.length : '未知');
     const retryMetadata = result?.grid_retry;
     const routeErrorCode = active?.error?.code;
+    const unsupportedRoutePrimitive = /^routing_ir_primitive_([a-z0-9_]+)_unsupported$/.exec(routeErrorCode || '');
+    const routeErrorGroups = [
+      ['routing_ir_arc_', '既有弧形铜线的几何、宽度、网络、坐标框或层事实不完整/不受支持；请重新捕获弧线几何，不会跳过障碍'],
+      ['routing_ir_copper_region_', '覆铜区域的外边界、洞区、坐标框、层或 Net 身份不完整/不受支持；请刷新完整覆铜捕获'],
+      ['routing_ir_cutout_', '板框开槽/内孔轮廓或洞区事实不完整；请重新捕获完整 Board 机械轮廓'],
+      ['routing_ir_keepout_', '禁止布线区域几何或适用铜层不完整；请补齐原生 keepout 外形与层范围'],
+      ['routing_ir_logical_pin_', '逻辑 Pin 到物理 Pad/Net 的绑定缺失或冲突；请核对原理图引脚、封装 Pad 与 PCB 网络映射'],
+      ['routing_ir_net_member_', '网络成员身份/类型或同源证据不完整；请核对 Net-to-Pad 成员映射'],
+      ['routing_ir_net_pad_', 'Net-to-Pad 绑定缺失或成员所有者关系冲突；请重新捕获器件、Pad 与网络交叉关系'],
+      ['routing_ir_circle_', '圆形障碍无法正确映射到求解网格或栅格复杂度超限；请核对圆心/半径并调整网格'],
+      ['routing_ir_edge_clearance_', '板边距硬规则缺失/无效，或证据未绑定当前 Board；请提供同板且带明确长度单位的边距'],
+      ['routing_ir_endpoint_', '路由端点无法映射到合法网格位置；请核对 Pad 坐标、Board frame 与网格精度'],
+      ['routing_ir_hole_', '孔/洞区几何未完整观测或不受支持；请补齐真实孔径、偏移及洞区轮廓'],
+      ['routing_ir_physical_region_', '实体障碍区域的尺寸、位置、形状或网格映射无效/超限；请核对当前原生障碍几何'],
+      ['routing_ir_polygon_', 'Polygon 外环、洞区、坐标框或网格表示不完整/无效；请核对闭合轮廓和障碍范围'],
+      ['routing_ir_track_', '已有走线的几何、线宽、层或 Net 身份不完整/不受支持；请刷新现有铜线库存，不会忽略障碍'],
+      ['routing_ir_via_', '已有过孔的中心、外径、钻孔、层跨度或 Net 身份不完整/无效；请重新捕获过孔几何'],
+      ['routing_ir_board_grid_', '求解网格超出当前板尺寸/资源范围；请检查板框并调整网格间距'],
+      ['routing_ir_frame_', '坐标框关系、单位或父链无效；请重新捕获 Board/器件/Pad 变换，不要直接拼接坐标'],
+      ['routing_ir_board_', 'Board 身份、证据、方向或坐标框不唯一/不受支持；请刷新当前 Board 捕获'],
+      ['routing_ir_primitive_', 'PCB 图元目录/身份对账不完整或图元类型尚无受支持障碍模型；请补齐完整图元清单'],
+      ['routing_ir_ratline_', '原生飞线对身份、端点、网络或捕获绑定不完整/冲突；请刷新当前 PCB 飞线后重试'],
+      ['routing_ir_layer_', '铜层身份、名称、类型或启用状态不完整；请重新捕获活动铜层映射'],
+      ['routing_ir_pad_', 'Pad 几何、层、孔或对象身份事实不完整/冲突；请核对当前封装 Pad 原生数据'],
+      ['routing_ir_global_rule_', '全局硬路由规则缺失、数值/单位无效或证据绑定不正确；请补齐当前 Board 的明确规则'],
+      ['routing_ir_outline_', 'Board 外框/洞区无法安全栅格化或存在身份/坐标问题；请刷新闭合机械轮廓'],
+      ['routing_ir_evidence_', '关键几何/规则证据缺失或不属于当前对象；请从同一 PCB 重新捕获'],
+    ];
+    const groupedRouteHint = routeErrorGroups.find(([prefix]) => routeErrorCode?.startsWith(prefix))?.[1];
     const routeErrorHint = ({
       routing_ir_pad_hole_facts_conflict: '原生钻孔与结构化孔径事实冲突，请重新捕获并核对 Pad 孔数据',
       routing_ir_pad_hole_state_unknown: 'Pad 钻孔事实不完整，无法安全路由',
@@ -7397,14 +7459,119 @@ export function renderTaskState(state) {
       routing_ir_pad_plating_unknown: 'Pad 镀层状态未知，无法判断孔的连接语义',
       routing_ir_plated_pad_attachment_unsupported: '只读 PCB-IR 路由不支持镀通孔端点；可用完整自动设计路径评估带完整层跨度的 THT',
       routing_ir_global_rules_incomplete: '当前捕获缺少完整路由规则；不会猜测线宽、间距或过孔规则',
+      routing_ir_global_rule_evidence_target_mismatch: '路由规则证据不属于当前 PCB；请重新捕获当前 Board 的规则事实',
       routing_ir_rules_invalid: '路由规则 Fact JSON 结构或单位无效；请使用同一 PCB-IR 捕获中的 Quantity Fact',
       routing_ir_request_invalid: '路由请求结构无效；请重新读取当前 PCB 后再提交',
       routing_ir_document_invalid: 'PCB-IR 文档无法解码；请重新捕获，不要继续使用旧 JSON',
+      routing_ir_board_required: '路由请求没有唯一目标 Board；请捕获并指定当前 PCB 的 Board 身份',
       routing_ir_board_identity_ambiguous: 'Board 身份不唯一或已漂移；请刷新当前 PCB 捕获',
+      routing_ir_frame_cycle: '坐标框父链存在循环，无法安全转换 Pad/Board 坐标；请重新捕获坐标框库存',
+      routing_ir_cutout_geometry_unknown: '板框开槽/内孔几何未完整观测；请刷新完整 Board 轮廓和 cutout 几何',
+      routing_ir_logical_pin_binding_missing: '逻辑 Pin 到物理 Pad 的绑定缺失；请补齐同源原理图/Pad 映射后重试',
+      routing_ir_track_width_unknown: '已有走线线宽未观测，无法安全建立间距障碍；请重新捕获当前铜线几何',
+      routing_ir_via_geometry_unknown: '既有过孔外径/层跨度几何不完整；请重新捕获当前过孔几何与铜层身份',
+      routing_ir_frames_coverage_incomplete: '坐标框库存覆盖不完整；请刷新 Board、器件和 Pad 的坐标框捕获',
+      routing_ir_components_coverage_incomplete: '器件库存覆盖不完整；请重新捕获完整 PCB 器件清单',
+      routing_ir_nets_coverage_incomplete: '网络库存覆盖不完整；请核对完整 Net 与物理 Pad 成员',
+      routing_ir_layers_coverage_incomplete: '铜层库存覆盖不完整；请重新捕获活动铜层清单',
+      routing_ir_primitives_coverage_incomplete: 'PCB 图元目录覆盖不完整；请重新读取全部图元类别与分页',
+      routing_ir_pads_coverage_incomplete: '物理 Pad 清单覆盖不完整；请刷新 Pad 与网络/封装成员映射',
+      routing_ir_constraints_coverage_incomplete: 'PCB 约束库存覆盖不完整；请重新捕获完整规则事实',
       routing_ir_net_membership_incomplete: '网络物理焊盘映射不完整；请刷新捕获并核对网络与 Pad 归属',
       routing_ir_pad_inventory_incomplete: 'Pad 清单覆盖不完整；请刷新捕获并确认分页读取完成',
       routing_ir_grid_pitch_candidates_invalid: '重试网格必须是 1 至 3 个有限正数（mm）；请修正逗号分隔输入',
       routing_ir_retry_request_invalid: '重试请求结构无效；请重新读取当前 PCB 后再提交',
+      routing_ir_active_copper_layers_missing: '当前 PCB 未观测到完整活动铜层；请刷新层清单，不能推断默认叠层',
+      routing_ir_binding_coverage_incomplete: 'PCB 组件/Pad 绑定覆盖不完整；请重新捕获并完成器件焊盘映射',
+      routing_ir_component_pad_coverage_incomplete: '器件关联 Pad 清单覆盖不完整；请重新读取完整封装实例与 Pad 成员',
+      routing_ir_design_constraints_unresolved: '存在当前路由无法解释的设计约束；请先核对同板约束字段及适用对象',
+      routing_ir_differential_pair_ratline_mode_unsupported: '差分对不能按单条飞线对模式局部布线；请使用完整差分路由输入',
+      routing_ir_differential_pair_net_invalid: '差分对正负网络身份不完整或冲突；请重新捕获并核对 Pair/Net 映射',
+      routing_ir_edge_clearance_unknown: '板边距约束未知；需提供同板捕获且带明确长度单位的板边距',
+      routing_ir_edge_clearance_invalid: '板边距约束数值无效；请检查有限值、非负范围与长度单位',
+      routing_ir_global_rule_unknown: '至少一项全局硬路由规则仍未知；请补齐捕获的线宽、间距和过孔规则',
+      routing_ir_global_rule_value_invalid: '全局硬路由规则数值不是合法正/非负长度；请检查输入值',
+      routing_ir_global_rule_unit_required: '全局路由规则缺少明确长度单位；请提交有单位的 Quantity Fact',
+      routing_ir_global_rule_unit_unsupported: '全局路由规则单位不受支持；请使用 PCB-IR 支持的长度单位',
+      routing_ir_grid_pitch_invalid: '求解网格间距不是合法有限正数；请修正网格输入',
+      routing_ir_layer_copper_state_unknown: '铜层类型未能确认；请刷新铜层事实，不要把非铜层作为信号层',
+      routing_ir_layer_enabled_state_unknown: '铜层启用状态未知；请重新捕获完整层状态',
+      routing_ir_layer_identity_ambiguous: '铜层身份不唯一；请刷新并核对层 ID、类型与名称映射',
+      routing_ir_layer_name_invalid: '铜层名称为空或无效；请修复层映射后重新捕获',
+      routing_ir_no_supported_two_terminal_nets: '当前输入没有受支持的两端可路由网络；请核对 Net-to-Pad 物理端点',
+      routing_ir_multi_terminal_option_invalid: '多端网络选项无效；请使用当前路由 API 支持的布尔设置',
+      routing_ir_multiple_primitive_kinds_unsupported: '板上有多类图元没有受支持的保守障碍模型；本次没有生成路由候选',
+      routing_ir_npth_pad_net_evidence_invalid: 'NPTH 的网络状态缺少有效同源证据；请核对镀层、孔与 Net 事实',
+      routing_ir_outline_evidence_target_mismatch: '板框证据不属于当前 Board；请重新捕获当前板框，不要复用其它 Board 几何',
+      routing_ir_outline_frame_mismatch: '板框与 Board 坐标框不一致；请核对原生板框坐标变换',
+      routing_ir_outline_geometry_unknown: '板框轮廓或点坐标未知；请重新读取完整闭合外框',
+      routing_ir_outline_grid_invalid: '板框无法映射到有效求解网格；请核对板框尺寸、坐标系及网格间距',
+      routing_ir_outline_holes_unknown: '板框内孔/开槽清单未知；必须补齐以避免障碍遗漏',
+      routing_ir_outline_identity_ambiguous: '板框对象身份不唯一；请重新捕获唯一目标 Board 轮廓',
+      routing_ir_outline_obstacle_limit_exceeded: '板框保守网格障碍数量超过上限；请确认轮廓正确后尝试更粗网格或简化边界',
+      routing_ir_outline_raster_complexity_exceeded: '板框栅格化复杂度超过上限；请确认边界后使用更粗网格或简化轮廓',
+      routing_ir_outline_vertex_limit_exceeded: '板框顶点数超过当前安全处理上限；请检查轮廓异常或降低细节',
+      routing_ir_pad_active_copper_layer_missing: 'Pad 所需的活动铜层不存在或未启用；请核对 Pad 跨层与铜层清单',
+      routing_ir_pad_dimension_unit_unsupported: 'Pad 尺寸使用不支持的单位；请重新捕获带明确单位的原生几何',
+      routing_ir_pad_dimensions_invalid: 'Pad 宽高不是合法正尺寸；请检查原生封装几何',
+      routing_ir_pad_dimensions_unknown: 'Pad 宽高未知；请补齐真实封装焊盘尺寸',
+      routing_ir_pad_evidence_target_mismatch: 'Pad 几何证据不属于当前 Pad/PCB；请从当前工程重新捕获',
+      routing_ir_pad_frame_transform_failed: 'Pad 到 Board 坐标变换无法安全计算；请检查封装/Board frame 与变换单位',
+      routing_ir_pad_hole_diameter_evidence_invalid: 'Pad 孔径缺少有效当前对象证据；请重新捕获孔数据',
+      routing_ir_pad_hole_diameter_invalid: 'Pad 孔径不是合法正值；请核对原生孔几何',
+      routing_ir_pad_hole_frame_mismatch: 'Pad 孔与 Pad 本体坐标框不一致；请重新捕获封装孔几何',
+      routing_ir_pad_hole_geometry_unsupported: 'Pad 孔几何超出当前支持范围；不能按圆孔假设继续布线',
+      routing_ir_pad_hole_offset_invalid: 'Pad 孔偏移值无效；请核对偏移尺寸及明确单位',
+      routing_ir_pad_hole_offset_unsupported: '当前受限路由不支持该 Pad 孔偏移；本次不会生成候选',
+      routing_ir_pad_layers_unknown: 'Pad 铜层跨度未知；请补齐 Pad 到活动铜层的明确映射',
+      routing_ir_pad_outside_grid: 'Pad 端点落在求解板界之外；请核对板框、Pad 坐标和网格间距',
+      routing_ir_pad_plating_evidence_target_mismatch: 'Pad 镀层证据未绑定到当前 Pad；请从当前 PCB 重新捕获',
+      routing_ir_pad_position_unknown: 'Pad 位置未知；请补齐封装局部到 Board 坐标的位置变换',
+      routing_ir_pad_shape_unknown: 'Pad 形状未知；不会默认按圆形估算障碍',
+      routing_ir_physical_region_bounds_invalid: '物理障碍区域边界无效；请核对区域几何坐标',
+      routing_ir_physical_region_center_unknown: '物理障碍区域中心未知；请重新捕获区域位置',
+      routing_ir_physical_region_frame_mismatch: '物理障碍区域与 Board 坐标框不一致；请刷新变换关系',
+      routing_ir_physical_region_geometry_unsupported: '物理障碍区域形状不受当前路由支持；不能跳过该障碍',
+      routing_ir_physical_region_grid_bounds_invalid: '物理障碍区域无法落入求解网格；请核对边界与网格单位',
+      routing_ir_physical_region_obstacle_limit_exceeded: '物理障碍区域数量/栅格规模超过安全上限；请核对区域并简化求解范围',
+      routing_ir_physical_region_radius_invalid: '物理圆形障碍半径不是合法正数；请检查几何',
+      routing_ir_physical_region_radius_unknown: '物理圆形障碍半径未知；请重新捕获完整图元尺寸',
+      routing_ir_physical_region_raster_empty: '障碍区域未覆盖任何求解格点；请减小网格间距并核对坐标',
+      routing_ir_plated_pad_without_hole: '镀通孔 Pad 缺少有效钻孔事实；请补齐原生孔径和镀层数据',
+      routing_ir_polygon_frame_mismatch: 'Polygon 与 Board 坐标框不一致；请核对外环和坐标变换',
+      routing_ir_polygon_grid_invalid: 'Polygon 无法映射至求解网格；请核对单位、坐标系和网格间距',
+      routing_ir_polygon_outline_invalid: 'Polygon 外环无效或未闭合；请检查当前 PCB 图元几何',
+      routing_ir_polygon_outline_required: 'Polygon 缺少外边界；不能忽略该障碍继续路由',
+      routing_ir_polygon_raster_complexity_exceeded: 'Polygon 栅格化复杂度超过上限；请核对几何并选择更粗网格',
+      routing_ir_polygon_vertex_limit_exceeded: 'Polygon 顶点数超出安全上限；请检查异常轮廓或简化几何',
+      routing_ir_primitive_identity_ambiguous: 'PCB 图元身份不唯一；请重新捕获并完成对象 ID 对账',
+      routing_ir_ratline_capture_invalid: '飞线捕获结构无效；请在当前 PCB 重新读取飞线',
+      routing_ir_ratline_capture_source_mismatch: '飞线、Net 与 Pad 证据没有绑定到同一 PCB 内容；请重新捕获后重试',
+      routing_ir_ratline_net_identity_invalid: '飞线引用的 Net 身份无效；请刷新并核对网络映射',
+      routing_ir_ratline_pair_schema_invalid: '飞线对字段结构无效；请重新捕获原生飞线端点',
+      routing_ir_ratline_pairs_invalid: '飞线端点列表格式无效；整批请求已拒绝',
+      routing_ir_track_frame_mismatch: '既有走线不属于 Board 坐标框；请刷新铜几何及坐标映射',
+      routing_ir_track_frame_unknown: '既有走线坐标框未知；请补齐当前 Board frame',
+      routing_ir_track_geometry_unknown: '既有走线几何未完整观测；请重新捕获线段与弧形',
+      routing_ir_track_geometry_unsupported: '已有走线几何不在当前受支持范围；不能跳过未建模障碍',
+      routing_ir_track_grid_invalid: '已有走线无法映射到求解网格；请核对线宽、坐标单位和网格',
+      routing_ir_track_layer_unknown: '已有走线铜层未知；请核对层身份映射',
+      routing_ir_track_layers_unknown: '既有铜线跨度/层身份不完整；请重新捕获所有走线层',
+      routing_ir_track_net_invalid: '既有走线网络身份无效；请核对 PCB Net 映射',
+      routing_ir_track_raster_complexity_exceeded: '已有走线栅格化复杂度超过上限；请核对几何并选择可接受的更粗网格',
+      routing_ir_track_width_invalid: '已有走线宽度不是合法正数；请核对原生走线尺寸',
+      routing_ir_track_width_unknown: '已有走线线宽未观测，无法安全建立间距障碍；请重新捕获当前铜线几何',
+      routing_ir_via_center_unknown: '既有过孔中心位置未知；请重新读取过孔坐标和 Board frame',
+      routing_ir_via_drill_evidence_target_mismatch: '过孔钻孔值证据未绑定当前 PCB/过孔对象；请重新捕获',
+      routing_ir_via_drill_unit_required: '过孔钻孔尺寸缺少明确单位；请提供同源的长度 Quantity Fact',
+      routing_ir_via_drill_unit_unsupported: '过孔钻孔尺寸单位不受支持；请使用明确且受支持的长度单位',
+      routing_ir_via_drill_unknown: '过孔钻孔尺寸未知；缺失规则不会被猜测',
+      routing_ir_via_drill_value_invalid: '过孔钻孔直径不是有效正数；请检查制造规则数值',
+      routing_ir_via_frame_mismatch: '既有过孔与 Board 坐标框不一致；请刷新过孔/板框坐标映射',
+      routing_ir_via_geometry_unsupported: '既有过孔几何超出当前模型；请补齐受支持的外径与层跨度事实',
+      routing_ir_via_net_invalid: '既有过孔网络身份无效；请核对当前 PCB Net 事实',
+      routing_ir_via_radius_invalid: '既有过孔外径/半径不是合法正值；请核对原生几何',
+      routing_ir_via_radius_unknown: '既有过孔外径/半径未观测；请补齐完整过孔尺寸',
       routing_ir_ratline_pairs_invalid: '原生飞线列表格式无效；本批路由已整体拒绝',
       routing_ir_ratline_pair_count_invalid: '原生飞线数量超出受限批处理范围；请缩小列表后重试',
       routing_ir_ratline_pair_schema_invalid: '原生飞线缺少 Pad/Net 身份或字段无效；本批已拒绝',
@@ -7433,9 +7600,12 @@ export function renderTaskState(state) {
       routing_ir_differential_pair_spacing_below_trace_clearance: '输入差分间距小于线宽与净空所需值；按该规则无法安全布线',
       routing_ir_differential_pair_endpoint_spacing_mismatch: '当前正负焊盘端点间距与输入差分中心距不符；未生成候选',
       routing_ir_differential_pair_endpoint_alignment_unsupported: '当前正负焊盘两端不能以恒定偏移对应；超出成对平移布线范围',
-      differential_pair_via_alignment_invalid: '差分对两腿的同步换层信息不一致；未生成可用候选',
-      differential_pair_spacing_violation: '成对布线未能满足输入中心距；该结果未通过差分对网格复核',
-    })[routeErrorCode] || '当前 PCB-IR、规则或图元不满足只读路由范围';
+      routing_ir_differential_pair_via_alignment_invalid: '差分对两腿的同步换层信息不一致；未生成可用候选',
+      routing_ir_differential_pair_spacing_violation: '成对布线未能满足输入中心距；该结果未通过差分对网格复核',
+    })[routeErrorCode] || (unsupportedRoutePrimitive
+      ? 'PCB 图元类型 ' + unsupportedRoutePrimitive[1] +
+        ' 尚无受支持的保守障碍模型；本次没有生成候选'
+      : groupedRouteHint || '当前 PCB-IR、规则或图元不满足只读路由范围');
     const retrySummary = (routingIrRetryTask || incrementalLockedRouteTask) && retryMetadata
       ? ' · 重试 ' + (Array.isArray(retryMetadata.candidate_grid_pitch_mm)
         ? retryMetadata.candidate_grid_pitch_mm.length : '未知') + ' 个网格 · 选择 ' +
