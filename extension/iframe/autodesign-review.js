@@ -14,6 +14,41 @@ function safeMetric(value) {
   return null;
 }
 
+function differentialPairReview(rows) {
+  if (!Array.isArray(rows) || rows.length === 0 || rows.length > 4096) return null;
+  const verificationCounts = { pass: 0, fail: 0, unknown: 0 };
+  const estimateCounts = { observed: 0, unknown: 0, not_routed: 0 };
+  const pairs = rows.map((row, index) => {
+    const verificationStatus = row?.status === 'pass' || row?.status === 'fail'
+      ? row.status : 'unknown';
+    verificationCounts[verificationStatus] += 1;
+    const estimate = row?.software_grid_estimate;
+    let estimateStatus = 'unknown';
+    let metrics = null;
+    if (estimate?.scope === 'software_grid_estimate_only' && estimate.status === 'not_routed') {
+      estimateStatus = 'not_routed';
+    } else if (estimate?.scope === 'software_grid_estimate_only' && estimate.status === 'observed') {
+      const skew = estimate.length_skew_mm_estimate;
+      const validSkew = typeof skew === 'string' && /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(skew) &&
+        Number.isFinite(Number(skew));
+      if (validSkew && Number.isSafeInteger(estimate.via_count_per_leg) &&
+          estimate.via_count_per_leg >= 0 && Number.isSafeInteger(estimate.bend_count_per_leg) &&
+          estimate.bend_count_per_leg >= 0) {
+        estimateStatus = 'observed';
+        metrics = { length_skew_mm_estimate: skew, via_count_per_leg: estimate.via_count_per_leg,
+          bend_count_per_leg: estimate.bend_count_per_leg };
+      }
+    } else if (estimate?.scope === 'software_grid_estimate_only' && estimate.status === 'unknown') {
+      estimateStatus = 'unknown';
+    }
+    estimateCounts[estimateStatus] += 1;
+    return { pair_index: index + 1, verification_status: verificationStatus,
+      estimate_status: estimateStatus, metrics };
+  });
+  return { pair_count: pairs.length, verification_counts: verificationCounts,
+    estimate_status_counts: estimateCounts, pairs };
+}
+
 function candidateReview(candidate) {
   if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return null;
   const routing = candidate.routing && typeof candidate.routing === 'object' ? candidate.routing : {};
@@ -30,6 +65,7 @@ function candidateReview(candidate) {
     routing_status: routingStatus,
     independent_verification_status: typeof routing.independent_verification?.status === 'string'
       ? routing.independent_verification.status : 'unknown',
+    differential_pair_review: differentialPairReview(routing.differential_pair_verification),
     metrics: {
       via_count: safeMetric(summary.via_count),
       route_length_mm: safeMetric(summary.length_mm_estimate),
