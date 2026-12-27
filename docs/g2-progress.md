@@ -1,5 +1,7 @@
 # G2 真实 PCB 自主设计进度
 
+2026-12-27：新增哈希固定的只读 CLI `inspect_board_inputs`，只输出 Board/SCH 关联、板框/层叠/规则可见性与缓存 DRC 覆盖摘要，并对读取前后目标身份复核；不切换焦点、不写入、不重跑 DRC。嘉立创 EDA Pro 4.1.126 上对一个本地隔离评估项目完成原生 SCH↔PCB/物理 Pad 只读对账，结果 `FAIL`：存在器件与网络声明差异，PCB 原生网表与 live Pad 对账一致，但 Device Pin→Footprint Pad 映射仍 `unknown`；没有布局、写回或制造导出，目标身份和原始比较明细仅保存在忽略的 `local/`。面板 DRC 网表扫描现在先检查所有 API 返回行再截断显示；截断/不完整结果不会解锁审核计划，显式 mismatch 也由直接任务 handler 拒绝。独立声明网表证明尚未接入 IFrame，真实写回仍关闭。受影响 DRC、面板和输入摘要窄套件 46/46 通过；真实工程仍 `NOT READY`。
+
 2026-12-23（当前源码）：manifest 升至 `v0.1.81`。铜接触分析只接受显式 `native_kind=Poured` 的完整填充铜区，拒绝 `Pour` 边界；每个外环/孔环点须属于声明的 geometry frame。LCEDA 适配器已将 Pour/Poured 类型分别保存在 `native_kind`，但 Poured `pathSource` 的坐标单位、frame、曲线/多个 fill 合并语义和 Net 绑定仍 unknown，故当前真实捕获不会声称铜填充已连通。受影响铜连通模块 12/12、两个 PCB-IR adapter 合同回归 2/2 通过。v0.1.81 固定 SDK 包 53 成员、542,505 bytes、SHA-256 `13b9f555696c1bb36a1d5b83b7d82840115e99451de6bde263ab0d70fee8e562`，双构建可复现且候选验证通过；非公开 Actions artifact，未安装到 EDA。真实 EDA 写入/DRC/保存重开/生产仍未验证。
 
 2026-12-23（上一候选）：源码/固定 SDK 候选 `v0.1.78`，53 成员、537,844 bytes、SHA-256 `c2ec2071dc8e51574004c6b0dafcac1c4748e1d6a9de23309edd6053cb33d966`；双构建可复现且候选校验通过，尚未发布为 Actions artifact 或安装到 Pro。完整多网 candidate retry 加全板接触门禁；工作区相关 Python 回归 94/94 通过。它仅是 PCB-IR 软件验证，不能替代 Pro native DRC、铜平面连通、工程保存重开、CAM/DFM 和制造验收。

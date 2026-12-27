@@ -39,6 +39,7 @@ ACTION_FIELDS = {
     "open_project_schematic_page": {"expected_project_uuid", "board_name", "pcb_uuid", "schematic_uuid", "page_uuid"},
     "capture_native_netlist": {"expected_project_uuid", "expected_document_uuid", "pcb_uuid"},
     "capture_pcb_live_model": {"expected_project_uuid", "expected_document_uuid", "pcb_uuid"},
+    "inspect_board_inputs": {"expected_project_uuid", "expected_document_uuid", "pcb_uuid", "schematic_uuid"},
     "capture_schematic_live_pins": {"expected_project_uuid", "expected_document_uuid", "pcb_uuid", "board_name", "schematic_uuid", "page_uuid"},
     "verify_component_library_bindings": {"expected_project_uuid", "expected_document_uuid", "pcb_uuid", "pairs"},
     "verify_imported_board": {"expected_project_uuid", "expected_document_uuid", "pcb_uuid", "source_board_name", "source_pcb_uuid", "source_schematic_uuid", "layout_board_name", "layout_schematic_uuid", "expected_enabled_signal_layer_ids"},

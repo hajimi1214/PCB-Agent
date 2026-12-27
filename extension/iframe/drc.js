@@ -5,6 +5,8 @@ const STATES = new Set(['notChecked', 'checking', 'passed', 'failed', 'incomplet
 const COMPARABLE_STATES = new Set(['passed', 'failed']);
 const DRC_DIFF_SCHEMA = 'pcb-agent-drc-run-diff/1';
 const DRC_DIFF_UNKNOWN_REASON = 'comparison_preconditions_not_met';
+const NETLIST_ERROR_RULE = 'Import Changes';
+const NETLIST_ERROR_TYPE = 'Netlist Error';
 
 function unknown(reason) {
   return {
@@ -20,6 +22,7 @@ function unknown(reason) {
     violations: [],
     reportedViolationCount: null,
     violationsTruncated: false,
+    netlistCheck: { status: 'unknown', checkedCount: 0, mismatchCount: 0 },
   };
 }
 
@@ -86,6 +89,15 @@ function normalizeResult(result) {
     if (!normalized) return null;
     if (index < MAX_VIOLATIONS) violations.push(normalized);
   }
+  const mismatchCount = result.violations.reduce((count, violation) =>
+    count + (violation.ruleName === NETLIST_ERROR_RULE && violation.errorType === NETLIST_ERROR_TYPE ? 1 : 0), 0);
+  const netlistCheck = {
+    status: mismatchCount > 0 ? 'blocked'
+      : !['passed', 'failed'].includes(result.state) || result.totalCount > result.violations.length ? 'unknown'
+        : 'not_reported',
+    checkedCount: result.violations.length,
+    mismatchCount,
+  };
 
   let groups = null;
   let reportedGroupCount = null;
@@ -114,6 +126,7 @@ function normalizeResult(result) {
     violations,
     reportedViolationCount: result.violations.length,
     violationsTruncated: result.violations.length > MAX_VIOLATIONS || result.totalCount > violations.length,
+    netlistCheck,
   };
 }
 

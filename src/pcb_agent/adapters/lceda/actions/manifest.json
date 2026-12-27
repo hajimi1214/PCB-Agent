@@ -62,6 +62,14 @@
     "transform": "Retain source action; reject omitted or contradictory global physical Pad observations and repeated global IDs; compare normalized getter values while retaining distinct same-number physical Pads.",
     "license": "No LICENSE in source; migrated by project owner instruction; no additional license granted."
   },
+  "inspect_board_inputs": {
+    "source_repository": null,
+    "source_path": "src/pcb_agent/adapters/lceda/actions/inspect_board_inputs.js",
+    "sha256": "9d90e93a7db36db3960bc02e4156ef373fdcba5b31bf532f40c611ac89e80483",
+    "size": 13975,
+    "transform": "New fixed read-only summary for exact PCB/Board inputs; omits raw geometry and rule values and reads cached DRC only.",
+    "license": "project-no-license-selected"
+  },
   "capture_schematic_live_pins": {
     "source_repository": "https://github.com/hajimi1214/PCB",
     "source_commit": "3f7712a78d2478a82b8379d508c33fb77213727b",

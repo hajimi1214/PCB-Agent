@@ -1439,7 +1439,7 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     await button.click();
     assert.equal(panelNodes.get('ir-preview-json').textContent, '预览生成失败。');
     assert.equal(details.open, false);
-    assert.match(status.textContent, /current_document_capture_failed/);
+    assert.match(status.textContent, /scope_preflight_failed/);
     assert.equal(panelNodes.get('project-id').textContent, '未知');
     assert.equal(exportButton.disabled, true);
     assert.doesNotMatch(deepText(panelNodes.get('ir-coverage-report')), /coordinate_frames_not_read/);
@@ -1466,12 +1466,15 @@ test('panel keeps read-only capture available and disables task submission witho
     dmt_Board: { async getAllBoardsInfo() {
       return [{ name: 'Panel Board', parentProjectUuid: 'panel-project', schematic: { uuid: 'panel-schematic', page: [] }, pcb: { uuid: 'panel-pcb' } }];
     } },
-    pcb_PrimitiveComponent: { async getAll() { return []; } },
+    pcb_PrimitiveComponent: { async getAll() { return [{
+      getState_PrimitiveId() { return 'panel-component'; }, getState_Designator() { return 'U1'; },
+    }]; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return []; } },
   };
   try {
     await import('./panel.js?storage-unavailable');
+    await nodes.get('refresh').click();
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     await waitFor(() => nodes.get('task-message').textContent.includes('任务存储不可用'));
     assert.equal(nodes.get('submit-ir').disabled, true);
@@ -1494,7 +1497,9 @@ test('panel surfaces task history read errors and disables task submission', asy
     dmt_Board: { async getAllBoardsInfo() {
       return [{ name: 'Panel Board', parentProjectUuid: 'panel-project', schematic: { uuid: 'panel-schematic', page: [] }, pcb: { uuid: 'panel-pcb' } }];
     } },
-    pcb_PrimitiveComponent: { async getAll() { return []; } },
+    pcb_PrimitiveComponent: { async getAll() { return [{
+      getState_PrimitiveId() { return 'panel-component'; }, getState_Designator() { return 'U1'; },
+    }]; } },
     pcb_PrimitivePad: { async getAll() { return []; } },
     pcb_Net: { async getAllNets() { return []; } },
     sys_Storage: {
@@ -1504,6 +1509,7 @@ test('panel surfaces task history read errors and disables task submission', asy
   };
   try {
     await import('./panel.js?storage-read-failure');
+    await nodes.get('refresh').click();
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     await waitFor(() => nodes.get('task-message').textContent.includes('storage_read_denied'));
     assert.equal(nodes.get('submit-ir').disabled, true);
@@ -1980,6 +1986,7 @@ test('panel exposes read-only capture and disables native writes without host at
   globalThis.eda = api;
   try {
     const panelModule = await import('./panel.js?readonly-panel');
+    await nodes.get('refresh').click();
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
     assert.equal(nodes.get('export-bom-capture-coverage').disabled, true,
       'BOM capture coverage export is unavailable while the focused document is a PCB.');
@@ -4602,6 +4609,7 @@ test('geometry panel submits fresh point-distance endpoints alongside area reque
   };
   try {
     const { renderTaskState } = await import('./panel.js?geometry-area');
+    await nodes.get('refresh').click();
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取' &&
       nodes.get('refresh').getAttribute('aria-busy') === null);
     assert.match(nodes.get('geometry-result').textContent, /operation:"area".*无需 precision 或 A\/B/);
@@ -5515,7 +5523,10 @@ test('routing plan requires complete copper coverage for captured Nets before en
       getState_PrimitiveId() { return 'routing-copper-component'; },
     }]; } },
     pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
-    pcb_Drc: { async getAllDifferentialPairs() { return []; } },
+    pcb_Drc: {
+      async getAllDifferentialPairs() { return []; },
+      async checkDetailed() { return { state: 'passed', totalCount: 0, failedItems: 0, violations: [], groups: [] }; },
+    },
     sys_Storage: {
       async getExtensionUserConfig(key) { return storage.get(key); },
       async setExtensionUserConfig(key, value) { storage.set(key, value); return true; },
@@ -5556,6 +5567,8 @@ test('routing plan requires complete copper coverage for captured Nets before en
     await nodes.get('submit-routing-ir').click();
     assert.ok(taskManager, 'The current routed task and captured target are supplied by the task harness: ' +
       nodes.get('routing-ir-result').textContent + ' · ' + nodes.get('task-message').textContent);
+    await nodes.get('run-pcb-drc').click();
+    await waitFor(() => nodes.get('drc-result-state').textContent === '通过');
     const renderVerification = verification => {
       taskManager.active = { ...taskManager.active, result: makeResult(verification) };
       taskManager.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: taskManager.active });

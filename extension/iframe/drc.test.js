@@ -11,6 +11,10 @@ function violation(index = 1) {
   };
 }
 
+function netlistViolation(index = 1) {
+  return { ...violation(index), ruleName: 'Import Changes', errorType: 'Netlist Error' };
+}
+
 function result(overrides = {}) {
   return {
     state: 'failed', totalCount: 1, failedItems: 0, checkedAt: 1234,
@@ -64,6 +68,37 @@ test('caps displayed violation details while preserving native counts', async ()
   assert.equal(output.reportedViolationCount, 205);
   assert.equal(output.violations.length, 200);
   assert.equal(output.violationsTruncated, true);
+});
+
+test('detects netlist errors after the displayed violation limit', async () => {
+  const violations = Array.from({ length: 205 }, (_, index) => violation(index + 1));
+  violations[200] = netlistViolation(201);
+  violations[204] = netlistViolation(205);
+  const output = await runPcbDrc({ pcb_Drc: { checkDetailed: async () => result({
+    state: 'incomplete', totalCount: 205, failedItems: 1, violations,
+  }) } });
+
+  assert.equal(output.violations.length, 200);
+  assert.equal(output.violationsTruncated, true);
+  assert.deepEqual(output.netlistCheck, { status: 'blocked', checkedCount: 205, mismatchCount: 2 });
+});
+
+test('reports netlist status as unknown when native violation details are omitted', async () => {
+  const output = await runPcbDrc({ pcb_Drc: { checkDetailed: async () => result({
+    totalCount: 2, violations: [violation()],
+  }) } });
+
+  assert.equal(output.violationsTruncated, true);
+  assert.deepEqual(output.netlistCheck, { status: 'unknown', checkedCount: 1, mismatchCount: 0 });
+});
+
+test('reports netlist status as not reported after scanning all returned violations', async () => {
+  const output = await runPcbDrc({ pcb_Drc: { checkDetailed: async () => result({
+    totalCount: 205, violations: Array.from({ length: 205 }, (_, index) => violation(index + 1)),
+  }) } });
+
+  assert.equal(output.violationsTruncated, true);
+  assert.deepEqual(output.netlistCheck, { status: 'not_reported', checkedCount: 205, mismatchCount: 0 });
 });
 
 test('reports omitted details as potentially truncated even when API returns fewer rows', async () => {

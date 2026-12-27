@@ -3282,6 +3282,8 @@ function resetDrcResult(message, label = '尚未检查') {
   currentDrcResult = null;
   currentDrcSnapshot = null;
   selectedDrcRule = null;
+  currentDesignApplyPlan = null;
+  byId('design-apply-plan-json').textContent = '没有生成计划。';
   exportDrcButton.disabled = true;
   exportDrcCsvButton.disabled = true;
   exportFilteredDrcCsvButton.disabled = true;
@@ -3306,7 +3308,7 @@ function resetDrcResult(message, label = '尚未检查') {
   byId('drc-violations').append(empty);
   currentNetlistGate = null;
   const gateStatus = byId('netlist-gate-status');
-  if (gateStatus) gateStatus.textContent = '尚未触发网表一致性锁定。';
+  if (gateStatus) gateStatus.textContent = '尚未运行完整 DRC；没有网表检查证据，审核计划和写回保持关闭。';
   updateDesignApplyControls();
   updateDrcButton();
 }
@@ -3337,6 +3339,10 @@ function renderDrcResult(result, comparison = null, baselineEstablished = false)
   currentDrcResult = result;
   currentDrcSnapshot = lastSnapshot;
   currentNetlistGate = classifyNetlistGate(result, lastSnapshot);
+  if (currentNetlistGate.canPrepareReviewPlan !== true) {
+    currentDesignApplyPlan = null;
+    byId('design-apply-plan-json').textContent = '没有生成计划。';
+  }
   exportDrcButton.disabled = false;
   exportDrcCsvButton.disabled = !isCapturedPcbTarget(lastSnapshot);
   const label = drcStateLabel(result.state);
@@ -3365,7 +3371,8 @@ function renderDrcResult(result, comparison = null, baselineEstablished = false)
   if (gateStatus) {
     gateStatus.textContent = netlistGateMessage(currentNetlistGate) ||
       '本次 DRC 未报告 Import Changes 网表错误；这仍不等于电气、制造或生产验收通过。';
-    gateStatus.className = 'message ' + (currentNetlistGate.status === 'blocked' ? 'bad' : '');
+    gateStatus.className = 'message ' + (currentNetlistGate.status === 'blocked' ||
+      currentNetlistGate.status === 'unknown' || currentNetlistGate.status === 'not_verified' ? 'bad' : '');
   }
   updateDesignApplyControls();
 
@@ -7933,24 +7940,24 @@ export function renderTaskState(state) {
   const autodesignUnavailable = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || !autodesignInput.value.trim() ||
-    currentNetlistGate?.status === 'blocked' ||
+    currentNetlistGate?.canGenerateCandidate === false ||
     Boolean(active && !isFinishedTask(active.status));
   submitAutodesignButton.disabled = autodesignUnavailable || !designInputReady;
   submitIncrementalRouteButton.disabled = state.busy || state.ready === false || !state.storageAvailable ||
     !kernel?.connected || refreshButton.getAttribute('aria-busy') === 'true' ||
     !snapshotIdentityIsObserved(lastSnapshot) || lastSnapshot?.currentDocument?.value?.documentType !== 3 ||
-    currentNetlistGate?.status === 'blocked' ||
+    currentNetlistGate?.canGenerateCandidate === false ||
     Boolean(active && !isFinishedTask(active.status)) || !designInputReady;
   submitRoutingIrButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 ||
-    currentNetlistGate?.status === 'blocked' ||
+    currentNetlistGate?.canGenerateCandidate === false ||
     !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(routingIrGridPitch.value.trim()) ||
     Number(routingIrGridPitch.value) <= 0 || Boolean(active && !isFinishedTask(active.status)) || !designInputReady;
   const retryPitches = routingIrRetryPitches.value.split(',').map(value => value.trim()).filter(Boolean);
   submitRoutingIrRetryButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
-    lastSnapshot?.currentDocument?.value?.documentType !== 3 || currentNetlistGate?.status === 'blocked' || retryPitches.length < 1 || retryPitches.length > 3 ||
+    lastSnapshot?.currentDocument?.value?.documentType !== 3 || currentNetlistGate?.canGenerateCandidate === false || retryPitches.length < 1 || retryPitches.length > 3 ||
     retryPitches.some(value => !/^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(value) || Number(value) <= 0) ||
     Boolean(active && !isFinishedTask(active.status)) || !designInputReady;
   submitBomCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
@@ -8471,6 +8478,10 @@ async function buildStableRatlineRoutingInput(api, fresh, target) {
 
 async function submitRoutingIrTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (currentNetlistGate?.canGenerateCandidate === false) {
+    byId('routing-ir-result').textContent = netlistGateMessage(currentNetlistGate) || '当前网表比较已发现 mismatch；没有提交路由任务。';
+    return;
+  }
   if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
     byId('routing-ir-result').textContent = '请先读取当前 PCB 文档。';
     return;
@@ -8606,6 +8617,10 @@ async function submitRoutingIrTask() {
 
 async function submitRoutingIrRetryTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (currentNetlistGate?.canGenerateCandidate === false) {
+    byId('routing-ir-result').textContent = netlistGateMessage(currentNetlistGate) || '当前网表比较已发现 mismatch；没有提交路由重试任务。';
+    return;
+  }
   if (lastSnapshot?.currentDocument?.status !== 'observed' || lastSnapshot.currentDocument.value.documentType !== 3) {
     byId('routing-ir-result').textContent = '请先读取当前 PCB 文档。';
     return;
@@ -8743,6 +8758,10 @@ function parseDifferentialPairRulesForSnapshot(snapshot) {
 
 async function submitAutodesignTask(inputOverride) {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  if (currentNetlistGate?.canGenerateCandidate === false) {
+    byId('autodesign-result').textContent = netlistGateMessage(currentNetlistGate) || '当前网表比较已发现 mismatch；没有提交自动设计任务。';
+    return;
+  }
   if (currentDesignInputPreflight?.ready !== true) {
     byId('autodesign-result').textContent = designInputPreflightMessage(currentDesignInputPreflight);
     return;
@@ -9277,8 +9296,9 @@ function updateDesignApplyControls() {
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
   buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult ||
-    currentIncrementalRatlineTaskResult) || currentNetlistGate?.status === 'blocked' || Boolean(modelTasks?.busy);
-  exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan || Boolean(modelTasks?.busy);
+    currentIncrementalRatlineTaskResult) || currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy);
+  exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan ||
+    currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy);
   const bindingReady = isTrustedIsolatedCopyBinding(trustedIsolatedBinding) && lastSnapshotTarget &&
     isolatedCopyRegistrationReady && trustedIsolatedBinding.target.target_sha256 === lastSnapshotTarget.target_sha256;
   const planMatchesBinding = currentDesignApplyPlan && bindingReady &&
@@ -9301,7 +9321,7 @@ function updateDesignApplyControls() {
   const guardReady = Boolean(guardProbeKey) && designWriteGuardProbeKey === guardProbeKey &&
     designWriteGuardProbeState === 'ready';
   applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) ||
-    currentNetlistGate?.status === 'blocked' ||
+    currentNetlistGate?.canWrite !== true ||
     isolatedCopyInProgress || refreshButton.getAttribute('aria-busy') === 'true' ||
     !confirmationAvailable || !boardIdentityAvailable || !writebackGuardAvailable || !offlineReady ||
     designWriteOutcomeUnknown || Boolean(designWriteGuardError) || !guardReady;
@@ -9326,6 +9346,8 @@ function updateDesignApplyControls() {
       ' 项通过，当前不可宣布可生产。' +
       (firstBlocker ? ' 下一项：' + firstBlocker.label + '（' + firstBlocker.reason + '）' : '');
   if (currentNetlistGate?.status === 'blocked') byId('design-apply-status').textContent = currentNetlistGate.title + '。候选生成、写回计划和写回已锁定；请按上方恢复步骤修复同一 Board 的网表关系后重新读取。';
+  else if (currentNetlistGate?.status === 'unknown') byId('design-apply-status').textContent = currentNetlistGate.title + '。软件候选仍可离线计算；写回计划和写回保持关闭，直到完整 DRC 明细重新读取。';
+  else if (currentNetlistGate?.status === 'not_verified' && currentDesignApplyPlan) byId('design-apply-status').textContent = currentNetlistGate.title + '。当前计划仅供审查，不允许执行写回。';
   else if (active?.status === 'succeeded' && currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' &&
     active.taskId === currentRoutingIrResultTaskId && lastSnapshotTarget &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
@@ -9379,11 +9401,13 @@ async function applyCurrentDesignCandidate() {
   const plan = currentDesignApplyPlan;
   const binding = trustedIsolatedBinding;
   const applyTaskId = modelTasks?.active?.taskId || null;
-  if (!plan || !isTrustedIsolatedCopyBinding(binding) ||
+  if (!plan || currentNetlistGate?.canWrite !== true || !isTrustedIsolatedCopyBinding(binding) ||
     plan.target?.target_sha256 !== binding.target.target_sha256 ||
     plan.target?.target_sha256 !== lastSnapshotTarget?.target_sha256 || isolatedCopyInProgress ||
     refreshButton.getAttribute('aria-busy') === 'true' || designWriteOutcomeUnknown || Boolean(designWriteGuardError)) {
-    byId('design-apply-status').textContent = '写回已拒绝：当前计划与本插件导入的隔离 PCB 绑定不一致，未执行任何操作。';
+    byId('design-apply-status').textContent = currentNetlistGate?.canWrite !== true
+      ? (netlistGateMessage(currentNetlistGate) || '写回已拒绝：缺少通过的独立 SCH↔PCB 声明网表比较。未执行任何操作。')
+      : '写回已拒绝：当前计划与本插件导入的隔离 PCB 绑定不一致，未执行任何操作。';
     return;
   }
   let host;
@@ -9569,7 +9593,10 @@ async function applyCurrentDesignCandidate() {
 }
 
 function exportDesignApplyPlan() {
-  if (!currentDesignApplyPlan) return;
+  if (!currentDesignApplyPlan || currentNetlistGate?.canPrepareReviewPlan !== true) {
+    byId('design-apply-status').textContent = '审核计划导出已拒绝：没有基于完整当前 DRC 的计划。';
+    return;
+  }
   try {
     const blob = new Blob([JSON.stringify(currentDesignApplyPlan, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -9588,6 +9615,11 @@ function exportDesignApplyPlan() {
 }
 
 async function buildCurrentDesignApplyPlan() {
+  if (currentNetlistGate?.canPrepareReviewPlan !== true) {
+    byId('design-apply-status').textContent = netlistGateMessage(currentNetlistGate) ||
+      '审核计划需要先完成当前 PCB 的原生 DRC，并确认违规明细未截断。';
+    return;
+  }
   const active = modelTasks?.active;
   const isAutodesign = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
     active.taskId === trustedAutodesignTaskId && active.taskId === currentAutodesignResultTaskId &&
