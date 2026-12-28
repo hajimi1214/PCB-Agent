@@ -330,7 +330,7 @@ def default_task_registry() -> TaskRegistry:
                         pcb_document is None or pcb_document.native_id != documents[0].get("native_id")):
                     raise KernelTaskError("target_mismatch")
                 allowed_keys = {"pcb_ir", "board_id", "grid_pitch_mm", "rules", "differential_pair_rules", "ratline_pairs",
-                                "ratline_capture"}
+                                "ratline_capture", "trace_hint_bundle", "trace_hint_bundle_sha256"}
                 if not isinstance(value, dict) or set(value) - allowed_keys:
                     raise RoutingIrError("routing_ir_request_invalid")
                 expected_capture_sha256 = None
@@ -346,6 +346,8 @@ def default_task_registry() -> TaskRegistry:
                     ratline_capture=value.get("ratline_capture"),
                     expected_capture_sha256=expected_capture_sha256,
                     differential_pair_rules=value.get("differential_pair_rules"),
+                    trace_hint_bundle=value.get("trace_hint_bundle"),
+                    expected_trace_hint_bundle_sha256=value.get("trace_hint_bundle_sha256"),
                 )
             except KernelTaskError:
                 raise

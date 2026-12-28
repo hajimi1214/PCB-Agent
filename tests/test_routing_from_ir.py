@@ -1552,6 +1552,102 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertFalse(result["drc_verified"])
         self.assertFalse(result["eda_written"])
 
+    def test_tscircuit_trace_hint_is_bound_to_one_port_pad_pair_and_used_only_as_soft_waypoints(self):
+        pair = {"ratline_id": "ratline-net-2", "net_name": "N2",
+                "start_pad_id": "pad-3", "end_pad_id": "pad-4"}
+        board = ratline_ready_board(board_with_two_nets())
+        board = replace(board, components=tuple(
+            replace(component, pads=(replace(
+                component.pads[0],
+                shape=replace(component.pads[0].shape, corner_radius=observed(
+                    q("0"), f"/pads/{component.pads[0].pad_id}/corner_radius",
+                    component.pads[0].pad_id,
+                )),
+            ),)) for component in board.components
+        ))
+        bundle = {
+            "schema": "tscircuit-pcb-trace-hint-bundle/1",
+            "board_id": board.board_id,
+            "pcb_capture_sha256": "a" * 64,
+            "coordinate_unit": "mm",
+            "coordinate_transform": {
+                "board_frame_id": "board-frame",
+                "matrix": ["1", "0", "0", "1"],
+                "offset_mm": {"x": "0", "y": "0"},
+            },
+            "hints": [{
+                "type": "pcb_trace_hint", "pcb_trace_hint_id": "hint-1",
+                "pcb_component_id": "tsc-component-3", "pcb_port_id": "tsc-port-3",
+                "route": [{"x": "7.0", "y": "4.0"}],
+            }],
+            "port_crosswalk": [{
+                "pcb_component_id": "tsc-component-3", "pcb_port_id": "tsc-port-3",
+                "ir_component_id": "component-3", "ir_pad_id": "pad-3",
+            }],
+        }
+        bundle_digest = hashlib.sha256(json.dumps(
+            bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        result = route_board_ir(
+            board, grid_pitch_mm="1", rules=global_rules(), ratline_pairs=[pair],
+            ratline_capture=ratline_capture_for([pair]), expected_capture_sha256="a" * 64,
+            trace_hint_bundle=bundle, expected_trace_hint_bundle_sha256=bundle_digest,
+        )
+
+        usage = result["trace_hint_usage"]
+        self.assertEqual(usage["schema"], "pcb-agent-tscircuit-trace-hints/1")
+        self.assertEqual(usage["bundle_sha256"], bundle_digest)
+        self.assertEqual(usage["hint_count"], 1)
+        self.assertEqual(result["routes"][0]["trace_hint"], {
+            "id": "hint-1", "status": usage["status"],
+        })
+        self.assertEqual(usage["status"], "applied")
+        self.assertIn({"x": 7, "y": 4, "layer": "F.Cu"}, result["routes"][0]["path"])
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertFalse(result["eda_written"])
+        self.assertFalse(result["drc_verified"])
+
+    def test_tscircuit_trace_hint_rejects_bundle_digest_and_pad_net_identity_drift(self):
+        pair = {"ratline_id": "ratline-net-2", "net_name": "N2",
+                "start_pad_id": "pad-3", "end_pad_id": "pad-4"}
+        board = ratline_ready_board(board_with_two_nets())
+        board = replace(board, components=tuple(
+            replace(component, pads=(replace(
+                component.pads[0],
+                shape=replace(component.pads[0].shape, corner_radius=observed(
+                    q("0"), f"/pads/{component.pads[0].pad_id}/corner_radius",
+                    component.pads[0].pad_id,
+                )),
+            ),)) for component in board.components
+        ))
+        bundle = {
+            "schema": "tscircuit-pcb-trace-hint-bundle/1", "board_id": board.board_id,
+            "pcb_capture_sha256": "a" * 64, "coordinate_unit": "mm",
+            "coordinate_transform": {"board_frame_id": "board-frame", "matrix": [1, 0, 0, 1],
+                                      "offset_mm": {"x": 0, "y": 0}},
+            "hints": [{"type": "pcb_trace_hint", "pcb_trace_hint_id": "hint-1",
+                       "pcb_component_id": "tsc-component-3", "pcb_port_id": "tsc-port-3",
+                       "route": [{"x": 7, "y": 4}]}],
+            "port_crosswalk": [{"pcb_component_id": "tsc-component-3", "pcb_port_id": "tsc-port-3",
+                                "ir_component_id": "component-3", "ir_pad_id": "pad-3"}],
+        }
+        digest = hashlib.sha256(json.dumps(bundle, ensure_ascii=False, sort_keys=True,
+                                           separators=(",", ":")).encode("utf-8")).hexdigest()
+        kwargs = {"grid_pitch_mm": "1", "rules": global_rules(), "ratline_pairs": [pair],
+                  "ratline_capture": ratline_capture_for([pair]), "expected_capture_sha256": "a" * 64,
+                  "trace_hint_bundle": bundle, "expected_trace_hint_bundle_sha256": digest}
+        with self.assertRaises(RoutingIrError) as digest_error:
+            route_board_ir(board, **{**kwargs, "expected_trace_hint_bundle_sha256": "b" * 64})
+        self.assertEqual(digest_error.exception.code, "routing_ir_trace_hint_bundle_digest_mismatch")
+
+        bad_bundle = {**bundle, "port_crosswalk": [{**bundle["port_crosswalk"][0], "ir_pad_id": "pad-1"}]}
+        bad_digest = hashlib.sha256(json.dumps(bad_bundle, ensure_ascii=False, sort_keys=True,
+                                              separators=(",", ":")).encode("utf-8")).hexdigest()
+        with self.assertRaises(RoutingIrError) as mapping_error:
+            route_board_ir(board, **{**kwargs, "trace_hint_bundle": bad_bundle,
+                                     "expected_trace_hint_bundle_sha256": bad_digest})
+        self.assertEqual(mapping_error.exception.code, "routing_ir_trace_hint_crosswalk_pad_mismatch")
+
     def test_ratline_pairs_route_distinct_pairs_on_the_same_multi_terminal_net(self):
         pairs = [
             {"ratline_id": "pair-1", "net_name": "N1",

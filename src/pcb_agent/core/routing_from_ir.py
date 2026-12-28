@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import hashlib
 import re
-from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR, localcontext
+from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, localcontext
 from fractions import Fraction
 from typing import Mapping
 
@@ -551,6 +551,155 @@ def _resolve_ratline_pairs(board: Board, pad_rows, pair_specs: list[dict],
                 raise RoutingIrError("routing_ir_ratline_pad_net_mismatch")
         resolved.append({"pair": pair, "net": net})
     return resolved
+
+
+def _resolve_tscircuit_trace_hint_bundle(board: Board, bundle, expected_bundle_sha256: str | None,
+                                         expected_capture_sha256: str | None, pair_specs, problem: dict,
+                                         board_frame_id: str, bounds: Mapping[str, str]) -> dict[str, dict]:
+    if not isinstance(bundle, Mapping) or not isinstance(expected_bundle_sha256, str) or \
+            re.fullmatch(r"[0-9a-f]{64}", expected_bundle_sha256) is None:
+        raise RoutingIrError("routing_ir_trace_hint_bundle_identity_invalid")
+    try:
+        canonical = json.dumps(bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                               allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError, OverflowError):
+        raise RoutingIrError("routing_ir_trace_hint_bundle_invalid") from None
+    if len(canonical) > 1_000_000:
+        raise RoutingIrError("routing_ir_trace_hint_bundle_limit_exceeded")
+    bundle_sha256 = hashlib.sha256(canonical).hexdigest()
+    if bundle_sha256 != expected_bundle_sha256:
+        raise RoutingIrError("routing_ir_trace_hint_bundle_digest_mismatch")
+    expected_keys = {"schema", "board_id", "pcb_capture_sha256", "coordinate_unit", "coordinate_transform",
+                     "hints", "port_crosswalk"}
+    if set(bundle) != expected_keys or bundle.get("schema") != "tscircuit-pcb-trace-hint-bundle/1" or \
+            bundle.get("board_id") != board.board_id or not isinstance(expected_capture_sha256, str) or \
+            bundle.get("pcb_capture_sha256") != expected_capture_sha256 or pair_specs is None:
+        raise RoutingIrError("routing_ir_trace_hint_bundle_target_mismatch")
+    hints = bundle.get("hints")
+    crosswalk = bundle.get("port_crosswalk")
+    if not isinstance(hints, list) or not 1 <= len(hints) <= 128 or \
+            not isinstance(crosswalk, list) or not 1 <= len(crosswalk) <= 256:
+        raise RoutingIrError("routing_ir_trace_hint_bundle_count_invalid")
+    unit = bundle.get("coordinate_unit")
+    if not isinstance(unit, str) or unit not in {"mm", "mil", "um", "inch"}:
+        raise RoutingIrError("routing_ir_trace_hint_coordinate_unit_invalid")
+    transform = bundle.get("coordinate_transform")
+    if not isinstance(transform, Mapping) or set(transform) != {"board_frame_id", "matrix", "offset_mm"} or \
+            transform.get("board_frame_id") != board_frame_id:
+        raise RoutingIrError("routing_ir_trace_hint_coordinate_transform_invalid")
+    matrix = transform.get("matrix")
+    offset = transform.get("offset_mm")
+    if not isinstance(matrix, list) or len(matrix) != 4 or not isinstance(offset, Mapping) or \
+            set(offset) != {"x", "y"}:
+        raise RoutingIrError("routing_ir_trace_hint_coordinate_transform_invalid")
+    try:
+        a, b, c, d = (number(value) for value in matrix)
+        offset_x, offset_y = number(offset["x"]), number(offset["y"])
+    except (GeometryError, KeyError, TypeError, ValueError):
+        raise RoutingIrError("routing_ir_trace_hint_coordinate_transform_invalid") from None
+    if a * d - b * c == 0:
+        raise RoutingIrError("routing_ir_trace_hint_coordinate_transform_invalid")
+
+    component_by_id = {component.component_id: component for component in board.components}
+    if len(component_by_id) != len(board.components):
+        raise RoutingIrError("routing_ir_trace_hint_component_identity_ambiguous")
+    pad_by_id = {}
+    for component in board.components:
+        for pad in component.pads:
+            pad_by_id.setdefault(pad.pad_id, []).append((component.component_id, pad))
+    if board.unassigned_pads:
+        for row in board.unassigned_pads:
+            pad_by_id.setdefault(row.pad.pad_id, []).append((None, row.pad))
+    crosswalk_by_port = {}
+    crosswalk_targets = set()
+    for row in crosswalk:
+        if not isinstance(row, Mapping) or set(row) != {"pcb_component_id", "pcb_port_id", "ir_component_id", "ir_pad_id"}:
+            raise RoutingIrError("routing_ir_trace_hint_crosswalk_invalid")
+        key = (row["pcb_component_id"], row["pcb_port_id"])
+        target_key = (row["ir_component_id"], row["ir_pad_id"])
+        if any(not isinstance(value, str) or not value or len(value) > 256 for value in (*key, *target_key)):
+            raise RoutingIrError("routing_ir_trace_hint_crosswalk_invalid")
+        if key in crosswalk_by_port or target_key in crosswalk_targets:
+            raise RoutingIrError("routing_ir_trace_hint_crosswalk_invalid")
+        pad_rows = pad_by_id.get(row["ir_pad_id"], ())
+        if len(pad_rows) != 1 or pad_rows[0][0] != row["ir_component_id"] or \
+                row["ir_component_id"] not in component_by_id:
+            raise RoutingIrError("routing_ir_trace_hint_crosswalk_pad_mismatch")
+        crosswalk_by_port[key] = row
+        crosswalk_targets.add(target_key)
+
+    pairs_by_id = {pair.get("ratline_id"): pair for pair in pair_specs
+                   if isinstance(pair, Mapping) and isinstance(pair.get("ratline_id"), str)}
+    route_spec_by_pair = {row.get("ratline_id"): row for row in problem.get("nets", ())
+                          if isinstance(row, Mapping) and isinstance(row.get("ratline_id"), str)}
+    if len(pairs_by_id) != len(pair_specs) or len(route_spec_by_pair) != len(pairs_by_id):
+        raise RoutingIrError("routing_ir_trace_hint_pair_identity_ambiguous")
+    origin_x, origin_y = number(bounds.get("min_x")), number(bounds.get("min_y"))
+    pitch = number(problem.get("board", {}).get("grid_pitch_mm"))
+    hint_by_pair = {}
+    hint_ids = set()
+    for hint in hints:
+        if not isinstance(hint, Mapping) or set(hint) != {"type", "pcb_trace_hint_id", "pcb_port_id",
+                                                            "pcb_component_id", "route"} or \
+                hint.get("type") != "pcb_trace_hint":
+            raise RoutingIrError("routing_ir_trace_hint_record_unsupported")
+        hint_id = hint.get("pcb_trace_hint_id")
+        key = (hint.get("pcb_component_id"), hint.get("pcb_port_id"))
+        route = hint.get("route")
+        if not isinstance(hint_id, str) or not hint_id or len(hint_id) > 256 or hint_id in hint_ids or \
+                any(not isinstance(value, str) or not value or len(value) > 256 for value in key) or \
+                not isinstance(route, list) or not 1 <= len(route) <= 16:
+            raise RoutingIrError("routing_ir_trace_hint_record_invalid")
+        hint_ids.add(hint_id)
+        mapped = crosswalk_by_port.get(key)
+        if mapped is None:
+            raise RoutingIrError("routing_ir_trace_hint_port_crosswalk_missing")
+        pad_id = mapped["ir_pad_id"]
+        matching_pairs = [(pair_id, pair) for pair_id, pair in pairs_by_id.items()
+                          if pad_id in {pair.get("start_pad_id"), pair.get("end_pad_id")}]
+        if len(matching_pairs) != 1:
+            raise RoutingIrError("routing_ir_trace_hint_pad_pair_ambiguous")
+        pair_id, pair = matching_pairs[0]
+        net_rows = [net for net in board.nets if net.name.status == EvidenceStatus.OBSERVED and
+                    net.name.value == pair.get("net_name")]
+        pad = pad_by_id[pad_id][0][1]
+        if len(net_rows) != 1 or pad.net_id.status not in _VALUE_STATUSES or \
+                not isinstance(pad.net_id.value, NetReference) or pad.net_id.value.net_id != net_rows[0].net_id:
+            raise RoutingIrError("routing_ir_trace_hint_pad_net_mismatch")
+        if pair_id in hint_by_pair:
+            raise RoutingIrError("routing_ir_trace_hint_pair_duplicate")
+        mapped_points = []
+        for point in route:
+            if not isinstance(point, Mapping) or not {"x", "y"}.issubset(point) or \
+                    set(point).difference({"x", "y", "via"}) or point.get("via", False) is not False:
+                raise RoutingIrError("routing_ir_trace_hint_route_point_unsupported")
+            try:
+                x = convert(number(point["x"]), unit, "mm")
+                y = convert(number(point["y"]), unit, "mm")
+            except (GeometryError, KeyError, TypeError, ValueError):
+                raise RoutingIrError("routing_ir_trace_hint_route_point_invalid") from None
+            board_x, board_y = a * x + b * y + offset_x, c * x + d * y + offset_y
+            if board_x < number(bounds.get("min_x")) or board_x > number(bounds.get("max_x")) or \
+                    board_y < number(bounds.get("min_y")) or board_y > number(bounds.get("max_y")):
+                raise RoutingIrError("routing_ir_trace_hint_point_outside_board")
+            grid_x = int(((board_x - origin_x) / pitch).to_integral_value(rounding=ROUND_HALF_UP))
+            grid_y = int(((board_y - origin_y) / pitch).to_integral_value(rounding=ROUND_HALF_UP))
+            if not (0 <= grid_x < problem["board"]["width_cells"] and
+                    0 <= grid_y < problem["board"]["height_cells"]):
+                raise RoutingIrError("routing_ir_trace_hint_point_outside_grid")
+            mapped_points.append({"x": grid_x, "y": grid_y})
+        if len({(row["x"], row["y"]) for row in mapped_points}) != len(mapped_points):
+            raise RoutingIrError("routing_ir_trace_hint_waypoint_duplicate")
+        route_spec = route_spec_by_pair[pair_id]
+        anchor_is_start = pad_id == pair.get("start_pad_id")
+        start, end = route_spec["start"], route_spec["end"]
+        endpoints = {(start["x"], start["y"]), (end["x"], end["y"])}
+        if any((row["x"], row["y"]) in endpoints for row in mapped_points):
+            raise RoutingIrError("routing_ir_trace_hint_waypoint_is_endpoint")
+        if not anchor_is_start:
+            mapped_points.reverse()
+        hint_by_pair[pair_id] = {"trace_hint_id": hint_id, "waypoints": mapped_points}
+    return hint_by_pair
 
 
 def _frame_chain(frame_id: str, frames: Mapping[str, CoordinateFrame], board_frame_id: str):
@@ -2183,12 +2332,20 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                    ratline_pairs: list[dict] | None = None,
                    ratline_capture: Mapping | None = None,
                    expected_capture_sha256: str | None = None,
-                   differential_pair_rules: Mapping[str, Mapping] | None = None) -> dict:
+                   differential_pair_rules: Mapping[str, Mapping] | None = None,
+                   trace_hint_bundle: Mapping | None = None,
+                   expected_trace_hint_bundle_sha256: str | None = None) -> dict:
     """Route the supported PCB-IR subset; report partial/unsupported nets."""
     problem, provenance = build_routing_problem(
         board, grid_pitch_mm=grid_pitch_mm, rules=rules, ratline_pairs=ratline_pairs,
         ratline_capture=ratline_capture, expected_capture_sha256=expected_capture_sha256,
         differential_pair_rules=differential_pair_rules,
+    )
+    if trace_hint_bundle is None and expected_trace_hint_bundle_sha256 is not None:
+        raise RoutingIrError("routing_ir_trace_hint_bundle_identity_invalid")
+    trace_hints_by_pair = {} if trace_hint_bundle is None else _resolve_tscircuit_trace_hint_bundle(
+        board, trace_hint_bundle, expected_trace_hint_bundle_sha256, expected_capture_sha256, ratline_pairs,
+        problem, provenance["board_frame_id"], provenance["board_outline"]["bounds_mm"],
     )
     rows = []
     grid_checks = []
@@ -2295,12 +2452,29 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
             net_obstacles.append(obstacle)
         payload = {**{key: value for key, value in problem.items() if key != "differential_pairs"},
                    "obstacles": net_obstacles, "nets": [row]}
-        result = route_board(payload)
+        trace_hint = trace_hints_by_pair.get(pair_metadata.get("ratline_id"))
+        trace_hint_status = None
+        if trace_hint:
+            hinted_payload = {**payload, "nets": [{**row, "waypoints": trace_hint["waypoints"]}]}
+            hinted_result = route_board(hinted_payload)
+            hinted_check = verify_route_candidate(hinted_payload, hinted_result)
+            hinted_route = hinted_result.get("routes", [{}])[0]
+            if hinted_route.get("status") == "routed" and hinted_check.get("status") == "pass":
+                result = hinted_result
+                payload = hinted_payload
+                trace_hint_status = "applied"
+            else:
+                result = route_board(payload)
+                trace_hint_status = "baseline_fallback"
+        else:
+            result = route_board(payload)
         grid_check = verify_route_candidate(payload, result)
         grid_checks.append(grid_check)
         route = result["routes"][0]
         rows.append({**route, **pair_metadata,
-                     "independent_grid_verification": grid_check["status"]})
+                     "independent_grid_verification": grid_check["status"],
+                     **({"trace_hint": {"id": trace_hint["trace_hint_id"], "status": trace_hint_status}}
+                        if trace_hint else {})})
         if route["status"] == "routed":
             # Keep prior route centers blocked for later nets; router clearance
             # dilation expands these cells according to the hard route rules.
@@ -2423,5 +2597,20 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         }
         result["limitations"].append(
             "Differential legs share one translated path search and are retained only when the joint continuous grid verifier proves the supplied centerline spacing; impedance and native differential DRC remain unverified."
+        )
+    if trace_hints_by_pair:
+        applied = sum(row.get("trace_hint", {}).get("status") == "applied" for row in rows)
+        result["trace_hint_usage"] = {
+            "schema": "pcb-agent-tscircuit-trace-hints/1",
+            "status": "applied" if applied else "baseline_fallback",
+            "provider": "tscircuit-circuit-json-pcb-trace-hint",
+            "bundle_sha256": expected_trace_hint_bundle_sha256,
+            "hint_count": len(trace_hints_by_pair),
+            "applied_count": applied,
+            "fallback_count": len(trace_hints_by_pair) - applied,
+            "soft_waypoints_only": True,
+        }
+        result["limitations"].append(
+            "tscircuit trace hints are optional soft waypoints; unsupported via/layer/width directives are rejected, and every selected route remains subject to PCB-Agent's independent grid verifier."
         )
     return result

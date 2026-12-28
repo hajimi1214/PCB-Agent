@@ -37,6 +37,8 @@ flowchart LR
 
 更新 2026-12-21：`design.autoplan` 的完整布局路径仍要求空铜板。另有显式 `incremental_locked_route` 模式复用 PCB-IR ratline pair 路由器，不调用布局器；要求完整当前捕获哈希、完整原生飞线对、所有组件同源 `locked=true`，并将现有铜作为障碍，输出仅追加的路由候选。它不证明全 Net 连通、与既有铜的连接、原生 DRC 或制造合规，真实宿主捕获/执行仍未验收。
 
+更新 2026-12-28：routing.ir.plan 可选接收严格 hash/Board/capture 绑定的 tscircuit pcb_trace_hint bundle；只有用户提供的 (pcb_component_id, pcb_port_id)→PCB-IR component/pad crosswalk 唯一、Pad-Net 与当前 ratline pair 一致、坐标变换显式且提示点在板内时，才把有序 x/y 作为单共同铜层、零过孔的软 waypoint 候选。Via/层/线宽提示暂拒绝；任何不可行提示回退原 A* 路径，最终仍走现有独立 verifier。此为适配层与算法软件证据，不是 tscircuit/EDA 来源认证、真实宿主写入或原生 DRC。
+
 ### 模块划分与依赖方向
 
 | 模块 | 职责与接口 | 依赖 / 当前状态 |

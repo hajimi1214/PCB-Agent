@@ -195,6 +195,8 @@ const submitRoutingIrRetryButton = byId('submit-routing-ir-retry');
 const routingIrGridPitch = byId('routing-ir-grid-pitch');
 const routingIrRetryPitches = byId('routing-ir-retry-pitches');
 const routingIrRules = byId('routing-ir-rules');
+const routingIrTraceHintFile = byId('routing-ir-trace-hint-file');
+const loadRoutingIrTraceHintsButton = byId('load-routing-ir-trace-hints');
 const routingIrDifferentialPairRules = byId('routing-ir-differential-pair-rules');
 const routingIrRatlineOnly = byId('routing-ir-ratline-only');
 const exportRoutingIrReportButton = byId('export-routing-ir-report');
@@ -236,6 +238,8 @@ let lastSuccessfulPcbCapturedAt = null;
 let lastSnapshotCapturedAt = null;
 let lastSnapshotTarget = null;
 let routingIrDifferentialPairRulesBoundSnapshot = null;
+let routingIrTraceHintBundle = null;
+let routingIrTraceHintBundleSha256 = null;
 const footprintRenderObjectUrls = new Set();
 let snapshotTargetGeneration = 0;
 let currentCopperPrimitives;
@@ -8693,6 +8697,82 @@ async function submitGeometryTask() {
   }
 }
 
+function traceHintBundleMatchesTarget(bundle, target) {
+  return bundle?.schema === 'tscircuit-pcb-trace-hint-bundle/1' &&
+    bundle.board_id === target?.board?.native_id &&
+    bundle.pcb_capture_sha256 === target?.documents?.[0]?.capture_sha256 &&
+    target?.documents?.length === 1 && target.documents[0].kind === 'pcb';
+}
+
+function normalizeTraceHintCoordinate(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value === 'string' && value.length <= 128 &&
+    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) && Number.isFinite(Number(value))) return value;
+  throw new Error('trace_hint_coordinate_invalid');
+}
+
+function normalizeTraceHintBundleForIpc(bundle) {
+  const transform = bundle?.coordinate_transform;
+  if (!transform || typeof transform !== 'object' || Array.isArray(transform) ||
+    !Array.isArray(transform.matrix) || transform.matrix.length !== 4 ||
+    !transform.offset_mm || typeof transform.offset_mm !== 'object' || Array.isArray(transform.offset_mm)) {
+    throw new Error('trace_hint_transform_invalid');
+  }
+  if (!Array.isArray(bundle.hints)) throw new Error('trace_hint_records_invalid');
+  return {
+    ...bundle,
+    coordinate_transform: {
+      ...transform,
+      matrix: transform.matrix.map(normalizeTraceHintCoordinate),
+      offset_mm: {
+        ...transform.offset_mm,
+        x: normalizeTraceHintCoordinate(transform.offset_mm.x),
+        y: normalizeTraceHintCoordinate(transform.offset_mm.y),
+      },
+    },
+    hints: bundle.hints.map(hint => ({
+      ...hint,
+      route: Array.isArray(hint?.route) ? hint.route.map(point => ({
+        ...point, x: normalizeTraceHintCoordinate(point?.x), y: normalizeTraceHintCoordinate(point?.y),
+      })) : hint?.route,
+    })),
+  };
+}
+
+async function loadRoutingIrTraceHintBundle(file) {
+  const status = byId('routing-ir-trace-hint-status');
+  routingIrTraceHintBundle = null;
+  routingIrTraceHintBundleSha256 = null;
+  if (!file) {
+    status.textContent = '未选择提示包；路由使用 PCB-Agent 默认寻路。';
+    return;
+  }
+  if (!Number.isSafeInteger(file.size) || file.size < 2 || file.size > 1_000_000) {
+    status.textContent = '提示包大小无效或超过 1 MB；没有载入任何路线提示。';
+    return;
+  }
+  try {
+    const importedBundle = JSON.parse(await file.text());
+    if (!importedBundle || typeof importedBundle !== 'object' || Array.isArray(importedBundle) || !Array.isArray(importedBundle.hints) ||
+      !Array.isArray(importedBundle.port_crosswalk) || !Array.isArray(importedBundle.coordinate_transform?.matrix) ||
+      !lastSnapshot || lastSnapshot.currentDocument?.status !== 'observed' ||
+      lastSnapshot.currentDocument.value.documentType !== 3) {
+      throw new Error('bundle_shape_or_pcb_capture_required');
+    }
+    const bundle = normalizeTraceHintBundleForIpc(importedBundle);
+    const target = lastSnapshotTarget || await targetForSnapshot(lastSnapshot);
+    if (!traceHintBundleMatchesTarget(bundle, target)) throw new Error('bundle_target_mismatch');
+    const digest = await sha256Hex(canonicalJson(bundle));
+    routingIrTraceHintBundle = bundle;
+    routingIrTraceHintBundleSha256 = digest;
+    status.textContent = '已载入 ' + bundle.hints.length + ' 条 tscircuit 提示并绑定当前 PCB 捕获；仍须启用“仅路由原生飞线”，提示只作软 waypoint，失败时回退 PCB-Agent 默认路由。';
+  } catch (error) {
+    status.textContent = error?.message === 'bundle_target_mismatch'
+      ? '提示包的 Board/capture 身份与当前 PCB 不一致；未载入。'
+      : '提示包 JSON、字段或当前 PCB 捕获不符合要求；未载入。';
+  }
+}
+
 async function buildStableRatlineRoutingInput(api, fresh, target) {
   const before = await readDrcTarget(api);
   if (!drcTargetMatchesSnapshot(before, fresh)) {
@@ -8747,6 +8827,8 @@ async function submitRoutingIrTask() {
     return;
   }
   const submittedSnapshot = lastSnapshot;
+  const submittedTraceHintBundle = routingIrTraceHintBundle;
+  const submittedTraceHintBundleSha256 = routingIrTraceHintBundleSha256;
   const pitch = routingIrGridPitch.value.trim();
   const currentPairStatistic = submittedSnapshot?.statistics?.differentialPairs;
   const capturedPairs = currentPairStatistic?.status === 'observed' &&
@@ -8828,6 +8910,18 @@ async function submitRoutingIrTask() {
     }
   }
   const useRatlinePairs = routingIrRatlineOnly.checked;
+  if (submittedTraceHintBundle && !useRatlinePairs) {
+    byId('routing-ir-result').textContent = 'tscircuit 提示仅支持显式原生飞线端点模式；请勾选“仅路由本 PCB 当前完整原生飞线”，未提交任务。';
+    return;
+  }
+  if (submittedTraceHintBundle) {
+    const hintTarget = lastSnapshotTarget || await targetForSnapshot(submittedSnapshot);
+    if (!traceHintBundleMatchesTarget(submittedTraceHintBundle, hintTarget)) {
+      byId('routing-ir-trace-hint-status').textContent = '提示包已与当前捕获失配；请按当前 Board/capture 重新加载。';
+      byId('routing-ir-result').textContent = 'tscircuit 提示包与当前 PCB 捕获身份不一致；没有提交路由任务。';
+      return;
+    }
+  }
   if (hasDifferentialPairRules && useRatlinePairs) {
     byId('routing-ir-result').textContent = '首版差分对联动路由暂不与独立飞线模式组合；请关闭“仅路由飞线”或先执行普通双腿差分候选。';
     return;
@@ -8865,6 +8959,13 @@ async function submitRoutingIrTask() {
       }
       if (useRatlinePairs) {
         Object.assign(input, await buildStableRatlineRoutingInput(globalThis.eda, fresh, target));
+      }
+      if (submittedTraceHintBundle) {
+        if (!useRatlinePairs || !traceHintBundleMatchesTarget(submittedTraceHintBundle, target)) {
+          throw new Error('tscircuit 提示包与重新读取的 PCB/捕获不匹配；未提交提示路线。');
+        }
+        input.trace_hint_bundle = submittedTraceHintBundle;
+        input.trace_hint_bundle_sha256 = submittedTraceHintBundleSha256;
       }
       return input;
     });
@@ -11590,6 +11691,12 @@ submitIncrementalRouteButton.addEventListener('click', () => runTaskAction(async
   });
 }));
 submitRoutingIrButton.addEventListener('click', () => runTaskAction(submitRoutingIrTask));
+loadRoutingIrTraceHintsButton.addEventListener('click', () => routingIrTraceHintFile.click());
+routingIrTraceHintFile.addEventListener('change', () => {
+  const file = routingIrTraceHintFile.files?.[0] || null;
+  void loadRoutingIrTraceHintBundle(file);
+  routingIrTraceHintFile.value = '';
+});
 submitRoutingIrRetryButton.addEventListener('click', () => runTaskAction(submitRoutingIrRetryTask));
 submitManufacturingCostButton.addEventListener('click', () => runTaskAction(submitManufacturingCostTask));
 manufacturingCostInput.addEventListener('input', () => renderTaskState({
