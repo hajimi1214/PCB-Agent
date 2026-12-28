@@ -8004,6 +8004,20 @@ export function renderTaskState(state) {
         ' · Pair ' + result.differential_pair_verification.pair_count +
         differentialPairQualitySummary(result.differential_pair_verification) +
         ' · 阻抗/原生差分 DRC 未执行' : '';
+    const traceHintUsage = result?.trace_hint_usage;
+    const traceHintRows = routeRows.map(row => row?.trace_hint).filter(Boolean);
+    const traceHintAppliedCount = traceHintRows.filter(row => row.status === 'applied').length;
+    const traceHintFallbackCount = traceHintRows.filter(row => row.status === 'baseline_fallback').length;
+    const traceHintSummary = traceHintUsage?.schema === 'pcb-agent-tscircuit-trace-hints/1' &&
+      Number.isSafeInteger(traceHintUsage.hint_count) && traceHintUsage.hint_count > 0 &&
+      traceHintUsage.hint_count === traceHintRows.length &&
+      traceHintUsage.applied_count === traceHintAppliedCount &&
+      traceHintUsage.fallback_count === traceHintFallbackCount &&
+      traceHintAppliedCount + traceHintFallbackCount === traceHintUsage.hint_count &&
+      traceHintUsage.status === (traceHintAppliedCount > 0 ? 'applied' : 'baseline_fallback')
+      ? ' · tscircuit 软提示应用 ' + traceHintAppliedCount + '/' + traceHintUsage.hint_count +
+        (traceHintFallbackCount > 0 ? '，基线回退 ' + traceHintFallbackCount : '')
+      : '';
     const copperSummary = copperCheck.ratlineOnly
       ? ' · 选定飞线对铜接触复核 ' + copperCheck.status + ' ' +
         (copperCheck.checked ?? '未知') + '/' + (copperCheck.expected ?? '未知') + ' · 整网连通未证明'
@@ -8015,7 +8029,7 @@ export function renderTaskState(state) {
         : complete ? '支持范围内完整' : '部分或失败') +
         routeCountSummary +
         ' · 候选操作 ' + operationCount + ' 条 · 坐标 ' + coordinateStatus +
-        ' · 独立网格复核 ' + gridStatus + copperSummary + differentialPairSummary + retrySummary + ratlineScope +
+        ' · 独立网格复核 ' + gridStatus + copperSummary + differentialPairSummary + traceHintSummary + retrySummary + ratlineScope +
         '。未写入 EDA，未运行原生 DRC。'
       : routeErrorCode ? routeErrorHint + '（' + routeErrorCode + '）；未生成候选，也未写入 EDA。'
         : '路由任务状态：' + (taskStatusText[status] || '等待操作') + '；没有 EDA 写入。';

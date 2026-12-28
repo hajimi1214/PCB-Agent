@@ -5501,7 +5501,7 @@ test('PCB-IR route task displays partial software results without implying DRC',
   }
 });
 
-test('routing plan requires complete copper coverage for captured Nets before enabling write-plan generation', async () => {
+test('routing plan reports tscircuit hint use and still requires complete copper coverage', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const previousDocument = globalThis.document;
@@ -5539,17 +5539,23 @@ test('routing plan requires complete copper coverage for captured Nets before en
     await nodes.get('refresh').click();
     nodes.get('routing-ir-grid-pitch').value = '0.25';
     nodes.get('routing-ir-rules').value = '{}';
-    const makeResult = verification => ({
+    const traceHintUsage = {
+      schema: 'pcb-agent-tscircuit-trace-hints/1', status: 'applied',
+      hint_count: 1, applied_count: 1, fallback_count: 0,
+    };
+    const makeResult = (verification, hintUsage = null) => ({
       schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
       independent_grid_verification: 'pass', eda_written: false, drc_verified: false,
-      copper_connectivity_verification: verification, routes: [], candidate_operations: [], omitted_nets: [],
+      copper_connectivity_verification: verification,
+      routes: hintUsage ? [{ status: 'routed', trace_hint: { id: 'hint-1', status: 'applied' } }] : [],
+      ...(hintUsage ? { trace_hint_usage: hintUsage } : {}), candidate_operations: [], omitted_nets: [],
     });
     const fullyVerified = makeResult({
       schema: 'pcb-agent-board-copper-verification/1', scope: 'all_captured_board_nets',
       status: 'pass', checked_net_count: 2, expected_net_count: 2,
       per_net: [{ net_id: 'net:GND', status: 'pass' }, { net_id: 'net:VCC', status: 'pass' }],
       eda_access: false, design_writes: 0, native_drc: 'not_performed',
-    });
+    }, traceHintUsage);
     ModelValidationTasks.prototype.submitInput = async function (_snapshot, taskType) {
       assert.equal(taskType, 'routing.ir.plan');
       const fresh = await this.capture();
@@ -5570,7 +5576,7 @@ test('routing plan requires complete copper coverage for captured Nets before en
     await nodes.get('run-pcb-drc').click();
     await waitFor(() => nodes.get('drc-result-state').textContent === '通过');
     const renderVerification = verification => {
-      taskManager.active = { ...taskManager.active, result: makeResult(verification) };
+      taskManager.active = { ...taskManager.active, result: makeResult(verification, fullyVerified.trace_hint_usage) };
       taskManager.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: taskManager.active });
     };
     try {
@@ -5582,6 +5588,7 @@ test('routing plan requires complete copper coverage for captured Nets before en
       throw new Error(`${error.message} routing=${nodes.get('routing-ir-result').textContent} task=${nodes.get('task-message').textContent} apply=${nodes.get('design-apply-status').textContent}`);
     }
     assert.match(nodes.get('routing-ir-result').textContent, /全板铜接触复核 pass 2\/2/);
+    assert.match(nodes.get('routing-ir-result').textContent, /tscircuit 软提示应用 1\/1/);
     assert.match(nodes.get('task-message').textContent, /结果目标与当前工程捕获一致/);
 
     renderVerification({
