@@ -45,6 +45,7 @@ import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyP
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { classifyNetlistGate, netlistGateMessage } from './netlist-gate.js';
+import { compareNativeNetlists } from './native-netlist-compare.js';
 import { buildProductionGate } from './production-gate.js';
 import { buildDesignInputPreflight, designInputPreflightMessage } from './design-input-preflight.js';
 import { buildHostPreflight } from './host-preflight.js';
@@ -259,6 +260,13 @@ let currentDrcResult = null;
 let currentDrcSnapshot = null;
 let lastCompleteDrcRun = null;
 let currentNetlistGate = null;
+let capturedSchematicNativeNetlist = null;
+let capturedPcbNativeNetlist = null;
+let currentNativeNetlistComparison = null;
+let nativeNetlistCaptureRunning = false;
+let nativeNetlistComparisonRunning = false;
+let nativeNetlistCaptureGeneration = 0;
+let nativeNetlistComparisonGeneration = 0;
 let currentDesignInputPreflight = null;
 let currentRatlineExport = null;
 let currentRatlineSnapshot = null;
@@ -3329,6 +3337,225 @@ function drcTargetKey(target) {
   return JSON.stringify([target.projectUuid, target.documentUuid, target.documentType]);
 }
 
+function nativeNetlistBoardKey(projectUuid, pcbUuid, schematicUuid) {
+  return [projectUuid, pcbUuid, schematicUuid].every(value => typeof value === 'string' && value.length > 0)
+    ? JSON.stringify([projectUuid, pcbUuid, schematicUuid]) : null;
+}
+
+function nativeNetlistPairReady() {
+  const schematic = capturedSchematicNativeNetlist;
+  const pcb = capturedPcbNativeNetlist;
+  return Boolean(schematic && pcb && schematic.boardKey && schematic.boardKey === pcb.boardKey &&
+    schematic.projectUuid === pcb.projectUuid && schematic.pcbUuid === pcb.pcbUuid &&
+    schematic.schematicUuid === pcb.schematicUuid);
+}
+
+function updateNativeNetlistControls() {
+  const snapshot = lastSnapshot;
+  const documentType = snapshot?.currentDocument?.status === 'observed'
+    ? snapshot.currentDocument.value?.documentType : null;
+  const canCapture = snapshot?.status === 'observed' && snapshotIdentityIsObserved(snapshot) &&
+    [1, 3].includes(documentType) && !nativeNetlistCaptureRunning;
+  byId('capture-native-netlist').disabled = !canCapture;
+  byId('compare-native-netlists').disabled = !nativeNetlistPairReady() || nativeNetlistComparisonRunning;
+}
+
+function resetNativeNetlistPair(message) {
+  nativeNetlistCaptureGeneration += 1;
+  nativeNetlistComparisonGeneration += 1;
+  nativeNetlistCaptureRunning = false;
+  nativeNetlistComparisonRunning = false;
+  capturedSchematicNativeNetlist = null;
+  capturedPcbNativeNetlist = null;
+  currentNativeNetlistComparison = null;
+  byId('native-netlist-compare-status').textContent = message;
+  updateNativeNetlistControls();
+}
+
+async function captureCurrentNativeNetlist() {
+  if (nativeNetlistCaptureRunning) return;
+  const api = globalThis.eda;
+  const snapshot = lastSnapshot;
+  const projectUuid = snapshot?.project?.status === 'observed' ? snapshot.project.value?.uuid : null;
+  const currentDocument = snapshot?.currentDocument?.status === 'observed' ? snapshot.currentDocument.value : null;
+  const board = snapshot?.board?.status === 'observed' ? snapshot.board.value : null;
+  const pcbUuid = board?.pcbUuid?.status === 'observed' ? board.pcbUuid.value : null;
+  const schematicUuid = board?.schematicUuid?.status === 'observed' ? board.schematicUuid.value : null;
+  const boardKey = nativeNetlistBoardKey(projectUuid, pcbUuid, schematicUuid);
+  if (!api || snapshot?.status !== 'observed' || !snapshotIdentityIsObserved(snapshot) || !boardKey ||
+      !currentDocument || ![1, 3].includes(currentDocument.documentType)) {
+    resetNativeNetlistPair('无法将当前文档绑定到唯一 Board；请刷新有效的 PCB 或原理图页后再采集。');
+    return;
+  }
+
+  const isPcb = currentDocument.documentType === 3;
+  const sideLabel = isPcb ? 'PCB' : '原理图';
+  if (isPcb) capturedPcbNativeNetlist = null;
+  else capturedSchematicNativeNetlist = null;
+  nativeNetlistComparisonGeneration += 1;
+  currentNativeNetlistComparison = null;
+  updateNativeNetlistControls();
+  const nativeCapture = isPcb ? api.pcb_ManufactureData?.getNetlistFile : api.sch_ManufactureData?.getNetlistFile;
+  if (typeof nativeCapture !== 'function') {
+    byId('native-netlist-compare-status').textContent = `当前客户端未提供${sideLabel}原生网表导出 API；旧${sideLabel}捕获已清除。`;
+    return;
+  }
+  const generation = ++nativeNetlistCaptureGeneration;
+  nativeNetlistCaptureRunning = true;
+  updateNativeNetlistControls();
+  byId('native-netlist-compare-status').textContent = `正在只读采集当前${sideLabel}原生网表；不会切换文档或写入工程。`;
+  try {
+    const operation = (async () => {
+      const fail = code => Object.assign(new Error(), { code });
+      const beforeProject = await api.dmt_Project.getCurrentProjectInfo();
+      const beforeDocument = await api.dmt_SelectControl.getCurrentDocumentInfo();
+      if (beforeProject?.uuid !== projectUuid || beforeDocument?.uuid !== currentDocument.uuid ||
+          beforeDocument?.documentType !== currentDocument.documentType || beforeDocument?.parentProjectUuid !== projectUuid) {
+        throw fail('target_changed_before_capture');
+      }
+      const file = await nativeCapture.call(isPcb ? api.pcb_ManufactureData : api.sch_ManufactureData, undefined, 'JLCEDA');
+      if (!file || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 4 * 1024 * 1024 ||
+          typeof file.arrayBuffer !== 'function') throw fail('native_netlist_file_unavailable_or_over_limit');
+      const bytes = await file.arrayBuffer();
+      if (!(bytes instanceof ArrayBuffer) || bytes.byteLength !== file.size) throw fail('native_netlist_size_mismatch');
+      let netlist;
+      try { netlist = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+      catch { throw fail('native_netlist_json_invalid'); }
+      if (!netlist || typeof netlist !== 'object' || Array.isArray(netlist) || netlist.projectId !== projectUuid ||
+          !netlist.components || typeof netlist.components !== 'object' || Array.isArray(netlist.components)) {
+        throw fail('native_netlist_identity_or_shape_invalid');
+      }
+      const [afterProject, afterDocument] = await Promise.all([
+        api.dmt_Project.getCurrentProjectInfo(), api.dmt_SelectControl.getCurrentDocumentInfo(),
+      ]);
+      if (lastSnapshot !== snapshot || afterProject?.uuid !== projectUuid || afterDocument?.uuid !== currentDocument.uuid ||
+          afterDocument?.documentType !== currentDocument.documentType || afterDocument?.parentProjectUuid !== projectUuid) {
+        throw fail('target_changed_during_capture');
+      }
+      return { fileSize: file.size, capture: { netlist, projectUuid, pcbUuid, schematicUuid,
+        documentUuid: currentDocument.uuid, boardKey, capturedAt: new Date().toISOString(),
+        sourceMetadata: { format: 'JLCEDA', units: { status: 'unknown', reason: 'native_file_unit_not_exposed_by_capture' },
+          coverage: { status: 'unknown', reason: isPcb ? 'native_board_netlist_coverage_not_proven' : 'all_schematic_page_coverage_not_proven' } } } };
+    })();
+    const outcomePromise = operation.then(value => ({ value }), error => ({ error }));
+    let timeoutHandle;
+    const timeoutPromise = new Promise(resolve => {
+      timeoutHandle = setTimeout(() => resolve({ timedOut: true }), 30_000);
+    });
+    const outcome = await Promise.race([outcomePromise, timeoutPromise]);
+    clearTimeout(timeoutHandle);
+    if (outcome.timedOut) {
+      nativeNetlistCaptureGeneration += 1;
+      nativeNetlistCaptureRunning = false;
+      byId('native-netlist-compare-status').textContent = `原生网表采集等待超过 30 秒；宿主请求可能仍运行，但迟到结果会丢弃。可确认当前目标后重试。`;
+      updateNativeNetlistControls();
+      return;
+    }
+    if (outcome.error) throw outcome.error;
+    if (generation !== nativeNetlistCaptureGeneration) return;
+    const { capture, fileSize } = outcome.value;
+    if (isPcb) capturedPcbNativeNetlist = capture;
+    else capturedSchematicNativeNetlist = capture;
+    currentNativeNetlistComparison = null;
+    const schematicState = capturedSchematicNativeNetlist ? `已采集 ${capturedSchematicNativeNetlist.capturedAt}` : '未采集';
+    const pcbState = capturedPcbNativeNetlist ? `已采集 ${capturedPcbNativeNetlist.capturedAt}` : '未采集';
+    byId('native-netlist-compare-status').textContent = `${sideLabel}原生网表已仅保存在当前面板内存（${fileSize} bytes）；原理图 ${schematicState}，PCB ${pcbState}。两侧采集非原子，页覆盖/单位仍待证明。`;
+  } catch (error) {
+    if (generation === nativeNetlistCaptureGeneration) {
+      const safeCodes = new Set(['target_changed_before_capture', 'native_netlist_file_unavailable_or_over_limit',
+        'native_netlist_size_mismatch', 'native_netlist_json_invalid', 'native_netlist_identity_or_shape_invalid',
+        'target_changed_during_capture']);
+      const code = safeCodes.has(error?.code) ? error.code : 'native_netlist_capture_failed';
+      if (isPcb) capturedPcbNativeNetlist = null;
+      else capturedSchematicNativeNetlist = null;
+      currentNativeNetlistComparison = null;
+      byId('native-netlist-compare-status').textContent = `原生网表采集未完成（${code}）；没有导出文件或修改工程。`;
+    }
+  } finally {
+    if (generation === nativeNetlistCaptureGeneration) {
+      nativeNetlistCaptureRunning = false;
+      updateNativeNetlistControls();
+    }
+  }
+}
+
+function summarizeNativeNetlistComparison(comparison) {
+  const counts = comparison?.counts || {};
+  const differenceCount = ['component_missing_from_pcb', 'component_extra_on_pcb', 'pin_missing_from_pcb',
+    'pin_extra_on_pcb', 'net_assignment_mismatches'].reduce((sum, key) => sum +
+      (Number.isSafeInteger(counts[key]) ? counts[key] : 0), 0);
+  const coverage = comparison?.status === 'unknown' ? 'overall unknown（捕获覆盖/单位或字段尚不足以证明完整比较）' : comparison?.status;
+  return `原生声明比较：${coverage}；已观测器件/Pin/Net 差异计数 ${differenceCount}。` +
+    `SCH 器件 ${counts.schematic_component_count ?? '未知'}，PCB 器件 ${counts.pcb_component_count ?? '未知'}；` +
+    `缺失器件 ${counts.component_missing_from_pcb ?? '未知'}，多余器件 ${counts.component_extra_on_pcb ?? '未知'}，` +
+    `缺失 Pin ${counts.pin_missing_from_pcb ?? '未知'}，多余 Pin ${counts.pin_extra_on_pcb ?? '未知'}，` +
+    `Net 分配差异 ${counts.net_assignment_mismatches ?? '未知'}。Pin→Pad、物理铜连通和 DRC 均未由此证明。`;
+}
+
+async function compareCapturedNativeNetlists() {
+  if (nativeNetlistComparisonRunning || !nativeNetlistPairReady()) {
+    byId('native-netlist-compare-status').textContent = '比较需要同一 project / Board 的 SCH 与 PCB 原生网表采集。';
+    return;
+  }
+  const schematicCapture = capturedSchematicNativeNetlist;
+  const pcbCapture = capturedPcbNativeNetlist;
+  const generation = ++nativeNetlistComparisonGeneration;
+  nativeNetlistComparisonRunning = true;
+  updateNativeNetlistControls();
+  try {
+    const operation = (async () => {
+      const projectUuid = pcbCapture.projectUuid;
+      if (schematicCapture.projectUuid !== projectUuid || schematicCapture.boardKey !== pcbCapture.boardKey) {
+        throw new Error('capture_target_mismatch');
+      }
+      const api = globalThis.eda;
+      const [currentProject, boards] = await Promise.all([
+        api?.dmt_Project?.getCurrentProjectInfo?.(), api?.dmt_Board?.getAllBoardsInfo?.(),
+      ]);
+      const pcbMatches = Array.isArray(boards) ? boards.filter(item =>
+        item?.parentProjectUuid === projectUuid && item?.pcb?.uuid === pcbCapture.pcbUuid) : [];
+      const exactBoardMatches = pcbMatches.filter(item => item?.schematic?.uuid === pcbCapture.schematicUuid);
+      if (currentProject?.uuid !== projectUuid || pcbMatches.length !== 1 || exactBoardMatches.length !== 1) {
+        throw new Error('current_board_association_unavailable');
+      }
+      return compareNativeNetlists({
+        schematicNetlist: schematicCapture.netlist, pcbNetlist: pcbCapture.netlist,
+        expectedProjectUuid: projectUuid, schematicSourceMetadata: schematicCapture.sourceMetadata,
+        pcbSourceMetadata: pcbCapture.sourceMetadata,
+      });
+    })();
+    const outcomePromise = operation.then(value => ({ value }), () => ({ error: true }));
+    let timeoutHandle;
+    const timeoutPromise = new Promise(resolve => {
+      timeoutHandle = setTimeout(() => resolve({ timedOut: true }), 15_000);
+    });
+    const outcome = await Promise.race([outcomePromise, timeoutPromise]);
+    clearTimeout(timeoutHandle);
+    if (outcome.timedOut) {
+      nativeNetlistComparisonGeneration += 1;
+      nativeNetlistComparisonRunning = false;
+      currentNativeNetlistComparison = null;
+      byId('native-netlist-compare-status').textContent = '原生声明比较等待超过 15 秒；宿主读取可能仍运行，但迟到结果会丢弃。确认当前工程后可重试。';
+      updateNativeNetlistControls();
+      return;
+    }
+    if (generation !== nativeNetlistComparisonGeneration) return;
+    if (outcome.error) throw new Error('native_netlist_compare_failed');
+    currentNativeNetlistComparison = outcome.value;
+    byId('native-netlist-compare-status').textContent = summarizeNativeNetlistComparison(currentNativeNetlistComparison);
+  } catch {
+    if (generation === nativeNetlistComparisonGeneration) {
+      currentNativeNetlistComparison = null;
+      byId('native-netlist-compare-status').textContent = '原生网表比较失败；没有输出工程明细或改变 EDA。';
+    }
+  } finally {
+    if (generation === nativeNetlistComparisonGeneration) {
+      nativeNetlistComparisonRunning = false;
+      updateNativeNetlistControls();
+    }
+  }
+}
+
 function isCompleteDrcRun(result) {
   return result?.status === 'observed' && ['passed', 'failed'].includes(result.state) &&
     result.violationsTruncated === false && Array.isArray(result.violations) &&
@@ -4655,6 +4882,33 @@ function renderSnapshot(snapshot) {
     snapshot.currentDocument.value?.documentType === 1 && candidateSchematicSnapshot !== null;
   if (invalidatedSchematic) clearStagedSchematicCandidates();
   lastSnapshot = snapshot;
+  const currentBoard = snapshot?.board?.status === 'observed' ? snapshot.board.value : null;
+  const currentBoardKey = nativeNetlistBoardKey(snapshot?.project?.status === 'observed' ? snapshot.project.value?.uuid : null,
+    currentBoard?.pcbUuid?.status === 'observed' ? currentBoard.pcbUuid.value : null,
+    currentBoard?.schematicUuid?.status === 'observed' ? currentBoard.schematicUuid.value : null);
+  if ((capturedSchematicNativeNetlist && capturedSchematicNativeNetlist.boardKey !== currentBoardKey) ||
+      (capturedPcbNativeNetlist && capturedPcbNativeNetlist.boardKey !== currentBoardKey)) {
+    resetNativeNetlistPair('工程或 Board 目标已变化；旧原生网表对已清除，请在同一关联 Board 重新采集。');
+  } else if (snapshot?.currentDocument?.status === 'observed') {
+    const documentType = snapshot.currentDocument.value?.documentType;
+    let invalidated = false;
+    if (documentType === 3 && capturedPcbNativeNetlist?.documentUuid === snapshot.currentDocument.value?.uuid) {
+      capturedPcbNativeNetlist = null;
+      invalidated = true;
+    }
+    if (documentType === 1 && capturedSchematicNativeNetlist?.schematicUuid ===
+      (currentBoard?.schematicUuid?.status === 'observed' ? currentBoard.schematicUuid.value : null)) {
+      capturedSchematicNativeNetlist = null;
+      invalidated = true;
+    }
+    if (invalidated) {
+      nativeNetlistComparisonGeneration += 1;
+      nativeNetlistComparisonRunning = false;
+      currentNativeNetlistComparison = null;
+      byId('native-netlist-compare-status').textContent = '当前 PCB 或关联 SCH 已重新捕获；对应旧网表已失效，请重新采集后比较。';
+    }
+  }
+  updateNativeNetlistControls();
   currentDesignInputPreflight = buildDesignInputPreflight(snapshot);
   const preflightStatus = byId('design-input-preflight-status');
   preflightStatus.textContent = designInputPreflightMessage(currentDesignInputPreflight);
@@ -5393,6 +5647,7 @@ function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   releaseFootprintRenderImages();
   lastSnapshot = null;
+  resetNativeNetlistPair('当前捕获已失效；为避免陈旧配对，已清除面板内存中的原生网表。');
   currentNetlistGate = null;
   currentDesignInputPreflight = null;
   byId('design-input-preflight-status').textContent = '设计输入预检：当前工程捕获不可用；候选生成保持关闭。';
@@ -11353,6 +11608,8 @@ autodesignInput.addEventListener('input', () => renderTaskState({
   busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null,
 }));
 runPcbDrcButton.addEventListener('click', runCurrentPcbDrc);
+byId('capture-native-netlist').addEventListener('click', captureCurrentNativeNetlist);
+byId('compare-native-netlists').addEventListener('click', compareCapturedNativeNetlists);
 exportDrcButton.addEventListener('click', exportCapturedDrc);
 exportDrcCsvButton.addEventListener('click', exportCapturedDrcCsv);
 exportFilteredDrcCsvButton.addEventListener('click', exportFilteredDrcCsv);

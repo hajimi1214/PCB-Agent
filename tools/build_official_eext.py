@@ -44,6 +44,7 @@ PACKAGE_FILES = (
     "iframe/host-preflight.js",
     "iframe/schematic-layout.js",
     "iframe/netlist-gate.js",
+    "iframe/native-netlist-compare.js",
     "iframe/production-gate.js",
     "iframe/independent-reopen.js",
     "iframe/drc.js",

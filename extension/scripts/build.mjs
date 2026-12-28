@@ -66,6 +66,8 @@ async function main() {
   }
 
   const zip = new JSZip();
+  zip.file('dist/', '', { dir: true, createFolders: false, date: packageTimestamp });
+  zip.file('iframe/', '', { dir: true, createFolders: false, date: packageTimestamp });
   const panelHtml = await buildPanelHtml();
   const packageFiles = [
     'extension.json',
@@ -87,6 +89,7 @@ async function main() {
     'iframe/design-input-preflight.js',
     'iframe/schematic-layout.js',
     'iframe/netlist-gate.js',
+    'iframe/native-netlist-compare.js',
     'iframe/production-gate.js',
     'iframe/independent-reopen.js',
     'iframe/drc.js',

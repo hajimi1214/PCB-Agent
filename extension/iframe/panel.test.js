@@ -5730,3 +5730,80 @@ test('incremental autoplan result is presented as a ratline-only route candidate
     globalThis.eda = previousEda;
   }
 });
+
+test('native declaration capture compares the same Board without exporting raw identities', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  let focused = { uuid: 'native-pcb', documentType: 3, parentProjectUuid: 'native-project' };
+  const netlistFile = value => {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    return { size: bytes.byteLength, async arrayBuffer() { return bytes.buffer; } };
+  };
+  const pcbNetlist = { projectId: 'native-project', components: { pcb: {
+    props: { Designator: 'U1' }, pinInfoMap: { one: { number: '1', net: 'GND' }, two: { number: '2', net: 'GND' } },
+  } } };
+  const schematicNetlist = { projectId: 'native-project', components: { schematic: {
+    props: { 'Unique ID': 'native-component-id', Designator: 'U1' },
+    pinInfoMap: { one: { number: '1', net: 'VCC' }, two: { number: '2', net: 'GND' } },
+  } } };
+  const pin = (number, primitiveId) => ({
+    getState_PrimitiveId() { return primitiveId; }, getState_PinNumber() { return number; },
+    getState_PinName() { return `P${number}`; }, getState_NoConnected() { return false; },
+  });
+  const component = {
+    getState_PrimitiveId() { return 'native-component'; }, getState_UniqueId() { return 'native-component-id'; },
+    getState_Designator() { return 'U1'; }, getState_Name() { return 'MCU'; },
+    async getAllPins() { return [pin('1', 'native-pin-1'), pin('2', 'native-pin-2')]; },
+  };
+  const api = {
+    dmt_Project: { async getCurrentProjectInfo() { return { uuid: 'native-project', name: 'native-project', friendlyName: 'Native Fixture' }; } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() { return focused; } },
+    dmt_Board: { async getAllBoardsInfo() { return [{ name: 'Native Board', parentProjectUuid: 'native-project',
+      schematic: { uuid: 'native-schematic', page: [{ uuid: 'native-schematic-page' }] },
+      pcb: { uuid: 'native-pcb' } }]; } },
+    pcb_PrimitiveComponent: { async getAll() { return [component]; } },
+    pcb_PrimitivePad: { async getAll() { return []; } },
+    pcb_Net: { async getAllNets() { return [{ net: 'VCC', length: 0 }, { net: 'GND', length: 0 }]; } },
+    pcb_Drc: { async getAllDifferentialPairs() { return []; } },
+    pcb_ManufactureData: { async getNetlistFile() { return netlistFile(pcbNetlist); } },
+    sch_PrimitiveComponent: { async getAll() { return [{
+      getState_PrimitiveId() { return 'native-component'; }, getState_UniqueId() { return 'native-component-id'; },
+      getState_Designator() { return 'U1'; }, async getAllPins() { return [pin('1', 'native-pin-1'), pin('2', 'native-pin-2')]; },
+    }]; } },
+    sch_Net: { async getCurrentProjectAllNets() { return [{ schematicUuid: 'native-schematic', nets: [
+      { net: 'VCC', wires: [{ pageUuid: 'native-schematic-page' }] },
+      { net: 'GND', wires: [{ pageUuid: 'native-schematic-page' }] },
+    ] }]; } },
+    sch_ManufactureData: { async getNetlistFile() { return netlistFile(schematicNetlist); } },
+  };
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = api;
+  try {
+    await import('./panel.js?native-netlist-pair');
+    await nodes.get('refresh').click();
+    await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    await nodes.get('capture-native-netlist').click();
+    assert.match(nodes.get('native-netlist-compare-status').textContent, /PCB原生网表已仅保存在当前面板内存/);
+    focused = { uuid: 'native-schematic-page', documentType: 1, parentProjectUuid: 'native-project' };
+    await nodes.get('refresh').click();
+    await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    await nodes.get('capture-native-netlist').click();
+    assert.equal(nodes.get('compare-native-netlists').disabled, false);
+    await nodes.get('compare-native-netlists').click();
+    assert.match(nodes.get('native-netlist-compare-status').textContent, /overall unknown/);
+    assert.match(nodes.get('native-netlist-compare-status').textContent, /Net 分配差异 1/);
+    assert.doesNotMatch(nodes.get('native-netlist-compare-status').textContent, /native-project|native-schematic|native-pcb|PRIVATE|U1|VCC|GND/);
+    focused = { uuid: 'native-pcb', documentType: 3, parentProjectUuid: 'native-project' };
+    await nodes.get('refresh').click();
+    await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
+    assert.equal(nodes.get('compare-native-netlists').disabled, true,
+      'Refreshing the PCB invalidates its earlier native netlist capture and comparison.');
+    assert.match(nodes.get('native-netlist-compare-status').textContent, /对应旧网表已失效/);
+    await new Promise(resolve => setTimeout(resolve, 40));
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});

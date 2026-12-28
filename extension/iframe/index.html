@@ -97,6 +97,11 @@
           </div>
           <p id="drc-status" class="message" role="status" aria-live="polite">尚未执行 DRC。</p>
           <p id="netlist-gate-status" class="message" role="status" aria-live="polite">尚未触发网表一致性锁定。</p>
+          <div class="button-row">
+            <button id="capture-native-netlist" type="button" disabled>采集当前文档原生网表</button>
+            <button id="compare-native-netlists" type="button" disabled>比较已采集的 SCH / PCB 网表</button>
+          </div>
+          <p id="native-netlist-compare-status" class="message" role="status" aria-live="polite">请分别手动打开关联 SCH 页与 PCB，逐个采集；比较不会切换文档或修改设计。</p>
           <div class="status-row"><span>规则检查状态</span><span id="drc-result-state" class="pill neutral">尚未检查</span></div>
           <div class="status-row"><span>违规总数</span><span id="drc-total-count">未知</span></div>
           <div class="status-row"><span>失败规则数</span><span id="drc-failed-items">未知</span></div>

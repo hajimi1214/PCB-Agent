@@ -137,7 +137,7 @@ jobs:
           subprocess.run([npm, "run", "build"], cwd="extension", check=True)
           second_hash = hashlib.sha256(packages[0].read_bytes()).hexdigest()
           assert second_hash == first_hash, "Identical extension inputs produced a non-reproducible .eext archive"
-          expected = {"extension.json", "iframe/index.html", "iframe/panel.css",
+          expected = {"extension.json", "dist/", "iframe/", "iframe/index.html", "iframe/panel.css",
                       "iframe/panel.js", "iframe/capture.js", "iframe/ipc.js",
                       "iframe/preview.js", "iframe/pcb-ir.js", "iframe/tasks.js", "iframe/design-apply.js",
                       "iframe/isolated-copy.js",
@@ -147,6 +147,7 @@ jobs:
                       "iframe/autodesign-preview.js",
                       "iframe/autodesign-review.js",
                       "iframe/netlist-gate.js",
+                      "iframe/native-netlist-compare.js",
                       "iframe/production-gate.js",
                       "iframe/independent-reopen.js",
                       "iframe/board-outline-preview.js",
