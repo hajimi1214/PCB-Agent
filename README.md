@@ -8,7 +8,7 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 当前源码 manifest 升至 `v0.1.97`。面板新增 PCB 与关联 SCH 原生网表的分开采集和只读比较；原始网表仅留在当前 IFrame 内存，状态目标/Board 必须相同。因 JLCEDA 导出尚无可验证的单位与全页/整板覆盖证明，结果保守保持 `unknown`，只显示不含原始设计标识的器件/Pin/Net 差异计数；不证明 Pin→Pad 映射、铜连通或 DRC，也不解锁写回。该功能已加入官方扩展包成员白名单。此前 `v0.1.96` 候选包为 51 个成员、563,573 bytes，SHA-256 `c1eb4ee9cd1825d5c4f41df9ad8590af21e210ed38ac6a55e30dc07f4bae47a7`，不包含本次源码；新 `v0.1.97` 候选待构建。
 
-最近已验证的固定官方 SDK 1.6.31 候选仍为 `v0.1.96`：51 个成员、563,573 bytes，SHA-256 `c1eb4ee9cd1825d5c4f41df9ad8590af21e210ed38ac6a55e30dc07f4bae47a7`；固定 SDK commit `53b8e442452a064418e84ed0abf91f789e3160e2`，双构建可复现且候选结构校验通过。源码 `v0.1.97` 当前普通 npm 包候选为 54 成员、613,013 bytes，SHA-256 `4a3003f4dd7688e08bebb61a961a9d2335338692557e512ab257fd6e4555c9d0`；项目候选验证和 CI 精确成员合同通过。本机没有 pinned SDK checkout，尚无固定 SDK 双构建、公开 artifact 或 EDA 安装证据。面板原生 SCH/PCB 比较因单位与覆盖证明缺失，保守返回 unknown；不解锁写回。
+最近已验证的固定官方 SDK 1.6.31 候选仍为 `v0.1.96`：51 个成员、563,573 bytes，SHA-256 `c1eb4ee9cd1825d5c4f41df9ad8590af21e210ed38ac6a55e30dc07f4bae47a7`；固定 SDK commit `53b8e442452a064418e84ed0abf91f789e3160e2`，双构建可复现且候选结构校验通过。源码 `v0.1.97` 当前普通 npm 包候选为 54 成员、613,148 bytes，SHA-256 `93d69afa8bac17f23186c3a25da9f09c80d84c9d42e47132a862e3e6c35476a6`；项目候选结构验证通过。本机没有 pinned SDK checkout，尚无固定 SDK 双构建、公开 artifact 或 EDA 安装证据。面板原生 SCH/PCB 比较因单位与覆盖证明缺失，保守返回 unknown；不解锁写回。
 
 2026-12-23 真实宿主观察：Pro `4.1.126` 上安装启用的 `v0.1.88` 面板可打开；在隔离空白演示工程中点击读取后宿主无响应，没有读回结果。2026-12-24 通过 CLI 打开 `path=null` 的空白会话，`doctor connected=true`，未打开工程；扩展索引识别到 PCB-Agent，但本机开发通道未观察到 EDA 客户端连接。未导入 `v0.1.96`，没有设计写入。真实工程读取、热推送宿主接入、规则 API 实读、认证 IPC、写回、保存重开、DRC、CAM/DFM 和生产仍 **NOT VERIFIED**。
 

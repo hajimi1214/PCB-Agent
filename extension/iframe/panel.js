@@ -3509,13 +3509,18 @@ async function compareCapturedNativeNetlists() {
         throw new Error('capture_target_mismatch');
       }
       const api = globalThis.eda;
-      const [currentProject, boards] = await Promise.all([
-        api?.dmt_Project?.getCurrentProjectInfo?.(), api?.dmt_Board?.getAllBoardsInfo?.(),
+      const [currentProject, focusedDocument, boards] = await Promise.all([
+        api?.dmt_Project?.getCurrentProjectInfo?.(), api?.dmt_SelectControl?.getCurrentDocumentInfo?.(),
+        api?.dmt_Board?.getAllBoardsInfo?.(),
       ]);
+      const focusMatchesPair = (focusedDocument?.uuid === schematicCapture.documentUuid &&
+        focusedDocument?.documentType === 1) || (focusedDocument?.uuid === pcbCapture.documentUuid &&
+        focusedDocument?.documentType === 3);
       const pcbMatches = Array.isArray(boards) ? boards.filter(item =>
         item?.parentProjectUuid === projectUuid && item?.pcb?.uuid === pcbCapture.pcbUuid) : [];
       const exactBoardMatches = pcbMatches.filter(item => item?.schematic?.uuid === pcbCapture.schematicUuid);
-      if (currentProject?.uuid !== projectUuid || pcbMatches.length !== 1 || exactBoardMatches.length !== 1) {
+      if (currentProject?.uuid !== projectUuid || focusedDocument?.parentProjectUuid !== projectUuid ||
+          !focusMatchesPair || pcbMatches.length !== 1 || exactBoardMatches.length !== 1) {
         throw new Error('current_board_association_unavailable');
       }
       return compareNativeNetlists({

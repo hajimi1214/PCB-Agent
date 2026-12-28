@@ -5795,6 +5795,9 @@ test('native declaration capture compares the same Board without exporting raw i
     assert.match(nodes.get('native-netlist-compare-status').textContent, /overall unknown/);
     assert.match(nodes.get('native-netlist-compare-status').textContent, /Net 分配差异 1/);
     assert.doesNotMatch(nodes.get('native-netlist-compare-status').textContent, /native-project|native-schematic|native-pcb|PRIVATE|U1|VCC|GND/);
+    focused = { uuid: 'other-document', documentType: 3, parentProjectUuid: 'native-project' };
+    await nodes.get('compare-native-netlists').click();
+    assert.match(nodes.get('native-netlist-compare-status').textContent, /原生网表比较失败/);
     focused = { uuid: 'native-pcb', documentType: 3, parentProjectUuid: 'native-project' };
     await nodes.get('refresh').click();
     await waitFor(() => nodes.get('runtime-state').textContent === '已读取');
