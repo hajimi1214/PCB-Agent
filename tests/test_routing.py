@@ -1,4 +1,5 @@
 """Focused analytical tests for the independent PCB grid router."""
+from copy import deepcopy
 import unittest
 
 from pcb_agent.core.routing import ALGORITHM, RoutingError, route_board, route_differential_pair
@@ -37,6 +38,72 @@ def route_by_id(result, net_id):
 
 
 class RoutingTests(unittest.TestCase):
+    def test_routes_through_ordered_waypoint_on_one_no_via_layer(self):
+        hinted_net = net("N1", (1, 4), (13, 4), allowed_layers=("F.Cu",))
+        hinted_net["waypoints"] = [{"x": 7, "y": 1}]
+        result = route_board(request(15, 9, nets=[hinted_net], layers=("F.Cu",)))
+
+        route = route_by_id(result, "N1")
+        self.assertEqual(route["status"], "routed")
+        self.assertEqual((route["path"][0]["x"], route["path"][0]["y"]), (1, 4))
+        self.assertEqual((route["path"][-1]["x"], route["path"][-1]["y"]), (13, 4))
+        self.assertIn({"x": 7, "y": 1, "layer": "F.Cu"}, route["path"])
+        self.assertTrue(all(point["layer"] == "F.Cu" for point in route["path"]))
+        self.assertEqual(route["vias"], [])
+        self.assertEqual(route["cost"]["via_count"], 0)
+
+    def test_unusable_waypoint_returns_unrouted_and_allows_baseline_fallback(self):
+        obstacle = {"id": "block", "min_x": 6, "min_y": 2, "max_x": 8,
+                    "max_y": 6, "layers": ["F.Cu"]}
+        hinted_net = net("N1", (1, 4), (13, 4), allowed_layers=("F.Cu",))
+        hinted_net["waypoints"] = [{"x": 7, "y": 4}]
+        hinted = route_by_id(route_board(request(15, 9, nets=[hinted_net], obstacles=[obstacle],
+                                            layers=("F.Cu",))), "N1")
+        baseline = route_by_id(route_board(request(15, 9,
+                                                   nets=[net("N1", (1, 4), (13, 4),
+                                                             allowed_layers=("F.Cu",))],
+                                                   obstacles=[obstacle], layers=("F.Cu",))), "N1")
+
+        self.assertEqual(hinted["status"], "unrouted")
+        self.assertEqual(hinted["reason"], "waypoint_route_unavailable")
+        self.assertEqual(hinted["path"], [])
+        self.assertEqual(hinted["vias"], [])
+        self.assertIsNone(hinted["cost"])
+        self.assertEqual(baseline["status"], "routed")
+
+    def test_validates_waypoints_and_empty_list_keeps_baseline_result(self):
+        base = request(15, 9, nets=[net("N1", (1, 1), (13, 7),
+                                         allowed_layers=("F.Cu",))], layers=("F.Cu",))
+        empty = deepcopy(base)
+        empty["nets"][0]["waypoints"] = []
+        self.assertEqual(route_board(base), route_board(empty))
+
+        invalid_lists = [
+            None,
+            [{"x": 2, "y": "1"}],
+            [{"x": 2, "y": 2}, {"x": 2, "y": 2}],
+            [{"x": 1, "y": 1}],
+            [{"x": 15, "y": 1}],
+            ([{"x": x, "y": 0} for x in range(15)] +
+             [{"x": 0, "y": 1}, {"x": 2, "y": 1}]),
+        ]
+        for waypoints in invalid_lists:
+            payload = deepcopy(base)
+            payload["nets"][0]["waypoints"] = waypoints
+            with self.subTest(waypoints=waypoints):
+                with self.assertRaisesRegex(RoutingError, "waypoints_invalid"):
+                    route_board(payload)
+
+        pair_payload = request(15, 9, nets=[
+            net("P", (1, 3), (13, 3), allowed_layers=("F.Cu", "B.Cu")),
+            net("N", (1, 5), (13, 5), allowed_layers=("F.Cu", "B.Cu")),
+        ])
+        pair_payload["nets"][0]["waypoints"] = [{"x": 7, "y": 1}]
+        with self.assertRaisesRegex(RoutingError, "waypoints_not_supported_for_differential_pair"):
+            route_differential_pair(pair_payload, pair_id="P-N", positive_net_id="P",
+                                    negative_net_id="N", pair_spacing_mm="2",
+                                    pair_spacing_tolerance_mm="0")
+
     def test_differential_pair_syncs_vias_across_a_layer_specific_wall(self):
         result = route_differential_pair(request(
             15, 9,

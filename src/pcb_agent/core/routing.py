@@ -25,6 +25,7 @@ _DIRECTIONS = (
 _MAX_CELLS = 250_000
 _MAX_LAYERS = 16
 _MAX_NETS = 128
+_MAX_WAYPOINTS = 16
 MAX_OBSTACLES = 20_000
 _MAX_OBSTACLES = MAX_OBSTACLES
 _MAX_ITERATIONS = 12
@@ -56,6 +57,7 @@ class _Net:
     width: Decimal
     clearance: Decimal
     max_vias: int
+    waypoints: tuple[tuple[int, int], ...] = ()
 
 
 def _mapping(value: Any, code: str) -> dict:
@@ -192,8 +194,16 @@ def _parse(payload: Any) -> tuple[dict, Decimal, tuple[str, ...], list[_Obstacle
         trace_width = _decimal(row.get("trace_width_mm", default_width), "trace_width_invalid", strict=True)
         clearance = _decimal(row.get("clearance_mm", default_clearance), "clearance_invalid")
         max_vias = _integer(row.get("max_vias", 4), "max_vias_invalid", maximum=32)
+        raw_waypoints = _array(row.get("waypoints", []), "waypoints_invalid")
+        if len(raw_waypoints) > _MAX_WAYPOINTS:
+            raise RoutingError("waypoints_invalid")
+        waypoints = tuple(_parse_point(point, "waypoints_invalid", width, height)
+                          for point in raw_waypoints)
+        if (len(set(waypoints)) != len(waypoints) or
+                any(point == start_xy or point == end_xy for point in waypoints)):
+            raise RoutingError("waypoints_invalid")
         nets.append(_Net(net_id, start_xy, end_xy, start_layers, end_layers, allowed_layers,
-                         trace_width, clearance, max_vias))
+                         trace_width, clearance, max_vias, waypoints))
 
     return {"width": width, "height": height, "via_diameter": via_diameter,
             "via_clearance": via_clearance}, pitch, layers, obstacles, nets, {
@@ -385,6 +395,102 @@ def _path_usage(route: dict) -> set[tuple[int, int, str, Decimal]]:
     return route["_usage_entries"]
 
 
+def _route_net_via_waypoints(net: _Net, board: dict, all_layers: tuple[str, ...],
+                             obstacles: list[_Obstacle], pitch: Decimal, via_cost: int,
+                             bend_cost: int, congestion_cost: int,
+                             usage: dict[tuple[int, int, str], list[tuple[str, Decimal]]],
+                             history: dict[tuple[int, int, str], int],
+                             max_expansions: int) -> dict:
+    common_layers = [layer for layer in net.layers
+                     if layer in net.start_layers and layer in net.end_layers]
+    if not common_layers:
+        return {"_failure_reason": "waypoint_route_unavailable"}
+
+    targets = (net.start, *net.waypoints, net.end)
+    candidates = []
+    for layer_index, layer in enumerate(common_layers):
+        segment_routes = []
+        for start, end in zip(targets, targets[1:]):
+            segment_net = _Net(net.net_id, start, end, frozenset({layer}), frozenset({layer}),
+                               (layer,), net.width, net.clearance, 0)
+            segment = _route_net(segment_net, board, all_layers, obstacles, pitch, via_cost,
+                                 bend_cost, congestion_cost, usage, history, max_expansions)
+            if (segment is None or segment.get("_failure_reason") or
+                    segment["cost"]["via_count"] > 0):
+                break
+            segment_routes.append(segment)
+        if len(segment_routes) != len(targets) - 1:
+            continue
+
+        path = []
+        usage_entries = set()
+        for segment in segment_routes:
+            segment_path = segment["path"]
+            if not segment_path or (path and path[-1] != segment_path[0]):
+                path = []
+                break
+            path.extend(segment_path if not path else segment_path[1:])
+            usage_entries.update(segment["_usage_entries"])
+        if (not path or (path[0]["x"], path[0]["y"], path[0]["layer"]) !=
+                (net.start[0], net.start[1], layer) or
+                (path[-1]["x"], path[-1]["y"], path[-1]["layer"]) !=
+                (net.end[0], net.end[1], layer)):
+            continue
+
+        directions = []
+        movement_cost = 0
+        diagonal_length = Decimal("1.4142135623730950488")
+        length = Decimal(0)
+        for previous, current in zip(path, path[1:]):
+            dx, dy = current["x"] - previous["x"], current["y"] - previous["y"]
+            if (current["layer"] != layer or not -1 <= dx <= 1 or not -1 <= dy <= 1 or
+                    (dx == 0 and dy == 0)):
+                directions = []
+                break
+            directions.append((dx, dy))
+            diagonal = bool(dx and dy)
+            movement_cost += 14 if diagonal else 10
+            length += (diagonal_length if diagonal else Decimal(1)) * pitch
+        if not directions:
+            continue
+
+        bend_count = sum(previous != current for previous, current in zip(directions, directions[1:]))
+        congestion_penalty = sum(route["cost"]["negotiated_congestion_penalty"]
+                                 for route in segment_routes)
+        total_vias = sum(route["cost"]["via_count"] for route in segment_routes)
+        if total_vias > net.max_vias:
+            continue
+        route = {
+            "net_id": net.net_id,
+            "status": "routed",
+            "path": path,
+            "vias": [],
+            "cost": {
+                "movement_cost": movement_cost,
+                "bend_count": bend_count,
+                "bend_penalty": bend_count * bend_cost,
+                "via_penalty": 0,
+                "negotiated_congestion_penalty": congestion_penalty,
+                "search_cost": movement_cost + bend_count * bend_cost + congestion_penalty,
+                "grid_steps": len(directions),
+                "length_mm_estimate": str(length),
+                "via_count": total_vias,
+                "search_expansions": sum(route["cost"]["search_expansions"]
+                                             for route in segment_routes),
+            },
+            "_usage_entries": usage_entries,
+        }
+        candidates.append((route, layer_index))
+
+    if not candidates:
+        return {"_failure_reason": "waypoint_route_unavailable"}
+    return min(candidates, key=lambda candidate: (
+        candidate[0]["cost"]["search_cost"],
+        Decimal(candidate[0]["cost"]["length_mm_estimate"]),
+        candidate[1],
+    ))[0]
+
+
 def _conflict_cells(routes: dict[str, dict], pitch: Decimal) -> tuple[set[tuple[int, int, str]], set[str]]:
     occupancy: dict[tuple[int, int, str], list[tuple[str, Decimal]]] = {}
     layer_max_radius: dict[str, Decimal] = {}
@@ -492,6 +598,8 @@ def route_differential_pair(payload: dict, *, pair_id: str, positive_net_id: str
     of the two via budgets. It never reports full native differential DRC.
     """
     board, pitch, all_layers, obstacles, nets, costs = _parse(payload)
+    if any(net.waypoints for net in nets):
+        raise RoutingError("waypoints_not_supported_for_differential_pair")
     if (not isinstance(pair_id, str) or not pair_id or
             not isinstance(positive_net_id, str) or not isinstance(negative_net_id, str) or
             positive_net_id == negative_net_id):
@@ -633,9 +741,16 @@ def route_board(payload: dict) -> dict:
         usage: dict[tuple[int, int, str], list[tuple[str, Decimal]]] = {}
         current_routes: dict[str, dict] = {}
         for net in route_order:
-            route = _route_net(net, board, _layers, obstacles, pitch, costs["via_cost"],
-                               costs["bend_cost"], costs["congestion_cost"], usage, history,
-                               costs["max_expansions"])
+            if net.waypoints:
+                route = _route_net_via_waypoints(
+                    net, board, _layers, obstacles, pitch, costs["via_cost"],
+                    costs["bend_cost"], costs["congestion_cost"], usage, history,
+                    costs["max_expansions"],
+                )
+            else:
+                route = _route_net(net, board, _layers, obstacles, pitch, costs["via_cost"],
+                                   costs["bend_cost"], costs["congestion_cost"], usage, history,
+                                   costs["max_expansions"])
             if route is not None and route.get("_failure_reason"):
                 failure_reasons[net.net_id] = route["_failure_reason"]
             elif route is not None:
