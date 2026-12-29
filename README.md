@@ -25,7 +25,7 @@ python -m venv .venv
 
 ### 开发包与正式更新
 
-本仓库生成的 `.eext` 是开发候选包；**普通源码改动不应重新导入**。首次安装一个版本后，开发者在另一个终端运行 `cd extension; npm run dev`，让嘉立创 EDA 的开发联调端连接 `ws://127.0.0.1:59394`；源码变化会自动重新打包并推送，EDA 端无需再次走扩展管理器。EDA 页面必须处于官方 Debug 模式（编辑器 URL 带 `cll=debug`；普通 `cll=warn` 页面不会订阅热加载通道）。终端若持续显示 `Updated 0 connected EDA development client(s)`，说明宿主尚未连接开发通道，此时不能把“热更新”误报为已生效。
+本仓库生成的 `.eext` 是开发候选包；**普通源码改动不应重新导入**。首次安装一个版本后，开发者在另一个终端运行 `cd extension; npm run dev`，让嘉立创 EDA 的开发联调端连接 `ws://127.0.0.1:59394`；源码变化会自动重新打包并推送，EDA 端无需再次走扩展管理器。EDA 页面必须处于官方 Debug 模式（编辑器 URL 带 `cll=debug`；普通 `cll=warn` 页面不会订阅热加载通道）。终端若持续显示 `Updated 0 connected EDA development client(s)`，说明宿主尚未连接开发通道，此时不能把“热更新”误报为已生效。 桌面端 Debug 启用方式见[官方调试指南](https://prodocs.lceda.cn/cn/api/guide/invoke-apis.html)；该文档按网页/桌面端区分流程，但未注明这些菜单对应 Pro 4.1.126，实际客户端连接仍需单独确认。
 
 源码检出目录也可直接运行 `Start-PCB-Agent.cmd dev` 启动同一开发通道；便携预览包不包含 Node.js 和扩展源码，因此该命令会明确提示不可用，不会尝试覆盖已安装扩展。
 
