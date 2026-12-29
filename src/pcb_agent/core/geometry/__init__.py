@@ -13,7 +13,7 @@ from typing import Any
 
 D = Decimal
 ALGORITHM = "decimal-basic-geometry/1"
-UNITS = {"mm": D("1"), "mil": D("0.0254"), "10mil": D("0.254"),
+UNITS = {"mm": D("1"), "m": D("1000"), "mil": D("0.0254"), "10mil": D("0.254"),
          "um": D("0.001"), "inch": D("25.4")}
 PI = D("3.141592653589793238462643383279502884197169399375105820974944592307816406286")
 

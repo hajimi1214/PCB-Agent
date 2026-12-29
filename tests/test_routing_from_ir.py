@@ -1569,7 +1569,7 @@ class RoutingFromIrTests(unittest.TestCase):
             "schema": "tscircuit-pcb-trace-hint-bundle/1",
             "board_id": board.board_id,
             "pcb_capture_sha256": "a" * 64,
-            "coordinate_unit": "mm",
+            "coordinate_unit": "m",
             "coordinate_transform": {
                 "board_frame_id": "board-frame",
                 "matrix": ["1", "0", "0", "1"],
@@ -1578,7 +1578,7 @@ class RoutingFromIrTests(unittest.TestCase):
             "hints": [{
                 "type": "pcb_trace_hint", "pcb_trace_hint_id": "hint-1",
                 "pcb_component_id": "tsc-component-3", "pcb_port_id": "tsc-port-3",
-                "route": [{"x": "7.0", "y": "4.0"}],
+                "route": [{"x": "0.007", "y": "0.004"}],
             }],
             "port_crosswalk": [{
                 "pcb_component_id": "tsc-component-3", "pcb_port_id": "tsc-port-3",

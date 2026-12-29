@@ -581,7 +581,7 @@ def _resolve_tscircuit_trace_hint_bundle(board: Board, bundle, expected_bundle_s
             not isinstance(crosswalk, list) or not 1 <= len(crosswalk) <= 256:
         raise RoutingIrError("routing_ir_trace_hint_bundle_count_invalid")
     unit = bundle.get("coordinate_unit")
-    if not isinstance(unit, str) or unit not in {"mm", "mil", "um", "inch"}:
+    if not isinstance(unit, str) or unit not in {"m", "mm", "mil", "um", "inch"}:
         raise RoutingIrError("routing_ir_trace_hint_coordinate_unit_invalid")
     transform = bundle.get("coordinate_transform")
     if not isinstance(transform, Mapping) or set(transform) != {"board_frame_id", "matrix", "offset_mm"} or \
