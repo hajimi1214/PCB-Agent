@@ -49,6 +49,7 @@ PACKAGE_FILES = (
     "iframe/independent-reopen.js",
     "iframe/drc.js",
     "iframe/ratlines.js",
+    "iframe/native-routing.js",
     "iframe/ratline-endpoint-selection.js",
     "iframe/geometry-preview.js",
     "iframe/inventory-filter.js",

@@ -140,6 +140,11 @@
             <button id="read-pcb-ratlines" type="button" disabled>重新读取飞线</button>
           </div>
           <p id="ratline-status" class="message" role="status" aria-live="polite">尚未读取当前 PCB 飞线。</p>
+          <div class="button-row">
+            <button id="run-native-routing" type="button" class="secondary" disabled>在隔离副本中运行嘉立创原生布线</button>
+            <button id="cancel-native-routing" type="button" class="secondary" disabled>请求取消原生布线</button>
+          </div>
+          <p id="native-routing-status" class="message" role="status" aria-live="polite">需完整读取当前飞线并绑定已授权的本地隔离副本；不会对原始工程写入。</p>
           <div class="status-row"><span>飞线数量</span><span id="ratline-total">未知</span></div>
           <div class="ratline-net-summary">
             <strong>按网络汇总 <span id="ratline-summary-scope" class="pill neutral">尚未读取</span></strong>

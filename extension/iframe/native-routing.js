@@ -71,6 +71,10 @@ function validateJobId(jobId) {
   }
 }
 
+export function nativeRoutingSaveEligible(status) {
+  return isRecord(status) && status.state === 'completed' && status.partial === false;
+}
+
 function validateNativeRoutingRequest(request) {
   const expectedKeys = ['RoutingNets', 'existingPrimitiveMode', 'layers', 'optimization'];
   if (!isRecord(request) || Object.keys(request).sort().join(',') !== expectedKeys.join(',') ||
@@ -79,7 +83,7 @@ function validateNativeRoutingRequest(request) {
     request.RoutingNets.length > 1000 || !request.RoutingNets.every(isNetName) ||
     new Set(request.RoutingNets).size !== request.RoutingNets.length ||
     !isDenseArray(request.layers) || request.layers.length === 0 || request.layers.length > 256 ||
-    !request.layers.every(layerId => Number.isSafeInteger(layerId) && layerId >= 0) ||
+    !request.layers.every(layerId => Number.isSafeInteger(layerId) && layerId > 0) ||
     new Set(request.layers).size !== request.layers.length) {
     throw fail('native_routing_request_invalid');
   }
@@ -108,7 +112,7 @@ export function buildNativeRoutingRequest(snapshot, ratlineCapture) {
   const enabledCopperLayers = [];
   for (const layer of capturedLayers) {
     if (!isRecord(layer) || !isObservedFact(layer.id) || !Number.isSafeInteger(layer.id.value) ||
-      layer.id.value < 0 || layerIds.has(layer.id.value) || !isObservedFact(layer.type) ||
+      layer.id.value <= 0 || layerIds.has(layer.id.value) || !isObservedFact(layer.type) ||
       !CAPTURE_LAYER_TYPES.has(layer.type.value) || !isObservedFact(layer.layerStatus) ||
       ![0, 1, 2].includes(layer.layerStatus.value)) {
       throw fail('native_routing_layer_inventory_incomplete');

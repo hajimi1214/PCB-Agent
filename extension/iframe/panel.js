@@ -12,6 +12,8 @@ import { buildCapturedBoardOutlineAreaInputs } from './board-outline-area.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
 import { compareDrcRuns, runPcbDrc } from './drc.js';
 import { readPcbRatlines } from './ratlines.js';
+import { buildNativeRoutingRequest, cancelNativeRouting, getNativeRoutingStatus,
+  nativeRoutingSaveEligible, startNativeRouting } from './native-routing.js';
 import { buildRatlineRoutingPairs, ratlineRowsSignature, resolveRatlineEndpointSelection } from './ratline-endpoint-selection.js';
 import { createGeometryPreview } from './geometry-preview.js';
 import { createInventoryFilter } from './inventory-filter.js';
@@ -105,6 +107,8 @@ async function copyKernelOrigin() {
 }
 const runPcbDrcButton = byId('run-pcb-drc');
 const readPcbRatlinesButton = byId('read-pcb-ratlines');
+const runNativeRoutingButton = byId('run-native-routing');
+const cancelNativeRoutingButton = byId('cancel-native-routing');
 const exportRatlinesButton = byId('export-ratlines');
 const exportRatlinesCsvButton = byId('export-ratlines-csv');
 const ratlineFilter = byId('ratline-filter');
@@ -274,6 +278,13 @@ let nativeNetlistComparisonGeneration = 0;
 let currentDesignInputPreflight = null;
 let currentRatlineExport = null;
 let currentRatlineSnapshot = null;
+let nativeRoutingRunning = false;
+let nativeRoutingJobId = null;
+let nativeRoutingTarget = null;
+let nativeRoutingGuard = null;
+let nativeRoutingGuardHandle = null;
+let nativeRoutingCancelRequested = false;
+let nativeRoutingOutcomeUnknown = false;
 let currentTaskReceipt = null;
 let currentTaskInventory = null;
 let currentGeometryRun = null;
@@ -3060,13 +3071,54 @@ function canRenderPanelState() {
 }
 
 function updateDrcButton() {
-  runPcbDrcButton.disabled = drcRunning ||
+  runPcbDrcButton.disabled = drcRunning || nativeRoutingJobId !== null ||
     refreshButton.getAttribute('aria-busy') === 'true' || !isCapturedPcbTarget(lastSnapshot);
 }
 
 function updateRatlineButton() {
-  readPcbRatlinesButton.disabled = ratlinesRunning ||
+  readPcbRatlinesButton.disabled = ratlinesRunning || nativeRoutingJobId !== null ||
     refreshButton.getAttribute('aria-busy') === 'true' || !isCapturedPcbTarget(lastSnapshot);
+  updateNativeRoutingControls();
+}
+
+function nativeRoutingBindingMatchesSnapshot(snapshot) {
+  const target = trustedIsolatedBinding?.target;
+  const pcbDocuments = Array.isArray(target?.documents)
+    ? target.documents.filter(row => row?.kind === 'pcb') : [];
+  return isTrustedIsolatedCopyBinding(trustedIsolatedBinding) && isolatedCopyRegistrationReady &&
+    isCapturedPcbTarget(snapshot) && target?.target_sha256 === lastSnapshotTarget?.target_sha256 &&
+    target.project?.native_id === snapshot.project.value.uuid &&
+    target.board?.native_id === snapshot.board.value.identity?.value &&
+    pcbDocuments.length === 1 && pcbDocuments[0].native_id === snapshot.currentDocument.value.uuid;
+}
+
+function updateNativeRoutingControls() {
+  if (!runNativeRoutingButton || !cancelNativeRoutingButton) return;
+  if (nativeRoutingJobId) {
+    runNativeRoutingButton.disabled = nativeRoutingRunning;
+    runNativeRoutingButton.textContent = nativeRoutingRunning
+      ? '正在检查原生布线作业…' : '继续检查原生布线作业';
+    cancelNativeRoutingButton.disabled = nativeRoutingCancelRequested ||
+      typeof globalThis.eda?.pcb_Document?.cancelAutoJob !== 'function';
+    return;
+  }
+  const api = globalThis.eda;
+  const runMode = summarizeRunMode(api);
+  const ratlines = currentRatlineExport?.result;
+  const ratlineCaptureReady = currentRatlineSnapshot === lastSnapshot && ratlines?.status === 'observed' &&
+    ratlines.complete === true && ratlines.truncated === false && Number.isSafeInteger(ratlines.total) &&
+    ratlines.total > 0 && Array.isArray(ratlines.rows) && ratlines.rows.length === ratlines.total;
+  runNativeRoutingButton.disabled = nativeRoutingRunning || refreshButton.getAttribute('aria-busy') === 'true' ||
+    !nativeRoutingBindingMatchesSnapshot(lastSnapshot) || currentNetlistGate?.canWrite !== true ||
+    nativeRoutingOutcomeUnknown ||
+    !ratlineCaptureReady || runMode.status !== 'observed' || runMode.mode !== 'offline' ||
+    typeof api?.sys_Dialog?.showConfirmationMessage !== 'function' ||
+    typeof api?.pcb_Document?.startAutoRouting !== 'function' ||
+    typeof api?.pcb_Document?.getAutoJobStatus !== 'function' ||
+    typeof api?.sys_Storage?.getExtensionUserConfig !== 'function' ||
+    typeof api?.sys_Storage?.setExtensionUserConfig !== 'function';
+  runNativeRoutingButton.textContent = '在隔离副本中运行嘉立创原生布线';
+  cancelNativeRoutingButton.disabled = true;
 }
 
 function updateNetNameComparisonButton() {
@@ -4198,6 +4250,278 @@ async function readCurrentPcbRatlines(netNameFilter = null) {
     readPcbRatlinesButton.removeAttribute('aria-busy');
     updateDrcButton();
     updateRatlineButton();
+  }
+}
+
+function sameNativeRoutingTargetIdentity(left, right) {
+  const leftPcb = Array.isArray(left?.documents) ? left.documents.filter(row => row?.kind === 'pcb') : [];
+  const rightPcb = Array.isArray(right?.documents) ? right.documents.filter(row => row?.kind === 'pcb') : [];
+  return typeof left?.project?.native_id === 'string' && left.project.native_id === right?.project?.native_id &&
+    typeof left?.board?.native_id === 'string' && left.board.native_id === right?.board?.native_id &&
+    leftPcb.length === 1 && rightPcb.length === 1 && leftPcb[0].native_id === rightPcb[0].native_id;
+}
+
+function nativeRoutingSafeErrorCode(error, fallback = 'native_routing_unknown') {
+  return typeof error?.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(error.code)
+    ? error.code : fallback;
+}
+
+function clearNativeRoutingJob() {
+  nativeRoutingJobId = null;
+  nativeRoutingTarget = null;
+  nativeRoutingGuard = null;
+  nativeRoutingGuardHandle = null;
+  nativeRoutingCancelRequested = false;
+}
+
+async function settleNativeRoutingJob(status, { nativeAttemptId = null, errorCode = null } = {}) {
+  if (!nativeRoutingGuard || !nativeRoutingGuardHandle) return;
+  const guard = nativeRoutingGuard;
+  const handle = nativeRoutingGuardHandle;
+  await guard.settle(handle, { status, nativeAttemptId, errorCode });
+  nativeRoutingGuardHandle = null;
+}
+
+async function refreshAfterNativeRouting(saveStatus, expectedTarget) {
+  nativeRoutingRunning = false;
+  refreshButton.removeAttribute('aria-busy');
+  updateDrcButton();
+  updateRatlineButton();
+  updateDesignApplyControls();
+  try {
+    await readCurrentDocument();
+    if (!isCapturedPcbTarget(lastSnapshot)) {
+      byId('native-routing-status').textContent = saveStatus + '；保存后重新读取未确认，请手动核对当前隔离副本。';
+      return;
+    }
+    const readbackTarget = await targetForSnapshot(lastSnapshot);
+    if (!sameNativeRoutingTargetIdentity(expectedTarget, readbackTarget) || !trustedIsolatedCopy) {
+      nativeRoutingOutcomeUnknown = true;
+      designWriteOutcomeUnknown = true;
+      byId('native-routing-status').textContent = saveStatus + '；保存后的当前目标与已授权隔离副本不匹配，已跳过飞线/DRC 后续检查，且禁止自动重试。';
+      updateDesignApplyControls();
+      return;
+    }
+    lastSnapshotTarget = readbackTarget;
+    trustedIsolatedBinding = bindIsolatedCopyToTarget(trustedIsolatedCopy, readbackTarget);
+    if (!nativeRoutingBindingMatchesSnapshot(lastSnapshot)) {
+      nativeRoutingOutcomeUnknown = true;
+      designWriteOutcomeUnknown = true;
+      byId('native-routing-status').textContent = saveStatus + '；保存后隔离副本绑定未能重新建立，已跳过飞线/DRC 后续检查，且禁止自动重试。';
+      updateDesignApplyControls();
+      return;
+    }
+    await readCurrentPcbRatlines();
+    await runCurrentPcbDrc();
+    const ratlines = currentRatlineExport?.result;
+    const ratlineSummary = ratlines?.status === 'observed' && ratlines.complete && !ratlines.truncated
+      ? '当前仍有 ' + ratlines.total + ' 条飞线' : '当前飞线完整读回未知';
+    byId('native-routing-status').textContent = saveStatus + '；' + ratlineSummary +
+      '。原生 DRC 结果见上方状态；制造验收仍未完成。';
+  } catch {
+    byId('native-routing-status').textContent = saveStatus + '；保存后的读回或 DRC 未能完成，请手动检查当前隔离副本。';
+  }
+}
+
+async function finishNativeRoutingJob(status) {
+  const api = globalThis.eda;
+  const jobId = nativeRoutingJobId;
+  if (!nativeRoutingSaveEligible(status)) {
+    const safeDiscard = ['canceled', 'failed'].includes(status.state) && status.partial === false;
+    try {
+      await settleNativeRoutingJob(safeDiscard ? 'rolled_back' : 'outcome_unknown', {
+        nativeAttemptId: jobId,
+        errorCode: status.error?.code || (safeDiscard ? null : 'native_routing_result_unknown'),
+      });
+    } catch {
+      nativeRoutingOutcomeUnknown = true;
+      designWriteOutcomeUnknown = true;
+    }
+    if (!safeDiscard) {
+      nativeRoutingOutcomeUnknown = true;
+      designWriteOutcomeUnknown = true;
+    }
+    clearNativeRoutingJob();
+    byId('native-routing-status').textContent = safeDiscard
+      ? 'EDA 原生布线' + (status.state === 'canceled' ? '已取消' : '失败') +
+        '；宿主确认中间结果未提交，未保存。可在检查副本后重新读取。'
+      : 'EDA 原生布线终态为 ' + status.state + '，但未确认 partial=false；未保存或自动重试。请检查隔离副本后从干净副本恢复。';
+    return;
+  }
+
+  try {
+    const freshSnapshot = await captureWithPreflight(api);
+    const freshTarget = await targetForSnapshot(freshSnapshot);
+    if (!sameNativeRoutingTargetIdentity(nativeRoutingTarget, freshTarget)) {
+      throw Object.assign(new Error('native_routing_target_changed_before_save'), { code: 'native_routing_target_changed_before_save' });
+    }
+    const currentTarget = await readDrcTarget(api);
+    if (!drcTargetMatchesSnapshot(currentTarget, freshSnapshot)) {
+      throw Object.assign(new Error('native_routing_target_changed_before_save'), { code: 'native_routing_target_changed_before_save' });
+    }
+    if (await api.pcb_Document.save() !== true) {
+      throw Object.assign(new Error('native_routing_save_failed'), { code: 'native_routing_save_failed' });
+    }
+    await settleNativeRoutingJob('save_requested', { nativeAttemptId: jobId });
+    const expectedTarget = nativeRoutingTarget;
+    clearNativeRoutingJob();
+    await refreshAfterNativeRouting('EDA 原生布线作业完成，PCB save() 返回成功', expectedTarget);
+  } catch (error) {
+    try {
+      await settleNativeRoutingJob('outcome_unknown', {
+        nativeAttemptId: jobId, errorCode: nativeRoutingSafeErrorCode(error, 'native_routing_save_or_readback_unknown'),
+      });
+    } catch { }
+    nativeRoutingOutcomeUnknown = true;
+    designWriteOutcomeUnknown = true;
+    clearNativeRoutingJob();
+    byId('native-routing-status').textContent = 'EDA 原生布线已结束，但目标或保存结果未确认（' +
+      nativeRoutingSafeErrorCode(error, 'native_routing_save_or_readback_unknown') + '）；未自动重试，请检查隔离副本。';
+  }
+}
+
+async function monitorNativeRoutingJob(api) {
+  while (nativeRoutingJobId) {
+    const jobId = nativeRoutingJobId;
+    const status = await getNativeRoutingStatus(api, jobId);
+    if (['completed', 'canceled', 'failed'].includes(status.state)) {
+      await finishNativeRoutingJob(status);
+      return;
+    }
+    byId('native-routing-status').textContent = 'EDA 原生布线作业 ' + status.state + ' · ' +
+      status.progress + '%；不会重复启动。';
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+}
+
+async function runNativeRoutingOnIsolatedCopy() {
+  if (nativeRoutingRunning) return;
+  const api = globalThis.eda;
+  if (!api) return;
+  nativeRoutingRunning = true;
+  refreshButton.setAttribute('aria-busy', 'true');
+  updateDrcButton();
+  updateRatlineButton();
+  updateDesignApplyControls();
+  try {
+    if (nativeRoutingJobId) {
+      byId('native-routing-status').textContent = '继续只读轮询已有原生布线作业；不会重新启动。';
+      await monitorNativeRoutingJob(api);
+      return;
+    }
+    if (nativeRoutingOutcomeUnknown || designWriteOutcomeUnknown) {
+      throw Object.assign(new Error('native_routing_recovery_required'), { code: 'design_apply_recovery_required' });
+    }
+    if (!nativeRoutingBindingMatchesSnapshot(lastSnapshot) || currentNetlistGate?.canWrite !== true) {
+      throw Object.assign(new Error('native_routing_isolated_copy_or_netlist_gate_unavailable'), {
+        code: 'native_routing_isolated_copy_or_netlist_gate_unavailable',
+      });
+    }
+    const binding = trustedIsolatedBinding;
+    const snapshot = await captureWithPreflight(api);
+    const target = await targetForSnapshot(snapshot);
+    if (!nativeRoutingBindingMatchesSnapshot(lastSnapshot) ||
+      target.target_sha256 !== binding.target.target_sha256 || target.target_sha256 !== lastSnapshotTarget?.target_sha256) {
+      throw Object.assign(new Error('native_routing_target_changed_before_start'), { code: 'native_routing_target_changed_before_start' });
+    }
+    const mode = summarizeRunMode(api);
+    if (mode.status !== 'observed' || mode.mode !== 'offline') {
+      throw Object.assign(new Error('native_routing_requires_offline_mode'), { code: 'native_routing_requires_offline_mode' });
+    }
+    const before = await readDrcTarget(api);
+    if (!drcTargetMatchesSnapshot(before, snapshot)) {
+      throw Object.assign(new Error('native_routing_target_changed_before_start'), { code: 'native_routing_target_changed_before_start' });
+    }
+    const ratlines = await readPcbRatlines(api);
+    const after = await readDrcTarget(api);
+    if (!sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, snapshot)) {
+      throw Object.assign(new Error('native_routing_target_changed_before_start'), { code: 'native_routing_target_changed_before_start' });
+    }
+    const latestSnapshot = await captureWithPreflight(api);
+    const latestTarget = await targetForSnapshot(latestSnapshot);
+    if (latestTarget.target_sha256 !== target.target_sha256) {
+      throw Object.assign(new Error('native_routing_target_changed_before_start'), { code: 'native_routing_target_changed_before_start' });
+    }
+    const request = buildNativeRoutingRequest(latestSnapshot, ratlines);
+    const planBody = {
+      schema_id: 'pcb-agent-native-routing-plan/1', target: latestTarget,
+      request: {
+        RoutingNets: request.RoutingNets, layers: request.layers,
+        existingPrimitiveMode: request.existingPrimitiveMode, optimization: request.optimization,
+      },
+    };
+    const plan = { ...planBody, plan_sha256: await sha256Hex(canonicalJson(planBody)) };
+    const guard = createNativeWritebackGuard(api.sys_Storage);
+    await guard.inspect(latestTarget, plan);
+    const approved = await requestEdaConfirmation({ api,
+      message: '即将在已绑定的本地隔离副本中，使用嘉立创 EDA 原生引擎处理 ' + request.RoutingNets.length +
+        ' 个有飞线网络、' + request.layers.length + ' 个启用铜层；保留已有走线。仅在作业正常完成且目标身份未变化时保存，' +
+        '之后读取飞线并运行原生 DRC。原始工程不会写入。确认启动？',
+      title: 'PCB-Agent 隔离副本原生布线', confirmLabel: '授权并启动', cancelLabel: '取消',
+    });
+    if (approved !== true) {
+      byId('native-routing-status').textContent = '已取消授权；未启动原生布线，也未写入工程。';
+      return;
+    }
+    const confirmedSnapshot = await captureWithPreflight(api);
+    const confirmedTarget = await targetForSnapshot(confirmedSnapshot);
+    const confirmedCurrent = await readDrcTarget(api);
+    if (confirmedTarget.target_sha256 !== latestTarget.target_sha256 ||
+      !drcTargetMatchesSnapshot(confirmedCurrent, confirmedSnapshot)) {
+      throw Object.assign(new Error('native_routing_target_changed_before_start'), { code: 'native_routing_target_changed_before_start' });
+    }
+    nativeRoutingGuard = guard;
+    nativeRoutingTarget = confirmedTarget;
+    nativeRoutingGuardHandle = await guard.begin(confirmedTarget, plan);
+    try {
+      const started = await startNativeRouting(api, request);
+      nativeRoutingJobId = started.jobId;
+      nativeRoutingCancelRequested = false;
+      byId('native-routing-status').textContent = '已启动 EDA 原生布线（' + request.RoutingNets.length +
+        ' 个网络、' + request.layers.length + ' 个启用铜层）；正在轮询作业。';
+      updateNativeRoutingControls();
+      await monitorNativeRoutingJob(api);
+    } catch (error) {
+      await settleNativeRoutingJob('outcome_unknown', {
+        errorCode: nativeRoutingSafeErrorCode(error, 'native_routing_start_unknown'),
+      });
+      nativeRoutingOutcomeUnknown = true;
+      designWriteOutcomeUnknown = true;
+      clearNativeRoutingJob();
+      throw error;
+    }
+  } catch (error) {
+    const code = nativeRoutingSafeErrorCode(error, 'native_routing_preflight_failed');
+    if (code === 'design_apply_recovery_required') {
+      nativeRoutingOutcomeUnknown = true;
+      designWriteOutcomeUnknown = true;
+    }
+    byId('native-routing-status').textContent = '原生布线未启动或结果不确定（' + code +
+      '）；没有自动重试。检查目标隔离副本后再继续。';
+  } finally {
+    nativeRoutingRunning = false;
+    refreshButton.removeAttribute('aria-busy');
+    updateDrcButton();
+    updateRatlineButton();
+    updateDesignApplyControls();
+  }
+}
+
+async function cancelActiveNativeRoutingJob() {
+  if (!nativeRoutingJobId || nativeRoutingCancelRequested) return;
+  try {
+    const accepted = await cancelNativeRouting(globalThis.eda, nativeRoutingJobId);
+    if (accepted) {
+      nativeRoutingCancelRequested = true;
+      byId('native-routing-status').textContent = '已请求取消；等待宿主确认终态。取消会丢弃本次未提交的中间布线结果。';
+    } else {
+      byId('native-routing-status').textContent = '宿主未接受取消请求；正在保留作业并等待状态读回。';
+    }
+  } catch (error) {
+    byId('native-routing-status').textContent = '取消请求未确认（' +
+      nativeRoutingSafeErrorCode(error, 'native_routing_cancel_unknown') + '）；作业仍保持锁定。';
+  } finally {
+    updateNativeRoutingControls();
   }
 }
 
@@ -9681,7 +10005,8 @@ function updateDesignApplyControls() {
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
   buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult ||
-    currentIncrementalRatlineTaskResult) || currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy);
+    currentIncrementalRatlineTaskResult) || currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy) ||
+    nativeRoutingJobId !== null;
   exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan ||
     currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy);
   const bindingReady = isTrustedIsolatedCopyBinding(trustedIsolatedBinding) && lastSnapshotTarget &&
@@ -9706,6 +10031,7 @@ function updateDesignApplyControls() {
   const guardReady = Boolean(guardProbeKey) && designWriteGuardProbeKey === guardProbeKey &&
     designWriteGuardProbeState === 'ready';
   applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) ||
+    nativeRoutingJobId !== null ||
     currentNetlistGate?.canWrite !== true ||
     isolatedCopyInProgress || refreshButton.getAttribute('aria-busy') === 'true' ||
     !confirmationAvailable || !boardIdentityAvailable || !writebackGuardAvailable || !offlineReady ||
@@ -9780,6 +10106,7 @@ function updateDesignApplyControls() {
   if (currentIndependentReopenReceipt?.status === 'pending') {
     byId('design-apply-status').textContent += ' 存在待独立重开回执；请关闭写入会话，在不同 EDA 会话中重新打开同一隔离副本并由可信适配器回传核验，当前不能视为生产通过。';
   }
+  updateNativeRoutingControls();
 }
 
 async function applyCurrentDesignCandidate() {
@@ -11752,6 +12079,8 @@ exportFilteredDrcCsvButton.addEventListener('click', exportFilteredDrcCsv);
 compareNetNamesButton.addEventListener('click', compareCurrentPcbNetNames);
 exportNetNameComparisonCsvButton.addEventListener('click', exportCurrentNetNameComparisonCsv);
 readPcbRatlinesButton.addEventListener('click', readCurrentPcbRatlines);
+runNativeRoutingButton?.addEventListener('click', runNativeRoutingOnIsolatedCopy);
+cancelNativeRoutingButton?.addEventListener('click', cancelActiveNativeRoutingJob);
 exportRatlinesButton.addEventListener('click', exportCapturedRatlines);
 exportRatlinesCsvButton.addEventListener('click', exportCapturedRatlinesCsv);
 ratlineFilter.addEventListener('input', renderRatlineCapture);

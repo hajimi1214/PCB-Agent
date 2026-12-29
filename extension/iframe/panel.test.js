@@ -3003,6 +3003,8 @@ test('panel exposes read-only capture and disables native writes without host at
     assert.equal(nodes.has('edit-apply'), false);
     assert.doesNotMatch(html, /native-copy\.get/);
     assert.equal(writeCount, 0);
+    assert.equal(nodes.get('run-native-routing').disabled, true);
+    assert.equal(nodes.get('cancel-native-routing').disabled, true);
 
     api.pcb_Document.getRatlines = successfulRatlineReader;
     nodes.get('ratline-filter').value = 'stale-query';

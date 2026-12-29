@@ -4,6 +4,7 @@ import {
   buildNativeRoutingRequest,
   cancelNativeRouting,
   getNativeRoutingStatus,
+  nativeRoutingSaveEligible,
   startNativeRouting,
 } from './native-routing.js';
 
@@ -127,4 +128,11 @@ test('cancel validates and returns only the native boolean result', async () => 
   assert.equal(await cancelNativeRouting({ pcb_Document: { async cancelAutoJob() { return false; } } }, 'route_job_1'), false);
   await assert.rejects(cancelNativeRouting({ pcb_Document: { async cancelAutoJob() { return 'false'; } } }, 'route_job_1'),
     error => error.code === 'native_routing_cancel_result_invalid');
+});
+
+test('saves only a completed job with explicit partial=false', () => {
+  assert.equal(nativeRoutingSaveEligible({ state: 'completed', partial: false }), true);
+  assert.equal(nativeRoutingSaveEligible({ state: 'completed', partial: null }), false);
+  assert.equal(nativeRoutingSaveEligible({ state: 'completed', partial: true }), false);
+  assert.equal(nativeRoutingSaveEligible({ state: 'failed', partial: false }), false);
 });
