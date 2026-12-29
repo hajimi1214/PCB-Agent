@@ -40,6 +40,90 @@ test('persists a pending single attempt and blocks writes after an unresolved re
   assert.equal(record.attempts[0].status, 'pending');
 });
 
+test('recovers a marked native routing job after guard recreation with ID-only details', async () => {
+  const fixture = storageFixture();
+  const beforeRestart = createNativeWritebackGuard(fixture.storage);
+  const attempt = await beforeRestart.begin(target(), plan());
+  const jobId = 'routing_job-42';
+  await beforeRestart.attachNativeRoutingJob(attempt, jobId);
+
+  const afterRestart = createNativeWritebackGuard(fixture.storage);
+  const recovered = await afterRestart.findPendingNativeRoutingJob(target());
+  assert.deepEqual(recovered, {
+    handle: { identity_sha256: attempt.identity_sha256, attempt_id: attempt.attempt_id }, jobId,
+  });
+  assert.equal(fixture.values.get(attempt.key).attempts[0].native_attempt_id,
+    'pcb-agent-native-routing-job-v1:' + jobId);
+  await afterRestart.settle(recovered.handle, { status: 'rolled_back', nativeAttemptId: jobId });
+  assert.equal(fixture.values.get(attempt.key).attempts[0].status, 'rolled_back');
+});
+
+test('refuses to treat an unrelated pending attempt as a native routing job', async () => {
+  const fixture = storageFixture();
+  const guard = createNativeWritebackGuard(fixture.storage);
+  await guard.begin(target(), plan());
+  await assert.rejects(guard.findPendingNativeRoutingJob(target()),
+    error => error.code === 'design_apply_guard_native_job_unavailable');
+});
+
+test('fails closed on multiple unresolved attempts and unknown routing outcomes', async t => {
+  await t.test('multiple pending attempts', async () => {
+    const fixture = storageFixture();
+    const guard = createNativeWritebackGuard(fixture.storage);
+    const attempt = await guard.begin(target(), plan());
+    const journal = fixture.values.get(attempt.key);
+    fixture.values.set(attempt.key, { ...journal, attempts: [...journal.attempts, {
+      ...journal.attempts[0], attempt_id: 'second-attempt',
+    }] });
+    await assert.rejects(guard.findPendingNativeRoutingJob(target()),
+      error => error.code === 'design_apply_guard_native_job_ambiguous');
+  });
+
+  await t.test('outcome unknown', async () => {
+    const fixture = storageFixture();
+    const guard = createNativeWritebackGuard(fixture.storage);
+    const attempt = await guard.begin(target(), plan());
+    await guard.attachNativeRoutingJob(attempt, 'routing_job-unknown');
+    await guard.settle(attempt, { status: 'outcome_unknown', nativeAttemptId: 'routing_job-unknown',
+      errorCode: 'native_routing_result_unknown' });
+    await assert.rejects(guard.findPendingNativeRoutingJob(target()),
+      error => error.code === 'design_apply_guard_native_job_ambiguous');
+  });
+});
+
+test('rejects invalid and duplicate native routing job IDs', async t => {
+  await t.test('invalid SDK job ID', async () => {
+    const fixture = storageFixture();
+    const guard = createNativeWritebackGuard(fixture.storage);
+    const attempt = await guard.begin(target(), plan());
+    await assert.rejects(guard.attachNativeRoutingJob(attempt, 'bad/job-id'),
+      error => error.code === 'design_apply_guard_native_job_id_invalid');
+  });
+
+  await t.test('duplicate SDK job ID', async () => {
+    const fixture = storageFixture();
+    const guard = createNativeWritebackGuard(fixture.storage);
+    const first = await guard.begin(target(), plan());
+    await guard.attachNativeRoutingJob(first, 'routing_job-duplicate');
+    await guard.settle(first, { status: 'rolled_back', nativeAttemptId: 'routing_job-duplicate' });
+    const second = await guard.begin(target(), plan('c'.repeat(64)));
+    await assert.rejects(guard.attachNativeRoutingJob(second, 'routing_job-duplicate'),
+      error => error.code === 'design_apply_guard_native_job_id_duplicate');
+  });
+
+  await t.test('malformed persisted SDK job ID', async () => {
+    const fixture = storageFixture();
+    const guard = createNativeWritebackGuard(fixture.storage);
+    const attempt = await guard.begin(target(), plan());
+    await guard.attachNativeRoutingJob(attempt, 'routing_job-valid');
+    const journal = fixture.values.get(attempt.key);
+    journal.attempts[0].native_attempt_id = 'pcb-agent-native-routing-job-v1:bad/job-id';
+    fixture.values.set(attempt.key, journal);
+    await assert.rejects(guard.findPendingNativeRoutingJob(target()),
+      error => error.code === 'design_apply_guard_native_job_id_invalid');
+  });
+});
+
 test('serializes concurrent begin calls for one Board and preserves one pending attempt', async () => {
   const fixture = storageFixture();
   const firstGuard = createNativeWritebackGuard(fixture.storage);

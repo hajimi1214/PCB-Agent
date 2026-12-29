@@ -2,6 +2,8 @@ import { canonicalJson, createTaskId, sha256Hex } from './ipc.js';
 
 const GUARD_SCHEMA = 'pcb-agent-native-writeback-guard/1';
 const GUARD_KEY_PREFIX = 'pcb-agent-native-writeback-guard/1/';
+const NATIVE_ROUTING_JOB_PREFIX = 'pcb-agent-native-routing-job-v1:';
+const NATIVE_ROUTING_JOB_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_ATTEMPTS = 256;
 const ATTEMPT_STATUSES = new Set(['pending', 'not_started', 'rolled_back', 'save_requested', 'outcome_unknown']);
 const STORAGE_QUEUES = new WeakMap();
@@ -46,6 +48,25 @@ function validateJournal(value, identitySha256) {
     throw fail('design_apply_guard_record_invalid');
   }
   return { schema: GUARD_SCHEMA, target_identity_sha256: identitySha256, attempts };
+}
+
+function nativeRoutingJobId(attempt) {
+  if (typeof attempt.native_attempt_id !== 'string' ||
+    !attempt.native_attempt_id.startsWith(NATIVE_ROUTING_JOB_PREFIX)) return null;
+  const jobId = attempt.native_attempt_id.slice(NATIVE_ROUTING_JOB_PREFIX.length);
+  if (!NATIVE_ROUTING_JOB_ID_PATTERN.test(jobId)) throw fail('design_apply_guard_native_job_id_invalid');
+  return jobId;
+}
+
+function collectNativeRoutingJobIds(journal) {
+  const jobIds = [];
+  for (const attempt of journal.attempts) {
+    const jobId = nativeRoutingJobId(attempt);
+    if (jobId === null) continue;
+    if (jobIds.includes(jobId)) throw fail('design_apply_guard_native_job_id_duplicate');
+    jobIds.push(jobId);
+  }
+  return jobIds;
 }
 
 async function targetIdentity(target) {
@@ -131,20 +152,77 @@ export function createNativeWritebackGuard(storage) {
   }
 
   async function settle(handle, { status, nativeAttemptId = null, errorCode = null } = {}) {
-    if (!isRecord(handle) || !nonEmpty(handle.key) || !nonEmpty(handle.attempt_id) ||
+    if (!isRecord(handle) || !nonEmpty(handle.attempt_id) ||
       !/^[a-f0-9]{64}$/.test(handle.identity_sha256 || '') || !ATTEMPT_STATUSES.has(status) || status === 'pending' ||
       !(nativeAttemptId === null || nonEmpty(nativeAttemptId)) || !(errorCode === null || nonEmpty(errorCode))) {
       throw fail('design_apply_guard_settlement_invalid');
     }
-    return serializeStorage(storage, handle.key, async () => {
-      const journal = await read(handle.key, handle.identity_sha256);
+    const key = GUARD_KEY_PREFIX + handle.identity_sha256;
+    if (handle.key !== undefined && handle.key !== key) throw fail('design_apply_guard_settlement_invalid');
+    return serializeStorage(storage, key, async () => {
+      const journal = await read(key, handle.identity_sha256);
       const index = journal.attempts.findIndex(attempt => attempt.attempt_id === handle.attempt_id);
       if (index < 0 || journal.attempts[index].status !== 'pending') throw fail('design_apply_guard_attempt_missing');
+      const routingJobId = nativeRoutingJobId(journal.attempts[index]);
+      if (routingJobId !== null && nativeAttemptId !== routingJobId) {
+        throw fail('design_apply_guard_native_job_id_mismatch');
+      }
       const attempts = [...journal.attempts];
-      attempts[index] = { ...attempts[index], status, native_attempt_id: nativeAttemptId, error_code: errorCode };
-      await write(handle.key, { ...journal, attempts });
+      attempts[index] = { ...attempts[index], status,
+        native_attempt_id: routingJobId === null ? nativeAttemptId : NATIVE_ROUTING_JOB_PREFIX + routingJobId,
+        error_code: errorCode };
+      await write(key, { ...journal, attempts });
     });
   }
 
-  return Object.freeze({ inspect, begin, settle });
+  async function attachNativeRoutingJob(handle, jobId) {
+    if (!isRecord(handle) || !/^[a-f0-9]{64}$/.test(handle.identity_sha256 || '') ||
+      !nonEmpty(handle.attempt_id) || handle.key !== GUARD_KEY_PREFIX + handle.identity_sha256 ||
+      typeof jobId !== 'string' || !NATIVE_ROUTING_JOB_ID_PATTERN.test(jobId)) {
+      throw fail('design_apply_guard_native_job_id_invalid');
+    }
+    const key = handle.key;
+    return serializeStorage(storage, key, async () => {
+      const journal = await read(key, handle.identity_sha256);
+      const knownJobIds = collectNativeRoutingJobIds(journal);
+      if (knownJobIds.includes(jobId)) throw fail('design_apply_guard_native_job_id_duplicate');
+      const index = journal.attempts.findIndex(attempt => attempt.attempt_id === handle.attempt_id);
+      if (index < 0 || journal.attempts[index].status !== 'pending') {
+        throw fail('design_apply_guard_attempt_missing');
+      }
+      const unresolved = journal.attempts.filter(attempt =>
+        ['pending', 'outcome_unknown'].includes(attempt.status));
+      if (unresolved.length !== 1 || unresolved[0].attempt_id !== handle.attempt_id) {
+        throw fail('design_apply_guard_native_job_ambiguous');
+      }
+      if (journal.attempts[index].native_attempt_id !== null) {
+        throw fail('design_apply_guard_native_job_already_attached');
+      }
+      const attempts = [...journal.attempts];
+      attempts[index] = { ...attempts[index], native_attempt_id: NATIVE_ROUTING_JOB_PREFIX + jobId };
+      await write(key, { ...journal, attempts });
+      return { identity_sha256: handle.identity_sha256, attempt_id: handle.attempt_id, jobId };
+    });
+  }
+
+  async function findPendingNativeRoutingJob(target) {
+    const identitySha256 = await targetIdentity(target);
+    const key = GUARD_KEY_PREFIX + identitySha256;
+    return serializeStorage(storage, key, async () => {
+      const journal = await read(key, identitySha256);
+      collectNativeRoutingJobIds(journal);
+      const unresolved = journal.attempts.filter(attempt =>
+        ['pending', 'outcome_unknown'].includes(attempt.status));
+      if (unresolved.length === 0) return null;
+      if (unresolved.length !== 1 || unresolved[0].status !== 'pending') {
+        throw fail('design_apply_guard_native_job_ambiguous');
+      }
+      const attempt = unresolved[0];
+      const jobId = nativeRoutingJobId(attempt);
+      if (jobId === null) throw fail('design_apply_guard_native_job_unavailable');
+      return { handle: { identity_sha256: identitySha256, attempt_id: attempt.attempt_id }, jobId };
+    });
+  }
+
+  return Object.freeze({ inspect, begin, settle, attachNativeRoutingJob, findPendingNativeRoutingJob });
 }
