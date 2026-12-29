@@ -29,7 +29,7 @@ PCB-Agent 可从本地 JSON 文件接收由 tscircuit Circuit JSON 的 pcb_trace
       }]
     }
 
-board_id、pcb_capture_sha256 与 board_frame_id 必须对应当前焦点捕获。坐标变换必须把提示包坐标映射到指定 Board frame；适配包单位接受 m、mm、mil、um、inch。上游 Circuit JSON 的 RouteHintPoint x/y 使用 Distance；在固定 revision 中 Distance 是米，distance 解析器也转成 SI 米。处理上游原生数值坐标时应设 coordinate_unit 为 m，或先明确换算再包装成毫米；不能把原生数值默认按 mm 解释。面板会将有限坐标规范为十进制字符串并计算 bundle SHA，再与同一任务的捕获绑定。调用方给出的 hash 只用于完整性绑定，不是第三方来源签名。
+board_id、pcb_capture_sha256 与 board_frame_id 必须对应当前焦点捕获。输入坐标先按 coordinate_unit 换算为毫米，再按行主序 matrix [a,b,c,d] 应用 x′=a*x+b*y+offset_x、y′=c*x+d*y+offset_y；offset_mm 的两个分量也是毫米，矩阵不得重复包含单位缩放。适配包单位接受 m、mm、mil、um、inch。上游 Circuit JSON 的 RouteHintPoint x/y 使用 Distance；在固定 revision 中 Distance 是米，distance 解析器也转成 SI 米。处理上游原生数值坐标时应设 coordinate_unit 为 m，或先明确换算再包装成毫米；不能把原生数值默认按 mm 解释。面板会将有限坐标规范为十进制字符串并计算 bundle SHA，再与同一任务的捕获绑定。调用方给出的 hash 只用于完整性绑定，不是第三方来源签名。
 
 每个 pcb_component_id/pcb_port_id 必须唯一 crosswalk 到一个当前 PCB-IR 实体器件和物理 Pad；该 Pad 必须属于同一个带捕获证据的 Net 与选定 ratline pair。一个 pair 仅接收一个提示。坐标越界、重复、落在端点、Net 不符或 ID 不唯一会拒绝整项路由任务；不会猜测交叉映射，也不会放宽已捕获的线宽、间距、障碍或过孔规则。
 

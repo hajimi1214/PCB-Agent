@@ -1572,8 +1572,8 @@ class RoutingFromIrTests(unittest.TestCase):
             "coordinate_unit": "m",
             "coordinate_transform": {
                 "board_frame_id": "board-frame",
-                "matrix": ["1", "0", "0", "1"],
-                "offset_mm": {"x": "0", "y": "0"},
+                "matrix": ["0", "-1", "1", "0"],
+                "offset_mm": {"x": "11", "y": "-3"},
             },
             "hints": [{
                 "type": "pcb_trace_hint", "pcb_trace_hint_id": "hint-1",
