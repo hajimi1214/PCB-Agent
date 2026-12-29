@@ -90,6 +90,8 @@ python -m pcb_agent autodesign-ir --input examples/autodesign-ir.multiterminal.s
 
 `routing-ir-plan` 从 typed PCB-IR 读取板框、焊盘、网络、层和已记录的布线硬约束，再执行多层路由并独立复核网格候选。网格间距是明确的求解分辨率；规则缺失、冲突或无法映射时命令会拒绝规划。示例板为合成数据，不是 EDA 工程验收。
 
+面板的实验性 PCB-IR 飞线路由可接收 tscircuit pcb_trace_hint 适配包，将提示点作为软 waypoint 交给 PCB-Agent 自有 A*；原生 Circuit JSON 不能直接上传，必须补齐当前 Board/capture 身份、坐标变换与端口到 PCB-IR Pad crosswalk。提示不会覆盖硬规则，非法绑定被拒绝，不可行路径回退默认寻路。输入合同与限制见[tscircuit 路由提示包](docs/tscircuit-route-hints.md)。此能力只有软件候选证据，不代表真实 EDA 写回、原生 DRC 或生产验收。
+
 `autodesign` 将布局候选、Pad 局部坐标姿态变换、多层路由和独立网格复核串成一次计算，并返回可审阅的 typed 操作候选。当前样例要求明确矩形空板、器件包络/位姿、圆形单层 SMD Pad、网络和布线规则；PCB-IR 多端网络会保留完整物理 Pad 成员，并由确定性曼哈顿生成树生成分支候选。有限的稳定、约束优先和最长优先顺序从独立预算与障碍状态开始试算，完整候选须通过逐分支网格、跨网间距和端点树连通复核后才可入选。样例运行标记 `eda_access=false`、`design_writes=0`，不代表真实 EDA 板结果、原生 DRC 或电气连通。
 
 PCB-IR 自动设计接受完整且同一 Board 捕获来源的多边形板框（可含已验证内孔）、cutout、hole 与 keepout，并把同一保守网格掩码用于器件布局和所有活动铜层路由；候选预览会画真实板框及已知内部孔。Board-frame、mm 单位的圆形 CUTOUT/HOLE/KEEPOUT 与 Via 按圆盘—网格方格相交栅格化，Board-frame/mm 直线 Track 按线宽胶囊栅格化；其他 Frame 或单位的圆、Via、Track，Arc（扫角未知）和铜区继续使用保守 AABB。未知几何/孔环、来源错配、越板或复杂度超限均 fail closed；完整 autodesign 对任何已有铜仍拒绝，不能增量布线。上述只产生软件布局/路由候选，不代表物理铜连通、原生 DRC、制造、真实 EDA 宿主或写回通过。
