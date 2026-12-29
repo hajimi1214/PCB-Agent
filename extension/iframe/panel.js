@@ -8774,6 +8774,13 @@ async function loadRoutingIrTraceHintBundle(file) {
       lastSnapshot.currentDocument.value.documentType !== 3) {
       throw new Error('bundle_shape_or_pcb_capture_required');
     }
+    const unsupportedRouteDirective = importedBundle.hints.some(hint => hint && typeof hint === 'object' &&
+      !Array.isArray(hint) && (Object.hasOwn(hint, 'subcircuit_id') ||
+        (Array.isArray(hint.route) && hint.route.some(point => point && typeof point === 'object' &&
+          !Array.isArray(point) && (Object.hasOwn(point, 'to_layer') || Object.hasOwn(point, 'trace_width') ||
+            (Object.hasOwn(point, 'via') && point.via !== false) ||
+            Object.keys(point).some(key => !['x', 'y', 'via'].includes(key)))))));
+    if (unsupportedRouteDirective) throw new Error('trace_hint_unsupported_route');
     const bundle = normalizeTraceHintBundleForIpc(importedBundle);
     const target = lastSnapshotTarget || await targetForSnapshot(lastSnapshot);
     if (!traceHintBundleMatchesTarget(bundle, target)) throw new Error('bundle_target_mismatch');
@@ -8784,6 +8791,8 @@ async function loadRoutingIrTraceHintBundle(file) {
   } catch (error) {
     status.textContent = error?.message === 'bundle_target_mismatch'
       ? '提示包的 Board/capture 身份与当前 PCB 不一致；未载入。'
+      : error?.message === 'trace_hint_unsupported_route'
+        ? '当前适配只接受 route 的 x/y 软 waypoint；via、to_layer、trace_width 与 subcircuit 指令不支持，未载入。'
       : '提示包 JSON、字段或当前 PCB 捕获不符合要求；未载入。';
   }
 }
