@@ -7835,6 +7835,7 @@ export function renderTaskState(state) {
       ['routing_ir_board_', 'Board 身份、证据、方向或坐标框不唯一/不受支持；请刷新当前 Board 捕获'],
       ['routing_ir_primitive_', 'PCB 图元目录/身份对账不完整或图元类型尚无受支持障碍模型；请补齐完整图元清单'],
       ['routing_ir_ratline_', '原生飞线对身份、端点、网络或捕获绑定不完整/冲突；请刷新当前 PCB 飞线后重试'],
+      ['routing_ir_trace_hint_', 'tscircuit 路由提示包的 Board/capture 绑定、单位、port→Pad crosswalk 或 waypoint 不符合当前 PCB；请按当前捕获修正适配包'],
       ['routing_ir_layer_', '铜层身份、名称、类型或启用状态不完整；请重新捕获活动铜层映射'],
       ['routing_ir_pad_', 'Pad 几何、层、孔或对象身份事实不完整/冲突；请核对当前封装 Pad 原生数据'],
       ['routing_ir_global_rule_', '全局硬路由规则缺失、数值/单位无效或证据绑定不正确；请补齐当前 Board 的明确规则'],

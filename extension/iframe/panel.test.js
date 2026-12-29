@@ -5384,6 +5384,14 @@ test('PCB-IR route task displays partial software results without implying DRC',
     assert.equal(nodes.get('routing-ir-preview').children.length, 0);
 
     renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
+      taskId: 'routing-trace-hint-invalid', taskType: 'routing.ir.plan', status: 'failed',
+      error: { code: 'routing_ir_trace_hint_pad_net_mismatch' },
+      target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
+    } });
+    assert.match(nodes.get('routing-ir-result').textContent, /tscircuit 路由提示包.*port→Pad crosswalk.*routing_ir_trace_hint_pad_net_mismatch/);
+    assert.match(nodes.get('routing-ir-result').textContent, /未生成候选，也未写入 EDA/);
+
+    renderTaskState({ ready: true, storageAvailable: true, busy: false, error: null, active: {
       taskId: 'routing-rule-invalid', taskType: 'routing.ir.plan', status: 'failed',
       error: { code: 'routing_ir_rules_invalid' },
       target: { target_sha256: 'b'.repeat(64) }, events: [], lastSequence: 1,
