@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { IMPORT_RECOVERY_SCHEMA, transitionImportRecovery } from './import-recovery.js';
+import { buildImportRecoveryDiagnosticReceipt, IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA, IMPORT_RECOVERY_SCHEMA,
+  transitionImportRecovery } from './import-recovery.js';
 
 const refusal = Object.freeze({
   schema: 'pcb-agent/isolated-copy/error/1', code: 'isolated_copy_source_type_invalid',
@@ -52,4 +53,39 @@ test('unrecognized, tampered, or stale events become unverified', () => {
   assert.equal(pathBearingRefusal.status, 'unverified');
   assert.equal(pathBearingRefusal.source_format, 'unknown');
   assert.equal(pathBearingRefusal.reason, 'import_outcome_unverified');
+});
+
+test('diagnostic receipt is fixed-schema, redacted, and follows status resets', () => {
+  const checking = transitionImportRecovery(null, { type: 'begin' });
+  const accepted = transitionImportRecovery(checking, { type: 'accepted', copy: {
+    status: 'local_copy_ready', project_uuid: 'private-project', board_count: 1,
+    source_archive_sha256: 'c'.repeat(64), source_path: 'C:/private/project.epro2',
+  } });
+  const receipt = buildImportRecoveryDiagnosticReceipt({ ...accepted,
+    file_name: 'private-project.epro2', local_path: 'C:/private-project', unexpected: 'private',
+  });
+  assert.equal(receipt.schema, IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA);
+  assert.deepEqual(Object.keys(receipt).sort(), [
+    'schema', 'recovery_schema', 'status', 'source_format', 'reason', 'read_performed',
+    'upload_performed', 'source_modified', 'runtime_module_contract', 'source_identifiers_included',
+  ].sort());
+  assert.equal(receipt.status, 'accepted');
+  assert.equal(receipt.source_identifiers_included, false);
+  assert.equal(receipt.runtime_module_contract, 'resolved');
+  assert.equal(JSON.stringify(receipt).includes('private'), false);
+  const reset = transitionImportRecovery(accepted, { type: 'begin' });
+  const resetReceipt = buildImportRecoveryDiagnosticReceipt(reset);
+  assert.equal(resetReceipt.status, 'checking');
+  assert.equal(resetReceipt.read_performed, false);
+  assert.equal(resetReceipt.upload_performed, false);
+  assert.equal(resetReceipt.source_modified, false);
+  assert.equal(buildImportRecoveryDiagnosticReceipt(null).status, 'not_started');
+  const rejected = transitionImportRecovery(checking, { type: 'source_rejected', error: refusal });
+  const rejectedReceipt = buildImportRecoveryDiagnosticReceipt(rejected);
+  assert.equal(rejectedReceipt.status, 'rejected');
+  assert.equal(rejectedReceipt.read_performed, false);
+  const unverified = transitionImportRecovery(checking, { type: 'failed', code: 'unknown' });
+  const unverifiedReceipt = buildImportRecoveryDiagnosticReceipt(unverified);
+  assert.equal(unverifiedReceipt.status, 'unverified');
+  assert.equal(unverifiedReceipt.read_performed, null);
 });

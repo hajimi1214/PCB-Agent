@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { canonicalJson, deriveSessionKey, hmacSha256Hex, responseAuthMac, sha256Hex } from './ipc.js';
 import { ModelValidationTasks } from './tasks.js';
-import { transitionImportRecovery } from './import-recovery.js';
+import { buildImportRecoveryDiagnosticReceipt, transitionImportRecovery } from './import-recovery.js';
 
 const extensionVersion = JSON.parse(readFileSync(new URL('../extension.json', import.meta.url), 'utf8')).version;
 
@@ -341,7 +341,8 @@ test('authentication failure state callback immediately disables the real task c
     importedPanel = panel;
     panelNodes = nodes;
     await waitFor(() => nodes.get('runtime-state').textContent === '等待读取');
-    assert.match(nodes.get('isolated-copy-diagnostic-summary').textContent, /尚无导入尝试.*插件诊断模块已加载/);
+    assert.match(nodes.get('isolated-copy-diagnostic-summary').textContent,
+      /隔离导入：尚未开始.*运行时模块契约：resolved/);
     await nodes.get('refresh').click();
     await waitFor(() => ['已读取', '读取失败'].includes(nodes.get('runtime-state').textContent));
     assert.equal(nodes.get('runtime-state').textContent, '已读取', nodes.get('message').textContent);
@@ -4666,25 +4667,46 @@ test('panel surfaces a fixed, path-free source-format recovery summary', () => {
   }
 });
 
-test('panel recovery attributes track checking, accepted, rejected, and unverified states', () => {
+test('panel recovery attributes track checking, accepted, rejected, and unverified states', async () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;
   globalThis.document = panelDocument(panelNodes);
   try {
     const status = panelNodes.get('isolated-copy-status');
+    const exportButton = panelNodes.get('export-isolated-copy-diagnostic');
+    const previousCreateObjectURL = URL.createObjectURL;
+    const previousRevokeObjectURL = URL.revokeObjectURL;
+    let exportedReceiptBlob = null;
+    URL.createObjectURL = blob => { exportedReceiptBlob = blob; return 'blob:isolated-copy-diagnostic-test'; };
+    URL.revokeObjectURL = () => {};
+    try {
+      assert.equal(exportButton.listeners.has('click'), true);
+      await exportButton.click();
+      const exportedReceipt = JSON.parse(await exportedReceiptBlob.text());
+      assert.equal(exportedReceipt.schema, 'pcb-agent/isolated-copy/diagnostic-receipt/1');
+      assert.equal(exportedReceipt.status, 'not_started');
+      assert.equal(exportedReceipt.source_identifiers_included, false);
+      assert.match(panelNodes.get('isolated-copy-diagnostic-export-status').textContent,
+        /不包含源文件名、路径、工程 ID/);
+    } finally {
+      URL.createObjectURL = previousCreateObjectURL;
+      URL.revokeObjectURL = previousRevokeObjectURL;
+    }
     const checking = transitionImportRecovery(null, { type: 'begin' });
     importedPanel.renderIsolatedCopyRecoveryState(checking);
     assert.equal(status.getAttribute('data-recovery-state'), 'checking');
+    assert.equal(status.getAttribute('data-recovery-state'), buildImportRecoveryDiagnosticReceipt(checking).status);
     assert.equal(status.getAttribute('data-source-read'), 'false');
     const checkingSummary = importedPanel.buildIsolatedCopyDiagnosticSummary(checking);
     assert.match(checkingSummary, /隔离导入：检查中/);
-    assert.match(checkingSummary, /插件诊断模块：已加载（schema v2）/);
+    assert.match(checkingSummary, /运行时模块契约：resolved/);
     const accepted = transitionImportRecovery(checking, { type: 'accepted', copy: {
       status: 'local_copy_ready', project_uuid: 'local-project', board_count: 1,
       source_archive_sha256: 'b'.repeat(64),
     } });
     importedPanel.renderIsolatedCopyRecoveryState(accepted);
     assert.equal(status.getAttribute('data-recovery-state'), 'accepted');
+    assert.equal(status.getAttribute('data-recovery-state'), buildImportRecoveryDiagnosticReceipt(accepted).status);
     assert.equal(status.getAttribute('data-source-format'), 'epro2');
     assert.equal(status.getAttribute('data-source-read'), 'true');
     assert.equal(status.getAttribute('data-source-upload'), 'false');
@@ -4697,6 +4719,7 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     } });
     importedPanel.renderIsolatedCopyRecoveryState(rejected);
     assert.equal(status.getAttribute('data-recovery-state'), 'rejected');
+    assert.equal(status.getAttribute('data-recovery-state'), buildImportRecoveryDiagnosticReceipt(rejected).status);
     assert.equal(status.getAttribute('data-source-format'), 'kicad');
     assert.equal(status.getAttribute('data-recovery-reason'), 'kicad_conversion_required');
     assert.equal(status.getAttribute('data-source-read'), 'false');
@@ -4706,6 +4729,7 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     const unverified = transitionImportRecovery(checking, { type: 'failed', code: 'unknown' });
     importedPanel.renderIsolatedCopyRecoveryState(unverified);
     assert.equal(status.getAttribute('data-recovery-state'), 'unverified');
+    assert.equal(status.getAttribute('data-recovery-state'), buildImportRecoveryDiagnosticReceipt(unverified).status);
     assert.equal(status.getAttribute('data-source-format'), 'unknown');
     assert.equal(status.getAttribute('data-recovery-reason'), 'import_outcome_unverified');
     assert.equal(status.getAttribute('data-source-read'), 'unknown');

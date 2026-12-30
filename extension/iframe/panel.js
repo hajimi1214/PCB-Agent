@@ -48,7 +48,7 @@ import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApp
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyPreflight, isTrustedIsolatedCopyBinding,
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { buildSourceFormatRecoveryState } from './import-source.js';
-import { transitionImportRecovery } from './import-recovery.js';
+import { buildImportRecoveryDiagnosticReceipt, normalizeImportRecoveryState, transitionImportRecovery } from './import-recovery.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { classifyNetlistGate, netlistGateMessage } from './netlist-gate.js';
 import { bindNativeNetlistComparisonTarget, compareNativeNetlists,
@@ -10588,33 +10588,9 @@ export function isolatedCopyErrorMessage(error) {
     : '本地副本导入未完成；错误详情已隐藏以保护本地路径和文件名，未确认前不要继续写回。';
 }
 
-function isRenderableImportRecoveryState(state) {
-  const statuses = new Set(['checking', 'accepted', 'rejected', 'unverified']);
-  const formats = new Set(['epro2', 'eprj2', 'eprj3', 'eagle', 'kicad', 'unknown']);
-  const reasons = new Set([
-    'eagle_conversion_required', 'kicad_conversion_required', 'eprj2_requires_project_directory_handling',
-    'eprj3_requires_project_directory_handling', 'source_extension_unsupported', 'source_path_missing',
-    'invalid_state_transition', 'isolated_copy_confirmation_unavailable',
-    'isolated_copy_preflight_unavailable', 'isolated_copy_preflight_blocked', 'import_outcome_unverified',
-  ]);
-  const fact = value => value === true || value === false || value === null;
-  if (state?.schema !== 'pcb-agent/isolated-copy/recovery/2' || !statuses.has(state.status) ||
-      !formats.has(state.source_format) || !(state.reason === null || reasons.has(state.reason)) ||
-      !fact(state.read_performed) || !fact(state.upload_performed) || !fact(state.source_modified)) return false;
-  if (state.status === 'checking') return state.source_format === 'unknown' && state.reason === null &&
-    state.read_performed === false && state.upload_performed === false && state.source_modified === false;
-  if (state.status === 'accepted') return state.source_format === 'epro2' && state.reason === null &&
-    state.read_performed === true && state.upload_performed === false && state.source_modified === false;
-  if (state.status === 'rejected') return state.reason !== null && state.read_performed === false &&
-    state.upload_performed === false && state.source_modified === false;
-  return state.source_format === 'unknown' && state.reason !== null && state.read_performed === null &&
-    state.upload_performed === null && state.source_modified === null;
-}
-
 export function renderIsolatedCopyRecoveryState(state) {
   const status = byId('isolated-copy-status');
-  const value = isRenderableImportRecoveryState(state)
-    ? state : transitionImportRecovery(null, { type: 'failed', code: 'invalid_recovery_state' });
+  const value = normalizeImportRecoveryState(state);
   for (const [name, field] of [
     ['data-recovery-schema', 'schema'], ['data-recovery-state', 'status'],
     ['data-source-format', 'source_format'], ['data-recovery-reason', 'reason'],
@@ -10628,13 +10604,13 @@ export function renderIsolatedCopyRecoveryState(state) {
 }
 
 function renderIsolatedCopyIdleDiagnostic() {
-  byId('isolated-copy-diagnostic-summary').textContent =
-    '隔离导入：尚无导入尝试；来源类型和文件读写状态尚未适用；插件诊断模块已加载（schema v2）。' +
-    '摘要不显示源文件名或路径，也不代表独立重开、DRC 或制造验收。';
+  byId('isolated-copy-diagnostic-summary').textContent = buildIsolatedCopyDiagnosticSummary(null);
 }
 
 export function buildIsolatedCopyDiagnosticSummary(state) {
-  const statusLabels = { checking: '检查中', accepted: '已接受', rejected: '已拒绝', unverified: '未验证' };
+  const receipt = buildImportRecoveryDiagnosticReceipt(state);
+  const statusLabels = { not_started: '尚未开始', checking: '检查中', accepted: '已接受', rejected: '已拒绝',
+    unverified: '未验证' };
   const sourceLabels = { epro2: '嘉立创 EDA 归档', eprj2: '旧版工程目录', eprj3: '工程目录',
     eagle: 'Eagle 来源', kicad: 'KiCad 来源', unknown: '未知' };
   const reasonLabels = {
@@ -10650,18 +10626,36 @@ export function buildIsolatedCopyDiagnosticSummary(state) {
     invalid_state_transition: '状态顺序无效',
     import_outcome_unverified: '导入结果无法验证',
   };
-  const value = state?.schema === 'pcb-agent/isolated-copy/recovery/2' &&
-    Object.prototype.hasOwnProperty.call(statusLabels, state.status) ? state
-    : transitionImportRecovery(null, { type: 'failed', code: 'invalid_recovery_state' });
   const factLabel = fact => fact === true ? '已执行' : fact === false ? '未执行' : '未知';
-  const reason = Object.prototype.hasOwnProperty.call(reasonLabels, value.reason)
-    ? reasonLabels[value.reason] : '导入结果无法验证';
-  return '隔离导入：' + statusLabels[value.status] + '；来源类型：' +
-    (Object.prototype.hasOwnProperty.call(sourceLabels, value.source_format)
-      ? sourceLabels[value.source_format] : '未知') + '；读取：' + factLabel(value.read_performed) +
-    '；上传：' + factLabel(value.upload_performed) + '；源文件修改：' +
-    factLabel(value.source_modified) + (value.reason ? '；原因：' + reason : '') +
-    '；插件诊断模块：已加载（schema v2）。摘要不显示源文件名或路径，且不代表独立重开、DRC 或制造验收。';
+  const reason = Object.prototype.hasOwnProperty.call(reasonLabels, receipt.reason)
+    ? reasonLabels[receipt.reason] : '导入结果无法验证';
+  return '隔离导入：' + statusLabels[receipt.status] + '；来源类型：' +
+    (Object.prototype.hasOwnProperty.call(sourceLabels, receipt.source_format)
+      ? sourceLabels[receipt.source_format] : '未知') + '；读取：' + factLabel(receipt.read_performed) +
+    '；上传：' + factLabel(receipt.upload_performed) + '；源文件修改：' +
+    factLabel(receipt.source_modified) + (receipt.reason ? '；原因：' + reason : '') +
+    '；运行时模块契约：' + receipt.runtime_module_contract + '。摘要不显示源文件名或路径，且不代表独立重开、DRC 或制造验收。';
+}
+
+export function exportIsolatedCopyDiagnosticReceipt() {
+  const status = byId('isolated-copy-diagnostic-export-status');
+  const receipt = buildImportRecoveryDiagnosticReceipt(isolatedCopyRecoveryState);
+  try {
+    const blob = new Blob([JSON.stringify(receipt, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-isolated-copy-diagnostic.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = '已导出脱敏诊断回执；不包含源文件名、路径、工程 ID 或归档哈希。';
+    return receipt;
+  } catch {
+    status.textContent = '诊断回执导出失败；当前面板摘要仍可查看，源文件与工程均未读取或修改。';
+    return null;
+  }
 }
 
 async function prepareIsolatedCopy() {
@@ -12861,6 +12855,7 @@ byId('export-autodesign-result').addEventListener('click', exportAutodesignResul
 exportDesignApplyPlanButton.addEventListener('click', exportDesignApplyPlan);
 buildDesignApplyPlanButton.addEventListener('click', buildCurrentDesignApplyPlan);
 prepareIsolatedCopyButton.addEventListener('click', prepareIsolatedCopy);
+byId('export-isolated-copy-diagnostic').addEventListener('click', exportIsolatedCopyDiagnosticReceipt);
 createLayoutBoardButton.addEventListener('click', createLayoutBoardFromSchematic);
 checkIsolatedCopyButton.addEventListener('click', checkIsolatedCopyReadiness);
 applyDesignCandidateButton.addEventListener('click', applyCurrentDesignCandidate);

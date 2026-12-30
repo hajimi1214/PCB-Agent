@@ -1,10 +1,17 @@
 import { isFixedSourceFormatError } from './import-source.js';
 
 export const IMPORT_RECOVERY_SCHEMA = 'pcb-agent/isolated-copy/recovery/2';
+export const IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA = 'pcb-agent/isolated-copy/diagnostic-receipt/1';
 
 const SAFE_FAILURE_REASONS = new Set([
   'invalid_state_transition', 'isolated_copy_confirmation_unavailable',
   'isolated_copy_preflight_unavailable', 'isolated_copy_preflight_blocked',
+]);
+const SAFE_SOURCE_FORMATS = new Set(['epro2', 'eprj2', 'eprj3', 'eagle', 'kicad', 'unknown']);
+const SAFE_REASON_CODES = new Set([
+  ...SAFE_FAILURE_REASONS, 'eagle_conversion_required', 'kicad_conversion_required',
+  'eprj2_requires_project_directory_handling', 'eprj3_requires_project_directory_handling',
+  'source_extension_unsupported', 'source_path_missing', 'import_outcome_unverified',
 ]);
 
 function frozenState(value) {
@@ -41,4 +48,55 @@ export function transitionImportRecovery(previous, event) {
   return frozenState({ status: 'unverified', source_format: 'unknown', reason,
     read_performed: null, upload_performed: null, source_modified: null,
     title: '导入结果无法验证', next_step: '不要重复导入或写回；先检查当前工程和目标目录。' });
+}
+
+export function normalizeImportRecoveryState(state) {
+  const validBase = state?.schema === IMPORT_RECOVERY_SCHEMA &&
+    ['checking', 'accepted', 'rejected', 'unverified'].includes(state.status) &&
+    SAFE_SOURCE_FORMATS.has(state.source_format) &&
+    (state.reason === null || SAFE_REASON_CODES.has(state.reason));
+  const fact = value => value === true || value === false || value === null;
+  const validFacts = validBase && fact(state.read_performed) && fact(state.upload_performed) &&
+    fact(state.source_modified);
+  if (validFacts && state.status === 'checking' && state.source_format === 'unknown' && state.reason === null &&
+      state.read_performed === false && state.upload_performed === false && state.source_modified === false) {
+    return frozenState({ status: state.status, source_format: state.source_format, reason: state.reason,
+      read_performed: state.read_performed, upload_performed: state.upload_performed,
+      source_modified: state.source_modified });
+  }
+  if (validFacts && state.status === 'accepted' && state.source_format === 'epro2' && state.reason === null &&
+      state.read_performed === true && state.upload_performed === false && state.source_modified === false) {
+    return frozenState({ status: state.status, source_format: state.source_format, reason: state.reason,
+      read_performed: state.read_performed, upload_performed: state.upload_performed,
+      source_modified: state.source_modified });
+  }
+  if (validFacts && state.status === 'rejected' && state.reason !== null && state.read_performed === false &&
+      state.upload_performed === false && state.source_modified === false) {
+    return frozenState({ status: state.status, source_format: state.source_format, reason: state.reason,
+      read_performed: state.read_performed, upload_performed: state.upload_performed,
+      source_modified: state.source_modified });
+  }
+  if (validFacts && state.status === 'unverified' && state.source_format === 'unknown' && state.reason !== null &&
+      state.read_performed === null && state.upload_performed === null && state.source_modified === null) {
+    return frozenState({ status: state.status, source_format: state.source_format, reason: state.reason,
+      read_performed: state.read_performed, upload_performed: state.upload_performed,
+      source_modified: state.source_modified });
+  }
+  return transitionImportRecovery(null, { type: 'failed', code: 'invalid_state_transition' });
+}
+
+export function buildImportRecoveryDiagnosticReceipt(state) {
+  const normalized = state === null || state === undefined ? null : normalizeImportRecoveryState(state);
+  return Object.freeze({
+    schema: IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA,
+    recovery_schema: IMPORT_RECOVERY_SCHEMA,
+    status: normalized?.status || 'not_started',
+    source_format: normalized?.source_format || 'unknown',
+    reason: normalized?.reason ?? null,
+    read_performed: normalized?.read_performed ?? null,
+    upload_performed: normalized?.upload_performed ?? null,
+    source_modified: normalized?.source_modified ?? null,
+    runtime_module_contract: 'resolved',
+    source_identifiers_included: false,
+  });
 }
