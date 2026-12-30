@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareNativeNetlists } from './native-netlist-compare.js';
+import { compareNativeNetlists, proveNativeNetlistCaptureCoverage } from './native-netlist-compare.js';
 
 const PROJECT_UUID = 'project-private-uuid';
 
@@ -18,9 +18,9 @@ function sourceMetadata(side, overrides = {}) {
   };
 }
 
-function component(designator, pins) {
+function component(designator, pins, uniqueId = designator) {
   return {
-    props: { Designator: designator },
+    props: { Designator: designator, 'Unique ID': uniqueId },
     pinInfoMap: Object.fromEntries(pins.map(([key, number, net]) => [key, { number, net }])),
   };
 }
@@ -87,11 +87,11 @@ test('caller-supplied complete coverage is not accepted as proof', () => {
   });
 
   assert.equal(comparison.status, 'unknown');
-  assert.ok(comparison.reasonCodes.includes('coverage_claim_unverified'));
+  assert.ok(comparison.reasonCodes.includes('coverage_unknown'));
   assert.equal(comparison.counts.net_assignment_mismatches, 0);
 });
 
-test('missing source metadata, unit evidence, and project identity remain unknown', () => {
+test('missing source metadata, coverage proof, and project identity remain unknown', () => {
   const declarations = netlist({ one: component('U1', [['a', '1', 'VCC']]) });
   const missingMetadata = compareNativeNetlists({
     schematicNetlist: declarations,
@@ -102,8 +102,8 @@ test('missing source metadata, unit evidence, and project identity remain unknow
   assert.equal(missingMetadata.status, 'unknown');
   assert.ok(missingMetadata.reasonCodes.includes('source_format_unknown'));
 
-  const missingUnits = compare(declarations, declarations);
-  assert.ok(missingUnits.reasonCodes.includes('source_units_unknown'));
+  const missingCoverage = compare(declarations, declarations);
+  assert.ok(missingCoverage.reasonCodes.includes('coverage_unknown'));
 
   const wrongProject = netlist(declarations.components, 'another-project');
   const mismatchedProject = compare(declarations, wrongProject);
@@ -115,8 +115,8 @@ test('missing source metadata, unit evidence, and project identity remain unknow
 test('duplicate Designators, duplicate pin numbers, and missing declaration fields remain unknown', () => {
   const pcbNetlist = netlist({ one: component('U1', [['a', '1', 'VCC']]) });
   const duplicateDesignators = netlist({
-    one: component('U1', [['a', '1', 'VCC']]),
-    two: component('U1', [['b', '2', 'GND']]),
+    one: component('U1', [['a', '1', 'VCC']], 'id-one'),
+    two: component('U1', [['b', '2', 'GND']], 'id-two'),
   });
   assert.ok(compare(duplicateDesignators, pcbNetlist).reasonCodes.includes('duplicate_designator'));
 
@@ -141,4 +141,88 @@ test('oversized inputs return unknown without exposing input content', () => {
   assert.equal(comparison.status, 'unknown');
   assert.deepEqual(comparison.reasonCodes, ['input_too_large']);
   assert.equal(JSON.stringify(comparison).includes(PROJECT_UUID), false);
+});
+
+function observed(value) { return { status: 'observed', value }; }
+
+function coverageSnapshot(side) {
+  const schematic = side === 'schematic';
+  const snapshot = {
+    project: observed({ uuid: PROJECT_UUID }),
+    currentDocument: observed({ documentType: schematic ? 1 : 3, uuid: schematic ? 'sch-1' : 'pcb-1' }),
+    board: observed({ pcbUuid: observed('pcb-1'), schematicUuid: observed('sch-1') }),
+    statistics: { components: observed({ count: 1 }) },
+    details: {
+      components: [{ primitiveId: observed('primitive-1'), uniqueId: observed('component-1'), designator: observed('U1') }],
+    },
+  };
+  if (schematic) {
+    snapshot.details.boardInventory = { value: [{
+      parentProjectUuid: observed(PROJECT_UUID), pcbUuid: observed('pcb-1'), schematicUuid: observed('sch-1'),
+      current: observed(true), schematicPageCount: observed(1), schematicPageUuids: observed(['sch-1']),
+    }] };
+    snapshot.statistics.logicalPins = observed({ scope: 'current_schematic_page', count: 2 });
+    snapshot.details.pins = [
+      { componentPrimitiveId: observed('primitive-1'), number: observed('1') },
+      { componentPrimitiveId: observed('primitive-1'), number: observed('2') },
+    ];
+  } else {
+    snapshot.statistics.physicalPads = observed({ scope: 'current_pcb_document', count: 2 });
+    snapshot.details.pads = [
+      { componentPrimitiveId: observed('primitive-1'), number: observed('1'), net: observed('VCC') },
+      { componentPrimitiveId: observed('primitive-1'), number: observed('2'), net: observed(null) },
+    ];
+  }
+  return snapshot;
+}
+
+test('only live exact component and pin inventories prove whole-capture coverage', () => {
+  const schematic = netlist({ component: component('U1', [['a', '1', 'VCC'], ['b', '2', null]], 'component-1') });
+  const pcb = netlist({ component: component('U1', [['a', '1', 'VCC'], ['b', '2', null]], 'component-1') });
+  const schematicCoverage = proveNativeNetlistCaptureCoverage(schematic, coverageSnapshot('schematic'), 'schematic');
+  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcb, coverageSnapshot('pcb'), 'pcb');
+  assert.equal(schematicCoverage?.status, 'verified');
+  assert.equal(pcbCoverage?.status, 'verified');
+
+  const comparison = compareNativeNetlists({
+    schematicNetlist: schematic, pcbNetlist: pcb, expectedProjectUuid: PROJECT_UUID,
+    schematicSourceMetadata: { format: 'JLCEDA', coverage: schematicCoverage },
+    pcbSourceMetadata: { format: 'JLCEDA', coverage: pcbCoverage },
+  });
+  assert.equal(comparison.status, 'match');
+  assert.equal(comparison.coverage_status, 'verified');
+});
+
+test('array-shaped exports are supported, while incomplete live pad inventory cannot prove coverage', () => {
+  const pcbArray = netlist([{ uniqueId: 'component-1', designator: 'U1', pins: [
+    { number: '1', net: 'VCC' }, { number: '2', net: null },
+  ] }]);
+  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcbArray, coverageSnapshot('pcb'), 'pcb');
+  assert.equal(pcbCoverage?.status, 'verified');
+
+  const incomplete = coverageSnapshot('pcb');
+  incomplete.details.pads.pop();
+  assert.equal(proveNativeNetlistCaptureCoverage(pcbArray, incomplete, 'pcb'), null);
+
+  const missingPinNumber = netlist([{ uniqueId: 'component-1', designator: 'U1', pins: [
+    { net: 'VCC' }, { net: null },
+  ] }]);
+  assert.equal(proveNativeNetlistCaptureCoverage(missingPinNumber, coverageSnapshot('pcb'), 'pcb'), null);
+});
+
+test('capture coverage cannot be reused after changing export content', () => {
+  const schematic = netlist({ component: component('U1', [['a', '1', 'VCC'], ['b', '2', null]], 'component-1') });
+  const pcb = netlist({ component: component('U1', [['a', '1', 'VCC'], ['b', '2', null]], 'component-1') });
+  const schematicCoverage = proveNativeNetlistCaptureCoverage(schematic, coverageSnapshot('schematic'), 'schematic');
+  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcb, coverageSnapshot('pcb'), 'pcb');
+  const changedPcb = structuredClone(pcb);
+  changedPcb.components.component.pinInfoMap.a.net = 'OTHER';
+
+  const comparison = compareNativeNetlists({
+    schematicNetlist: schematic, pcbNetlist: changedPcb, expectedProjectUuid: PROJECT_UUID,
+    schematicSourceMetadata: { format: 'JLCEDA', coverage: schematicCoverage },
+    pcbSourceMetadata: { format: 'JLCEDA', coverage: pcbCoverage },
+  });
+  assert.equal(comparison.status, 'unknown');
+  assert.ok(comparison.reasonCodes.includes('coverage_unknown'));
 });

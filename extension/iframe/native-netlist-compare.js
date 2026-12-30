@@ -13,6 +13,8 @@ const EMPTY_COUNTS = {
   pin_extra_on_pcb: null,
   net_assignment_mismatches: null,
 };
+const verifiedCaptureCoverage = new WeakMap();
+const verifiedComparisons = new WeakMap();
 
 function isRecord(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -50,89 +52,230 @@ function readInput(input) {
   }
 }
 
-function inspectNetlist(netlist, side, expectedProjectUuid, sourceMetadata) {
+function observedString(fact) {
+  return fact?.status === 'observed' && typeof fact.value === 'string' && fact.value.trim()
+    ? fact.value : null;
+}
+
+function normalizedNet(value) {
+  return value === null || value === '' ? null : typeof value === 'string' ? value : undefined;
+}
+
+function serializedNetlist(netlist) {
+  try { return JSON.stringify(netlist); }
+  catch { return null; }
+}
+
+function inspectNetlist(netlist, side, expectedProjectUuid, sourceMetadata, requireCoverage = true) {
   const issues = new Set();
-  const expectedUnits = side === 'schematic' ? '10mil' : 'mil';
   if (!isRecord(netlist)) return { issues: new Set(['netlist_structure_unknown']), structurallyValid: false };
 
   if (!isRecord(sourceMetadata) || sourceMetadata.format !== 'JLCEDA') issues.add('source_format_unknown');
-  const unitEvidence = sourceMetadata?.units;
-  if (!isRecord(unitEvidence) || unitEvidence.status !== 'observed' || unitEvidence.source !== 'native_api' ||
-    unitEvidence.value !== expectedUnits) issues.add('source_units_unknown');
-  if (sourceMetadata?.coverage?.status === 'complete') issues.add('coverage_claim_unverified');
-  else issues.add('coverage_unknown');
+  let coverageProof = null;
+  if (requireCoverage) {
+    const registeredProof = verifiedCaptureCoverage.get(sourceMetadata?.coverage);
+    if (registeredProof?.side !== side || registeredProof?.projectUuid !== expectedProjectUuid ||
+      registeredProof?.netlistContent !== serializedNetlist(netlist)) issues.add('coverage_unknown');
+    else coverageProof = registeredProof;
+  }
 
   if (typeof netlist.projectId !== 'string' || !netlist.projectId) issues.add('project_identity_unknown');
   else if (netlist.projectId !== expectedProjectUuid) issues.add('project_mismatch');
 
-  if (!isRecord(netlist.components)) {
+  if (!Array.isArray(netlist.components) && !isRecord(netlist.components)) {
     return { issues: new Set([...issues, 'component_inventory_unknown']), structurallyValid: false };
   }
-  const componentEntries = Object.entries(netlist.components);
+  const componentEntries = Array.isArray(netlist.components)
+    ? netlist.components.map((component, index) => [String(index), component])
+    : Object.entries(netlist.components);
   if (componentEntries.length > MAX_COMPONENTS) {
     return { issues: new Set([...issues, 'input_too_large']), structurallyValid: false };
   }
 
   const components = new Map();
+  const componentRows = new Map();
   const seenDesignators = new Set();
+  const seenComponentIds = new Set();
   let pinCount = 0;
   let structurallyValid = true;
   for (const [, component] of componentEntries) {
-    const designator = component?.props?.Designator;
-    if (!isRecord(component) || !isRecord(component.props) || typeof designator !== 'string' || !designator.trim()) {
+    const props = isRecord(component?.props) ? component.props
+      : isRecord(component?.properties) ? component.properties : {};
+    const designator = props?.Designator ?? component?.designator;
+    const uniqueId = props?.['Unique ID'] ?? component?.uniqueId ?? component?.uid ?? component?.id;
+    if (!isRecord(component) || typeof designator !== 'string' || !designator.trim() ||
+      typeof uniqueId !== 'string' || !uniqueId.trim()) {
       issues.add('component_field_unknown');
       structurallyValid = false;
       continue;
     }
+    if (seenComponentIds.has(uniqueId)) {
+      issues.add('duplicate_component_identity');
+      structurallyValid = false;
+      continue;
+    }
+    seenComponentIds.add(uniqueId);
     if (seenDesignators.has(designator)) {
       issues.add('duplicate_designator');
       structurallyValid = false;
       continue;
     }
     seenDesignators.add(designator);
-    if (!isRecord(component.pinInfoMap)) {
+    const rawPins = component.pinInfoMap ?? component.pins ?? component.pinInfo;
+    if (!Array.isArray(rawPins) && !isRecord(rawPins)) {
       issues.add('pin_inventory_unknown');
       structurallyValid = false;
       continue;
     }
 
     const pins = new Map();
-    for (const pin of Object.values(component.pinInfoMap)) {
+    const pinValues = Array.isArray(rawPins) ? rawPins : Object.values(rawPins);
+    for (const pin of pinValues) {
       pinCount += 1;
       if (pinCount > MAX_PINS) {
         issues.add('input_too_large');
         structurallyValid = false;
         break;
       }
-      if (!isRecord(pin) || typeof pin.number !== 'string' || !pin.number.trim() ||
-        !Object.prototype.hasOwnProperty.call(pin, 'net') ||
-        (pin.net !== null && typeof pin.net !== 'string')) {
+      const number = pin?.number ?? pin?.pinNumber ?? pin?.num;
+      const hasNet = isRecord(pin) && (Object.prototype.hasOwnProperty.call(pin, 'net') ||
+        Object.prototype.hasOwnProperty.call(pin, 'netName'));
+      const rawNet = hasNet && Object.prototype.hasOwnProperty.call(pin, 'net') ? pin.net : pin?.netName;
+      const net = normalizedNet(rawNet);
+      if (!isRecord(pin) || typeof number !== 'string' || !number.trim() || !hasNet || net === undefined) {
         issues.add('pin_or_net_field_unknown');
         structurallyValid = false;
         continue;
       }
-      if (pins.has(pin.number)) {
+      if (pins.has(number)) {
         issues.add('duplicate_pin_number');
         structurallyValid = false;
         continue;
       }
-      pins.set(pin.number, pin.net === '' ? null : pin.net);
+      pins.set(number, net);
     }
     components.set(designator, pins);
+    componentRows.set(uniqueId, { designator, pins });
   }
 
-  return { issues, components, pinCount, structurallyValid };
+  return { issues, components, componentRows, pinCount, structurallyValid, coverageProof };
 }
 
-function result(status, reasonCodes, counts = EMPTY_COUNTS) {
+export function proveNativeNetlistCaptureCoverage(netlist, snapshot, side) {
+  const projectUuid = snapshot?.project?.status === 'observed' &&
+    typeof snapshot.project.value?.uuid === 'string' ? snapshot.project.value.uuid : null;
+  const currentDocument = snapshot?.currentDocument?.status === 'observed' ? snapshot.currentDocument.value : null;
+  const pcbUuid = observedString(snapshot?.board?.value?.pcbUuid);
+  const schematicUuid = observedString(snapshot?.board?.value?.schematicUuid);
+  if (!projectUuid || !currentDocument || !pcbUuid || !schematicUuid ||
+    !['schematic', 'pcb'].includes(side) || currentDocument.documentType !== (side === 'schematic' ? 1 : 3)) return null;
+
+  const parsed = inspectNetlist(netlist, side, projectUuid, { format: 'JLCEDA' }, false);
+  if (!parsed.structurallyValid || parsed.issues.size || !parsed.componentRows) return null;
+  const components = snapshot?.details?.components;
+  if (!Array.isArray(components) || snapshot.statistics?.components?.status !== 'observed' ||
+    snapshot.statistics.components.value?.count !== components.length) return null;
+
+  const componentByPrimitiveId = new Map();
+  const liveByUniqueId = new Map();
+  for (const component of components) {
+    const primitiveId = observedString(component.primitiveId);
+    const uniqueId = observedString(component.uniqueId);
+    const designator = observedString(component.designator);
+    if (!primitiveId || !uniqueId || !designator || componentByPrimitiveId.has(primitiveId) ||
+      liveByUniqueId.has(uniqueId)) return null;
+    componentByPrimitiveId.set(primitiveId, { uniqueId, designator });
+    liveByUniqueId.set(uniqueId, { designator, pins: new Map() });
+  }
+  if (parsed.componentRows.size !== liveByUniqueId.size) return null;
+  for (const [uniqueId, live] of liveByUniqueId) {
+    const exported = parsed.componentRows.get(uniqueId);
+    if (!exported || exported.designator !== live.designator) return null;
+  }
+
+  const expectedPageCount = side === 'schematic' ? snapshot.details?.boardInventory?.value
+    ?.filter(row => observedString(row.parentProjectUuid) === projectUuid &&
+      observedString(row.pcbUuid) === pcbUuid && observedString(row.schematicUuid) === schematicUuid &&
+      row.current?.status === 'observed' && row.current.value === true) : null;
+  if (side === 'schematic') {
+    const rows = expectedPageCount;
+    if (!Array.isArray(rows) || rows.length !== 1 || rows[0].schematicPageCount?.status !== 'observed' ||
+      rows[0].schematicPageCount.value !== 1 || rows[0].schematicPageUuids?.status !== 'observed' ||
+      !Array.isArray(rows[0].schematicPageUuids.value) || rows[0].schematicPageUuids.value.length !== 1 ||
+      rows[0].schematicPageUuids.value[0] !== currentDocument.uuid) return null;
+    if (snapshot.statistics?.logicalPins?.status !== 'observed' ||
+      snapshot.statistics.logicalPins.value?.scope !== 'current_schematic_page' ||
+      !Array.isArray(snapshot.details?.pins) || snapshot.statistics.logicalPins.value.count !== snapshot.details.pins.length) return null;
+    for (const pin of snapshot.details.pins) {
+      const componentId = observedString(pin.componentPrimitiveId);
+      const component = componentByPrimitiveId.get(componentId);
+      const number = observedString(pin.number);
+      if (!component || !number) return null;
+      const target = liveByUniqueId.get(component.uniqueId);
+      if (target.pins.has(number)) return null;
+      target.pins.set(number, null);
+    }
+  } else {
+    if (snapshot.statistics?.physicalPads?.status !== 'observed' ||
+      snapshot.statistics.physicalPads.value?.scope !== 'current_pcb_document' ||
+      !Array.isArray(snapshot.details?.pads) || snapshot.statistics.physicalPads.value.count !== snapshot.details.pads.length) return null;
+    for (const pad of snapshot.details.pads) {
+      const componentId = observedString(pad.componentPrimitiveId);
+      const number = observedString(pad.number);
+      const net = pad.net?.status === 'observed' ? normalizedNet(pad.net.value) : undefined;
+      const component = componentByPrimitiveId.get(componentId);
+      if (!component || !number || net === undefined) return null;
+      const target = liveByUniqueId.get(component.uniqueId);
+      if (target.pins.has(number)) return null;
+      target.pins.set(number, net);
+    }
+  }
+
+  let pinCount = 0;
+  for (const [uniqueId, live] of liveByUniqueId) {
+    const exported = parsed.componentRows.get(uniqueId);
+    if (exported.pins.size !== live.pins.size) return null;
+    for (const [number, net] of live.pins) {
+      if (!exported.pins.has(number) || (side === 'pcb' && exported.pins.get(number) !== net)) return null;
+    }
+    pinCount += live.pins.size;
+  }
+  const proof = Object.freeze({ status: 'verified', method: 'live_capture_exact_inventory/1', scope: side,
+    componentCount: liveByUniqueId.size, pinCount });
+  verifiedCaptureCoverage.set(proof, { side, projectUuid, pcbUuid, schematicUuid, netlistContent: serializedNetlist(netlist) });
+  return proof;
+}
+
+function result(status, reasonCodes, counts = EMPTY_COUNTS, coverageStatus = 'unknown') {
   return {
     schema: 'pcb-agent/native-netlist-compare/1',
     status,
-    reasonCodes: [...reasonCodes].sort(),
-    counts: { ...counts },
+    reasonCodes: Object.freeze([...reasonCodes].sort()),
+    counts: Object.freeze({ ...counts }),
     device_pin_to_pad_mapping: 'unknown',
+    coverage_status: coverageStatus,
     meaning: 'SCH/PCB native declaration equality only; no physical Pad mapping, copper connectivity, DRC, or manufacturing verification.',
   };
+}
+
+export function bindNativeNetlistComparisonTarget(comparison, target, sequence) {
+  if (!isRecord(target) || typeof target.projectUuid !== 'string' || typeof target.pcbUuid !== 'string' ||
+    typeof target.schematicUuid !== 'string' || !Number.isSafeInteger(sequence)) return null;
+  if (!isRecord(comparison)) return null;
+  const bound = Object.freeze({ ...comparison, target: Object.freeze({ ...target }), sequence });
+  const proof = verifiedComparisons.get(comparison);
+  if (proof && proof.projectUuid === target.projectUuid && proof.pcbUuid === target.pcbUuid &&
+    proof.schematicUuid === target.schematicUuid) verifiedComparisons.set(bound, proof);
+  return bound;
+}
+
+export function isVerifiedNativeNetlistComparison(comparison, target) {
+  const proof = verifiedComparisons.get(comparison);
+  return Boolean(proof && comparison?.coverage_status === 'verified' && comparison.status === proof.status &&
+    ['match', 'mismatch'].includes(proof.status) && proof.projectUuid === target?.projectUuid &&
+    proof.pcbUuid === target?.pcbUuid && proof.schematicUuid === target?.schematicUuid &&
+    comparison.target?.projectUuid === target.projectUuid && comparison.target?.pcbUuid === target.pcbUuid &&
+    comparison.target?.schematicUuid === target.schematicUuid);
 }
 
 /** Compare observed JLCEDA declarations; report match only when coverage can be proven. */
@@ -152,6 +295,9 @@ export function compareNativeNetlists({
   const schematic = inspectNetlist(schematicInput.value, 'schematic', expectedProjectUuid, schematicSourceMetadata);
   const pcb = inspectNetlist(pcbInput.value, 'pcb', expectedProjectUuid, pcbSourceMetadata);
   const issues = new Set([...schematic.issues, ...pcb.issues]);
+  if (schematic.coverageProof && pcb.coverageProof &&
+    (schematic.coverageProof.pcbUuid !== pcb.coverageProof.pcbUuid ||
+      schematic.coverageProof.schematicUuid !== pcb.coverageProof.schematicUuid)) issues.add('coverage_target_mismatch');
   if (!schematic.structurallyValid || !pcb.structurallyValid ||
     issues.has('source_format_unknown') || issues.has('project_identity_unknown') || issues.has('project_mismatch')) {
     return result('unknown', issues);
@@ -198,5 +344,15 @@ export function compareNativeNetlists({
   if (counts.pin_missing_from_pcb || counts.pin_extra_on_pcb) differences.add('pin_set_mismatch');
   if (counts.net_assignment_mismatches) differences.add('net_assignment_mismatch');
   if (issues.size) return result('unknown', issues, counts);
-  return differences.size ? result('mismatch', differences, counts) : result('match', [], counts);
+  const comparison = differences.size
+    ? result('mismatch', differences, counts, 'verified')
+    : result('match', [], counts, 'verified');
+  const schematicTarget = schematic.coverageProof;
+  const pcbTarget = pcb.coverageProof;
+  if (schematicTarget && pcbTarget && schematicTarget.projectUuid === pcbTarget.projectUuid &&
+    schematicTarget.pcbUuid === pcbTarget.pcbUuid && schematicTarget.schematicUuid === pcbTarget.schematicUuid) {
+    verifiedComparisons.set(comparison, { status: comparison.status, projectUuid: expectedProjectUuid,
+      pcbUuid: pcbTarget.pcbUuid, schematicUuid: pcbTarget.schematicUuid });
+  }
+  return Object.freeze(comparison);
 }
