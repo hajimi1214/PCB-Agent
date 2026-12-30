@@ -9853,6 +9853,7 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
   let readbackConfirmed = false;
   let writebackGuard;
   let importPlan;
+  let importReadback;
   try {
     const sesBytes = await decodeCandidateSes(active.result);
     importPlan = await buildFreeroutingImportGuardPlan(sourceTarget, active.result);
@@ -9903,7 +9904,7 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
     const postImportSnapshot = await awaitFreeroutingOperation(
       () => captureWithPreflight(api), 30000, 'freerouting_candidate_readback_unknown',
     );
-    const importReadback = verifyFreeroutingImportReadback(dispatchSnapshot, postImportSnapshot);
+    importReadback = verifyFreeroutingImportReadback(dispatchSnapshot, postImportSnapshot);
     if (importReadback.status === 'unknown') throw new Error('freerouting_candidate_readback_inventory_incomplete');
     if (importReadback.status !== 'pass') throw new Error('freerouting_candidate_readback_nonrouting_changed');
     const postImportTarget = await targetForSnapshot(postImportSnapshot);
@@ -9948,6 +9949,7 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
       status: 'save_requested',
       operation_count: 1,
       readback_status: 'pending',
+      nonrouting_readback: importReadback,
       persistence: 'not_independently_verified',
       independent_reopen: currentIndependentReopenReceipt,
       replay_guard_status: 'save_requested',
@@ -9975,6 +9977,7 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
     currentDesignApplyReceipt = {
       ...currentDesignApplyReceipt,
       readback_status: 'capture_target_identity_confirmed',
+      nonrouting_readback: importReadback,
       native_ratlines: ratlineResult?.status === 'observed'
         ? { status: 'observed', complete: ratlineResult.complete === true && ratlineResult.truncated !== true,
           total: ratlineResult.complete === true && ratlineResult.truncated !== true ? ratlineResult.total : null }
@@ -9987,7 +9990,7 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
         : { status: 'unknown', can_write: false },
     };
     try { await persistWritebackSummary(api.sys_Storage, currentDesignApplyReceipt); } catch { }
-    freeroutingCandidateStatus.textContent = `SES 已导入隔离副本并请求保存；当前读回：飞线 ${currentDesignApplyReceipt.native_ratlines.complete
+    freeroutingCandidateStatus.textContent = `SES 已导入隔离副本并请求保存；非路由图元读回 ${currentDesignApplyReceipt.nonrouting_readback?.status === 'pass' ? '通过' : '未知'}；当前读回：飞线 ${currentDesignApplyReceipt.native_ratlines.complete
       ? currentDesignApplyReceipt.native_ratlines.total + ' 条' : '未知/不完整'}，原生 DRC ${currentDesignApplyReceipt.native_drc.state}。这是第三方候选，不是独立 PCB-Agent 布线复核；独立会话重开和制造仍未验证。`;
   } catch (error) {
     if (guardHandle) {
