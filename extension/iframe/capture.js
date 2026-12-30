@@ -252,6 +252,8 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
   for (const assignment of assignments) {
     const netTrack = resolveEffectiveValues('track', 'Physics', 'Track',
       name => resolveTrackRule(config, name), 'track', [assignment]);
+    const netVia = resolveEffectiveValues('via_size', 'Physics', 'Via Size',
+      name => resolveViaRule(config, name), 'via', [assignment]);
     const netSafeSpacing = resolveEffectiveValues('safe_spacing', 'Spacing', 'Safe Spacing',
       name => resolveSafeSpacingRule(config, name), 'safe_spacing', [assignment]);
     facts.per_net[assignment.name] = {
@@ -262,6 +264,17 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
         ? observed({ value: netSafeSpacing.value.trackConductor, sources: netSafeSpacing.sources, unit: 'mm',
           conversion: 'explicit_api_unit_normalized', pair: 'Track-all_conductor_categories_max' })
         : unknown(netSafeSpacing.reason || 'net_rule_numeric_safe_spacing_track_conductor_incomplete'),
+      via_diameter_mm: netVia.value?.diameter_mm !== null && netVia.value?.diameter_mm !== undefined
+        ? observed({ value: netVia.value.diameter_mm, sources: netVia.sources, unit: 'mm',
+          conversion: 'explicit_api_unit_normalized' }) : unknown(netVia.reason),
+      via_drill_mm: netVia.value?.drill_mm !== null && netVia.value?.drill_mm !== undefined
+        ? observed({ value: netVia.value.drill_mm, sources: netVia.sources, unit: 'mm',
+          conversion: 'explicit_api_unit_normalized' })
+        : unknown('net_rule_numeric_via_drill_not_resolved'),
+      via_clearance_mm: netSafeSpacing.value && netSafeSpacing.value.viaConductor !== null
+        ? observed({ value: netSafeSpacing.value.viaConductor, sources: netSafeSpacing.sources, unit: 'mm',
+          conversion: 'explicit_api_unit_normalized', pair: 'Via-all_conductor_categories_max' })
+        : unknown(netSafeSpacing.reason || 'net_rule_numeric_safe_spacing_via_conductor_incomplete'),
     };
   }
   return facts;

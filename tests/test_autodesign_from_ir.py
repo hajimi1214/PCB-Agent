@@ -81,7 +81,7 @@ def with_exact_corner_radius_facts(board):
 
 
 class AutodesignFromIrTests(unittest.TestCase):
-    def test_per_net_widths_and_clearances_reach_autodesign_candidate_operations(self):
+    def test_per_net_routing_rules_reach_autodesign_candidate_operations(self):
         source_board = board_with_two_nets()
         nets_by_id = {net.net_id: net for net in source_board.nets}
         definitions = (
@@ -93,6 +93,12 @@ class AutodesignFromIrTests(unittest.TestCase):
             ("width-net-2", ConstraintKind.WIDTH, "trace_width_mm", "0.03", "net:net-2", "net-2"),
             ("clearance-net-1", ConstraintKind.CLEARANCE, "clearance_mm", "0.01", "net:net-1", "net-1"),
             ("clearance-net-2", ConstraintKind.CLEARANCE, "clearance_mm", "0.08", "net:net-2", "net-2"),
+            ("via-diameter-net-1", ConstraintKind.VIA, "via_diameter_mm", "0.40", "net:net-1", "net-1"),
+            ("via-diameter-net-2", ConstraintKind.VIA, "via_diameter_mm", "0.60", "net:net-2", "net-2"),
+            ("via-clearance-net-1", ConstraintKind.VIA, "via_clearance_mm", "0.01", "net:net-1", "net-1"),
+            ("via-clearance-net-2", ConstraintKind.VIA, "via_clearance_mm", "0.10", "net:net-2", "net-2"),
+            ("via-drill-net-1", ConstraintKind.VIA, "via_drill_mm", "0.10", "net:net-1", "net-1"),
+            ("via-drill-net-2", ConstraintKind.VIA, "via_drill_mm", "0.20", "net:net-2", "net-2"),
         )
         constraints = []
         for constraint_id, kind, parameter, value, applicability, net_id in definitions:
@@ -117,17 +123,28 @@ class AutodesignFromIrTests(unittest.TestCase):
 
         problem = build_autodesign_problem(board, rules, "0.25")
         self.assertEqual(problem["routing"]["rules"]["trace_width_mm"], "0.06")
-        self.assertEqual(problem["routing"]["rules"]["clearance_mm"], "0.05")
+        self.assertEqual(problem["routing"]["rules"]["clearance_mm"], "0.08")
         self.assertEqual({net["id"]: net["trace_width_mm"] for net in problem["nets"]},
                          {"net-1": "0.06", "net-2": "0.03"})
         self.assertEqual({net["id"]: net["clearance_mm"] for net in problem["nets"]},
                          {"net-1": "0.05", "net-2": "0.08"})
+        self.assertEqual({net["id"]: net["via_diameter_mm"] for net in problem["nets"]},
+                         {"net-1": "0.4", "net-2": "0.6"})
+        self.assertEqual({net["id"]: net["via_clearance_mm"] for net in problem["nets"]},
+                         {"net-1": "0.05", "net-2": "0.1"})
+        self.assertEqual({net["id"]: net["via_drill_mm"] for net in problem["nets"]},
+                         {"net-1": "0.1", "net-2": "0.2"})
         result = run_autodesign(problem)
         self.assertIsNotNone(result["selected"], result["status"])
         self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
         route_clearances = {route["net_id"]: route["clearance_mm"]
                             for route in result["selected"]["routing"]["routes"]}
         self.assertEqual(route_clearances, {"net-1": "0.05", "net-2": "0.08"})
+        route_via_sizes = {route["net_id"]: (route["via_diameter_mm"], route["via_clearance_mm"],
+                                              route["via_drill_mm"])
+                           for route in result["selected"]["routing"]["routes"]}
+        self.assertEqual(route_via_sizes, {"net-1": ("0.4", "0.05", "0.1"),
+                                           "net-2": ("0.6", "0.1", "0.2")})
         operation_widths = {operation["net_id"]: operation["width_mm"]
                             for operation in result["selected"]["operations"]
                             if operation["type"] == "track.create"}

@@ -1408,17 +1408,25 @@ test('PCB-IR keeps captured routing dimensions but marks incomplete global rules
   const perNetSnapshot = captureSnapshot('pcb');
   perNetSnapshot.statistics.routingRuleFacts = { status: 'observed', value: {
     trace_width_mm: missing('net_specific_widths'), clearance_mm: missing('net_specific_clearances'),
-    via_diameter_mm: numeric('0.6'), via_clearance_mm: numeric('0.3'),
-    per_net: { GND: { trace_width_mm: numeric('0.18'), clearance_mm: numeric('0.35') } },
+    via_diameter_mm: missing('net_specific_via_sizes'), via_clearance_mm: missing('net_specific_via_clearances'),
+    via_drill_mm: missing('net_specific_via_drills'),
+    per_net: { GND: { trace_width_mm: numeric('0.18'), clearance_mm: numeric('0.35'),
+      via_diameter_mm: numeric('0.6'), via_clearance_mm: numeric('0.3'), via_drill_mm: numeric('0.25') } },
   }, evidence_refs: [], limitation_codes: [] };
   const perNetIr = await buildCapturePcbIrV1(perNetSnapshot, await targetForSnapshot(perNetSnapshot));
   const perNetBoard = perNetIr.project.boards[0];
   const perNetWidth = perNetBoard.constraints.find(row => row.constraint_id === 'captured:net:GND:trace_width_mm');
   const perNetClearance = perNetBoard.constraints.find(row => row.constraint_id === 'captured:net:GND:clearance_mm');
+  const perNetViaDiameter = perNetBoard.constraints.find(row => row.constraint_id === 'captured:net:GND:via_diameter_mm');
+  const perNetViaClearance = perNetBoard.constraints.find(row => row.constraint_id === 'captured:net:GND:via_clearance_mm');
+  const perNetViaDrill = perNetBoard.constraints.find(row => row.constraint_id === 'captured:net:GND:via_drill_mm');
   assert.equal(perNetWidth?.applicability?.value, 'net:GND');
   assert.equal(perNetWidth?.value?.value?.value, '0.18');
   assert.equal(perNetClearance?.applicability?.value, 'net:GND');
   assert.equal(perNetClearance?.value?.value?.value, '0.35');
+  assert.equal(perNetViaDiameter?.value?.value?.value, '0.6');
+  assert.equal(perNetViaClearance?.value?.value?.value, '0.3');
+  assert.equal(perNetViaDrill?.value?.value?.value, '0.25');
   assert.equal(perNetBoard.coverage.constraints.status, 'complete');
   const perNetValidation = runPythonIrValidator(perNetIr);
   assert.equal(perNetValidation.status, 0, perNetValidation.stderr);

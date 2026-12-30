@@ -1,5 +1,7 @@
 # G1 验收台账
 
+2026-12-30 Net 专属 Via Size 接线：把每 Net 的 Via 外径、Safe Spacing via-clearance 与有效钻孔径写入 PCB-IR/net routing facts，并贯通 A*、差分/树形路由、独立网格复核及候选 via operation。过孔净空不低于板边硬规则；via drill 必须大于零且小于该 Net 外径，包括全局 drill 对某网较小外径的回退场景。全局规则只作保守汇总/缺省，部分 Via 事实保持未知并影响 coverage。定向证据：JS capture/PCB-IR 77/77、面板 2/2、Python router/verifier 26/26 与 IR/routing/autodesign 8/8。此软件候选与 API 合同不代表真实 EDA 捕获、原生 DRC、写回、保存重开或制造验收。
+
 2026-12-30 Net 专属 Safe Spacing 接线：从已捕获 Safe Spacing 矩阵按每个 Net 的有效规则解析 Track 到全部已识别导电类别的最大值，缺字段/未知单位/Net 对账不完整时仍为 unknown。PCB-IR 记录 net:<id> 的 clearance 证据；路由与完整 autodesign 保留每 Net clearance，且不低于 Board edge clearance，候选 track 宽度与独立网格检查沿用对应 Net 规则。定向证据：capture + PCB-IR JS 77/77、面板 2/2、design constraints/routing/autodesign Python 117/117。只证明软件/API 数据流合同；真实 EDA 规则捕获、DRC、写回、保存重开和制造仍 NOT VERIFIED。
 
 2026-12-30 逐 Net 线宽研发切片：只读捕获保存不同 Net 的已观测线宽；PCB-IR 以 net:<native-id> 约束保存逐网适用性，并要求规则与 Net 名称来自同一捕获证据。自研 routing 与完整 autodesign 从 routing payload 到最终 track.create.width_mm 均消费逐网宽度；全局摘要采用最大宽度作保守下界，单 Net 命中精确宽度。单位/身份/覆盖/冲突不完整时保持 fail-closed。定向证据：捕获 1/1、PCB-IR 1/1、面板 2/2、Python 规则提取 8/8、PCB-IR 路由 1/1、完整 autodesign 2-Net 候选 1/1。真实 EDA规则返回、真实 PCB 候选质量/DRC/写回和制造验收仍 **NOT VERIFIED**；未执行宽测试或真实工程操作。

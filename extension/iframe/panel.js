@@ -1968,20 +1968,31 @@ export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null)
     inventoryNetNamesValid && netRuleAssignmentCount === perNetRoutingCount && Object.values(perNetRoutingFacts).every(fact =>
       fact?.clearance_mm?.status === 'observed' && typeof fact.clearance_mm.value?.value === 'string' &&
       fact.clearance_mm.value.unit === 'mm');
-  const viaNumericRulesObserved = numericRuleLabels.slice(2).every(([key]) =>
-    routingValues?.[key]?.status === 'observed' &&
-    typeof routingValues[key].value?.value === 'string' && routingValues[key].value.unit === 'mm');
+  const perNetViaDiametersComplete = statistic?.status === 'observed' && Array.isArray(rows) &&
+    statistic.value?.count === rows.length &&
+    Number.isSafeInteger(netRuleAssignmentCount) && netRuleAssignmentCount > 0 &&
+    inventoryNetNamesValid && netRuleAssignmentCount === perNetRoutingCount && Object.values(perNetRoutingFacts).every(fact =>
+      fact?.via_diameter_mm?.status === 'observed' && typeof fact.via_diameter_mm.value?.value === 'string' &&
+      fact.via_diameter_mm.value.unit === 'mm');
+  const perNetViaClearancesComplete = statistic?.status === 'observed' && Array.isArray(rows) &&
+    statistic.value?.count === rows.length &&
+    Number.isSafeInteger(netRuleAssignmentCount) && netRuleAssignmentCount > 0 &&
+    inventoryNetNamesValid && netRuleAssignmentCount === perNetRoutingCount && Object.values(perNetRoutingFacts).every(fact =>
+      fact?.via_clearance_mm?.status === 'observed' && typeof fact.via_clearance_mm.value?.value === 'string' &&
+      fact.via_clearance_mm.value.unit === 'mm');
   const widthsComplete = routingValues?.trace_width_mm?.status === 'observed' || perNetWidthsComplete;
   const clearancesComplete = routingValues?.clearance_mm?.status === 'observed' || perNetClearancesComplete;
-  const routingRuleSetComplete = widthsComplete && clearancesComplete && viaNumericRulesObserved;
+  const viaDiametersComplete = routingValues?.via_diameter_mm?.status === 'observed' || perNetViaDiametersComplete;
+  const viaClearancesComplete = routingValues?.via_clearance_mm?.status === 'observed' || perNetViaClearancesComplete;
+  const routingRuleSetComplete = widthsComplete && clearancesComplete && viaDiametersComplete && viaClearancesComplete;
   const numericSummary = document.createElement('p');
   numericSummary.className = 'message';
   numericSummary.textContent = `保守全局路由规则：${numericRows.join(' · ')}。` +
     (allNumericRulesObserved
       ? '四项数值已观测；仍需满足 PCB-IR 其他硬门槛，且不代表原生 DRC 通过。'
       : routingRuleSetComplete
-        ? '线宽与 Track/导电间距已从全局或完整逐 Net 规则捕获，过孔外径与净空已观测；仍须满足 PCB-IR 其他硬门槛。'
-        : '四项规则或逐 Net 线宽/间距覆盖未完整观测，自动路由门槛保持关闭。');
+        ? '线宽、Track 间距与 Via 外径/净空已从全局或完整逐 Net 规则捕获；仍须满足 PCB-IR 其他硬门槛。'
+        : '路由尺寸或逐 Net 规则覆盖未完整观测，自动路由门槛保持关闭。');
   const edgeFact = routingValues?.edge_clearance_mm;
   const edgeClearanceText = edgeFact?.status === 'observed' &&
     typeof edgeFact.value?.value === 'string' && edgeFact.value.unit === 'mm'
@@ -2012,6 +2023,21 @@ export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null)
     perNetSummary.textContent = 'Net 专属 Track/导电间距：' + perNetClearanceRows.slice(0, 64)
       .map(([name, value]) => name + ' ' + value + ' mm').join(' · ') +
       (perNetClearanceRows.length > 64 ? ' · 另有 ' + (perNetClearanceRows.length - 64) + ' 个 Net 未展开' : '');
+    container.append(perNetSummary);
+  }
+  const perNetViaRows = perNetViaDiametersComplete && perNetViaClearancesComplete
+    ? Object.entries(perNetRoutingFacts)
+      .map(([name, facts]) => [name, facts.via_diameter_mm.value.value,
+        facts.via_clearance_mm.value.value, facts.via_drill_mm?.status === 'observed'
+          ? facts.via_drill_mm.value?.value : null])
+      .sort(([left], [right]) => left.localeCompare(right)) : [];
+  if (perNetViaRows.length) {
+    const perNetSummary = document.createElement('p');
+    perNetSummary.className = 'message';
+    perNetSummary.textContent = 'Net 专属 Via：' + perNetViaRows.slice(0, 64)
+      .map(([name, diameter, clearance, drill]) => name + ' OD ' + diameter + ' / 净空 ' + clearance +
+        ' / ID ' + (drill ?? '未知')).join(' · ') +
+      (perNetViaRows.length > 64 ? ' · 另有 ' + (perNetViaRows.length - 64) + ' 个 Net 未展开' : '');
     container.append(perNetSummary);
   }
   if (statistic?.status !== 'observed' || !Array.isArray(rows) || statistic.value?.count !== rows.length) {

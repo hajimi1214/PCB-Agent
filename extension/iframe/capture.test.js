@@ -269,9 +269,14 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
       ...table, content: table.content.map(row => row.map(value => value + 1)),
     }])),
   };
+  perNetSpacingConfig.Physics['Via Size'].Large = {
+    ...structuredClone(perNetSpacingConfig.Physics['Via Size'].Standard), isSetDefault: false,
+    form: { ...structuredClone(perNetSpacingConfig.Physics['Via Size'].Standard.form),
+      viaOuterdiameterDefault: 3.048, viaInnerdiameterDefault: 0.762 },
+  };
   const perNetSpacingApi = makeApi([
     { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
-    { type: 'net', name: 'VCC', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'Large' },
+    { type: 'net', name: 'VCC', Track: 'default', 'Via Size': 'Large', 'Safe Spacing': 'Large' },
   ], perNetSpacingConfig);
   perNetSpacingApi.pcb_Net.getAllNets = async () => [{ net: 'GND' }, { net: 'VCC' }];
   const perNetSpacing = await captureCurrentScope(perNetSpacingApi);
@@ -280,6 +285,14 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   assert.equal(perNetSpacing.statistics.routingRuleFacts.value.per_net.VCC.clearance_mm.status, 'observed');
   assert.notEqual(perNetSpacing.statistics.routingRuleFacts.value.per_net.GND.clearance_mm.value.value,
     perNetSpacing.statistics.routingRuleFacts.value.per_net.VCC.clearance_mm.value.value);
+  assert.equal(perNetSpacing.statistics.routingRuleFacts.value.via_diameter_mm.status, 'unknown');
+  assert.equal(perNetSpacing.statistics.routingRuleFacts.value.via_drill_mm.status, 'unknown');
+  assert.notEqual(perNetSpacing.statistics.routingRuleFacts.value.per_net.GND.via_diameter_mm.value.value,
+    perNetSpacing.statistics.routingRuleFacts.value.per_net.VCC.via_diameter_mm.value.value);
+  assert.notEqual(perNetSpacing.statistics.routingRuleFacts.value.per_net.GND.via_drill_mm.value.value,
+    perNetSpacing.statistics.routingRuleFacts.value.per_net.VCC.via_drill_mm.value.value);
+  assert.notEqual(perNetSpacing.statistics.routingRuleFacts.value.per_net.GND.via_clearance_mm.value.value,
+    perNetSpacing.statistics.routingRuleFacts.value.per_net.VCC.via_clearance_mm.value.value);
 });
 
 test('keeps Net-rule configuration name unknown when the active configuration changes mid-capture', async () => {

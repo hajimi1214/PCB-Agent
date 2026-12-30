@@ -890,7 +890,8 @@ def _route_net_spec(pads, net):
                     "layers": _endpoint_layers(endpoints[1])},
             "allowed_layers": list(net["allowed_layers"]),
             "max_vias": net["max_vias"],
-            **{key: net[key] for key in ("trace_width_mm", "clearance_mm") if key in net}}
+            **{key: net[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                                         "via_clearance_mm", "via_drill_mm") if key in net}}
 
 
 def _differential_pair_quality(pair, routes):
@@ -1068,7 +1069,8 @@ def _route_layout_differential_pair_attempt(pads, nets, request, pad_obstacles, 
         pair_routes.extend({
             **route,
             **{key: nets_by_id[route["net_id"]][key]
-               for key in ("trace_width_mm", "clearance_mm") if key in nets_by_id[route["net_id"]]},
+               for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                           "via_clearance_mm", "via_drill_mm") if key in nets_by_id[route["net_id"]]},
         } for route in paired["routes"])
         pair_checks.append({"pair_id": pair["pair_id"], "status": pair_check["status"],
                             "diagnostics": pair_check["diagnostics"],
@@ -1305,7 +1307,8 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
                             "end": {"x": endpoints[1]["x"], "y": endpoints[1]["y"],
                                     "layers": _endpoint_layers(endpoints[1])},
                             "allowed_layers": list(row["allowed_layers"]), "max_vias": row["max_vias"],
-                            **{key: row[key] for key in ("trace_width_mm", "clearance_mm") if key in row}})
+                            **{key: row[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                                                         "via_clearance_mm", "via_drill_mm") if key in row}})
     routes, checks, routed_obstacles = [], [], []
     terminals_by_net = {row["id"]: set(row["pad_ids"]) for row in nets}
     obstacle_limit_exceeded = False
@@ -1326,7 +1329,8 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
             result = route_board(payload)
             check = verify_route_candidate(payload, result)
             route = result["routes"][0]
-            route_rules = {key: net[key] for key in ("trace_width_mm", "clearance_mm") if key in net}
+            route_rules = {key: net[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                                                     "via_clearance_mm", "via_drill_mm") if key in net}
             if route_rules:
                 route = {**route, **route_rules}
         checks.append(check)
@@ -1437,7 +1441,8 @@ def _route_terminal_tree_attempt(pads, nets_by_id, branch_specs, order_indices, 
         grid_routes.append(route)
         route = {**route, "net_id": logical_id, "branch_index": branch["branch_index"],
                  "branch_pad_ids": list(branch["branch_pad_ids"]),
-                 **{key: logical_net[key] for key in ("trace_width_mm", "clearance_mm")
+                 **{key: logical_net[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                                                      "via_clearance_mm", "via_drill_mm")
                     if key in logical_net}}
         routes.append(route)
         generated_vias = len(route.get("vias", []))
@@ -1546,7 +1551,8 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
                           "layers": _endpoint_layers(second)},
                 "allowed_layers": list(logical_net["allowed_layers"]),
                 "max_vias": logical_net["max_vias"],
-                **{key: logical_net[key] for key in ("trace_width_mm", "clearance_mm")
+                **{key: logical_net[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                                                     "via_clearance_mm", "via_drill_mm")
                    if key in logical_net},
             })
             internal_index += 1
@@ -1664,8 +1670,8 @@ def _operations(placement, routing, origin, pitch, rules):
                                          "center_mm": start, "from_layer": first["layer"],
                                          "to_layer": second["layer"],
                                          "via_type": "through",
-                                         "diameter_mm": rules["via_diameter_mm"],
-                                         "drill_mm": rules.get("via_drill_mm")})
+                                         "diameter_mm": route.get("via_diameter_mm", rules["via_diameter_mm"]),
+                                         "drill_mm": route.get("via_drill_mm", rules.get("via_drill_mm"))})
         operations.extend(_compress_track_operations(route_operations))
     return operations
 

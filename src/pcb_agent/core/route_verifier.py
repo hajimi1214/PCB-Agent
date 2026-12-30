@@ -209,8 +209,15 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
     layers, raw_nets, raw_obstacles = board.get("layers"), request.get("nets"), request.get("obstacles")
     via_diameter = _decimal(rules.get("via_diameter_mm"))
     via_clearance = _decimal(rules.get("via_clearance_mm"))
+    default_via_drill = _decimal(rules.get("via_drill_mm"))
     default_width = _decimal(rules.get("trace_width_mm"))
     default_clearance = _decimal(rules.get("clearance_mm"))
+    raw_default_via_drill = rules.get("via_drill_mm")
+    if (raw_default_via_drill is not None and
+            (default_via_drill is None or via_diameter is None or default_via_drill <= 0 or
+             default_via_drill >= via_diameter)):
+        return {"status": "unknown", "diagnostics": [{"code": "verification_facts_incomplete"}],
+                "native_drc": "not_performed", "electrical_connectivity": "not_performed"}
     if (type(width) is not int or type(height) is not int or width < 1 or height < 1 or
             pitch is None or pitch <= 0 or not isinstance(layers, list) or not layers or
             not isinstance(raw_nets, list) or not isinstance(raw_obstacles, list) or
@@ -320,9 +327,23 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
 
         trace_width = _decimal(source.get("trace_width_mm", default_width))
         clearance = _decimal(source.get("clearance_mm", default_clearance))
-        if trace_width is None or clearance is None or trace_width <= 0 or clearance < 0:
+        net_via_diameter = _decimal(source.get("via_diameter_mm", via_diameter))
+        net_via_clearance = _decimal(source.get("via_clearance_mm", via_clearance))
+        raw_via_drill = source.get("via_drill_mm")
+        net_via_drill = (default_via_drill if raw_via_drill is None else _decimal(raw_via_drill))
+        if (trace_width is None or clearance is None or trace_width <= 0 or clearance < 0 or
+                net_via_diameter is None or net_via_diameter <= 0 or
+                net_via_clearance is None or net_via_clearance < 0 or
+                net_via_drill is not None and (net_via_drill <= 0 or net_via_drill >= net_via_diameter)):
             diagnostics.append({"code": "route_rule_value_invalid", "net_id": row["net_id"]})
             continue
+        for key, expected in (("via_diameter_mm", net_via_diameter),
+                              ("via_clearance_mm", net_via_clearance),
+                              ("via_drill_mm", net_via_drill)):
+            if key in row and ((expected is None and row[key] is not None) or
+                               (expected is not None and _decimal(row[key]) != expected)):
+                diagnostics.append({"code": "route_rule_metadata_mismatch", "net_id": row["net_id"]})
+                break
         trace_radius_mm = Fraction(trace_width) / 2 + Fraction(clearance)
         radius = _radius_cells(trace_radius_mm, pitch)
         for x, y, layer in points:
@@ -354,7 +375,7 @@ def verify_route_candidate(request: dict, candidate: dict, *, branch_owners: dic
             if point not in covered_points:
                 features.append((row["net_id"], logical_id, point[2], point[:2], point[:2], trace_radius_mm))
                 covered_points.add(point)
-        via_radius_mm = Fraction(via_diameter) / 2 + Fraction(via_clearance)
+        via_radius_mm = Fraction(net_via_diameter) / 2 + Fraction(net_via_clearance)
         via_radius_cells = _radius_cells(via_radius_mm, pitch)
         for via in actual_vias:
             center = (via["x"], via["y"])

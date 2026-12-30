@@ -38,6 +38,26 @@ def route_by_id(result, net_id):
 
 
 class RoutingTests(unittest.TestCase):
+    def test_net_specific_via_dimensions_are_used_and_returned(self):
+        routed_net = net("N1", (1, 4), (13, 4), start_layers=("F.Cu",), end_layers=("B.Cu",),
+                         allowed_layers=("F.Cu", "B.Cu"), max_vias=1)
+        routed_net.update(via_diameter_mm="0.65", via_clearance_mm="0.25", via_drill_mm="0.3")
+        result = route_board(request(15, 9, nets=[routed_net]))
+        route = route_by_id(result, "N1")
+
+        self.assertEqual(route["status"], "routed")
+        self.assertEqual(route["cost"]["via_count"], 1)
+        self.assertEqual(route["via_diameter_mm"], "0.65")
+        self.assertEqual(route["via_clearance_mm"], "0.25")
+        self.assertEqual(route["via_drill_mm"], "0.3")
+        routed_net["via_drill_mm"] = "0.65"
+        with self.assertRaisesRegex(RoutingError, "via_drill_invalid"):
+            route_board(request(15, 9, nets=[routed_net]))
+        routed_net["via_diameter_mm"] = "0.4"
+        routed_net.pop("via_drill_mm")
+        with self.assertRaisesRegex(RoutingError, "via_drill_invalid"):
+            route_board(request(15, 9, nets=[routed_net], via_diameter_mm="0.6", via_drill_mm="0.5"))
+
     def test_routes_through_ordered_waypoint_on_one_no_via_layer(self):
         hinted_net = net("N1", (1, 4), (13, 4), allowed_layers=("F.Cu",))
         hinted_net["waypoints"] = [{"x": 7, "y": 1}]

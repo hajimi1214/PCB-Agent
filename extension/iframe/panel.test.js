@@ -4577,13 +4577,16 @@ test('panel reports complete per-net widths and clearances without claiming glob
     } }, [{ type: 'net', name: 'GND', fields: {} }], { status: 'observed', value: {
       trace_width_mm: { status: 'unknown', reason: 'net_rule_numeric_track_conflict' },
       clearance_mm: { status: 'unknown', reason: 'net_rule_numeric_safe_spacing_conflict' },
-      via_diameter_mm: numeric('0.6'), via_clearance_mm: numeric('0.3'),
-      per_net: { GND: { trace_width_mm: numeric('0.18'), clearance_mm: numeric('0.22') } },
+      via_diameter_mm: { status: 'unknown', reason: 'net_rule_numeric_via_conflict' },
+      via_clearance_mm: { status: 'unknown', reason: 'net_rule_numeric_via_spacing_conflict' },
+      per_net: { GND: { trace_width_mm: numeric('0.18'), clearance_mm: numeric('0.22'),
+        via_diameter_mm: numeric('0.6'), via_clearance_mm: numeric('0.3'), via_drill_mm: numeric('0.25') } },
     } });
-    assert.match(panelNodes.get('net-rule-inventory').children[0].textContent,
-      /线宽与 Track.导电间距已从全局或完整逐 Net 规则捕获/);
+    assert.ok(panelNodes.get('net-rule-inventory').children[0].textContent.includes(
+      '线宽、Track 间距与 Via 外径/净空已从全局或完整逐 Net 规则捕获'));
     assert.match(deepText(panelNodes.get('net-rule-inventory')), /GND 0.18 mm/);
     assert.match(deepText(panelNodes.get('net-rule-inventory')), /GND 0.22 mm/);
+    assert.ok(deepText(panelNodes.get('net-rule-inventory')).includes('GND OD 0.6 / 净空 0.3 / ID 0.25'));
   } finally {
     globalThis.document = previousDocument;
   }

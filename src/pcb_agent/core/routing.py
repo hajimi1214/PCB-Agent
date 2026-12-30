@@ -58,6 +58,9 @@ class _Net:
     clearance: Decimal
     max_vias: int
     waypoints: tuple[tuple[int, int], ...] = ()
+    via_diameter: Decimal | None = None
+    via_clearance: Decimal | None = None
+    via_drill: Decimal | None = None
 
 
 def _mapping(value: Any, code: str) -> dict:
@@ -138,6 +141,11 @@ def _parse(payload: Any) -> tuple[dict, Decimal, tuple[str, ...], list[_Obstacle
     default_clearance = _decimal(rules.get("clearance_mm"), "clearance_invalid")
     via_diameter = _decimal(rules.get("via_diameter_mm"), "via_diameter_invalid", strict=True)
     via_clearance = _decimal(rules.get("via_clearance_mm"), "via_clearance_invalid")
+    raw_global_via_drill = rules.get("via_drill_mm")
+    global_via_drill = (None if raw_global_via_drill is None else
+                        _decimal(raw_global_via_drill, "via_drill_invalid", strict=True))
+    if global_via_drill is not None and (global_via_drill <= 0 or global_via_drill >= via_diameter):
+        raise RoutingError("via_drill_invalid")
     via_cost = _integer(rules.get("via_cost"), "via_cost_invalid", minimum=1, maximum=1_000_000)
     bend_cost = _integer(rules.get("bend_cost", 0), "bend_cost_invalid", maximum=1_000_000)
     congestion_cost = _integer(rules.get("congestion_cost", 100), "congestion_cost_invalid", minimum=1, maximum=1_000_000)
@@ -193,6 +201,16 @@ def _parse(payload: Any) -> tuple[dict, Decimal, tuple[str, ...], list[_Obstacle
             raise RoutingError("endpoint_layer_not_allowed")
         trace_width = _decimal(row.get("trace_width_mm", default_width), "trace_width_invalid", strict=True)
         clearance = _decimal(row.get("clearance_mm", default_clearance), "clearance_invalid")
+        net_via_diameter = _decimal(row.get("via_diameter_mm", via_diameter),
+                                "via_diameter_invalid", strict=True)
+        net_via_clearance = _decimal(row.get("via_clearance_mm", via_clearance),
+                                 "via_clearance_invalid")
+        raw_via_drill = row.get("via_drill_mm")
+        if raw_via_drill is None:
+            raw_via_drill = global_via_drill
+        via_drill = None if raw_via_drill is None else _decimal(raw_via_drill, "via_drill_invalid", strict=True)
+        if via_drill is not None and (via_drill <= 0 or via_drill >= net_via_diameter):
+            raise RoutingError("via_drill_invalid")
         max_vias = _integer(row.get("max_vias", 4), "max_vias_invalid", maximum=32)
         raw_waypoints = _array(row.get("waypoints", []), "waypoints_invalid")
         if len(raw_waypoints) > _MAX_WAYPOINTS:
@@ -203,10 +221,11 @@ def _parse(payload: Any) -> tuple[dict, Decimal, tuple[str, ...], list[_Obstacle
                 any(point == start_xy or point == end_xy for point in waypoints)):
             raise RoutingError("waypoints_invalid")
         nets.append(_Net(net_id, start_xy, end_xy, start_layers, end_layers, allowed_layers,
-                         trace_width, clearance, max_vias, waypoints))
+                         trace_width, clearance, max_vias, waypoints, net_via_diameter,
+                         net_via_clearance, via_drill))
 
     return {"width": width, "height": height, "via_diameter": via_diameter,
-            "via_clearance": via_clearance}, pitch, layers, obstacles, nets, {
+            "via_clearance": via_clearance, "via_drill": global_via_drill}, pitch, layers, obstacles, nets, {
                 "via_cost": via_cost, "bend_cost": bend_cost, "congestion_cost": congestion_cost,
                 "iterations": iterations, "max_expansions": max_expansions,
             }
@@ -248,7 +267,7 @@ def _route_net(net: _Net, board: dict, all_layers: tuple[str, ...], obstacles: l
                history: dict[tuple[int, int, str], int], max_expansions: int) -> dict | None:
     width, height = board["width"], board["height"]
     track_radius = _grid_radius(net.width / 2 + net.clearance, pitch)
-    via_radius = _grid_radius(board["via_diameter"] / 2 + board["via_clearance"], pitch)
+    via_radius = _grid_radius(net.via_diameter / 2 + net.via_clearance, pitch)
     track_blocked = {layer: _obstacle_cells(obstacles, layer, track_radius, width, height, net.net_id)
                      for layer in net.layers}
     via_blocked = {layer: _obstacle_cells(obstacles, layer, via_radius, width, height, net.net_id)
@@ -321,7 +340,7 @@ def _route_net(net: _Net, board: dict, all_layers: tuple[str, ...], obstacles: l
             nx, ny, next_layer, _, _ = next_state
             # Current use is negotiable, while history raises the cost of
             # repeatedly congested cells across rip-up/reroute passes.
-            candidate_radius_mm = (board["via_diameter"] / 2 + board["via_clearance"]
+            candidate_radius_mm = (net.via_diameter / 2 + net.via_clearance
                                    if is_via else net.width / 2 + net.clearance)
             max_previous_radius = usage_max_radius[next_layer]
             probe_radius = _grid_radius(candidate_radius_mm + max_previous_radius, pitch)
@@ -380,8 +399,10 @@ def _route_net(net: _Net, board: dict, all_layers: tuple[str, ...], obstacles: l
     for via in vias:
         for layer in all_layers:
             occupied.add((via["x"], via["y"], layer,
-                          board["via_diameter"]/2+board["via_clearance"]))
+                          net.via_diameter/2+net.via_clearance))
     return {"net_id": net.net_id, "status": "routed", "path": points, "vias": vias,
+            "via_diameter_mm": str(net.via_diameter), "via_clearance_mm": str(net.via_clearance),
+            **({"via_drill_mm": str(net.via_drill)} if net.via_drill is not None else {}),
             "cost": {"movement_cost": movement_cost, "bend_count": bends,
                      "bend_penalty": bend_penalty, "via_penalty": via_penalty,
                      "negotiated_congestion_penalty": congestion_penalty,
@@ -412,7 +433,8 @@ def _route_net_via_waypoints(net: _Net, board: dict, all_layers: tuple[str, ...]
         segment_routes = []
         for start, end in zip(targets, targets[1:]):
             segment_net = _Net(net.net_id, start, end, frozenset({layer}), frozenset({layer}),
-                               (layer,), net.width, net.clearance, 0)
+                               (layer,), net.width, net.clearance, 0, (), net.via_diameter,
+                               net.via_clearance, net.via_drill)
             segment = _route_net(segment_net, board, all_layers, obstacles, pitch, via_cost,
                                  bend_cost, congestion_cost, usage, history, max_expansions)
             if (segment is None or segment.get("_failure_reason") or
@@ -670,7 +692,9 @@ def route_differential_pair(payload: dict, *, pair_id: str, positive_net_id: str
         (positive.end[0] - min_x, positive.end[1] - min_y),
         common_start_layers, common_end_layers, common_layers,
         max(positive.width, negative.width), max(positive.clearance, negative.clearance),
-        min(positive.max_vias, negative.max_vias),
+        min(positive.max_vias, negative.max_vias), (),
+        max(positive.via_diameter, negative.via_diameter),
+        max(positive.via_clearance, negative.via_clearance), None,
     )
     route = _route_net(shifted_positive, {"width": max_x - min_x + 1,
                                           "height": max_y - min_y + 1,
@@ -699,6 +723,10 @@ def route_differential_pair(payload: dict, *, pair_id: str, positive_net_id: str
             })
         return {key: value for key, value in {
             "net_id": identity, "status": "routed", "path": translated, "vias": translated_vias,
+            "via_diameter_mm": str(by_id[identity].via_diameter),
+            "via_clearance_mm": str(by_id[identity].via_clearance),
+            **({"via_drill_mm": str(by_id[identity].via_drill)}
+               if by_id[identity].via_drill is not None else {}),
             "cost": deepcopy(route["cost"]),
             "_usage_entries": {(point["x"], point["y"], point["layer"],
                                 positive.width / 2 + positive.clearance) for point in translated},

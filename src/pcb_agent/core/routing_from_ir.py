@@ -1433,7 +1433,8 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         board_sources = {(ref.artifact_sha256, ref.capture_id) for ref in board.evidence_refs}
         for net in board.nets:
             net_rules = {}
-            for name in ("trace_width_mm", "clearance_mm"):
+            for name in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                         "via_clearance_mm", "via_drill_mm"):
                 fact = constraint_report.routing_input_facts_for_net(net.net_id).get(name)
                 if fact is None:
                     continue
@@ -1446,10 +1447,15 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                     rule_mm = convert(value.value, value.unit.value, "mm")
                 except GeometryError:
                     raise RoutingIrError("routing_ir_global_rule_unit_unsupported") from None
-                if name == "trace_width_mm" and rule_mm <= 0 or name == "clearance_mm" and rule_mm < 0:
+                if ((name in ("trace_width_mm", "via_diameter_mm") and rule_mm <= 0) or
+                        (name in ("clearance_mm", "via_clearance_mm") and rule_mm < 0)):
                     raise RoutingIrError("routing_ir_global_rule_value_invalid")
-                if name == "clearance_mm":
+                if name in ("clearance_mm", "via_clearance_mm"):
                     rule_mm = max(rule_mm, Decimal(rule_values.get("edge_clearance_mm", "0")))
+                if name == "via_drill_mm":
+                    diameter = Decimal(net_rules.get("via_diameter_mm", rule_values["via_diameter_mm"]))
+                    if rule_mm <= 0 or rule_mm >= diameter:
+                        raise RoutingIrError("routing_ir_via_drill_value_invalid")
                 net_rules[name] = str(rule_mm)
             if net_rules:
                 net_route_rule_values_by_id[net.net_id] = net_rules
@@ -2312,7 +2318,8 @@ def _route_candidate_operations(routes, problem: dict, provenance: dict) -> tupl
                 "type": "via.candidate", "net_id": route["net_id"],
                 "center_mm": point_mm(via), "from_layer": via["from_layer"],
                 "to_layer": via["to_layer"], "via_type": "through",
-                "diameter_mm": via_diameter, "drill_mm": via_drill,
+                "diameter_mm": route.get("via_diameter_mm", via_diameter),
+                "drill_mm": route.get("via_drill_mm", via_drill),
             }
             operations.append(operation)
     return transform, operations
@@ -2452,7 +2459,8 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                 grid_checks.append(single_check)
                 rows.append({**pair_route, "differential_pair_id": current_pair,
                              **{key: route_spec_by_net[pair_route["net_id"]][key]
-                                for key in ("trace_width_mm", "clearance_mm")
+                                for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                                            "via_clearance_mm", "via_drill_mm")
                                 if key in route_spec_by_net[pair_route["net_id"]]},
                              "independent_grid_verification": single_check["status"]})
                 if pair_route["status"] == "routed":
@@ -2513,7 +2521,8 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         grid_checks.append(grid_check)
         route = result["routes"][0]
         rows.append({**route, **pair_metadata,
-                     **{key: row[key] for key in ("trace_width_mm", "clearance_mm") if key in row},
+                     **{key: row[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                                                  "via_clearance_mm", "via_drill_mm") if key in row},
                      "independent_grid_verification": grid_check["status"],
                      **({"trace_hint": {"id": trace_hint["trace_hint_id"], "status": trace_hint_status}}
                         if trace_hint else {})})

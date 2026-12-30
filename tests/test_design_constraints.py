@@ -149,7 +149,7 @@ class DesignConstraintExtractionTests(unittest.TestCase):
         self.assertFalse(report.routing_ready)
         self.assertEqual(report.unresolved_constraints[0]["reason_code"], "constraint_net_identity_unobserved")
 
-    def test_observed_per_net_widths_and_clearances_are_preserved_and_aggregated_conservatively(self):
+    def test_observed_per_net_routing_rules_are_preserved_and_aggregated_conservatively(self):
         nets = (
             Net("net:USB_DP", NativeIdentity("fixture", "net", "USB_DP"),
                 observed("USB_DP", "nets.USB_DP.name"), (), Coverage(CoverageStatus.COMPLETE, 0, 0), (E,)),
@@ -157,10 +157,15 @@ class DesignConstraintExtractionTests(unittest.TestCase):
                 observed("USB_DN", "nets.USB_DN.name"), (), Coverage(CoverageStatus.COMPLETE, 0, 0), (E,)),
         )
         scoped_rules = []
-        for net, width, clearance in zip(nets, ("0.18", "0.12"), ("0.15", "0.25")):
+        for net, width, clearance, via_diameter, via_clearance, via_drill in zip(
+                nets, ("0.18", "0.12"), ("0.15", "0.25"), ("0.60", "0.80"),
+                ("0.20", "0.35"), ("0.25", "0.30")):
             refs = net.name.evidence_refs
             for parameter, kind, value in (("trace_width_mm", ConstraintKind.WIDTH, width),
-                                           ("clearance_mm", ConstraintKind.CLEARANCE, clearance)):
+                                           ("clearance_mm", ConstraintKind.CLEARANCE, clearance),
+                                           ("via_diameter_mm", ConstraintKind.VIA, via_diameter),
+                                           ("via_clearance_mm", ConstraintKind.VIA, via_clearance),
+                                           ("via_drill_mm", ConstraintKind.VIA, via_drill)):
                 scoped_rules.append(Constraint(
                     parameter + "-" + net.net_id,
                     Fact(EvidenceStatus.OBSERVED, kind, refs),
@@ -174,6 +179,9 @@ class DesignConstraintExtractionTests(unittest.TestCase):
         self.assertEqual(report.routing["trace_width_mm"].status, EvidenceStatus.OBSERVED)
         self.assertEqual(report.routing["trace_width_mm"].value, "0.18")
         self.assertEqual(report.routing["clearance_mm"].value, "0.25")
+        self.assertEqual(report.routing["via_diameter_mm"].value, "0.8")
+        self.assertEqual(report.routing["via_clearance_mm"].value, "0.35")
+        self.assertEqual(report.routing["via_drill_mm"].value, "0.3")
         self.assertEqual(report.routing_input_facts_for_net("net:USB_DP")["trace_width_mm"].value.value,
                          Decimal("0.18"))
         self.assertEqual(report.routing_input_facts_for_net("net:USB_DP")["clearance_mm"].value.value,
@@ -182,6 +190,10 @@ class DesignConstraintExtractionTests(unittest.TestCase):
                          Decimal("0.12"))
         self.assertEqual(report.routing_input_facts_for_net("net:USB_DN")["clearance_mm"].value.value,
                          Decimal("0.25"))
+        self.assertEqual(report.routing_input_facts_for_net("net:USB_DP")["via_diameter_mm"].value.value,
+                         Decimal("0.60"))
+        self.assertEqual(report.routing_input_facts_for_net("net:USB_DN")["via_drill_mm"].value.value,
+                         Decimal("0.30"))
         self.assertEqual(report.as_dict()["net_routing"]["net:USB_DP"]["trace_width_mm"]["value"],
                          "0.18")
         self.assertEqual(report.unresolved_constraints, ())

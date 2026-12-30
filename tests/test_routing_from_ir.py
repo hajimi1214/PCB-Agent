@@ -21,7 +21,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     PadShape, PhysicalPad, Point2D, Pose2D, PrimitiveKind, Quantity, ShapeKind, Side, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import (
-    RoutingIrError, _require_supported_pad_attachment, build_routing_problem,
+    RoutingIrError, _require_supported_pad_attachment, _route_candidate_operations, build_routing_problem,
     decode_routing_ir_request, route_board_ir,
 )
 from tests.test_pcb_ir_v1 import project_fixture
@@ -287,17 +287,24 @@ def constrained_board():
 
 
 class RoutingFromIrTests(unittest.TestCase):
-    def test_per_net_widths_and_clearances_reach_router_and_candidate_operations(self):
+    def test_per_net_routing_rules_reach_router_and_candidate_operations(self):
         board = board_with_two_nets()
         definitions = (
             ("clearance", ConstraintKind.CLEARANCE, "clearance_mm", "0.10", "all_nets"),
-            ("via-diameter", ConstraintKind.VIA, "via_diameter_mm", "0.20", "all_nets"),
+            ("via-diameter", ConstraintKind.VIA, "via_diameter_mm", "0.60", "all_nets"),
             ("via-clearance", ConstraintKind.VIA, "via_clearance_mm", "0.10", "all_nets"),
+            ("via-drill", ConstraintKind.VIA, "via_drill_mm", "0.50", "all_nets"),
             ("edge-clearance", ConstraintKind.MECHANICAL, "edge_clearance_mm", "0.30", "board"),
             ("width-net-1", ConstraintKind.WIDTH, "trace_width_mm", "0.20", "net:net-1"),
             ("width-net-2", ConstraintKind.WIDTH, "trace_width_mm", "0.10", "net:net-2"),
             ("clearance-net-1", ConstraintKind.CLEARANCE, "clearance_mm", "0.05", "net:net-1"),
             ("clearance-net-2", ConstraintKind.CLEARANCE, "clearance_mm", "0.45", "net:net-2"),
+            ("via-diameter-net-1", ConstraintKind.VIA, "via_diameter_mm", "0.40", "net:net-1"),
+            ("via-diameter-net-2", ConstraintKind.VIA, "via_diameter_mm", "0.60", "net:net-2"),
+            ("via-clearance-net-1", ConstraintKind.VIA, "via_clearance_mm", "0.05", "net:net-1"),
+            ("via-clearance-net-2", ConstraintKind.VIA, "via_clearance_mm", "0.45", "net:net-2"),
+            ("via-drill-net-1", ConstraintKind.VIA, "via_drill_mm", "0.10", "net:net-1"),
+            ("via-drill-net-2", ConstraintKind.VIA, "via_drill_mm", "0.20", "net:net-2"),
         )
         nets_by_id = {net.net_id: net for net in board.nets}
         constraints = tuple(Constraint(
@@ -317,15 +324,43 @@ class RoutingFromIrTests(unittest.TestCase):
                     "constraints": Coverage(CoverageStatus.COMPLETE, len(constraints), len(constraints))}
         board = replace(board, constraints=constraints, coverage=coverage)
 
-        problem, _ = build_routing_problem(board, grid_pitch_mm="0.5", rules=None)
+        problem, provenance = build_routing_problem(board, grid_pitch_mm="0.5", rules=None)
         self.assertEqual({row["id"]: row["trace_width_mm"] for row in problem["nets"]},
                          {"net-1": "0.2", "net-2": "0.1"})
         self.assertEqual({row["id"]: row["clearance_mm"] for row in problem["nets"]},
                          {"net-1": "0.3", "net-2": "0.45"})
+        self.assertEqual({row["id"]: row["via_diameter_mm"] for row in problem["nets"]},
+                         {"net-1": "0.4", "net-2": "0.6"})
+        self.assertEqual({row["id"]: row["via_clearance_mm"] for row in problem["nets"]},
+                         {"net-1": "0.3", "net-2": "0.45"})
+        self.assertEqual({row["id"]: row["via_drill_mm"] for row in problem["nets"]},
+                         {"net-1": "0.1", "net-2": "0.2"})
         result = route_board_ir(board, grid_pitch_mm="0.5")
         self.assertEqual(result["status"], "candidate")
         candidate_clearances = {row["net_id"]: row["clearance_mm"] for row in result["routes"]}
         self.assertEqual(candidate_clearances, {"net-1": "0.3", "net-2": "0.45"})
+        candidate_via_sizes = {row["net_id"]: (row["via_diameter_mm"], row["via_clearance_mm"],
+                                                row["via_drill_mm"]) for row in result["routes"]}
+        self.assertEqual(candidate_via_sizes, {"net-1": ("0.4", "0.3", "0.1"),
+                                               "net-2": ("0.6", "0.45", "0.2")})
+        via_routes = [{"net_id": net_id, "status": "routed",
+                       "path": [{"x": 0, "y": 0, "layer": "F.Cu"},
+                                {"x": 0, "y": 0, "layer": "B.Cu"}],
+                       "vias": [{"x": 0, "y": 0, "from_layer": "F.Cu", "to_layer": "B.Cu"}],
+                       "via_diameter_mm": diameter, "via_drill_mm": drill}
+                      for net_id, (diameter, _, drill) in candidate_via_sizes.items()]
+        _, via_operations = _route_candidate_operations(via_routes, problem, provenance)
+        self.assertEqual({operation["net_id"]: (operation["diameter_mm"], operation["drill_mm"])
+                          for operation in via_operations},
+                         {"net-1": ("0.4", "0.1"), "net-2": ("0.6", "0.2")})
+        without_net_drills = tuple(row for row in board.constraints
+                                   if row.constraint_id not in {"via-drill-net-1", "via-drill-net-2"})
+        invalid_fallback_board = replace(board, constraints=without_net_drills, coverage={
+            **board.coverage,
+            "constraints": Coverage(CoverageStatus.COMPLETE, len(without_net_drills), len(without_net_drills)),
+        })
+        with self.assertRaisesRegex(RoutingIrError, "routing_ir_via_drill_value_invalid"):
+            build_routing_problem(invalid_fallback_board, grid_pitch_mm="0.5", rules=None)
         candidate_widths = {
             row["net_id"]: row["width_mm"] for row in result["candidate_operations"]
             if row["type"] == "track.create"

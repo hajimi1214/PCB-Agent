@@ -470,20 +470,32 @@ def extract_design_constraints(board: Board) -> DesignConstraintReport:
         parameter = raw.get("parameter") if isinstance(raw, Mapping) else None
         if isinstance(parameter, str) and parameter in _PARAMETERS:
             unresolved_rule_targets.add(_PARAMETERS[parameter][1])
-    for target in ("trace_width_mm", "clearance_mm"):
-        if (rules[target].status is not EvidenceStatus.UNKNOWN or
-                rules[target].reason_code != "constraint_not_observed" or not net_routing or
-                target in unresolved_rule_targets):
+    for target in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm", "via_drill_mm"):
+        global_fact = rules[target]
+        if (not net_routing or target in unresolved_rule_targets or
+                global_fact.status is not EvidenceStatus.OBSERVED and not (
+                    global_fact.status is EvidenceStatus.UNKNOWN and
+                    global_fact.reason_code == "constraint_not_observed")):
             continue
         per_net_values = [facts[target] for facts in net_routing.values()]
-        if all(fact.status is EvidenceStatus.OBSERVED and fact.value is not None for fact in per_net_values):
-            values = [Decimal(str(fact.value)) for fact in per_net_values]
-            refs = _fact_refs(*(fact for fact in per_net_values))
-            rules[target] = ConstraintFact(
-                EvidenceStatus.OBSERVED, _format_decimal(max(values)), "mm",
-                source_ids=tuple(sorted({source for fact in per_net_values for source in fact.source_ids})),
-                evidence_paths=_evidence_paths(refs), evidence_refs=refs,
-            )
+        observed_per_net = [fact for fact in per_net_values
+                            if fact.status is EvidenceStatus.OBSERVED and fact.value is not None]
+        if (global_fact.status is EvidenceStatus.UNKNOWN and
+                len(observed_per_net) != len(per_net_values)):
+            continue
+        if not observed_per_net:
+            continue
+        values = [Decimal(str(fact.value)) for fact in observed_per_net]
+        if global_fact.status is EvidenceStatus.OBSERVED:
+            values.append(Decimal(str(global_fact.value)))
+        refs = tuple(dict.fromkeys((*global_fact.evidence_refs,
+                                    *_fact_refs(*observed_per_net))))
+        rules[target] = ConstraintFact(
+            EvidenceStatus.OBSERVED, _format_decimal(max(values)), "mm",
+            source_ids=tuple(sorted({*global_fact.source_ids,
+                                     *(source for fact in observed_per_net for source in fact.source_ids)})),
+            evidence_paths=_evidence_paths(refs), evidence_refs=refs,
+        )
     clearance = rules["clearance_mm"]
     edge_clearance = rules["edge_clearance_mm"]
     placement = {
