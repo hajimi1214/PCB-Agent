@@ -10615,10 +10615,17 @@ function updateDesignApplyControls() {
     currentRoutingIrResult.incremental_mode === 'locked_native_ratline_routing' &&
     hasVerifiedRoutingRetrySelection(currentRoutingIrResult, true) &&
     currentRoutingIrResult.independent_grid_verification === 'pass' && currentRoutingCopperReady;
+  const currentCandidateOperations = currentRoutingTaskResult || currentRoutingRetryTaskResult ||
+    currentIncrementalRatlineTaskResult ? currentRoutingIrResult?.candidate_operations
+      : currentTaskResult ? currentAutodesignResult?.selected?.operations : null;
+  const currentCandidateViaDrillUnknown = Array.isArray(currentCandidateOperations) &&
+    currentCandidateOperations.some(operation => operation?.type === 'via.candidate' &&
+      (operation.drill_mm === null || operation.drill_mm === undefined));
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
   buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult ||
-    currentIncrementalRatlineTaskResult) || currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy) ||
+    currentIncrementalRatlineTaskResult) || currentCandidateViaDrillUnknown ||
+    currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy) ||
     nativeRoutingJobId !== null;
   exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan ||
     currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy);
@@ -10688,6 +10695,9 @@ function updateDesignApplyControls() {
     byId('design-apply-status').textContent = '写回计划关闭：当前候选铜接触复核 ' + copperCheck.status + ' ' +
       (copperCheck.checked ?? '未知') + '/' + (copperCheck.expected ?? '未知') +
       '，完整覆盖前不会生成计划。请重新捕获并重算受支持候选；该软件复核不替代原生 DRC。';
+  }
+  else if (currentCandidateViaDrillUnknown && !currentDesignApplyPlan) {
+    byId('design-apply-status').textContent = '写回计划关闭：当前候选包含过孔，但没有同一 PCB 的已观测钻孔尺寸；请重新读取完整规则并重新生成候选。当前不会创建过孔或写入 EDA。';
   }
   else if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格与指定端点铜接触复核；可生成仅追加审核计划，不代表整网、整板或原生 DRC 完成。';
