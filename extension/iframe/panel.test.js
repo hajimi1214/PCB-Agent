@@ -4614,6 +4614,33 @@ test('panel explains when layer-specific trace widths cannot be safely unified',
   }
 });
 
+test('panel surfaces a fixed, path-free source-format recovery summary', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const refusal = Object.freeze({
+      schema: 'pcb-agent/isolated-copy/error/1', code: 'isolated_copy_source_type_invalid',
+      source_format: 'eagle', source_reason: 'eagle_conversion_required',
+      read_performed: false, upload_performed: false, source_modified: false, retry_allowed: true,
+    });
+    const summary = importedPanel.isolatedCopyErrorMessage(refusal);
+    assert.match(summary, /Eagle 源格式暂不支持/);
+    assert.match(summary, /读取=未执行，上传=未执行，源文件修改=未执行/);
+    assert.equal(panelNodes.get('isolated-copy-status').getAttribute('data-recovery-schema'),
+      'pcb-agent/isolated-copy/recovery/1');
+    assert.equal(panelNodes.get('isolated-copy-status').getAttribute('data-recovery-state'), 'blocked_input');
+    assert.equal(panelNodes.get('isolated-copy-status').getAttribute('data-source-format'), 'eagle');
+    assert.equal(summary.includes('C:/'), false);
+    assert.equal(summary.includes('source/board'), false);
+    const forged = importedPanel.isolatedCopyErrorMessage({ ...refusal, read_performed: true });
+    assert.match(forged, /拒绝回执无法验证/);
+    assert.equal(panelNodes.get('isolated-copy-status').getAttribute('data-recovery-state'), 'unknown');
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('geometry panel submits fresh point-distance endpoints alongside area requests', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));

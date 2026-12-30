@@ -47,7 +47,7 @@ import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApp
   createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyPreflight, isTrustedIsolatedCopyBinding,
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
-import { isFixedSourceFormatError } from './import-source.js';
+import { buildSourceFormatRecoveryState } from './import-source.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { classifyNetlistGate, netlistGateMessage } from './netlist-gate.js';
 import { bindNativeNetlistComparisonTarget, compareNativeNetlists,
@@ -6792,19 +6792,6 @@ function renderTaskEventTimeline(active) {
 function taskFailureSummary(active) {
   if (active?.taskType !== 'design.autoplan' || active.status !== 'failed' ||
     typeof active.error?.code !== 'string') return null;
-  if (error?.code === 'isolated_copy_source_type_invalid') {
-    if (!isFixedSourceFormatError(error)) {
-      return '源格式拒绝回执不符合固定安全 schema；没有继续读取、上传或修改，请重新打开面板后重试。';
-    }
-    const formatMessages = {
-      eagle: '检测到 Eagle 源文件；当前隔离导入不读取 Eagle 文件。请先转换为 .epro2，原始文件不会被修改。',
-      kicad: '检测到 KiCad 源文件；当前隔离导入不读取 KiCad 文件。请先转换为 .epro2，原始文件不会被修改。',
-      eprj2: '检测到 .eprj2 工程；当前入口只接受单文件 .epro2 归档，请使用本地工程转换入口。',
-      eprj3: '检测到 .eprj3 工程目录；当前入口只接受单文件 .epro2 归档，请使用本地工程转换入口。',
-    };
-    return formatMessages[error.source_format] ||
-      '当前源文件格式不受隔离导入支持；没有读取、上传或修改源文件，请先转换为 .epro2。';
-  }
   const messages = {
     autodesign_empty_copper_required:
       '自动设计已停止：当前 PCB 已有铜，但完整自动布局/布线尚未建模现有铜的网络连续性与拆线重布；本次没有生成候选。请保留现有板设计。若只需规划缺失线路，可运行独立 PCB-IR 路由候选，但它不证明旧铜或新铜连通，也不代表 DRC 通过。',
@@ -10566,11 +10553,21 @@ function probeDesignWriteGuard(plan, key) {
   })();
 }
 
-function isolatedCopyErrorMessage(error) {
+export function isolatedCopyErrorMessage(error) {
   const runMode = summarizeRunMode(globalThis.eda);
   if (error?.retry_allowed === false) {
     const directory = typeof error.destination_name === 'string' ? ' 可能目录名：' + error.destination_name + '。' : '';
     return '导入结果不确定，目标副本可能已创建；不要重试或覆盖。请在刚选择的目标父目录下检查该副本和当前项目，再重新打开面板。' + directory;
+  }
+  if (error?.code === 'isolated_copy_source_type_invalid') {
+    const recovery = buildSourceFormatRecoveryState(error);
+    const status = byId('isolated-copy-status');
+    status.setAttribute('data-recovery-schema', recovery.schema);
+    status.setAttribute('data-recovery-state', recovery.status);
+    status.setAttribute('data-source-format', recovery.source_format);
+    status.setAttribute('data-recovery-reason', recovery.reason);
+    return recovery.title + '。' + recovery.next_step +
+      ' 安全摘要：文件读取=未执行，上传=未执行，源文件修改=未执行。';
   }
   const messages = {
     isolated_copy_api_unavailable: '当前 EDA API 不完整；请检查嘉立创 EDA Pro 版本和扩展外部交互权限。',
@@ -10580,7 +10577,6 @@ function isolatedCopyErrorMessage(error) {
       : '本地副本导入只支持 EDA 离线模式；请先由用户确认可用的离线启动环境，插件不会自动切换模式。',
     isolated_copy_eda_mode_unknown: '无法确认 EDA 在线模式；没有导入任何文件。',
     isolated_copy_requires_blank_session: '请先在空白 EDA 会话中运行导入；当前工程不会被覆盖。',
-    isolated_copy_source_type_invalid: '当前隔离导入只接受嘉立创 EDA `.epro2` 工程归档；Eagle `.brd/.sch`、KiCad 或其他格式不会被读取。请先在受支持的转换流程中生成 `.epro2`，不会修改原始文件。',
     isolated_copy_cancelled: '已取消；没有导入副本。',
     isolated_copy_target_already_exists: '目标目录已存在；请改选一个新的目标父目录，不会覆盖旧内容。',
     isolated_copy_project_tree_incomplete: '导入后未能确认完整工程/Board 树；可能已创建副本，请先手动检查，勿再次导入。',
@@ -10607,6 +10603,10 @@ async function prepareIsolatedCopy() {
     return;
   }
   isolatedCopyInProgress = true;
+  byId('isolated-copy-status').setAttribute('data-recovery-state', 'checking');
+  for (const name of ['data-recovery-schema', 'data-source-format', 'data-recovery-reason']) {
+    byId('isolated-copy-status').removeAttribute(name);
+  }
   trustedIsolatedBinding = null;
   currentDesignApplyPlan = null;
   currentAutodesignResultTaskId = null;

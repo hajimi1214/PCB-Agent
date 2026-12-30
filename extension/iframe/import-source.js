@@ -17,6 +17,45 @@ export function isFixedSourceFormatError(error) {
     error.source_modified === false && error.retry_allowed === true;
 }
 
+const SOURCE_RECOVERY = Object.freeze({
+  eagle: Object.freeze({
+    title: 'Eagle 源格式暂不支持',
+    next_step: '先使用受支持的转换流程生成嘉立创 EDA .epro2 归档，再重新选择转换产物。',
+  }),
+  kicad: Object.freeze({
+    title: 'KiCad 源格式暂不支持',
+    next_step: '先使用受支持的转换流程生成嘉立创 EDA .epro2 归档，再重新选择转换产物。',
+  }),
+  eprj2: Object.freeze({
+    title: '.eprj2 工程需要目录转换',
+    next_step: '当前入口只接收单文件 .epro2；请先将工程转换为受支持的本地归档。',
+  }),
+  eprj3: Object.freeze({
+    title: '.eprj3 工程需要目录转换',
+    next_step: '当前入口只接收单文件 .epro2；请先将工程转换为受支持的本地归档。',
+  }),
+  unknown: Object.freeze({
+    title: '源格式暂不支持',
+    next_step: '请选择嘉立创 EDA .epro2 归档；未读取或改动当前选择的源文件。',
+  }),
+});
+
+export function buildSourceFormatRecoveryState(error) {
+  if (!isFixedSourceFormatError(error)) return Object.freeze({
+    schema: 'pcb-agent/isolated-copy/recovery/1', status: 'unknown', source_format: 'unknown',
+    reason: 'source_refusal_receipt_invalid', read_performed: false, upload_performed: false,
+    source_modified: false, title: '拒绝回执无法验证',
+    next_step: '没有继续读取、上传或修改；请重新打开面板并重新选择受支持输入。',
+  });
+  const recovery = SOURCE_RECOVERY[error.source_format] || SOURCE_RECOVERY.unknown;
+  return Object.freeze({
+    schema: 'pcb-agent/isolated-copy/recovery/1', status: 'blocked_input',
+    source_format: SOURCE_RECOVERY[error.source_format] ? error.source_format : 'unknown',
+    reason: error.source_reason, read_performed: false, upload_performed: false,
+    source_modified: false, title: recovery.title, next_step: recovery.next_step,
+  });
+}
+
 export function classifyLocalDesignSource(sourcePath) {
   if (typeof sourcePath !== 'string' || sourcePath.length === 0) {
     return { ...SOURCE_FORMATS.unknown, reason: 'source_path_missing' };
