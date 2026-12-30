@@ -80,6 +80,7 @@ test('persists a redacted writeback summary for panel recovery', async () => {
       reopened_capture_sha256: null, operation_count: 1, independent_session: 'not_observed',
     }, native_ratlines: { status: 'observed', complete: true, total: 0 },
     native_drc: { status: 'observed', state: 'passed', total_count: 0, failed_items: 0 },
+    netlist_gate: { status: 'passed', can_write: true },
   };
   await persistWritebackSummary(storage, receipt);
   const restored = await restoreWritebackSummary(storage);
@@ -87,4 +88,5 @@ test('persists a redacted writeback summary for panel recovery', async () => {
   assert.equal(Object.hasOwn(restored, 'candidate_id'), false);
   assert.equal(Object.hasOwn(restored, 'task_id'), false);
   assert.equal(restored.independent_reopen.status, 'pending');
+  assert.deepEqual(restored.netlist_gate, { status: 'passed', can_write: true });
 });

@@ -31,8 +31,10 @@ function validPendingReceipt(receipt) {
 }
 
 function validWritebackSummary(receipt) {
-  return record(receipt) && Object.keys(receipt).sort().join(',') ===
-    'attempt_id,independent_reopen,native_drc,native_ratlines,operation_count,persistence,plan_sha256,readback_status,replay_guard_status,schema,status,target_sha256' &&
+  const keys = record(receipt) ? Object.keys(receipt).sort().join(',') : '';
+  const legacyKeys = 'attempt_id,independent_reopen,native_drc,native_ratlines,operation_count,persistence,plan_sha256,readback_status,replay_guard_status,schema,status,target_sha256';
+  const currentKeys = 'attempt_id,independent_reopen,native_drc,native_ratlines,netlist_gate,operation_count,persistence,plan_sha256,readback_status,replay_guard_status,schema,status,target_sha256';
+  return record(receipt) && (keys === legacyKeys || keys === currentKeys) &&
     receipt.schema === 'pcb-agent-native-writeback-receipt/1' && nonEmpty(receipt.attempt_id) &&
     HASH.test(receipt.plan_sha256 || '') && HASH.test(receipt.target_sha256 || '') &&
     typeof receipt.status === 'string' && receipt.status.length > 0 &&
@@ -40,7 +42,10 @@ function validWritebackSummary(receipt) {
     typeof receipt.readback_status === 'string' && typeof receipt.persistence === 'string' &&
     typeof receipt.replay_guard_status === 'string' &&
     (receipt.independent_reopen === null || record(receipt.independent_reopen)) &&
-    record(receipt.native_ratlines) && record(receipt.native_drc);
+    record(receipt.native_ratlines) && record(receipt.native_drc) &&
+    (receipt.netlist_gate === undefined || (record(receipt.netlist_gate) &&
+      typeof receipt.netlist_gate.status === 'string' && receipt.netlist_gate.status.length > 0 &&
+      (typeof receipt.netlist_gate.can_write === 'boolean' || receipt.netlist_gate.can_write === null)));
 }
 
 export function safeWritebackSummary(receipt) {
@@ -68,6 +73,10 @@ export function safeWritebackSummary(receipt) {
       status: typeof receipt.native_drc.status === 'string' ? receipt.native_drc.status : 'unknown',
       state: typeof receipt.native_drc.state === 'string' ? receipt.native_drc.state : 'unknown',
     } : { status: 'unknown', state: 'unknown' },
+    netlist_gate: record(receipt.netlist_gate) ? {
+      status: typeof receipt.netlist_gate.status === 'string' ? receipt.netlist_gate.status : 'unknown',
+      can_write: typeof receipt.netlist_gate.can_write === 'boolean' ? receipt.netlist_gate.can_write : null,
+    } : { status: 'unknown', can_write: null },
   };
 }
 
