@@ -4689,7 +4689,7 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     };
     assert.equal(exportButton.listeners.has('click'), true);
     const initialExport = await exportReceipt();
-    assert.equal(initialExport.receipt.schema, 'pcb-agent/isolated-copy/diagnostic-receipt/2');
+    assert.equal(initialExport.receipt.schema, 'pcb-agent/isolated-copy/diagnostic-receipt/3');
     assert.equal(initialExport.receipt.status, status.getAttribute('data-recovery-state') || 'not_started');
     assert.equal(initialExport.receipt.source_identifiers_included, false);
     assert.equal(initialExport.file_name, 'pcb-agent-isolated-copy-diagnostic.json');
@@ -4704,6 +4704,7 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     assert.match(checkingSummary, /隔离导入：检查中/);
     assert.match(checkingSummary, /尚未开始→检查中（开始检查）/);
     assert.match(checkingSummary, /运行时模块契约：resolved/);
+    assert.match(checkingSummary, /旧版回执兼容：只读、不覆盖当前状态/);
     const accepted = transitionImportRecovery(checking, { type: 'accepted', copy: {
       status: 'local_copy_ready', project_uuid: 'local-project', board_count: 1,
       source_archive_sha256: 'b'.repeat(64),

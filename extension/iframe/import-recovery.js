@@ -1,7 +1,12 @@
 import { isFixedSourceFormatError } from './import-source.js';
 
 export const IMPORT_RECOVERY_SCHEMA = 'pcb-agent/isolated-copy/recovery/3';
-export const IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA = 'pcb-agent/isolated-copy/diagnostic-receipt/2';
+export const IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA = 'pcb-agent/isolated-copy/diagnostic-receipt/3';
+export const IMPORT_RECOVERY_COMPATIBILITY_SCHEMA = 'pcb-agent/isolated-copy/compatibility-audit/1';
+const LEGACY_RECOVERY_SCHEMA = 'pcb-agent/isolated-copy/recovery/2';
+const LEGACY_DIAGNOSTIC_SCHEMAS = new Set([
+  'pcb-agent/isolated-copy/diagnostic-receipt/1', 'pcb-agent/isolated-copy/diagnostic-receipt/2',
+]);
 
 const MAX_TRANSITION_AUDIT_ENTRIES = 8;
 const RECOVERY_STATUSES = new Set(['checking', 'accepted', 'rejected', 'unverified']);
@@ -178,5 +183,106 @@ export function buildImportRecoveryDiagnosticReceipt(state) {
     }))),
     runtime_module_contract: 'resolved',
     source_identifiers_included: false,
+    compatibility_contract: Object.freeze({
+      prior_receipts: 'read_only_no_state_restore',
+      unknown_transition_event: 'degrade_to_unverified',
+    }),
+  });
+}
+
+function isLegacyReceiptStateValid(receipt) {
+  if (!['not_started', 'checking', 'accepted', 'rejected', 'unverified'].includes(receipt.status) ||
+      !SAFE_SOURCE_FORMATS.has(receipt.source_format) ||
+      !(receipt.reason === null || SAFE_REASON_CODES.has(receipt.reason))) return false;
+  if (receipt.status === 'not_started') return receipt.source_format === 'unknown' && receipt.reason === null &&
+    receipt.read_performed === null && receipt.upload_performed === null && receipt.source_modified === null;
+  return stateFactsMatch(receipt);
+}
+
+function compatibilityAuditResult({ compatibility_status, source_schema, receipt_status, source_format,
+  reason_code, transition_history_status, transition_audit, currentReceipt }) {
+  return Object.freeze({
+    schema: IMPORT_RECOVERY_COMPATIBILITY_SCHEMA,
+    compatibility_status,
+    source_schema,
+    receipt_status,
+    source_format,
+    reason_code,
+    transition_history_status,
+    transition_audit: Object.freeze((transition_audit || []).map(entry => Object.freeze({
+      from_status: entry.from_status,
+      to_status: entry.to_status,
+      event_code: entry.event_code,
+    }))),
+    current_state_status: currentReceipt.status,
+    current_state_preserved: true,
+    state_update_applied: false,
+    source_identifiers_included: false,
+  });
+}
+
+export function inspectImportRecoveryDiagnosticReceipt(receipt, currentState) {
+  const currentReceipt = buildImportRecoveryDiagnosticReceipt(currentState);
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) {
+    return compatibilityAuditResult({ compatibility_status: 'unsupported', source_schema: 'unknown',
+      receipt_status: 'unverified', source_format: 'unknown', reason_code: 'receipt_schema_unsupported',
+      transition_history_status: 'invalid', currentReceipt });
+  }
+  if (receipt.schema === 'pcb-agent/isolated-copy/diagnostic-receipt/1') {
+    const legacyValid = receipt.recovery_schema === LEGACY_RECOVERY_SCHEMA &&
+      receipt.runtime_module_contract === 'resolved' && receipt.source_identifiers_included === false &&
+      isLegacyReceiptStateValid(receipt);
+    return compatibilityAuditResult({
+      compatibility_status: legacyValid ? 'legacy_read_only' : 'degraded_unverified',
+      source_schema: 'pcb-agent/isolated-copy/diagnostic-receipt/1',
+      receipt_status: legacyValid ? receipt.status : 'unverified',
+      source_format: legacyValid ? receipt.source_format : 'unknown',
+      reason_code: legacyValid ? 'legacy_history_unavailable' : 'legacy_receipt_invalid',
+      transition_history_status: 'unavailable_legacy',
+      currentReceipt,
+    });
+  }
+  if (!LEGACY_DIAGNOSTIC_SCHEMAS.has(receipt.schema) && receipt.schema !== IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA) {
+    return compatibilityAuditResult({ compatibility_status: 'unsupported', source_schema: 'unknown',
+      receipt_status: 'unverified', source_format: 'unknown', reason_code: 'receipt_schema_unsupported',
+      transition_history_status: 'invalid', currentReceipt });
+  }
+  const currentSchema = receipt.schema === IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA;
+  const versionContractValid = !currentSchema ||
+    (receipt.compatibility_contract?.prior_receipts === 'read_only_no_state_restore' &&
+      receipt.compatibility_contract?.unknown_transition_event === 'degrade_to_unverified');
+  const candidate = {
+    schema: receipt.recovery_schema,
+    status: receipt.status,
+    source_format: receipt.source_format,
+    reason: receipt.reason,
+    read_performed: receipt.read_performed,
+    upload_performed: receipt.upload_performed,
+    source_modified: receipt.source_modified,
+    transition_audit: receipt.transition_audit,
+  };
+  const unknownEventCode = Array.isArray(receipt.transition_audit) && receipt.transition_audit.some(entry =>
+    !entry || !AUDIT_EVENT_CODES.has(entry.event_code));
+  const normalized = normalizeImportRecoveryState(candidate);
+  const receiptValid = versionContractValid && receipt.runtime_module_contract === 'resolved' &&
+    receipt.source_identifiers_included === false && isValidState(candidate);
+  const degraded = !receiptValid || unknownEventCode;
+  const safeState = degraded
+    ? normalizeImportRecoveryState({ schema: 'invalid', status: 'unverified', source_format: 'unknown',
+      reason: 'invalid_state_transition', read_performed: null, upload_performed: null,
+      source_modified: null, transition_audit: [] })
+    : normalized;
+  const reasonCode = unknownEventCode ? 'unknown_transition_event'
+    : !receiptValid ? 'receipt_state_invalid'
+      : currentSchema ? null : 'legacy_version_read_only';
+  return compatibilityAuditResult({
+    compatibility_status: degraded ? 'degraded_unverified' : currentSchema ? 'current' : 'legacy_read_only',
+    source_schema: receipt.schema,
+    receipt_status: safeState.status,
+    source_format: safeState.source_format,
+    reason_code: reasonCode,
+    transition_history_status: degraded ? 'invalid' : safeState.transition_audit.length ? 'available' : 'not_started',
+    transition_audit: safeState.transition_audit,
+    currentReceipt,
   });
 }

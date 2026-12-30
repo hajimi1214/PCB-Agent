@@ -10647,7 +10647,7 @@ export function buildIsolatedCopyDiagnosticSummary(state) {
     '；上传：' + factLabel(receipt.upload_performed) + '；源文件修改：' +
     factLabel(receipt.source_modified) + (receipt.reason ? '；原因：' + reason : '') +
     '；最近迁移：' + transitionText + '；运行时模块契约：' + receipt.runtime_module_contract +
-    '。摘要不显示源文件名或路径，且不代表独立重开、DRC 或制造验收。';
+    '；旧版回执兼容：只读、不覆盖当前状态。摘要不显示源文件名或路径，且不代表独立重开、DRC 或制造验收。';
 }
 
 export function exportIsolatedCopyDiagnosticReceipt() {

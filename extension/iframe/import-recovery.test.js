@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildImportRecoveryDiagnosticReceipt, IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA, IMPORT_RECOVERY_SCHEMA,
+import { buildImportRecoveryDiagnosticReceipt, IMPORT_RECOVERY_COMPATIBILITY_SCHEMA,
+  IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA, IMPORT_RECOVERY_SCHEMA, inspectImportRecoveryDiagnosticReceipt,
   transitionImportRecovery } from './import-recovery.js';
 
 const refusal = Object.freeze({
@@ -80,11 +81,15 @@ test('diagnostic receipt is fixed-schema, redacted, and follows status resets', 
   assert.deepEqual(Object.keys(receipt).sort(), [
     'schema', 'recovery_schema', 'status', 'source_format', 'reason', 'read_performed',
     'upload_performed', 'source_modified', 'transition_audit', 'runtime_module_contract',
-    'source_identifiers_included',
+    'source_identifiers_included', 'compatibility_contract',
   ].sort());
   assert.equal(receipt.status, 'accepted');
   assert.equal(receipt.source_identifiers_included, false);
   assert.equal(receipt.runtime_module_contract, 'resolved');
+  assert.deepEqual(receipt.compatibility_contract, {
+    prior_receipts: 'read_only_no_state_restore',
+    unknown_transition_event: 'degrade_to_unverified',
+  });
   assert.equal(JSON.stringify(receipt).includes('private'), false);
   assert.deepEqual(receipt.transition_audit, [{
     from_status: 'not_started', to_status: 'checking', event_code: 'check_started',
@@ -135,4 +140,59 @@ test('diagnostic receipt is fixed-schema, redacted, and follows status resets', 
   assert.deepEqual(mismatchedState.transition_audit.at(-1), {
     from_status: 'unknown', to_status: 'unverified', event_code: 'invalid_transition',
   });
+});
+
+test('receipt compatibility audit is read-only and degrades unknown migration events safely', () => {
+  const currentState = transitionImportRecovery(null, { type: 'begin' });
+  const legacyReceipt = {
+    schema: 'pcb-agent/isolated-copy/diagnostic-receipt/1',
+    recovery_schema: 'pcb-agent/isolated-copy/recovery/2',
+    status: 'rejected', source_format: 'eagle', reason: 'eagle_conversion_required',
+    read_performed: false, upload_performed: false, source_modified: false,
+    runtime_module_contract: 'resolved', source_identifiers_included: false,
+    source_path: 'C:/private/old-design.epro2', file_name: 'old-design.epro2',
+  };
+  const currentBefore = buildImportRecoveryDiagnosticReceipt(currentState);
+  const currentAudit = inspectImportRecoveryDiagnosticReceipt(currentBefore, currentState);
+  assert.equal(currentAudit.compatibility_status, 'current');
+  assert.equal(currentAudit.current_state_status, 'checking');
+  assert.equal(currentAudit.state_update_applied, false);
+  assert.deepEqual(Object.keys(currentAudit).sort(), [
+    'schema', 'compatibility_status', 'source_schema', 'receipt_status', 'source_format', 'reason_code',
+    'transition_history_status', 'transition_audit', 'current_state_status', 'current_state_preserved',
+    'state_update_applied', 'source_identifiers_included',
+  ].sort());
+  const legacyAudit = inspectImportRecoveryDiagnosticReceipt(legacyReceipt, currentState);
+  assert.equal(legacyAudit.schema, IMPORT_RECOVERY_COMPATIBILITY_SCHEMA);
+  assert.equal(legacyAudit.compatibility_status, 'legacy_read_only');
+  assert.equal(legacyAudit.receipt_status, 'rejected');
+  assert.equal(legacyAudit.current_state_status, 'checking');
+  assert.equal(legacyAudit.state_update_applied, false);
+  assert.equal(legacyAudit.transition_history_status, 'unavailable_legacy');
+  assert.equal(JSON.stringify(legacyAudit).includes('old-design'), false);
+  assert.deepEqual(buildImportRecoveryDiagnosticReceipt(currentState), currentBefore);
+
+  const previousReceipt = { ...currentBefore, schema: 'pcb-agent/isolated-copy/diagnostic-receipt/2' };
+  delete previousReceipt.compatibility_contract;
+  const previousAudit = inspectImportRecoveryDiagnosticReceipt(previousReceipt, currentState);
+  assert.equal(previousAudit.compatibility_status, 'legacy_read_only');
+  assert.equal(previousAudit.receipt_status, 'checking');
+  assert.equal(previousAudit.transition_history_status, 'available');
+
+  const unknownEventReceipt = { ...previousReceipt,
+    transition_audit: [...previousReceipt.transition_audit,
+      { from_status: 'checking', to_status: 'unverified', event_code: 'C:/private/old-design.kicad_pcb',
+        file_path: 'C:/private/old-design.kicad_pcb' }],
+    private_file_name: 'old-design.kicad_pcb',
+  };
+  const unknownAudit = inspectImportRecoveryDiagnosticReceipt(unknownEventReceipt, currentState);
+  assert.equal(unknownAudit.compatibility_status, 'degraded_unverified');
+  assert.equal(unknownAudit.receipt_status, 'unverified');
+  assert.equal(unknownAudit.reason_code, 'unknown_transition_event');
+  assert.equal(unknownAudit.current_state_status, 'checking');
+  assert.equal(unknownAudit.current_state_preserved, true);
+  assert.equal(unknownAudit.state_update_applied, false);
+  assert.equal(JSON.stringify(unknownAudit).includes('old-design'), false);
+  assert.equal(JSON.stringify(unknownAudit).includes('C:/'), false);
+  assert.deepEqual(buildImportRecoveryDiagnosticReceipt(currentState), currentBefore);
 });
