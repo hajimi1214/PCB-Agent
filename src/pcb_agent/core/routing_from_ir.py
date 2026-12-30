@@ -1406,7 +1406,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         if constraint_report.unresolved_constraints:
             raise RoutingIrError("routing_ir_design_constraints_unresolved")
         extracted_rules = constraint_report.routing_input_facts()
-        if rules is None:
+        if rules is None or not rules:
             rules = extracted_rules
         else:
             for name in (*_ROUTE_RULES, *(('edge_clearance_mm',) if "edge_clearance_mm" in extracted_rules else ())):

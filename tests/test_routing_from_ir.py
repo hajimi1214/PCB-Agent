@@ -1889,6 +1889,13 @@ class RoutingFromIrTests(unittest.TestCase):
                           "/constraints/edge-clearance/applicability", "/constraints/edge-clearance"])
         self.assertEqual(result["routes"][0]["status"], "routed")
 
+    def test_empty_override_mapping_uses_captured_board_rules(self):
+        result = route_board_ir(constrained_board(), grid_pitch_mm="1", rules={})
+
+        self.assertEqual(result["status"], "candidate")
+        self.assertIn("trace_width_mm", result["rule_evidence"])
+        self.assertIn("clearance_mm", result["rule_evidence"])
+
     def test_captured_constraints_cannot_be_overridden_by_external_rule_values(self):
         with self.assertRaises(RoutingIrError) as error:
             route_board_ir(constrained_board(), grid_pitch_mm="1", rules=global_rules())
