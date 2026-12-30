@@ -18,3 +18,12 @@ test('extension menu actions are exported by the bundled entry', async () => {
     assert.match(exports, new RegExp(`\\b${name.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\s*:`));
   }
 });
+
+test('official extension package includes the isolated import recovery modules', async () => {
+  const builder = await readFile(new URL('./build.mjs', import.meta.url), 'utf8');
+  const workflow = await readFile(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  for (const modulePath of ['iframe/import-source.js', 'iframe/import-recovery.js']) {
+    assert.ok(builder.includes(`'${modulePath}'`), `${modulePath} must be included by the official packager.`);
+    assert.ok(workflow.includes(`"${modulePath}"`), `${modulePath} must be required by the CI package contract.`);
+  }
+});

@@ -48,6 +48,7 @@ import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApp
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyPreflight, isTrustedIsolatedCopyBinding,
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { buildSourceFormatRecoveryState } from './import-source.js';
+import { transitionImportRecovery } from './import-recovery.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { classifyNetlistGate, netlistGateMessage } from './netlist-gate.js';
 import { bindNativeNetlistComparisonTarget, compareNativeNetlists,
@@ -313,6 +314,7 @@ let trustedIsolatedBinding = null;
 let isolatedCopyRegistrationReady = false;
 let isolatedCopyInProgress = false;
 let isolatedCopyOutcomeUnknown = false;
+let isolatedCopyRecoveryState = null;
 let layoutBoardInProgress = false;
 let designWriteOutcomeUnknown = false;
 let designWriteGuardError = null;
@@ -10561,11 +10563,6 @@ export function isolatedCopyErrorMessage(error) {
   }
   if (error?.code === 'isolated_copy_source_type_invalid') {
     const recovery = buildSourceFormatRecoveryState(error);
-    const status = byId('isolated-copy-status');
-    status.setAttribute('data-recovery-schema', recovery.schema);
-    status.setAttribute('data-recovery-state', recovery.status);
-    status.setAttribute('data-source-format', recovery.source_format);
-    status.setAttribute('data-recovery-reason', recovery.reason);
     return recovery.title + '。' + recovery.next_step +
       ' 安全摘要：文件读取=未执行，上传=未执行，源文件修改=未执行。';
   }
@@ -10590,23 +10587,57 @@ export function isolatedCopyErrorMessage(error) {
   return messages[error?.code] || '本地副本导入未完成（' + (error?.code || 'unknown_error') + '）；未确认前不要继续写回。';
 }
 
+export function renderIsolatedCopyRecoveryState(state) {
+  const status = byId('isolated-copy-status');
+  const value = state?.schema === 'pcb-agent/isolated-copy/recovery/2'
+    ? state : transitionImportRecovery(null, { type: 'failed', code: 'invalid_recovery_state' });
+  for (const [name, field] of [
+    ['data-recovery-schema', 'schema'], ['data-recovery-state', 'status'],
+    ['data-source-format', 'source_format'], ['data-recovery-reason', 'reason'],
+  ]) status.setAttribute(name, value[field] ?? 'unknown');
+  for (const [name, field] of [
+    ['data-source-read', 'read_performed'], ['data-source-upload', 'upload_performed'],
+    ['data-source-modified', 'source_modified'],
+  ]) status.setAttribute(name, value[field] === null ? 'unknown' : String(value[field]));
+  return value;
+}
+
 async function prepareIsolatedCopy() {
   if (isolatedCopyInProgress || isolatedCopyOutcomeUnknown || trustedIsolatedCopy) return;
+  isolatedCopyRecoveryState = transitionImportRecovery(isolatedCopyRecoveryState, { type: 'begin' });
+  renderIsolatedCopyRecoveryState(isolatedCopyRecoveryState);
+  byId('isolated-copy-status').textContent =
+    '正在检查本地导入前置条件；尚未选择或读取源文件。';
   const api = globalThis.eda;
   if (!api || typeof api.sys_Dialog?.showConfirmationMessage !== 'function') {
+    isolatedCopyRecoveryState = transitionImportRecovery(isolatedCopyRecoveryState, {
+      type: 'failed', code: 'isolated_copy_confirmation_unavailable',
+    });
+    renderIsolatedCopyRecoveryState(isolatedCopyRecoveryState);
     byId('isolated-copy-status').textContent = '当前 EDA 未提供原生确认对话框；没有导入任何文件。';
     return;
   }
-  const preflight = await inspectIsolatedCopyPreflight(api);
+  let preflight;
+  try {
+    preflight = await inspectIsolatedCopyPreflight(api);
+  } catch {
+    isolatedCopyRecoveryState = transitionImportRecovery(isolatedCopyRecoveryState, {
+      type: 'failed', code: 'isolated_copy_preflight_unavailable',
+    });
+    renderIsolatedCopyRecoveryState(isolatedCopyRecoveryState);
+    byId('isolated-copy-status').textContent =
+      '导入前检查未能确认宿主条件；没有读取或导入文件，也没有写回。';
+    return;
+  }
   if (preflight.status !== 'ready' || preflight.can_import !== true) {
+    isolatedCopyRecoveryState = transitionImportRecovery(isolatedCopyRecoveryState, {
+      type: 'failed', code: 'isolated_copy_preflight_blocked',
+    });
+    renderIsolatedCopyRecoveryState(isolatedCopyRecoveryState);
     renderIsolatedCopyPreflight(preflight);
     return;
   }
   isolatedCopyInProgress = true;
-  byId('isolated-copy-status').setAttribute('data-recovery-state', 'checking');
-  for (const name of ['data-recovery-schema', 'data-source-format', 'data-recovery-reason']) {
-    byId('isolated-copy-status').removeAttribute(name);
-  }
   trustedIsolatedBinding = null;
   currentDesignApplyPlan = null;
   currentAutodesignResultTaskId = null;
@@ -10626,6 +10657,8 @@ async function prepareIsolatedCopy() {
     trustedIsolatedCopy = copy;
     await registerIsolatedCopy(globalThis.eda?.sys_Storage, copy);
     isolatedCopyRegistrationReady = true;
+    isolatedCopyRecoveryState = transitionImportRecovery(isolatedCopyRecoveryState, { type: 'accepted', copy });
+    renderIsolatedCopyRecoveryState(isolatedCopyRecoveryState);
     byId('isolated-copy-status').textContent = '副本已导入并打开；正在只读捕获当前 PCB。候选必须在这个副本内重新生成。';
     await readCurrentDocument();
     if (lastSnapshot?.status === 'observed') {
@@ -10639,6 +10672,10 @@ async function prepareIsolatedCopy() {
     }
   } catch (error) {
     if (error?.retry_allowed === false) isolatedCopyOutcomeUnknown = true;
+    isolatedCopyRecoveryState = error?.code === 'isolated_copy_source_type_invalid'
+      ? transitionImportRecovery(isolatedCopyRecoveryState, { type: 'source_rejected', error })
+      : transitionImportRecovery(isolatedCopyRecoveryState, { type: 'failed', code: error?.code });
+    renderIsolatedCopyRecoveryState(isolatedCopyRecoveryState);
     byId('isolated-copy-status').textContent = isolatedCopyErrorMessage(error);
   } finally {
     isolatedCopyInProgress = false;

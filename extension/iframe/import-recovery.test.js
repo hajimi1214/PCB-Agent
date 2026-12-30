@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { IMPORT_RECOVERY_SCHEMA, transitionImportRecovery } from './import-recovery.js';
+
+const refusal = Object.freeze({
+  schema: 'pcb-agent/isolated-copy/error/1', code: 'isolated_copy_source_type_invalid',
+  source_format: 'eagle', source_reason: 'eagle_conversion_required',
+  read_performed: false, upload_performed: false, source_modified: false, retry_allowed: true,
+});
+
+test('recovery is explicitly checking then rejected for a validated unsupported source', () => {
+  const checking = transitionImportRecovery(null, { type: 'begin' });
+  const rejected = transitionImportRecovery(checking, { type: 'source_rejected', error: refusal });
+  assert.equal(checking.status, 'checking');
+  assert.equal(checking.schema, IMPORT_RECOVERY_SCHEMA);
+  assert.equal(rejected.status, 'rejected');
+  assert.equal(rejected.source_format, 'eagle');
+  assert.equal(rejected.read_performed, false);
+  assert.equal(rejected.upload_performed, false);
+  assert.equal(rejected.source_modified, false);
+});
+
+test('recovery accepts only a complete local EPRO2 copy receipt', () => {
+  const checking = transitionImportRecovery(null, { type: 'begin' });
+  const accepted = transitionImportRecovery(checking, { type: 'accepted', copy: {
+    status: 'local_copy_ready', project_uuid: 'local-project', board_count: 1,
+    source_archive_sha256: 'a'.repeat(64),
+  } });
+  assert.equal(accepted.status, 'accepted');
+  assert.equal(accepted.source_format, 'epro2');
+  assert.equal(accepted.read_performed, true);
+  assert.equal(accepted.upload_performed, false);
+  assert.equal(accepted.source_modified, false);
+  assert.equal(transitionImportRecovery(checking, { type: 'accepted', copy: { status: 'local_copy_ready' } }).status,
+    'unverified');
+});
+
+test('unrecognized, tampered, or stale events become unverified', () => {
+  const checking = transitionImportRecovery(null, { type: 'begin' });
+  const failed = transitionImportRecovery(checking, { type: 'failed', code: 'isolated_copy_import_outcome_unknown' });
+  assert.equal(failed.status, 'unverified');
+  assert.equal(failed.read_performed, null);
+  assert.equal(failed.upload_performed, null);
+  assert.equal(failed.source_modified, null);
+  assert.equal(transitionImportRecovery(failed, { type: 'accepted', copy: {} }).status, 'unverified');
+  assert.equal(transitionImportRecovery(null, { type: 'source_rejected', error: refusal }).status, 'unverified');
+  assert.equal(transitionImportRecovery(checking, { type: 'source_rejected', error: { ...refusal, read_performed: true } })
+    .status, 'unverified');
+});

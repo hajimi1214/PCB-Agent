@@ -86,6 +86,8 @@ async function main() {
     'iframe/design-apply.js',
     'iframe/native-writeback-guard.js',
     'iframe/isolated-copy.js',
+    'iframe/import-source.js',
+    'iframe/import-recovery.js',
     'iframe/design-input-preflight.js',
     'iframe/schematic-layout.js',
     'iframe/netlist-gate.js',

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { canonicalJson, deriveSessionKey, hmacSha256Hex, responseAuthMac, sha256Hex } from './ipc.js';
 import { ModelValidationTasks } from './tasks.js';
+import { transitionImportRecovery } from './import-recovery.js';
 
 const extensionVersion = JSON.parse(readFileSync(new URL('../extension.json', import.meta.url), 'utf8')).version;
 
@@ -4627,15 +4628,64 @@ test('panel surfaces a fixed, path-free source-format recovery summary', () => {
     const summary = importedPanel.isolatedCopyErrorMessage(refusal);
     assert.match(summary, /Eagle 源格式暂不支持/);
     assert.match(summary, /读取=未执行，上传=未执行，源文件修改=未执行/);
+    const rejected = transitionImportRecovery(transitionImportRecovery(null, { type: 'begin' }), {
+      type: 'source_rejected', error: refusal,
+    });
+    importedPanel.renderIsolatedCopyRecoveryState(rejected);
     assert.equal(panelNodes.get('isolated-copy-status').getAttribute('data-recovery-schema'),
-      'pcb-agent/isolated-copy/recovery/1');
-    assert.equal(panelNodes.get('isolated-copy-status').getAttribute('data-recovery-state'), 'blocked_input');
+      'pcb-agent/isolated-copy/recovery/2');
+    assert.equal(panelNodes.get('isolated-copy-status').getAttribute('data-recovery-state'), 'rejected');
     assert.equal(panelNodes.get('isolated-copy-status').getAttribute('data-source-format'), 'eagle');
     assert.equal(summary.includes('C:/'), false);
     assert.equal(summary.includes('source/board'), false);
     const forged = importedPanel.isolatedCopyErrorMessage({ ...refusal, read_performed: true });
     assert.match(forged, /拒绝回执无法验证/);
-    assert.equal(panelNodes.get('isolated-copy-status').getAttribute('data-recovery-state'), 'unknown');
+    const unverified = transitionImportRecovery(transitionImportRecovery(null, { type: 'begin' }), {
+      type: 'failed', code: 'source_refusal_receipt_invalid',
+    });
+    importedPanel.renderIsolatedCopyRecoveryState(unverified);
+    assert.equal(panelNodes.get('isolated-copy-status').getAttribute('data-recovery-state'), 'unverified');
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
+test('panel recovery attributes track checking, accepted, rejected, and unverified states', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const status = panelNodes.get('isolated-copy-status');
+    const checking = transitionImportRecovery(null, { type: 'begin' });
+    importedPanel.renderIsolatedCopyRecoveryState(checking);
+    assert.equal(status.getAttribute('data-recovery-state'), 'checking');
+    assert.equal(status.getAttribute('data-source-read'), 'false');
+    const accepted = transitionImportRecovery(checking, { type: 'accepted', copy: {
+      status: 'local_copy_ready', project_uuid: 'local-project', board_count: 1,
+      source_archive_sha256: 'b'.repeat(64),
+    } });
+    importedPanel.renderIsolatedCopyRecoveryState(accepted);
+    assert.equal(status.getAttribute('data-recovery-state'), 'accepted');
+    assert.equal(status.getAttribute('data-source-format'), 'epro2');
+    assert.equal(status.getAttribute('data-source-read'), 'true');
+    assert.equal(status.getAttribute('data-source-upload'), 'false');
+    assert.equal(status.getAttribute('data-source-modified'), 'false');
+    const rejected = transitionImportRecovery(checking, { type: 'source_rejected', error: {
+      schema: 'pcb-agent/isolated-copy/error/1', code: 'isolated_copy_source_type_invalid',
+      source_format: 'kicad', source_reason: 'kicad_conversion_required', read_performed: false,
+      upload_performed: false, source_modified: false, retry_allowed: true,
+    } });
+    importedPanel.renderIsolatedCopyRecoveryState(rejected);
+    assert.equal(status.getAttribute('data-recovery-state'), 'rejected');
+    assert.equal(status.getAttribute('data-source-format'), 'kicad');
+    assert.equal(status.getAttribute('data-recovery-reason'), 'kicad_conversion_required');
+    assert.equal(status.getAttribute('data-source-read'), 'false');
+    const unverified = transitionImportRecovery(checking, { type: 'failed', code: 'unknown' });
+    importedPanel.renderIsolatedCopyRecoveryState(unverified);
+    assert.equal(status.getAttribute('data-recovery-state'), 'unverified');
+    assert.equal(status.getAttribute('data-source-format'), 'unknown');
+    assert.equal(status.getAttribute('data-recovery-reason'), 'unknown');
+    assert.equal(status.getAttribute('data-source-read'), 'unknown');
   } finally {
     globalThis.document = previousDocument;
   }

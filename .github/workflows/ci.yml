@@ -142,6 +142,8 @@ jobs:
                       "iframe/freerouting-candidate.js",
                       "iframe/preview.js", "iframe/pcb-ir.js", "iframe/tasks.js", "iframe/design-apply.js",
                       "iframe/isolated-copy.js",
+                      "iframe/import-source.js",
+                      "iframe/import-recovery.js",
                       "iframe/schematic-layout.js",
                       "iframe/native-writeback-guard.js",
                       "iframe/design-input-preflight.js",
