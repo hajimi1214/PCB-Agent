@@ -199,6 +199,22 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   assert.equal(missingUnits.statistics.routingRuleFacts.value.via_diameter_mm.status, 'unknown');
   assert.equal(missingUnits.statistics.routingRuleFacts.value.via_drill_mm.status, 'unknown');
 
+  const layerSpecificWidths = structuredClone(config);
+  layerSpecificWidths.Physics.Track.Standard.form.data['2'] = {
+    defaultValue: 1.27, minValue: 0.762, maxValue: 1.524, unit: 'mm',
+  };
+  const differingLayers = await captureCurrentScope(makeApi([
+    { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
+  ], layerSpecificWidths));
+  assert.deepEqual(differingLayers.statistics.routingRuleFacts.value.trace_width_mm, observedFact({
+    value: '1.016', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
+  }));
+  layerSpecificWidths.Physics.Track.Standard.form.data['2'].minValue = 1.27;
+  const outOfBoundsLayerWidth = await captureCurrentScope(makeApi([
+    { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
+  ], layerSpecificWidths));
+  assert.equal(outOfBoundsLayerWidth.statistics.routingRuleFacts.value.trace_width_mm.status, 'unknown');
+
   const mixedViaDrills = structuredClone(config);
   mixedViaDrills.Physics['Via Size'].LargeHole = { form: {
     viaOuterdiameterDefault: 2.032, viaInnerdiameterDefault: 0.8, unit: 'mm',

@@ -70,8 +70,16 @@ function resolveTrackRule(config, name) {
   const values = rows.map(row => normalizeRuleLength(
     row?.defaultValue ?? row?.value ?? row?.default, row?.unit ?? entry.unit,
   ));
-  if (values.some(value => value === null || value <= 0) || values.some(value => value !== values[0])) return null;
-  return decimalRuleText(values[0]);
+  if (values.some(value => value === null || value <= 0)) return null;
+  const selectedWidth = values[0];
+  const bounds = key => rows.flatMap(row => row?.[key] === undefined ? [] : [
+    normalizeRuleLength(row[key], row?.unit ?? entry.unit),
+  ]);
+  const minimums = bounds('minValue');
+  const maximums = bounds('maxValue');
+  if (minimums.some(value => value === null || selectedWidth < value) ||
+      maximums.some(value => value === null || selectedWidth > value)) return null;
+  return decimalRuleText(selectedWidth);
 }
 
 function resolveViaRule(config, name) {
