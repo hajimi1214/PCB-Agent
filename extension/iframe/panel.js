@@ -10998,7 +10998,15 @@ async function buildCurrentDesignApplyPlan() {
   } catch (error) {
     currentDesignApplyPlan = null;
     byId('design-apply-plan-json').textContent = '没有生成计划。';
-    byId('design-apply-status').textContent = `写回计划未生成（${error?.code || error?.message || 'unknown_error'}）；候选未写入 EDA。`;
+    const errorCode = typeof error?.code === 'string' && /^[a-z0-9_-]{1,64}$/i.test(error.code)
+      ? error.code : 'unknown_error';
+    const recoveryMessage = {
+      design_apply_via_drill_unknown: '候选包含过孔，但当前目标没有已观测的钻孔尺寸；请先重新读取完整规则并重新生成候选。',
+      design_apply_via_geometry_invalid: '候选过孔外径与钻孔尺寸关系无效；请核对同一 PCB 的过孔规则后重新生成候选。',
+    }[errorCode];
+    byId('design-apply-status').textContent = recoveryMessage
+      ? '写回计划未生成：' + recoveryMessage + ' 候选未写入 EDA。'
+      : '写回计划未生成（' + errorCode + '）；候选未写入 EDA。';
   } finally {
     updateDesignApplyControls();
   }
