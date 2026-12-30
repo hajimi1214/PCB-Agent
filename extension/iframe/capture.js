@@ -77,6 +77,8 @@ function resolveTrackRule(config, name) {
   ]);
   const minimums = bounds('minValue');
   const maximums = bounds('maxValue');
+  if (values.some(value => value !== selectedWidth) && rows.some((row, index) =>
+      values[index] !== selectedWidth && (row?.minValue === undefined || row?.maxValue === undefined))) return null;
   if (minimums.some(value => value === null || selectedWidth < value) ||
       maximums.some(value => value === null || selectedWidth > value)) return null;
   return decimalRuleText(selectedWidth);

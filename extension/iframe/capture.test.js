@@ -209,6 +209,13 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   assert.deepEqual(differingLayers.statistics.routingRuleFacts.value.trace_width_mm, observedFact({
     value: '1.016', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
   }));
+  const missingLayerBounds = structuredClone(layerSpecificWidths);
+  delete missingLayerBounds.Physics.Track.Standard.form.data['2'].minValue;
+  delete missingLayerBounds.Physics.Track.Standard.form.data['2'].maxValue;
+  const unboundedLayerWidth = await captureCurrentScope(makeApi([
+    { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
+  ], missingLayerBounds));
+  assert.equal(unboundedLayerWidth.statistics.routingRuleFacts.value.trace_width_mm.status, 'unknown');
   layerSpecificWidths.Physics.Track.Standard.form.data['2'].minValue = 1.27;
   const outOfBoundsLayerWidth = await captureCurrentScope(makeApi([
     { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
