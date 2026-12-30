@@ -1953,7 +1953,11 @@ export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null)
   const edgeClearanceText = edgeFact?.status === 'observed' &&
     typeof edgeFact.value?.value === 'string' && edgeFact.value.unit === 'mm'
     ? edgeFact.value.value + ' mm' : '未知';
-  numericSummary.textContent += ' 板边净空：' + edgeClearanceText + '。';
+  const viaDrillFact = routingValues?.via_drill_mm;
+  const viaDrillText = viaDrillFact?.status === 'observed' &&
+    typeof viaDrillFact.value?.value === 'string' && viaDrillFact.value.unit === 'mm'
+    ? viaDrillFact.value.value + ' mm' : '未知（制造规则未闭合）';
+  numericSummary.textContent += ' 板边净空：' + edgeClearanceText + '。过孔钻孔：' + viaDrillText + '。';
   container.append(numericSummary);
   if (statistic?.status !== 'observed' || !Array.isArray(rows) || statistic.value?.count !== rows.length) {
     const message = document.createElement('p');

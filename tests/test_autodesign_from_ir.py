@@ -13,7 +13,7 @@ from pcb_agent.core.autodesign_from_ir import (
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
-    AdapterVersion, AffineTransform2D, BoardPrimitive, CoordinateFrame, Coverage, CoverageStatus, Geometry,
+    AdapterVersion, AffineTransform2D, BoardPrimitive, Constraint, ConstraintKind, CoordinateFrame, Coverage, CoverageStatus, Geometry,
     DifferentialPair, FrameKind, Handedness, LengthUnit, NativeIdentity, NetMember, NetMemberKind, NetReference,
     PadShape, Pin, PinPadBinding, Point2D, PrimitiveKind, Quantity, ShapeKind, UnassignedPad, _canonical, build_ir, to_dict,
 )
@@ -82,7 +82,20 @@ def with_exact_corner_radius_facts(board):
 
 class AutodesignFromIrTests(unittest.TestCase):
     def test_complete_captured_routing_rules_fill_omitted_request_values(self):
-        board, rules = ir_board_and_rules(source_board=constrained_board())
+        source_board = constrained_board()
+        drill_rule = Constraint(
+            "via-drill", observed(ConstraintKind.VIA, "/constraints/via-drill/kind"),
+            observed({"parameter": "via_drill_mm", "value": "0.05", "unit": "mm"},
+                     "/constraints/via-drill/value"),
+            observed("all_nets", "/constraints/via-drill/applicability"),
+            (evidence("/constraints/via-drill"),),
+        )
+        constraints = (*source_board.constraints, drill_rule)
+        source_board = replace(source_board, constraints=constraints, coverage={
+            **source_board.coverage,
+            "constraints": Coverage(CoverageStatus.COMPLETE, len(constraints), len(constraints)),
+        })
+        board, rules = ir_board_and_rules(source_board=source_board)
         for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
                     "edge_clearance_mm", "pad_kinds_by_id", "footprint_envelopes"):
             rules.pop(key)
@@ -114,6 +127,7 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(problem["routing"]["rules"]["clearance_mm"], "0.3")
         self.assertEqual(problem["routing"]["rules"]["via_diameter_mm"], "0.2")
         self.assertEqual(problem["routing"]["rules"]["via_clearance_mm"], "0.3")
+        self.assertEqual(problem["routing"]["rules"]["via_drill_mm"], "0.05")
         self.assertTrue(all(pad["kind"] == "smd" for pad in problem["pads"]))
         self.assertTrue(all(component["width"] == "2.5400" and component["height"] == "1.7780"
                             for component in problem["placement"]["components"]),

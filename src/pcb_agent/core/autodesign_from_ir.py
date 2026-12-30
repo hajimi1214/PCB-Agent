@@ -216,6 +216,16 @@ def _rules_for_board(board: Board, rules: Mapping) -> dict:
                     _mm(captured.value, "autodesign_ir_global_rule_invalid")):
                 raise AutodesignIrError("autodesign_ir_captured_rule_override")
             route_rules[key] = captured
+        for key in _OPTIONAL_ROUTE_RULES:
+            captured = captured_rules.get(key)
+            supplied = route_rules.get(key)
+            if captured is None:
+                continue
+            if supplied is not None and (not isinstance(supplied, Fact) or supplied.status not in _USABLE or
+                    supplied.value is None or _mm(supplied.value, "autodesign_ir_via_drill_invalid") !=
+                    _mm(captured.value, "autodesign_ir_via_drill_invalid")):
+                raise AutodesignIrError("autodesign_ir_captured_rule_override")
+            route_rules[key] = captured
         for key in ("clearance_mm", "edge_clearance_mm"):
             fact = report.placement[key]
             if fact.status is not EvidenceStatus.OBSERVED or not fact.evidence_refs:

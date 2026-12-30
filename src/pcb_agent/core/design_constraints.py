@@ -42,12 +42,13 @@ _PARAMETERS: dict[str, tuple[ConstraintKind, str]] = {
     "trace_width_mm": (ConstraintKind.WIDTH, "trace_width_mm"),
     "via_diameter_mm": (ConstraintKind.VIA, "via_diameter_mm"),
     "via_clearance_mm": (ConstraintKind.VIA, "via_clearance_mm"),
+    "via_drill_mm": (ConstraintKind.VIA, "via_drill_mm"),
     "edge_clearance_mm": (ConstraintKind.MECHANICAL, "edge_clearance_mm"),
 }
 _KIND_TARGETS: dict[ConstraintKind, tuple[str, ...]] = {
     ConstraintKind.CLEARANCE: ("clearance_mm",),
     ConstraintKind.WIDTH: ("trace_width_mm",),
-    ConstraintKind.VIA: ("via_diameter_mm", "via_clearance_mm"),
+    ConstraintKind.VIA: ("via_diameter_mm", "via_clearance_mm", "via_drill_mm"),
     ConstraintKind.MECHANICAL: ("edge_clearance_mm",),
 }
 _ROUTING_FIELDS = ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm")
@@ -376,7 +377,15 @@ def extract_design_constraints(board: Board) -> DesignConstraintReport:
         "clearance_mm": clearance,
         "edge_clearance_mm": edge_clearance,
     }
-    routing = {name: rules[name] for name in _ROUTING_FIELDS}
+    routing = {name: rules[name] for name in (*_ROUTING_FIELDS, "via_drill_mm")}
+    unresolved = list(_unresolved_constraints(board))
+    via_drill = rules["via_drill_mm"]
+    if via_drill.status is EvidenceStatus.CONFLICT:
+        unresolved.append({
+            "constraint_id": "via_drill_mm",
+            "reason_code": via_drill.reason_code or "applicable_constraints_disagree",
+            "evidence_paths": list(via_drill.evidence_paths),
+        })
     return DesignConstraintReport(board.board_id, placement, routing,
-                                  unresolved_constraints=_unresolved_constraints(board))
+                                  unresolved_constraints=tuple(unresolved))
 

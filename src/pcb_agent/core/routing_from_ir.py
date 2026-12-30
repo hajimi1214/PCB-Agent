@@ -1415,6 +1415,15 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                         supplied.value != extracted.value or
                         not set(extracted.evidence_refs).issubset(set(supplied.evidence_refs))):
                     raise RoutingIrError("routing_ir_captured_rules_override_rejected")
+            extracted_via_drill = extracted_rules.get("via_drill_mm")
+            if extracted_via_drill is not None:
+                supplied_via_drill = rules.get("via_drill_mm")
+                if supplied_via_drill is None:
+                    rules = {**rules, "via_drill_mm": extracted_via_drill}
+                elif (not isinstance(supplied_via_drill, Fact) or
+                      supplied_via_drill.value != extracted_via_drill.value or
+                      not set(extracted_via_drill.evidence_refs).issubset(set(supplied_via_drill.evidence_refs))):
+                    raise RoutingIrError("routing_ir_captured_rules_override_rejected")
     if rules is None:
         raise RoutingIrError("routing_ir_global_rules_incomplete")
     board_frames = [frame for frame in board.frames if frame.kind == FrameKind.BOARD]

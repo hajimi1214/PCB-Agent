@@ -77,9 +77,15 @@ function resolveTrackRule(config, name) {
 function resolveViaRule(config, name) {
   const entry = resolveRuleConfigEntry(config, 'Physics', 'Via Size', name);
   const form = entry?.form;
-  const value = form?.viaOuterdiameterDefault ?? form?.outerDiameterDefault ?? form?.defaultValue;
-  const normalized = normalizeRuleLength(value, form?.unit ?? entry?.unit);
-  return normalized === null || normalized <= 0 ? null : decimalRuleText(normalized);
+  const diameterValue = form?.viaOuterdiameterDefault ?? form?.outerDiameterDefault ?? form?.defaultValue;
+  const diameter = normalizeRuleLength(diameterValue, form?.unit ?? entry?.unit);
+  if (diameter === null || diameter <= 0) return null;
+  const drillValue = form?.viaInnerdiameterDefault ?? form?.innerDiameterDefault;
+  const drill = normalizeRuleLength(drillValue, form?.unit ?? entry?.unit);
+  return {
+    diameter_mm: decimalRuleText(diameter),
+    drill_mm: drill !== null && drill > 0 && drill < diameter ? decimalRuleText(drill) : null,
+  };
 }
 
 function resolveSafeSpacingRule(config, name) {
@@ -161,6 +167,7 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
     clearance_mm: unknown('net_rule_numeric_safe_spacing_track_track_not_resolved'),
     via_diameter_mm: unknown('net_rule_numeric_via_not_resolved'),
     via_clearance_mm: unknown('net_rule_numeric_safe_spacing_via_track_not_resolved'),
+    via_drill_mm: unknown('net_rule_numeric_via_drill_not_resolved'),
     edge_clearance_mm: unknown('net_rule_numeric_safe_spacing_board_frame_not_resolved'),
   };
   if (!config || typeof config !== 'object' || !Array.isArray(records) ||
@@ -201,7 +208,9 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
   const track = resolveEffectiveValues('track', 'Physics', 'Track',
     name => resolveTrackRule(config, name), 'track');
   const via = resolveEffectiveValues('via_size', 'Physics', 'Via Size',
-    name => resolveViaRule(config, name), 'via');
+    name => resolveViaRule(config, name)?.diameter_mm ?? null, 'via');
+  const viaDrill = resolveEffectiveValues('via_size', 'Physics', 'Via Size',
+    name => resolveViaRule(config, name)?.drill_mm ?? null, 'via_drill');
   const safeSpacing = resolveEffectiveValues('safe_spacing', 'Spacing', 'Safe Spacing',
     name => resolveSafeSpacingRule(config, name), 'safe_spacing');
   if (track.value !== null) {
@@ -216,6 +225,10 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
   } else {
     facts.via_diameter_mm = unknown(via.reason);
   }
+  facts.via_drill_mm = viaDrill.value !== null
+    ? observed({ value: viaDrill.value, sources: viaDrill.sources, unit: 'mm',
+      conversion: 'explicit_api_unit_normalized' })
+    : unknown(viaDrill.reason);
   if (safeSpacing.value !== null) {
     facts.clearance_mm = safeSpacing.value.trackConductor !== null
       ? observed({ value: safeSpacing.value.trackConductor, sources: safeSpacing.sources, unit: 'mm',

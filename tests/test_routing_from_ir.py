@@ -13,6 +13,7 @@ from unittest.mock import patch
 from pcb_agent.__main__ import main
 from pcb_agent.core.geometry import convert
 from pcb_agent.core.model import EvidenceStatus
+from pcb_agent.core.design_constraints import extract_design_constraints
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, Board, BoardPrimitive, Component, Constraint, ConstraintKind, CoordinateFrame, Coverage,
     CoverageStatus, EvidenceRef, Fact, FrameKind, Geometry, Handedness, Layer,
@@ -1895,6 +1896,46 @@ class RoutingFromIrTests(unittest.TestCase):
         self.assertEqual(result["status"], "candidate")
         self.assertIn("trace_width_mm", result["rule_evidence"])
         self.assertIn("clearance_mm", result["rule_evidence"])
+
+    def test_partial_rule_input_inherits_captured_via_drill(self):
+        board = constrained_board()
+        drill_rule = Constraint(
+            "via-drill", observed(ConstraintKind.VIA, "/constraints/via-drill/kind"),
+            observed({"parameter": "via_drill_mm", "value": "0.05", "unit": "mm"},
+                     "/constraints/via-drill/value"),
+            observed("all_nets", "/constraints/via-drill/applicability"),
+            (evidence("/constraints/via-drill"),),
+        )
+        constraints = (*board.constraints, drill_rule)
+        board = replace(board, constraints=constraints, coverage={
+            **board.coverage,
+            "constraints": Coverage(CoverageStatus.COMPLETE, len(constraints), len(constraints)),
+        })
+        rules = extract_design_constraints(board).routing_input_facts()
+        rules.pop("via_drill_mm")
+
+        result = route_board_ir(board, grid_pitch_mm="1", rules=rules)
+
+        self.assertEqual(result["rule_evidence"]["via_drill_mm"], [
+            "/constraints/via-drill/kind", "/constraints/via-drill/value",
+            "/constraints/via-drill/applicability", "/constraints/via-drill",
+        ])
+        conflicting_drill_rule = Constraint(
+            "via-drill-conflict", observed(ConstraintKind.VIA, "/constraints/via-drill-conflict/kind"),
+            observed({"parameter": "via_drill_mm", "value": "0.075", "unit": "mm"},
+                     "/constraints/via-drill-conflict/value"),
+            observed("all_nets", "/constraints/via-drill-conflict/applicability"),
+            (evidence("/constraints/via-drill-conflict"),),
+        )
+        conflicting_constraints = (*board.constraints, conflicting_drill_rule)
+        conflicting_board = replace(board, constraints=conflicting_constraints, coverage={
+            **board.coverage,
+            "constraints": Coverage(CoverageStatus.COMPLETE, len(conflicting_constraints),
+                                    len(conflicting_constraints)),
+        })
+        with self.assertRaises(RoutingIrError) as error:
+            route_board_ir(conflicting_board, grid_pitch_mm="1", rules={})
+        self.assertEqual(error.exception.code, "routing_ir_design_constraints_unresolved")
 
     def test_captured_constraints_cannot_be_overridden_by_external_rule_values(self):
         with self.assertRaises(RoutingIrError) as error:

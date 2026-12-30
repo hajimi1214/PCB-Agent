@@ -349,6 +349,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(deepText(nodes.get('net-rule-inventory')), /当前配置：Panel Rules/);
     assert.match(deepText(nodes.get('net-rule-inventory')), /保守全局路由规则：线宽：未知.*自动路由门槛保持关闭/);
     assert.match(deepText(nodes.get('net-rule-inventory')), /板边净空：未知/);
+    assert.match(deepText(nodes.get('net-rule-inventory')), /过孔钻孔：未知（制造规则未闭合）/);
     assert.match(deepText(nodes.get('net-rule-inventory')), /成员 Net · GND：.*Track Default Track/);
     assert.match(nodes.get('net-browser-count').textContent, /显式 Net-class 1 个 \/ 1 条成员关系/);
     await waitFor(() => nodes.get('isolated-copy-status').textContent.includes('模式为在线'));

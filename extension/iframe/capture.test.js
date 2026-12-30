@@ -137,7 +137,9 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
       } } },
       Wide: { form: { data: { '1': { defaultValue: 2.032, unit: 'mm' }, '2': { defaultValue: 2.032, unit: 'mm' } } } },
     },
-    'Via Size': { Standard: { isSetDefault: true, form: { viaOuterdiameterDefault: 2.032, unit: 'mm' } } },
+    'Via Size': { Standard: { isSetDefault: true, form: {
+      viaOuterdiameterDefault: 2.032, viaInnerdiameterDefault: 0.508, unit: 'mm',
+    } } },
   }, Spacing: { 'Safe Spacing': { Standard: { isSetDefault: true, status: 0, unit: 'mm',
     row: spacingLabels, column: spacingLabels, tables: { '1': { status: 0, content: spacingContent } } } } } };
   const makeApi = (rules, activeConfig = config) => {
@@ -159,6 +161,9 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   }));
   assert.deepEqual(matched.statistics.routingRuleFacts.value.via_diameter_mm, observedFact({
     value: '2.032', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
+  }));
+  assert.deepEqual(matched.statistics.routingRuleFacts.value.via_drill_mm, observedFact({
+    value: '0.508', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
   }));
   assert.deepEqual(matched.statistics.routingRuleFacts.value.clearance_mm, observedFact({
     value: '0.508', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
@@ -192,6 +197,22 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   ], missingUnitsConfig));
   assert.equal(missingUnits.statistics.routingRuleFacts.value.trace_width_mm.status, 'unknown');
   assert.equal(missingUnits.statistics.routingRuleFacts.value.via_diameter_mm.status, 'unknown');
+  assert.equal(missingUnits.statistics.routingRuleFacts.value.via_drill_mm.status, 'unknown');
+
+  const mixedViaDrills = structuredClone(config);
+  mixedViaDrills.Physics['Via Size'].LargeHole = { form: {
+    viaOuterdiameterDefault: 2.032, viaInnerdiameterDefault: 0.8, unit: 'mm',
+  } };
+  const conflictingDrillApi = makeApi([
+    { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'Standard', 'Safe Spacing': 'default' },
+    { type: 'net', name: 'VCC', Track: 'default', 'Via Size': 'LargeHole', 'Safe Spacing': 'default' },
+  ], mixedViaDrills);
+  conflictingDrillApi.pcb_Net.getAllNets = async () => [{ net: 'GND' }, { net: 'VCC' }];
+  const conflictingDrills = await captureCurrentScope(conflictingDrillApi);
+  assert.equal(conflictingDrills.statistics.routingRuleFacts.value.via_diameter_mm.status, 'observed');
+  assert.equal(conflictingDrills.statistics.routingRuleFacts.value.via_drill_mm.status, 'unknown');
+  assert.equal(conflictingDrills.statistics.routingRuleFacts.value.via_drill_mm.reason,
+    'net_rule_numeric_via_drill_conflict');
 
   const inherited = pcbApi(-90);
   inherited.pcb_Net.getAllNets = async () => [{ net: 'GND' }];
