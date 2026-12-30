@@ -1,6 +1,6 @@
 # G2 真实 PCB 自主设计进度
 
-2026-12-30：新增本地输入格式分类器。隔离导入在读取文件前只接受 `.epro2`；`.eprj2/.eprj3`、Eagle `.brd/.sch/.eagle.zip`、KiCad 文件和未知扩展返回可区分的转换/不支持原因，不读取、不上传、不改写源文件。新增分类与隔离导入窄回归 24/24；真实 EDA 导入、保存重开、DRC 和制造仍 NOT VERIFIED。
+2026-12-30：新增本地输入格式分类器。隔离导入在读取文件前只接受 `.epro2`；`.eprj2/.eprj3`、Eagle `.brd/.sch/.eagle.zip`、KiCad 文件和未知扩展返回可区分的转换/不支持原因，不读取、不上传、不改写源文件。错误回执携带 `source_format`、`read_performed=false`、`upload_performed=false`，面板显示对应转换步骤；分类与隔离导入窄回归 27/27。真实 EDA 导入、保存重开、DRC 和制造仍 NOT VERIFIED。
 
 2026-12-30：FreeRouting SES 导入的保存前读回现在要求完整组件、物理 Pad、Net、层、板框/覆铜/区域和图元目录；仅允许活动铜层 Line/Arc 与 Via 图元变化，非路由对象漂移、目录缺失或序列化异常均锁定 attempt、防止重试。读回校验纯回归 8/8；尚未在真实宿主派发 SES，不能视为原生写回、保存重开、DRC 或制造通过。
 

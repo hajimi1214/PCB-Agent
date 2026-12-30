@@ -184,7 +184,15 @@ export async function createIsolatedLocalCopy({ api, confirm }) {
   if (sourcePathValue === undefined) throw fail('isolated_copy_cancelled');
   const sourcePath = normalizeAbsolutePath(sourcePathValue, 'isolated_copy_source_path_invalid');
   const sourceType = classifyLocalDesignSource(sourcePath);
-  if (sourceType.status !== 'supported') throw fail(sourceType.code);
+  if (sourceType.status !== 'supported') {
+    const error = fail(sourceType.code);
+    error.source_format = sourceType.format;
+    error.source_reason = sourceType.reason;
+    error.read_performed = false;
+    error.upload_performed = false;
+    error.source_modified = false;
+    throw error;
+  }
   let file;
   try { file = await api.sys_FileSystem.readFileFromFileSystem(sourcePath); }
   catch { throw fail('isolated_copy_file_read_unavailable'); }

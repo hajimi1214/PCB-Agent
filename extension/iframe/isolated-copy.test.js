@@ -9,6 +9,7 @@ function apiFixture({ online = false, halfOffline = false, projectOpen = false, 
   }] } = {}) {
   let openedProject = projectOpen ? { uuid: 'source-project' } : undefined;
   let importCalls = 0;
+  let readCalls = 0;
   const selectedFile = {
     size: 11,
     arrayBuffer: async () => new TextEncoder().encode('pcb-archive').buffer,
@@ -31,7 +32,7 @@ function apiFixture({ online = false, halfOffline = false, projectOpen = false, 
     sys_FileSystem: {
       openReadFilePathDialog: async () => sourcePath,
       openReadFolderPathDialog: async () => targetParent,
-      readFileFromFileSystem: async () => selectedFile,
+      readFileFromFileSystem: async () => { readCalls += 1; return selectedFile; },
       existsPathInFileSystem: async () => targetExists,
     },
     sys_FileManager: {
@@ -50,7 +51,7 @@ function apiFixture({ online = false, halfOffline = false, projectOpen = false, 
       async setExtensionUserConfig(key, value) { storageValues.set(key, structuredClone(value)); return true; },
     },
   };
-  return { api, storage: api.sys_Storage, getImportCalls: () => importCalls };
+  return { api, storage: api.sys_Storage, getImportCalls: () => importCalls, getReadCalls: () => readCalls };
 }
 
 test('imports a user-selected archive only into a new local offline project', async () => {
@@ -186,6 +187,28 @@ test('rejects UNC source and destination paths before importing', async t => {
     const fixture = apiFixture({ targetParent: '\\\\server\\share' });
     await assert.rejects(createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true }),
       error => error.code === 'isolated_copy_target_path_invalid');
+    assert.equal(fixture.getImportCalls(), 0);
+  });
+});
+
+test('rejects unsupported source formats before reading or importing', async t => {
+  await t.test('Eagle archive', async () => {
+    const fixture = apiFixture({ sourcePath: 'C:/source/board.eagle.zip' });
+    await assert.rejects(createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true }), error => {
+      assert.equal(error.code, 'isolated_copy_source_type_invalid');
+      assert.equal(error.source_format, 'eagle');
+      assert.equal(error.read_performed, false);
+      assert.equal(error.upload_performed, false);
+      return true;
+    });
+    assert.equal(fixture.getReadCalls(), 0);
+    assert.equal(fixture.getImportCalls(), 0);
+  });
+  await t.test('KiCad board', async () => {
+    const fixture = apiFixture({ sourcePath: 'C:/source/board.kicad_pcb' });
+    await assert.rejects(createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true }), error =>
+      error.code === 'isolated_copy_source_type_invalid' && error.source_format === 'kicad');
+    assert.equal(fixture.getReadCalls(), 0);
     assert.equal(fixture.getImportCalls(), 0);
   });
 });

@@ -6791,6 +6791,16 @@ function renderTaskEventTimeline(active) {
 function taskFailureSummary(active) {
   if (active?.taskType !== 'design.autoplan' || active.status !== 'failed' ||
     typeof active.error?.code !== 'string') return null;
+  if (error?.code === 'isolated_copy_source_type_invalid') {
+    const formatMessages = {
+      eagle: '检测到 Eagle 源文件；当前隔离导入不读取 Eagle 文件。请先转换为 .epro2，原始文件不会被修改。',
+      kicad: '检测到 KiCad 源文件；当前隔离导入不读取 KiCad 文件。请先转换为 .epro2，原始文件不会被修改。',
+      eprj2: '检测到 .eprj2 工程；当前入口只接受单文件 .epro2 归档，请使用本地工程转换入口。',
+      eprj3: '检测到 .eprj3 工程目录；当前入口只接受单文件 .epro2 归档，请使用本地工程转换入口。',
+    };
+    return formatMessages[error.source_format] ||
+      '当前源文件格式不受隔离导入支持；没有读取、上传或修改源文件，请先转换为 .epro2。';
+  }
   const messages = {
     autodesign_empty_copper_required:
       '自动设计已停止：当前 PCB 已有铜，但完整自动布局/布线尚未建模现有铜的网络连续性与拆线重布；本次没有生成候选。请保留现有板设计。若只需规划缺失线路，可运行独立 PCB-IR 路由候选，但它不证明旧铜或新铜连通，也不代表 DRC 通过。',
