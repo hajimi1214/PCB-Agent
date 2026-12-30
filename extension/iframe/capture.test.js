@@ -128,6 +128,8 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   const spacingContent = spacingLabels.map((_, row) => Array.from({ length: row + 1 }, () => 0.254));
   spacingContent[0][0] = 0.254;
   spacingContent[5][0] = 0.508;
+  spacingContent[11][0] = 1.27;
+  spacingContent[11][5] = 1.524;
   const config = { Physics: {
     Track: {
       Standard: { isSetDefault: true, form: { data: {
@@ -166,6 +168,20 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
     value: '0.508', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
     pair: 'Via-all_conductor_categories_max',
   }));
+  assert.deepEqual(matched.statistics.routingRuleFacts.value.edge_clearance_mm, observedFact({
+    value: '1.524', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
+    pair: 'Board Outline-all_conductor_categories_max',
+  }));
+
+  const withoutBoardFrame = structuredClone(config);
+  withoutBoardFrame.Spacing['Safe Spacing'].Standard.row = spacingLabels.filter(name => name !== 'Board Outline');
+  withoutBoardFrame.Spacing['Safe Spacing'].Standard.column = [...withoutBoardFrame.Spacing['Safe Spacing'].Standard.row];
+  const missingBoardFrame = await captureCurrentScope(makeApi([
+    { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
+  ], withoutBoardFrame));
+  assert.equal(missingBoardFrame.statistics.routingRuleFacts.value.edge_clearance_mm.status, 'unknown');
+  assert.equal(missingBoardFrame.statistics.routingRuleFacts.value.edge_clearance_mm.reason,
+    'net_rule_numeric_safe_spacing_board_frame_incomplete');
 
   const missingUnitsConfig = structuredClone(config);
   delete missingUnitsConfig.Physics.Track.Standard.form.data['1'].unit;

@@ -129,6 +129,8 @@ function resolveSafeSpacingRule(config, name) {
   return {
     trackConductor: resolveMaximum('Track', conductorNames),
     viaConductor: resolveMaximum('Via', conductorNames),
+    boardFrame: rowNames.filter(name => name === 'Board Outline').length === 1
+      ? resolveMaximum('Board Outline', conductorNames) : null,
   };
 }
 
@@ -159,6 +161,7 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
     clearance_mm: unknown('net_rule_numeric_safe_spacing_track_track_not_resolved'),
     via_diameter_mm: unknown('net_rule_numeric_via_not_resolved'),
     via_clearance_mm: unknown('net_rule_numeric_safe_spacing_via_track_not_resolved'),
+    edge_clearance_mm: unknown('net_rule_numeric_safe_spacing_board_frame_not_resolved'),
   };
   if (!config || typeof config !== 'object' || !Array.isArray(records) ||
     !Array.isArray(netNames) || !netNames.length || netNames.some(name => typeof name !== 'string' || !name) ||
@@ -222,9 +225,14 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
       ? observed({ value: safeSpacing.value.viaConductor, sources: safeSpacing.sources, unit: 'mm',
         conversion: 'explicit_api_unit_normalized', pair: 'Via-all_conductor_categories_max' })
       : unknown('net_rule_numeric_safe_spacing_via_conductor_incomplete');
+    facts.edge_clearance_mm = safeSpacing.value.boardFrame !== null
+      ? observed({ value: safeSpacing.value.boardFrame, sources: safeSpacing.sources, unit: 'mm',
+        conversion: 'explicit_api_unit_normalized', pair: 'Board Outline-all_conductor_categories_max' })
+      : unknown('net_rule_numeric_safe_spacing_board_frame_incomplete');
   } else {
     facts.clearance_mm = unknown(safeSpacing.reason);
     facts.via_clearance_mm = unknown(safeSpacing.reason);
+    facts.edge_clearance_mm = unknown(safeSpacing.reason);
   }
   return facts;
 }

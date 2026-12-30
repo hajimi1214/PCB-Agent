@@ -1743,9 +1743,23 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         evidence_refs: [ruleEvidence],
       });
     }
+    const edgeFact = capturedRoutingRuleFacts.value.edge_clearance_mm;
+    if (edgeFact?.status === 'observed' && typeof edgeFact.value?.value === 'string' &&
+        edgeFact.value.unit === 'mm') {
+      const ruleEvidence = evidence(documentType, documentInfo.uuid,
+        '/statistics/routingRuleFacts/edge_clearance_mm');
+      numericRoutingConstraints.push({
+        constraint_id: 'captured:edge_clearance_mm',
+        kind: factObserved('mechanical', ruleEvidence),
+        value: factObserved({ parameter: 'edge_clearance_mm', value: edgeFact.value.value, unit: 'mm' }, ruleEvidence),
+        applicability: factObserved('board', ruleEvidence),
+        evidence_refs: [ruleEvidence],
+      });
+    }
   }
   const allConstraintRows = [...uniqueRegionRows, ...numericRoutingConstraints];
-  const capturedNumericRulesComplete = numericRoutingConstraints.length === numericRuleParameters.length;
+  const capturedNumericRulesComplete = numericRuleParameters.every(([parameter]) =>
+    numericRoutingConstraints.some(row => row.constraint_id === 'captured:' + parameter));
   const allConstraintsCoverage = capturedRoutingRuleFacts?.status === 'observed'
     ? capturedNumericRulesComplete && constraintsCoverage.status === 'complete'
       ? exactCoverage(allConstraintRows.length)

@@ -1949,6 +1949,11 @@ export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null)
     (allNumericRulesObserved
       ? '四项数值已观测；仍需满足 PCB-IR 其他硬门槛，且不代表原生 DRC 通过。'
       : '四项规则未完整观测，自动路由门槛保持关闭。');
+  const edgeFact = routingValues?.edge_clearance_mm;
+  const edgeClearanceText = edgeFact?.status === 'observed' &&
+    typeof edgeFact.value?.value === 'string' && edgeFact.value.unit === 'mm'
+    ? edgeFact.value.value + ' mm' : '未知';
+  numericSummary.textContent += ' 板边净空：' + edgeClearanceText + '。';
   container.append(numericSummary);
   if (statistic?.status !== 'observed' || !Array.isArray(rows) || statistic.value?.count !== rows.length) {
     const message = document.createElement('p');
