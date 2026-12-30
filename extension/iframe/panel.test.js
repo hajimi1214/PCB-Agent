@@ -5557,12 +5557,12 @@ test('routing plan reports tscircuit hint use and still requires complete copper
       schema: 'pcb-agent-tscircuit-trace-hints/1', status: 'applied',
       hint_count: 1, applied_count: 1, fallback_count: 0,
     };
-    const makeResult = (verification, hintUsage = null) => ({
+    const makeResult = (verification, hintUsage = null, candidateOperations = []) => ({
       schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
       independent_grid_verification: 'pass', eda_written: false, drc_verified: false,
       copper_connectivity_verification: verification,
       routes: hintUsage ? [{ status: 'routed', trace_hint: { id: 'hint-1', status: 'applied' } }] : [],
-      ...(hintUsage ? { trace_hint_usage: hintUsage } : {}), candidate_operations: [], omitted_nets: [],
+      ...(hintUsage ? { trace_hint_usage: hintUsage } : {}), candidate_operations: candidateOperations, omitted_nets: [],
     });
     const fullyVerified = makeResult({
       schema: 'pcb-agent-board-copper-verification/1', scope: 'all_captured_board_nets',
@@ -5589,8 +5589,9 @@ test('routing plan reports tscircuit hint use and still requires complete copper
       nodes.get('routing-ir-result').textContent + ' · ' + nodes.get('task-message').textContent);
     await nodes.get('run-pcb-drc').click();
     await waitFor(() => nodes.get('drc-result-state').textContent === '通过');
-    const renderVerification = verification => {
-      taskManager.active = { ...taskManager.active, result: makeResult(verification, fullyVerified.trace_hint_usage) };
+    const renderVerification = (verification, candidateOperations = []) => {
+      taskManager.active = { ...taskManager.active,
+        result: makeResult(verification, fullyVerified.trace_hint_usage, candidateOperations) };
       taskManager.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: taskManager.active });
     };
     try {
@@ -5620,6 +5621,10 @@ test('routing plan reports tscircuit hint use and still requires complete copper
     assert.ok(nodes.get('design-apply-status').textContent.includes('写回计划关闭：当前候选铜接触复核 incomplete 1/2'));
     assert.match(nodes.get('routing-ir-result').textContent, /全板铜接触复核 incomplete 1\/2/);
     assert.equal(nodes.get('build-design-apply-plan').disabled, true);
+    renderVerification(fullyVerified.copper_connectivity_verification,
+      [{ type: 'via.candidate', drill_mm: null }]);
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true);
+    assert.ok(nodes.get('design-apply-status').textContent.includes('没有同一 PCB 的已观测钻孔尺寸'));
   } finally {
     ModelValidationTasks.prototype.submitInput = previousSubmitInput;
     globalThis.document = previousDocument;
