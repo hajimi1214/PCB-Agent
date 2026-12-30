@@ -4670,28 +4670,31 @@ test('panel surfaces a fixed, path-free source-format recovery summary', () => {
 test('panel recovery attributes track checking, accepted, rejected, and unverified states', async () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;
-  globalThis.document = panelDocument(panelNodes);
+  const previousCreateObjectURL = URL.createObjectURL;
+  const previousRevokeObjectURL = URL.revokeObjectURL;
+  const fixtureDocument = panelDocument(panelNodes);
+  globalThis.document = fixtureDocument;
+  let exportedReceiptBlob = null;
+  URL.createObjectURL = blob => { exportedReceiptBlob = blob; return 'blob:isolated-copy-diagnostic-test'; };
+  URL.revokeObjectURL = () => {};
   try {
     const status = panelNodes.get('isolated-copy-status');
     const exportButton = panelNodes.get('export-isolated-copy-diagnostic');
-    const previousCreateObjectURL = URL.createObjectURL;
-    const previousRevokeObjectURL = URL.revokeObjectURL;
-    let exportedReceiptBlob = null;
-    URL.createObjectURL = blob => { exportedReceiptBlob = blob; return 'blob:isolated-copy-diagnostic-test'; };
-    URL.revokeObjectURL = () => {};
-    try {
-      assert.equal(exportButton.listeners.has('click'), true);
+    const exportReceipt = async () => {
+      const previousElementCount = fixtureDocument.createdElements.length;
+      exportedReceiptBlob = null;
       await exportButton.click();
-      const exportedReceipt = JSON.parse(await exportedReceiptBlob.text());
-      assert.equal(exportedReceipt.schema, 'pcb-agent/isolated-copy/diagnostic-receipt/1');
-      assert.equal(exportedReceipt.status, 'not_started');
-      assert.equal(exportedReceipt.source_identifiers_included, false);
-      assert.match(panelNodes.get('isolated-copy-diagnostic-export-status').textContent,
-        /不包含源文件名、路径、工程 ID/);
-    } finally {
-      URL.createObjectURL = previousCreateObjectURL;
-      URL.revokeObjectURL = previousRevokeObjectURL;
-    }
+      const link = fixtureDocument.createdElements[previousElementCount];
+      return { receipt: JSON.parse(await exportedReceiptBlob.text()), file_name: link?.download };
+    };
+    assert.equal(exportButton.listeners.has('click'), true);
+    const initialExport = await exportReceipt();
+    assert.equal(initialExport.receipt.schema, 'pcb-agent/isolated-copy/diagnostic-receipt/1');
+    assert.equal(initialExport.receipt.status, status.getAttribute('data-recovery-state') || 'not_started');
+    assert.equal(initialExport.receipt.source_identifiers_included, false);
+    assert.equal(initialExport.file_name, 'pcb-agent-isolated-copy-diagnostic.json');
+    assert.match(panelNodes.get('isolated-copy-diagnostic-export-status').textContent,
+      /不包含源文件名、路径、工程 ID/);
     const checking = transitionImportRecovery(null, { type: 'begin' });
     importedPanel.renderIsolatedCopyRecoveryState(checking);
     assert.equal(status.getAttribute('data-recovery-state'), 'checking');
@@ -4726,8 +4729,23 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     const rejectedSummary = importedPanel.buildIsolatedCopyDiagnosticSummary(rejected);
     assert.match(rejectedSummary, /隔离导入：已拒绝/);
     assert.match(rejectedSummary, /读取：未执行/);
-    const unverified = transitionImportRecovery(checking, { type: 'failed', code: 'unknown' });
-    importedPanel.renderIsolatedCopyRecoveryState(unverified);
+    const rejectedExport = await exportReceipt();
+    assert.equal(rejectedExport.receipt.status, 'rejected');
+    assert.equal(rejectedExport.receipt.reason, 'kicad_conversion_required');
+    assert.equal(rejectedExport.receipt.read_performed, false);
+    assert.equal(rejectedExport.file_name, 'pcb-agent-isolated-copy-diagnostic.json');
+    const nextChecking = transitionImportRecovery(rejected, { type: 'begin' });
+    importedPanel.renderIsolatedCopyRecoveryState(nextChecking);
+    assert.equal(status.getAttribute('data-recovery-state'), 'checking');
+    assert.equal(status.getAttribute('data-recovery-reason'), 'unknown');
+    assert.equal(importedPanel.buildIsolatedCopyDiagnosticSummary(nextChecking).includes('KiCad'), false);
+    const nextCheckingExport = await exportReceipt();
+    assert.equal(nextCheckingExport.receipt.status, 'checking');
+    assert.equal(nextCheckingExport.receipt.reason, null);
+    const unverified = transitionImportRecovery(nextChecking, { type: 'failed', code: 'unknown' });
+    const unverifiedWithUnknownFields = { ...unverified, file_name: 'private-board.kicad_pcb',
+      source_path: 'C:/private/board.kicad_pcb', project_uuid: 'private-project' };
+    importedPanel.renderIsolatedCopyRecoveryState(unverifiedWithUnknownFields);
     assert.equal(status.getAttribute('data-recovery-state'), 'unverified');
     assert.equal(status.getAttribute('data-recovery-state'), buildImportRecoveryDiagnosticReceipt(unverified).status);
     assert.equal(status.getAttribute('data-source-format'), 'unknown');
@@ -4736,12 +4754,19 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     const unverifiedSummary = importedPanel.buildIsolatedCopyDiagnosticSummary(unverified);
     assert.match(unverifiedSummary, /隔离导入：未验证/);
     assert.doesNotMatch(unverifiedSummary, /已拒绝/);
+    assert.equal(panelNodes.get('isolated-copy-diagnostic-summary').textContent.includes('private-board'), false);
     const untrusted = transitionImportRecovery(checking, { type: 'failed',
       code: 'C:/Users/private_board/project.kicad_pcb' });
     const untrustedSummary = importedPanel.buildIsolatedCopyDiagnosticSummary(untrusted);
     assert.equal(untrustedSummary.includes('C:/'), false);
     assert.equal(untrustedSummary.includes('private_board'), false);
     assert.equal(untrustedSummary.includes('project.kicad_pcb'), false);
+    const unverifiedExport = await exportReceipt();
+    assert.equal(unverifiedExport.receipt.status, 'unverified');
+    assert.equal(unverifiedExport.receipt.reason, 'import_outcome_unverified');
+    assert.equal(unverifiedExport.receipt.read_performed, null);
+    assert.equal(unverifiedExport.file_name, 'pcb-agent-isolated-copy-diagnostic.json');
+    assert.equal(JSON.stringify(unverifiedExport.receipt).includes('private'), false);
     importedPanel.renderIsolatedCopyRecoveryState({
       schema: 'pcb-agent/isolated-copy/recovery/2', status: 'unverified',
       source_format: 'C:/private_board.kicad_pcb', reason: 'private_board.kicad_pcb',
@@ -4750,7 +4775,13 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     assert.equal(status.getAttribute('data-source-format'), 'unknown');
     assert.equal(status.getAttribute('data-recovery-reason'), 'invalid_state_transition');
     assert.equal(status.textContent.includes('private_board'), false);
+    const invalidStateExport = await exportReceipt();
+    assert.equal(invalidStateExport.receipt.status, 'unverified');
+    assert.equal(invalidStateExport.receipt.reason, 'invalid_state_transition');
+    assert.equal(JSON.stringify(invalidStateExport.receipt).includes('private_board'), false);
   } finally {
+    URL.createObjectURL = previousCreateObjectURL;
+    URL.revokeObjectURL = previousRevokeObjectURL;
     globalThis.document = previousDocument;
   }
 });

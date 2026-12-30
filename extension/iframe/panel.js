@@ -10590,7 +10590,8 @@ export function isolatedCopyErrorMessage(error) {
 
 export function renderIsolatedCopyRecoveryState(state) {
   const status = byId('isolated-copy-status');
-  const value = normalizeImportRecoveryState(state);
+  isolatedCopyRecoveryState = normalizeImportRecoveryState(state);
+  const value = isolatedCopyRecoveryState;
   for (const [name, field] of [
     ['data-recovery-schema', 'schema'], ['data-recovery-state', 'status'],
     ['data-source-format', 'source_format'], ['data-recovery-reason', 'reason'],
