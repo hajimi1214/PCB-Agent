@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { canonicalJson, deriveSessionKey, hmacSha256Hex, responseAuthMac, sha256Hex } from './ipc.js';
 import { ModelValidationTasks } from './tasks.js';
-import { buildImportRecoveryDiagnosticReceipt, transitionImportRecovery } from './import-recovery.js';
+import { buildImportRecoveryDiagnosticReceipt, inspectImportRecoveryDiagnosticReceipt,
+  transitionImportRecovery } from './import-recovery.js';
 
 const extensionVersion = JSON.parse(readFileSync(new URL('../extension.json', import.meta.url), 'utf8')).version;
 
@@ -4782,6 +4783,31 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     assert.deepEqual(unverifiedExport.receipt.transition_audit.at(-1), {
       from_status: 'checking', to_status: 'unverified', event_code: 'outcome_unverified',
     });
+    const visibleUnverifiedSummary = panelNodes.get('isolated-copy-diagnostic-summary').textContent;
+    const staleRejectedReceipt = {
+      schema: 'pcb-agent/isolated-copy/diagnostic-receipt/1',
+      recovery_schema: 'pcb-agent/isolated-copy/recovery/2',
+      status: 'rejected', source_format: 'kicad', reason: 'kicad_conversion_required',
+      read_performed: false, upload_performed: false, source_modified: false,
+      runtime_module_contract: 'resolved', source_identifiers_included: false,
+      source_path: 'C:/private/old-design.kicad_pcb',
+    };
+    const staleRejectedAudit = inspectImportRecoveryDiagnosticReceipt(staleRejectedReceipt, unverified);
+    assert.equal(staleRejectedAudit.compatibility_status, 'legacy_read_only');
+    assert.equal(staleRejectedAudit.receipt_status, 'rejected');
+    assert.equal(staleRejectedAudit.current_state_status, 'unverified');
+    assert.equal(staleRejectedAudit.state_update_applied, false);
+    assert.equal(panelNodes.get('isolated-copy-diagnostic-summary').textContent, visibleUnverifiedSummary);
+    const currentAfterLegacyAudit = await exportReceipt();
+    assert.equal(currentAfterLegacyAudit.receipt.status, 'unverified');
+    const unknownStatusAudit = inspectImportRecoveryDiagnosticReceipt({
+      ...unverifiedExport.receipt, status: 'C:/private/old-design.kicad_pcb',
+      private_file_name: 'old-design.kicad_pcb',
+    }, unverified);
+    assert.equal(unknownStatusAudit.compatibility_status, 'degraded_unverified');
+    assert.equal(unknownStatusAudit.reason_code, 'receipt_state_invalid');
+    assert.equal(unknownStatusAudit.current_state_status, 'unverified');
+    assert.equal(JSON.stringify(unknownStatusAudit).includes('old-design'), false);
     importedPanel.renderIsolatedCopyRecoveryState({
       schema: 'pcb-agent/isolated-copy/recovery/3', status: 'unverified',
       source_format: 'C:/private_board.kicad_pcb', reason: 'private_board.kicad_pcb',

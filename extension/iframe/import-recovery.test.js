@@ -195,4 +195,24 @@ test('receipt compatibility audit is read-only and degrades unknown migration ev
   assert.equal(JSON.stringify(unknownAudit).includes('old-design'), false);
   assert.equal(JSON.stringify(unknownAudit).includes('C:/'), false);
   assert.deepEqual(buildImportRecoveryDiagnosticReceipt(currentState), currentBefore);
+
+  const rejectedState = transitionImportRecovery(currentState, { type: 'source_rejected', error: refusal });
+  const newerUnverifiedState = transitionImportRecovery(
+    transitionImportRecovery(rejectedState, { type: 'begin' }), { type: 'failed', code: 'unknown' });
+  const newerBefore = buildImportRecoveryDiagnosticReceipt(newerUnverifiedState);
+  const staleRejectedAudit = inspectImportRecoveryDiagnosticReceipt(legacyReceipt, newerUnverifiedState);
+  assert.equal(staleRejectedAudit.receipt_status, 'rejected');
+  assert.equal(staleRejectedAudit.current_state_status, 'unverified');
+  assert.equal(staleRejectedAudit.current_state_preserved, true);
+  assert.equal(staleRejectedAudit.state_update_applied, false);
+  assert.deepEqual(buildImportRecoveryDiagnosticReceipt(newerUnverifiedState), newerBefore);
+
+  const unknownStatusReceipt = { ...currentBefore, status: 'C:/private/old-design.kicad_pcb',
+    private_file_name: 'old-design.kicad_pcb' };
+  const unknownStatusAudit = inspectImportRecoveryDiagnosticReceipt(unknownStatusReceipt, newerUnverifiedState);
+  assert.equal(unknownStatusAudit.compatibility_status, 'degraded_unverified');
+  assert.equal(unknownStatusAudit.receipt_status, 'unverified');
+  assert.equal(unknownStatusAudit.reason_code, 'receipt_state_invalid');
+  assert.equal(unknownStatusAudit.current_state_status, 'unverified');
+  assert.equal(JSON.stringify(unknownStatusAudit).includes('old-design'), false);
 });
