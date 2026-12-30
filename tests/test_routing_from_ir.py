@@ -287,6 +287,57 @@ def constrained_board():
 
 
 class RoutingFromIrTests(unittest.TestCase):
+    def test_net_specific_rules_do_not_replace_global_defaults_for_other_nets(self):
+        board = board_with_two_nets()
+        nets_by_id = {net.net_id: net for net in board.nets}
+
+        def captured(constraint_id, kind, parameter, value, applicability):
+            scoped_refs = (() if not applicability.startswith("net:") else
+                           nets_by_id[applicability[len("net:"):]].name.evidence_refs)
+            refs = (evidence(f"/constraints/{constraint_id}"), *scoped_refs)
+            return Constraint(
+                constraint_id,
+                Fact(EvidenceStatus.OBSERVED, kind, refs),
+                Fact(EvidenceStatus.OBSERVED, {"parameter": parameter, "value": value, "unit": "mm"}, refs),
+                Fact(EvidenceStatus.OBSERVED, applicability, refs), refs,
+            )
+
+        definitions = (
+            ("width-global", ConstraintKind.WIDTH, "trace_width_mm", "0.10", "all_nets"),
+            ("clearance-global", ConstraintKind.CLEARANCE, "clearance_mm", "0.12", "all_nets"),
+            ("via-diameter-global", ConstraintKind.VIA, "via_diameter_mm", "0.60", "all_nets"),
+            ("via-clearance-global", ConstraintKind.VIA, "via_clearance_mm", "0.10", "all_nets"),
+            ("via-drill-global", ConstraintKind.VIA, "via_drill_mm", "0.08", "all_nets"),
+            ("edge-global", ConstraintKind.MECHANICAL, "edge_clearance_mm", "0.30", "board"),
+            ("width-net-1", ConstraintKind.WIDTH, "trace_width_mm", "0.20", "net:net-1"),
+            ("clearance-net-1", ConstraintKind.CLEARANCE, "clearance_mm", "0.20", "net:net-1"),
+            ("via-diameter-net-1", ConstraintKind.VIA, "via_diameter_mm", "0.40", "net:net-1"),
+            ("via-clearance-net-1", ConstraintKind.VIA, "via_clearance_mm", "0.05", "net:net-1"),
+            ("via-drill-net-1", ConstraintKind.VIA, "via_drill_mm", "0.20", "net:net-1"),
+        )
+        constraints = tuple(captured(*row) for row in definitions)
+        board = replace(board, constraints=constraints, coverage={
+            **board.coverage,
+            "constraints": Coverage(CoverageStatus.COMPLETE, len(constraints), len(constraints)),
+        })
+
+        problem, _ = build_routing_problem(board, grid_pitch_mm="0.5", rules=None)
+
+        self.assertEqual(problem["rules"]["trace_width_mm"], "0.1")
+        self.assertEqual(problem["rules"]["via_diameter_mm"], "0.6")
+        self.assertEqual(problem["rules"]["via_drill_mm"], "0.08")
+        nets = {row["id"]: row for row in problem["nets"]}
+        self.assertEqual({key: nets["net-1"][key] for key in
+                          ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                           "via_clearance_mm", "via_drill_mm")},
+                         {"trace_width_mm": "0.2", "clearance_mm": "0.3", "via_diameter_mm": "0.4",
+                          "via_clearance_mm": "0.3", "via_drill_mm": "0.2"})
+        self.assertEqual({key: nets["net-2"][key] for key in
+                          ("trace_width_mm", "clearance_mm", "via_diameter_mm",
+                           "via_clearance_mm", "via_drill_mm")},
+                         {"trace_width_mm": "0.1", "clearance_mm": "0.3", "via_diameter_mm": "0.6",
+                          "via_clearance_mm": "0.3", "via_drill_mm": "0.08"})
+
     def test_per_net_routing_rules_reach_router_and_candidate_operations(self):
         board = board_with_two_nets()
         definitions = (

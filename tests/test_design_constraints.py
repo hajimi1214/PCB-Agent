@@ -198,6 +198,28 @@ class DesignConstraintExtractionTests(unittest.TestCase):
                          "0.18")
         self.assertEqual(report.unresolved_constraints, ())
 
+        global_rules = (
+            rule("global-width", ConstraintKind.WIDTH, "trace_width_mm", "0.09", applicability="all_nets"),
+            rule("global-clearance", ConstraintKind.CLEARANCE, "clearance_mm", "0.11", applicability="all_nets"),
+            rule("global-via-diameter", ConstraintKind.VIA, "via_diameter_mm", "0.50", applicability="all_nets"),
+            rule("global-via-clearance", ConstraintKind.VIA, "via_clearance_mm", "0.10", applicability="all_nets"),
+            rule("global-via-drill", ConstraintKind.VIA, "via_drill_mm", "0.08", applicability="all_nets"),
+        )
+        all_constraints = (*scoped_rules, *global_rules)
+        global_source = replace(source, constraints=all_constraints, coverage={
+            **source.coverage,
+            "constraints": Coverage(CoverageStatus.COMPLETE, len(all_constraints), len(all_constraints)),
+        })
+        global_report = extract_design_constraints(global_source)
+
+        self.assertEqual(global_report.routing["trace_width_mm"].value, "0.09")
+        self.assertEqual(global_report.routing["clearance_mm"].value, "0.11")
+        self.assertEqual(global_report.routing["via_diameter_mm"].value, "0.5")
+        self.assertEqual(global_report.routing["via_clearance_mm"].value, "0.1")
+        self.assertEqual(global_report.routing["via_drill_mm"].value, "0.08")
+        self.assertEqual(global_report.routing_input_facts_for_net("net:USB_DP")["trace_width_mm"].value.value,
+                         Decimal("0.18"))
+
     def test_unresolved_board_width_rule_prevents_per_net_aggregate_fallback(self):
         net = Net("net:USB_DP", NativeIdentity("fixture", "net", "USB_DP"),
                   observed("USB_DP", "nets.USB_DP.name"), (), Coverage(CoverageStatus.COMPLETE, 0, 0), (E,))

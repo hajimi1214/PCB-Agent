@@ -1,10 +1,12 @@
 # G1 验收台账
 
+2026-12-30 全局默认与 Net 覆盖回退修正：当全局宽度、clearance、Via OD/ID 已观测时保持原始默认值；Net 专属 override 只作用于目标 Net，不再把某个更大覆盖值反向扩散到未覆盖 Net。只有全局值未观测且完整逐 Net 数值齐备时，才生成保守聚合摘要。定向全局+override 回归 3/3 通过；真实宿主规则读取仍 **NOT VERIFIED**。
+
 2026-12-30 Net 专属 Via Size 接线：把每 Net 的 Via 外径、Safe Spacing via-clearance 与有效钻孔径写入 PCB-IR/net routing facts，并贯通 A*、差分/树形路由、独立网格复核及候选 via operation。过孔净空不低于板边硬规则；via drill 必须大于零且小于该 Net 外径，包括全局 drill 对某网较小外径的回退场景。全局规则只作保守汇总/缺省，部分 Via 事实保持未知并影响 coverage。定向证据：JS capture/PCB-IR 77/77、面板 2/2、Python router/verifier 26/26 与 IR/routing/autodesign 8/8。此软件候选与 API 合同不代表真实 EDA 捕获、原生 DRC、写回、保存重开或制造验收。
 
 2026-12-30 Net 专属 Safe Spacing 接线：从已捕获 Safe Spacing 矩阵按每个 Net 的有效规则解析 Track 到全部已识别导电类别的最大值，缺字段/未知单位/Net 对账不完整时仍为 unknown。PCB-IR 记录 net:<id> 的 clearance 证据；路由与完整 autodesign 保留每 Net clearance，且不低于 Board edge clearance，候选 track 宽度与独立网格检查沿用对应 Net 规则。定向证据：capture + PCB-IR JS 77/77、面板 2/2、design constraints/routing/autodesign Python 117/117。只证明软件/API 数据流合同；真实 EDA 规则捕获、DRC、写回、保存重开和制造仍 NOT VERIFIED。
 
-2026-12-30 逐 Net 线宽研发切片：只读捕获保存不同 Net 的已观测线宽；PCB-IR 以 net:<native-id> 约束保存逐网适用性，并要求规则与 Net 名称来自同一捕获证据。自研 routing 与完整 autodesign 从 routing payload 到最终 track.create.width_mm 均消费逐网宽度；全局摘要采用最大宽度作保守下界，单 Net 命中精确宽度。单位/身份/覆盖/冲突不完整时保持 fail-closed。定向证据：捕获 1/1、PCB-IR 1/1、面板 2/2、Python 规则提取 8/8、PCB-IR 路由 1/1、完整 autodesign 2-Net 候选 1/1。真实 EDA规则返回、真实 PCB 候选质量/DRC/写回和制造验收仍 **NOT VERIFIED**；未执行宽测试或真实工程操作。
+2026-12-30 逐 Net 线宽研发切片：只读捕获保存不同 Net 的已观测线宽；PCB-IR 以 net:<native-id> 约束保存逐网适用性，并要求规则与 Net 名称来自同一捕获证据。自研 routing 与完整 autodesign 从 routing payload 到最终 track.create.width_mm 均消费逐网宽度；只有全局规则未知且所有 Net 数值完整时，摘要才按最大值保守聚合；已观测全局默认保持原值，独立 Net 规则仅覆盖其目标 Net。单位/身份/覆盖/冲突不完整时保持 fail-closed。定向证据：捕获 1/1、PCB-IR 1/1、面板 2/2、Python 规则提取 8/8、PCB-IR 路由 1/1、完整 autodesign 2-Net 候选 1/1。真实 EDA规则返回、真实 PCB 候选质量/DRC/写回和制造验收仍 **NOT VERIFIED**；未执行宽测试或真实工程操作。
 
 2026-12-30 过孔钻孔写回门禁切片：提交 573951a 为候选写回失败增加脱敏的钻孔未知/几何错误恢复提示；提交 88032cf 在含未知钻孔尺寸的 via 候选上提前禁用写回计划，仍允许导出候选审查。提交 c7152f2 为该 UI 门禁补充单项回归，定向面板用例 1/1 通过；JS 语法与 diff 检查通过。仅软件状态与控制逻辑，不构成真实工程或写回验收，未运行宽套件/重建安装包。最近可用宿主记录仍为 cll=warn、开发客户端数 0；真实规则读取、EDA 写回、保存重开、原生 DRC、CAM/DFM 与生产仍 **NOT VERIFIED**。
 
