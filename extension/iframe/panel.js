@@ -10566,6 +10566,7 @@ function isolatedCopyErrorMessage(error) {
       : '本地副本导入只支持 EDA 离线模式；请先由用户确认可用的离线启动环境，插件不会自动切换模式。',
     isolated_copy_eda_mode_unknown: '无法确认 EDA 在线模式；没有导入任何文件。',
     isolated_copy_requires_blank_session: '请先在空白 EDA 会话中运行导入；当前工程不会被覆盖。',
+    isolated_copy_source_type_invalid: '当前隔离导入只接受嘉立创 EDA `.epro2` 工程归档；Eagle `.brd/.sch`、KiCad 或其他格式不会被读取。请先在受支持的转换流程中生成 `.epro2`，不会修改原始文件。',
     isolated_copy_cancelled: '已取消；没有导入副本。',
     isolated_copy_target_already_exists: '目标目录已存在；请改选一个新的目标父目录，不会覆盖旧内容。',
     isolated_copy_project_tree_incomplete: '导入后未能确认完整工程/Board 树；可能已创建副本，请先手动检查，勿再次导入。',
