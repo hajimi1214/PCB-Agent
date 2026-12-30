@@ -46,4 +46,10 @@ test('unrecognized, tampered, or stale events become unverified', () => {
   assert.equal(transitionImportRecovery(null, { type: 'source_rejected', error: refusal }).status, 'unverified');
   assert.equal(transitionImportRecovery(checking, { type: 'source_rejected', error: { ...refusal, read_performed: true } })
     .status, 'unverified');
+  const pathBearingRefusal = transitionImportRecovery(checking, { type: 'source_rejected', error: {
+    ...refusal, source_format: 'C:/private_board.kicad_pcb', source_reason: 'source_extension_unsupported',
+  } });
+  assert.equal(pathBearingRefusal.status, 'unverified');
+  assert.equal(pathBearingRefusal.source_format, 'unknown');
+  assert.equal(pathBearingRefusal.reason, 'import_outcome_unverified');
 });

@@ -2,6 +2,11 @@ import { isFixedSourceFormatError } from './import-source.js';
 
 export const IMPORT_RECOVERY_SCHEMA = 'pcb-agent/isolated-copy/recovery/2';
 
+const SAFE_FAILURE_REASONS = new Set([
+  'invalid_state_transition', 'isolated_copy_confirmation_unavailable',
+  'isolated_copy_preflight_unavailable', 'isolated_copy_preflight_blocked',
+]);
+
 function frozenState(value) {
   return Object.freeze({ ...value, schema: IMPORT_RECOVERY_SCHEMA });
 }
@@ -31,9 +36,9 @@ export function transitionImportRecovery(previous, event) {
       read_performed: true, upload_performed: false, source_modified: false,
       title: '本地隔离归档已接受', next_step: '候选只能在刚导入的本地副本中重新生成。' });
   }
-  const rawReason = event?.type === 'failed' && typeof event.code === 'string' &&
-    /^[a-z][a-z0-9_]{0,63}$/.test(event.code) ? event.code : 'import_outcome_unverified';
-  return frozenState({ status: 'unverified', source_format: 'unknown', reason: rawReason,
+  const reason = event?.type === 'failed' && SAFE_FAILURE_REASONS.has(event.code)
+    ? event.code : 'import_outcome_unverified';
+  return frozenState({ status: 'unverified', source_format: 'unknown', reason,
     read_performed: null, upload_performed: null, source_modified: null,
     title: '导入结果无法验证', next_step: '不要重复导入或写回；先检查当前工程和目标目录。' });
 }

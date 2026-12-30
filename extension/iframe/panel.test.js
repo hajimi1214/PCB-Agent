@@ -341,6 +341,7 @@ test('authentication failure state callback immediately disables the real task c
     importedPanel = panel;
     panelNodes = nodes;
     await waitFor(() => nodes.get('runtime-state').textContent === '等待读取');
+    assert.match(nodes.get('isolated-copy-diagnostic-summary').textContent, /尚无导入尝试.*插件诊断模块已加载/);
     await nodes.get('refresh').click();
     await waitFor(() => ['已读取', '读取失败'].includes(nodes.get('runtime-state').textContent));
     assert.equal(nodes.get('runtime-state').textContent, '已读取', nodes.get('message').textContent);
@@ -4640,6 +4641,21 @@ test('panel surfaces a fixed, path-free source-format recovery summary', () => {
     assert.equal(summary.includes('source/board'), false);
     const forged = importedPanel.isolatedCopyErrorMessage({ ...refusal, read_performed: true });
     assert.match(forged, /拒绝回执无法验证/);
+    const untrustedFailure = importedPanel.isolatedCopyErrorMessage({
+      code: 'C:/private_board/project.kicad_pcb', retry_allowed: true,
+    });
+    assert.equal(untrustedFailure.includes('C:/'), false);
+    assert.equal(untrustedFailure.includes('project.kicad_pcb'), false);
+    const pathBearingRefusal = importedPanel.isolatedCopyErrorMessage({
+      ...refusal, source_format: 'C:/private_board.kicad_pcb', source_reason: 'source_extension_unsupported',
+    });
+    assert.match(pathBearingRefusal, /拒绝回执无法验证/);
+    assert.equal(pathBearingRefusal.includes('private_board'), false);
+    const ambiguousFailure = importedPanel.isolatedCopyErrorMessage({
+      code: 'isolated_copy_import_outcome_unknown', retry_allowed: false,
+      destination_name: 'private-board-name',
+    });
+    assert.equal(ambiguousFailure.includes('private-board-name'), false);
     const unverified = transitionImportRecovery(transitionImportRecovery(null, { type: 'begin' }), {
       type: 'failed', code: 'source_refusal_receipt_invalid',
     });
@@ -4660,6 +4676,9 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     importedPanel.renderIsolatedCopyRecoveryState(checking);
     assert.equal(status.getAttribute('data-recovery-state'), 'checking');
     assert.equal(status.getAttribute('data-source-read'), 'false');
+    const checkingSummary = importedPanel.buildIsolatedCopyDiagnosticSummary(checking);
+    assert.match(checkingSummary, /隔离导入：检查中/);
+    assert.match(checkingSummary, /插件诊断模块：已加载（schema v2）/);
     const accepted = transitionImportRecovery(checking, { type: 'accepted', copy: {
       status: 'local_copy_ready', project_uuid: 'local-project', board_count: 1,
       source_archive_sha256: 'b'.repeat(64),
@@ -4670,6 +4689,7 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     assert.equal(status.getAttribute('data-source-read'), 'true');
     assert.equal(status.getAttribute('data-source-upload'), 'false');
     assert.equal(status.getAttribute('data-source-modified'), 'false');
+    assert.match(importedPanel.buildIsolatedCopyDiagnosticSummary(accepted), /隔离导入：已接受/);
     const rejected = transitionImportRecovery(checking, { type: 'source_rejected', error: {
       schema: 'pcb-agent/isolated-copy/error/1', code: 'isolated_copy_source_type_invalid',
       source_format: 'kicad', source_reason: 'kicad_conversion_required', read_performed: false,
@@ -4680,12 +4700,32 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     assert.equal(status.getAttribute('data-source-format'), 'kicad');
     assert.equal(status.getAttribute('data-recovery-reason'), 'kicad_conversion_required');
     assert.equal(status.getAttribute('data-source-read'), 'false');
+    const rejectedSummary = importedPanel.buildIsolatedCopyDiagnosticSummary(rejected);
+    assert.match(rejectedSummary, /隔离导入：已拒绝/);
+    assert.match(rejectedSummary, /读取：未执行/);
     const unverified = transitionImportRecovery(checking, { type: 'failed', code: 'unknown' });
     importedPanel.renderIsolatedCopyRecoveryState(unverified);
     assert.equal(status.getAttribute('data-recovery-state'), 'unverified');
     assert.equal(status.getAttribute('data-source-format'), 'unknown');
-    assert.equal(status.getAttribute('data-recovery-reason'), 'unknown');
+    assert.equal(status.getAttribute('data-recovery-reason'), 'import_outcome_unverified');
     assert.equal(status.getAttribute('data-source-read'), 'unknown');
+    const unverifiedSummary = importedPanel.buildIsolatedCopyDiagnosticSummary(unverified);
+    assert.match(unverifiedSummary, /隔离导入：未验证/);
+    assert.doesNotMatch(unverifiedSummary, /已拒绝/);
+    const untrusted = transitionImportRecovery(checking, { type: 'failed',
+      code: 'C:/Users/private_board/project.kicad_pcb' });
+    const untrustedSummary = importedPanel.buildIsolatedCopyDiagnosticSummary(untrusted);
+    assert.equal(untrustedSummary.includes('C:/'), false);
+    assert.equal(untrustedSummary.includes('private_board'), false);
+    assert.equal(untrustedSummary.includes('project.kicad_pcb'), false);
+    importedPanel.renderIsolatedCopyRecoveryState({
+      schema: 'pcb-agent/isolated-copy/recovery/2', status: 'unverified',
+      source_format: 'C:/private_board.kicad_pcb', reason: 'private_board.kicad_pcb',
+      read_performed: null, upload_performed: null, source_modified: null,
+    });
+    assert.equal(status.getAttribute('data-source-format'), 'unknown');
+    assert.equal(status.getAttribute('data-recovery-reason'), 'invalid_state_transition');
+    assert.equal(status.textContent.includes('private_board'), false);
   } finally {
     globalThis.document = previousDocument;
   }

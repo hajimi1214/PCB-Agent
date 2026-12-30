@@ -9,10 +9,19 @@ const SOURCE_FORMATS = Object.freeze({
   unknown: { status: 'unsupported', format: 'unknown', code: 'isolated_copy_source_type_invalid' },
 });
 
+const SOURCE_REASON_BY_FORMAT = Object.freeze({
+  eprj2: ['eprj2_requires_project_directory_handling'],
+  eprj3: ['eprj3_requires_project_directory_handling'],
+  eagle: ['eagle_conversion_required'],
+  kicad: ['kicad_conversion_required'],
+  unknown: ['source_path_missing', 'source_extension_unsupported'],
+});
+
 export function isFixedSourceFormatError(error) {
+  const sourceReasons = SOURCE_REASON_BY_FORMAT[error?.source_format];
   return error?.schema === SOURCE_FORMAT_ERROR_SCHEMA &&
     error?.code === 'isolated_copy_source_type_invalid' &&
-    typeof error.source_format === 'string' && typeof error.source_reason === 'string' &&
+    Array.isArray(sourceReasons) && sourceReasons.includes(error.source_reason) &&
     error.read_performed === false && error.upload_performed === false &&
     error.source_modified === false && error.retry_allowed === true;
 }
@@ -47,7 +56,8 @@ export function buildSourceFormatRecoveryState(error) {
     source_modified: false, title: '拒绝回执无法验证',
     next_step: '没有继续读取、上传或修改；请重新打开面板并重新选择受支持输入。',
   });
-  const recovery = SOURCE_RECOVERY[error.source_format] || SOURCE_RECOVERY.unknown;
+  const recovery = Object.prototype.hasOwnProperty.call(SOURCE_RECOVERY, error.source_format)
+    ? SOURCE_RECOVERY[error.source_format] : SOURCE_RECOVERY.unknown;
   return Object.freeze({
     schema: 'pcb-agent/isolated-copy/recovery/1', status: 'blocked_input',
     source_format: SOURCE_RECOVERY[error.source_format] ? error.source_format : 'unknown',

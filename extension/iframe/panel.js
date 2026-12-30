@@ -10558,8 +10558,7 @@ function probeDesignWriteGuard(plan, key) {
 export function isolatedCopyErrorMessage(error) {
   const runMode = summarizeRunMode(globalThis.eda);
   if (error?.retry_allowed === false) {
-    const directory = typeof error.destination_name === 'string' ? ' 可能目录名：' + error.destination_name + '。' : '';
-    return '导入结果不确定，目标副本可能已创建；不要重试或覆盖。请在刚选择的目标父目录下检查该副本和当前项目，再重新打开面板。' + directory;
+    return '导入结果不确定，目标副本可能已创建；不要重试或覆盖。请在刚选择的目标父目录下检查该副本和当前项目，再重新打开面板。';
   }
   if (error?.code === 'isolated_copy_source_type_invalid') {
     const recovery = buildSourceFormatRecoveryState(error);
@@ -10584,12 +10583,37 @@ export function isolatedCopyErrorMessage(error) {
     isolated_copy_registration_target_mismatch: '隔离副本登记与当前工程或 Board 树不一致；未恢复写回绑定。',
     isolated_copy_confirmation_unavailable: '无法显示导入确认框；没有发出导入请求。',
   };
-  return messages[error?.code] || '本地副本导入未完成（' + (error?.code || 'unknown_error') + '）；未确认前不要继续写回。';
+  const code = typeof error?.code === 'string' ? error.code : '';
+  return Object.prototype.hasOwnProperty.call(messages, code) ? messages[code]
+    : '本地副本导入未完成；错误详情已隐藏以保护本地路径和文件名，未确认前不要继续写回。';
+}
+
+function isRenderableImportRecoveryState(state) {
+  const statuses = new Set(['checking', 'accepted', 'rejected', 'unverified']);
+  const formats = new Set(['epro2', 'eprj2', 'eprj3', 'eagle', 'kicad', 'unknown']);
+  const reasons = new Set([
+    'eagle_conversion_required', 'kicad_conversion_required', 'eprj2_requires_project_directory_handling',
+    'eprj3_requires_project_directory_handling', 'source_extension_unsupported', 'source_path_missing',
+    'invalid_state_transition', 'isolated_copy_confirmation_unavailable',
+    'isolated_copy_preflight_unavailable', 'isolated_copy_preflight_blocked', 'import_outcome_unverified',
+  ]);
+  const fact = value => value === true || value === false || value === null;
+  if (state?.schema !== 'pcb-agent/isolated-copy/recovery/2' || !statuses.has(state.status) ||
+      !formats.has(state.source_format) || !(state.reason === null || reasons.has(state.reason)) ||
+      !fact(state.read_performed) || !fact(state.upload_performed) || !fact(state.source_modified)) return false;
+  if (state.status === 'checking') return state.source_format === 'unknown' && state.reason === null &&
+    state.read_performed === false && state.upload_performed === false && state.source_modified === false;
+  if (state.status === 'accepted') return state.source_format === 'epro2' && state.reason === null &&
+    state.read_performed === true && state.upload_performed === false && state.source_modified === false;
+  if (state.status === 'rejected') return state.reason !== null && state.read_performed === false &&
+    state.upload_performed === false && state.source_modified === false;
+  return state.source_format === 'unknown' && state.reason !== null && state.read_performed === null &&
+    state.upload_performed === null && state.source_modified === null;
 }
 
 export function renderIsolatedCopyRecoveryState(state) {
   const status = byId('isolated-copy-status');
-  const value = state?.schema === 'pcb-agent/isolated-copy/recovery/2'
+  const value = isRenderableImportRecoveryState(state)
     ? state : transitionImportRecovery(null, { type: 'failed', code: 'invalid_recovery_state' });
   for (const [name, field] of [
     ['data-recovery-schema', 'schema'], ['data-recovery-state', 'status'],
@@ -10599,7 +10623,45 @@ export function renderIsolatedCopyRecoveryState(state) {
     ['data-source-read', 'read_performed'], ['data-source-upload', 'upload_performed'],
     ['data-source-modified', 'source_modified'],
   ]) status.setAttribute(name, value[field] === null ? 'unknown' : String(value[field]));
+  byId('isolated-copy-diagnostic-summary').textContent = buildIsolatedCopyDiagnosticSummary(value);
   return value;
+}
+
+function renderIsolatedCopyIdleDiagnostic() {
+  byId('isolated-copy-diagnostic-summary').textContent =
+    '隔离导入：尚无导入尝试；来源类型和文件读写状态尚未适用；插件诊断模块已加载（schema v2）。' +
+    '摘要不显示源文件名或路径，也不代表独立重开、DRC 或制造验收。';
+}
+
+export function buildIsolatedCopyDiagnosticSummary(state) {
+  const statusLabels = { checking: '检查中', accepted: '已接受', rejected: '已拒绝', unverified: '未验证' };
+  const sourceLabels = { epro2: '嘉立创 EDA 归档', eprj2: '旧版工程目录', eprj3: '工程目录',
+    eagle: 'Eagle 来源', kicad: 'KiCad 来源', unknown: '未知' };
+  const reasonLabels = {
+    eagle_conversion_required: 'Eagle 来源需先转换',
+    kicad_conversion_required: 'KiCad 来源需先转换',
+    eprj2_requires_project_directory_handling: '旧版工程需使用项目目录转换流程',
+    eprj3_requires_project_directory_handling: '工程目录需使用受支持的转换流程',
+    source_extension_unsupported: '输入格式不受支持',
+    source_path_missing: '来源类型无法确认',
+    isolated_copy_confirmation_unavailable: '宿主确认功能不可用',
+    isolated_copy_preflight_unavailable: '导入前检查无法完成',
+    isolated_copy_preflight_blocked: '导入前置条件未满足',
+    invalid_state_transition: '状态顺序无效',
+    import_outcome_unverified: '导入结果无法验证',
+  };
+  const value = state?.schema === 'pcb-agent/isolated-copy/recovery/2' &&
+    Object.prototype.hasOwnProperty.call(statusLabels, state.status) ? state
+    : transitionImportRecovery(null, { type: 'failed', code: 'invalid_recovery_state' });
+  const factLabel = fact => fact === true ? '已执行' : fact === false ? '未执行' : '未知';
+  const reason = Object.prototype.hasOwnProperty.call(reasonLabels, value.reason)
+    ? reasonLabels[value.reason] : '导入结果无法验证';
+  return '隔离导入：' + statusLabels[value.status] + '；来源类型：' +
+    (Object.prototype.hasOwnProperty.call(sourceLabels, value.source_format)
+      ? sourceLabels[value.source_format] : '未知') + '；读取：' + factLabel(value.read_performed) +
+    '；上传：' + factLabel(value.upload_performed) + '；源文件修改：' +
+    factLabel(value.source_modified) + (value.reason ? '；原因：' + reason : '') +
+    '；插件诊断模块：已加载（schema v2）。摘要不显示源文件名或路径，且不代表独立重开、DRC 或制造验收。';
 }
 
 async function prepareIsolatedCopy() {
@@ -12933,6 +12995,7 @@ netPadFilter.addEventListener('change', () => {
     currentNetPins, currentLogicalPinCoverage, currentExplicitNoConnectCoverage, currentNetCopperPrimitives,
     currentPhysicalPadCoverage);
 });
+renderIsolatedCopyIdleDiagnostic();
 renderTaskState({ busy: false, active: null, error: null });
 boardInventoryFilter.addEventListener('input', () =>
   renderBoardInventory(lastSnapshot?.details?.boardInventory, lastSnapshot?.project?.value?.uuid));
