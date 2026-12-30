@@ -184,7 +184,7 @@ test('JavaScript IPC client authenticates against the running Python kernel over
     });
     assert.equal(health.ready, true);
     assert.equal(health.protocol, 'pcb-agent-ipc/1');
-    assert.deepEqual(health.capabilities, ['bom.cost.optimize', 'design.autoplan', 'geometry.evaluate', 'manufacturing.cost.compare', 'model.validate', 'routing.ir.plan', 'routing.ir.retry']);
+    assert.deepEqual(health.capabilities, ['bom.cost.optimize', 'design.autoplan', 'geometry.evaluate', 'manufacturing.cost.compare', 'model.validate', 'routing.freerouting.candidate', 'routing.ir.plan', 'routing.ir.retry']);
     assert.equal(client.connected, true);
     const fixture = captureSnapshot('pcb');
     fixture.details.boardInventory = {

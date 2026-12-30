@@ -182,12 +182,12 @@ device_file_evidence.archive_reference = {path, size, sha256}
 | 本机官方 CLI + 哈希固定动作 | 官方能力负责工程、图元、保存与检查；项目负责目标、约束、恢复和验证 | 官方 Source 仅在本机签名和实测支持时采用；PCB Source unknown 不兜底到任意脚本或私有格式改写 |
 | 有界 subprocess、`shell=False` | 明确可执行程序与 argv；参数不拼 shell；支持可靠输出/超时记录 | 不提供任意命令、raw JS/eval；UI 仅用于确实缺少可用官方接口的受控步骤，须重新读回验证 |
 | 本地文件证据与不可覆盖回执 | 当前单机研发规模下可复现且易保密；摘要关联源/候选/结果 | 暂不建数据库、对象存储或分布式队列；未来查询量需要时建立可再生索引，原始证据仍不可覆盖 |
-| 默认以官方原生引擎执行底层能力 | 减少重复开发；每个方法/引擎配置仍需当前版本真实测试 | Freerouting 等可作以后独立候选/对照；没有往返/许可证据前不引入运行依赖 |
+| 默认以官方原生引擎执行底层能力 | 减少重复开发；每个方法/引擎配置仍需当前版本真实测试 | FreeRouting 作为可选的本机 CLI SES 候选后端：独立进程、由 EDA 导出 DSN、不捆绑 GPL-3.0 引擎；当前不导入 EDA、不替代 PCB-Agent 路由或独立复核 |
 | 硬门槛 + 多目标向量 | 安全与工程条件不会被线长或模型分数抵消；方便解释取舍 | 不用单一加权总分批准设计；SA/A*/协商拥塞仅为待评估子问题算法 |
 | Python unittest + Node 合成动作测试 + 独立真实回归 | 不同层能定位身份、动作和环境兼容问题；保持真实验收不可替代 | 不以 mock 覆盖率或旧版成功率衡量当前整板工程质量 |
 | KiCad 外部 CLI/IPC 作为未来边界 | 已研究官方方向，可保留原生 ERC/DRC/导出能力并减少共享内存耦合 | 当前不安装、不实现第二后端；进程边界不免除 GPL/数据许可审查 |
 
-SDK、CLI、文件格式和外部算法的版本/许可依据见 [API 研究](research/lceda-api-research.md)、[CLI 研究](research/lceda-cli-research.md) 与 [算法研究](research/pcb-algorithm-research.md)。作者或厂商报告的性能不作为本项目选型后的实测收益。
+SDK、CLI、文件格式和外部算法的版本/许可依据见 [API 研究](research/lceda-api-research.md)、[CLI 研究](research/lceda-cli-research.md)、[算法研究](research/pcb-algorithm-research.md) 与 [FreeRouting 候选适配](freerouting-candidate.md)。作者或厂商报告的性能不作为本项目选型后的实测收益。
 
 ## 四、ADR 列表与待决问题
 

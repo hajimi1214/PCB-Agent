@@ -40,7 +40,7 @@ test('persists a pending single attempt and blocks writes after an unresolved re
   assert.equal(record.attempts[0].status, 'pending');
 });
 
-test('recovers a marked native routing job after guard recreation with ID-only details', async () => {
+test('recovers a marked native routing job with a settle-ready handle', async () => {
   const fixture = storageFixture();
   const beforeRestart = createNativeWritebackGuard(fixture.storage);
   const attempt = await beforeRestart.begin(target(), plan());
@@ -49,13 +49,29 @@ test('recovers a marked native routing job after guard recreation with ID-only d
 
   const afterRestart = createNativeWritebackGuard(fixture.storage);
   const recovered = await afterRestart.findPendingNativeRoutingJob(target());
-  assert.deepEqual(recovered, {
-    handle: { identity_sha256: attempt.identity_sha256, attempt_id: attempt.attempt_id }, jobId,
-  });
+  assert.deepEqual(recovered, { handle: attempt, jobId });
   assert.equal(fixture.values.get(attempt.key).attempts[0].native_attempt_id,
     'pcb-agent-native-routing-job-v1:' + jobId);
   await afterRestart.settle(recovered.handle, { status: 'rolled_back', nativeAttemptId: jobId });
   assert.equal(fixture.values.get(attempt.key).attempts[0].status, 'rolled_back');
+});
+
+test('rejects a recovery handle with a forged journal key', async () => {
+  const fixture = storageFixture();
+  const guard = createNativeWritebackGuard(fixture.storage);
+  const attempt = await guard.begin(target(), plan());
+  await assert.rejects(guard.settle({ ...attempt, key: attempt.key + '/different' },
+    { status: 'rolled_back' }), error => error.code === 'design_apply_guard_settlement_invalid');
+  assert.equal(fixture.values.get(attempt.key).attempts[0].status, 'pending');
+});
+
+test('returns null when the journal has no unresolved attempts', async () => {
+  const fixture = storageFixture();
+  const guard = createNativeWritebackGuard(fixture.storage);
+  assert.equal(await guard.findPendingNativeRoutingJob(target()), null);
+  const attempt = await guard.begin(target(), plan());
+  await guard.settle(attempt, { status: 'rolled_back' });
+  assert.equal(await guard.findPendingNativeRoutingJob(target()), null);
 });
 
 test('refuses to treat an unrelated pending attempt as a native routing job', async () => {

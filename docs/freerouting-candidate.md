@@ -1,0 +1,17 @@
+# Local FreeRouting Candidate
+
+PCB-Agent can optionally generate a FreeRouting Specctra session candidate from the active Pro PCB. It exports the DSN through the official `pcb_ManufactureData.getDsnFile` API, sends the bounded bytes over the already authenticated loopback kernel IPC, runs a locally installed FreeRouting CLI in a temporary directory, and returns a downloadable `.ses` file.
+
+The adapter does not start a REST server, upload a board to a remote service, import SES, call EDA write APIs, save a project, run native DRC, or claim independent PCB-Agent verification. FreeRouting v2.6.0 starts a background GitHub version-check thread in CLI mode, so this adapter is not guaranteed to be network-silent; DSN/SES data are passed only by local process arguments/files and are not submitted to a routing service. The current IPC cap is 650 KB for both DSN and SES. The selected CLI version is not detected by the adapter; the result reports it as unknown. The adapter passes FreeRouting's documented analytics-disable option, but cannot verify that an arbitrary locally selected binary accepts it.
+
+## Software smoke
+
+The adapter was run against the public `Issue110-testPCBSpecctraFile.dsn` fixture from the pinned FreeRouting source. The official Windows x64 CLI 2.6.0 archive matched its published SHA-256 (`2a93b1521468a2c8f27dadd2ac891b831448968e1ab8d5d3cf390d73b7fec263`); a 62,940-byte DSN produced a structurally accepted 34,670-byte SES candidate at 20 passes. This confirms the local process/DSN/SES adapter path only. It is not a real EDA project, native import, PCB-Agent independent route verification, DRC, save/reopen, or manufacturing result.
+
+On Windows, the default executable lookup checks `%LOCALAPPDATA%\freerouting\app\freerouting.exe` and `%LOCALAPPDATA%\freerouting\freerouting.exe`. Set `PCB_AGENT_FREEROUTING_EXECUTABLE` before starting the local PCB-Agent kernel to use a different executable. The executable is not downloaded or included in PCB-Agent. The adapter uses argument-vector process creation (no shell), a temporary working directory and profile paths, a two-hour timeout, and no output logs.
+
+## License and source boundary
+
+FreeRouting is GPL-3.0; its executable and source are not bundled or linked into PCB-Agent. The maintained EasyEDA `eext-freerouting-intergration` source is Apache-2.0 and demonstrates the native DSN/SES flow, but its implementation was not copied. Its local REST startup script disables API authentication and allows all CORS origins; PCB-Agent therefore uses the standalone CLI path instead of starting that server. The PCB-Agent project license remains unchanged.
+
+Sources inspected: [FreeRouting v2.6.0 at `aa7d6c0a0dc8b2e861fe20a501839ac5a6a79519`](https://github.com/freerouting/freerouting/tree/aa7d6c0a0dc8b2e861fe20a501839ac5a6a79519), [FreeRouting CLI arguments](https://github.com/freerouting/freerouting/blob/v2.6.0/docs/command_line_arguments.md), [EasyEDA FreeRouting integration at `8a5f45797543de0bf6337063090b2dce73947769`](https://github.com/easyeda/eext-freerouting-intergration/tree/8a5f45797543de0bf6337063090b2dce73947769), and [Pro API SDK](https://github.com/easyeda/pro-api-sdk). The local Pro SDK type package `@jlceda/pro-api-types` 0.4.29 declares `getDsnFile(fileName?) -> Promise<File | undefined>` and `importAutoRouteSesFile(File) -> Promise<boolean>`; this is type evidence only, not live-host verification.

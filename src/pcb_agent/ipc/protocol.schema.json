@@ -34,7 +34,7 @@
       "properties": { "kind": { "enum": ["schematic", "pcb"] }, "native_id": { "type": "string", "minLength": 1, "maxLength": 512 }, "source_sha256": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] }, "capture_sha256": { "$ref": "#/$defs/sha256", "description": "SHA-256 of the bounded observed fields captured from this document; not a digest of native file bytes." } }
     },
     "taskType": {
-      "enum": ["model.validate", "geometry.evaluate", "bom.cost.optimize", "manufacturing.cost.compare", "design.autoplan", "routing.ir.plan", "routing.ir.retry"]
+      "enum": ["model.validate", "geometry.evaluate", "bom.cost.optimize", "manufacturing.cost.compare", "design.autoplan", "routing.ir.plan", "routing.ir.retry", "routing.freerouting.candidate"]
     },
     "taskSubmitPayload": {
       "type": "object", "additionalProperties": false,
@@ -43,6 +43,14 @@
         "task_type": { "$ref": "#/$defs/taskType" },
         "input": { "type": "object" },
         "input_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "freeroutingCandidateInput": {
+      "type": "object", "additionalProperties": false,
+      "required": ["dsn_base64", "max_passes"],
+      "properties": {
+        "dsn_base64": { "type": "string", "minLength": 1, "maxLength": 866676, "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$" },
+        "max_passes": { "type": "integer", "minimum": 1, "maximum": 2000 }
       }
     },
     "bomCostPrice": {
@@ -251,6 +259,14 @@
         "if": { "properties": { "operation": { "const": "task.submit" }, "payload": { "properties": { "task_type": { "const": "routing.ir.retry" } }, "required": ["task_type"] } }, "required": ["operation", "payload"] },
         "then": {
           "properties": {
+            "target": { "properties": { "documents": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "properties": { "kind": { "const": "pcb" } }, "required": ["kind"] } } } }
+          }
+        }
+      }, {
+        "if": { "properties": { "operation": { "const": "task.submit" }, "payload": { "properties": { "task_type": { "const": "routing.freerouting.candidate" } }, "required": ["task_type"] } }, "required": ["operation", "payload"] },
+        "then": {
+          "properties": {
+            "payload": { "properties": { "input": { "$ref": "#/$defs/freeroutingCandidateInput" } } },
             "target": { "properties": { "documents": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "properties": { "kind": { "const": "pcb" } }, "required": ["kind"] } } } }
           }
         }

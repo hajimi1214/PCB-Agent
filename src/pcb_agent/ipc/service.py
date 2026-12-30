@@ -48,7 +48,8 @@ _TRANSPORT_LOGGER.addHandler(logging.NullHandler())
 _TRANSPORT_LOGGER.propagate = False
 _ALLOWED_TASKS = frozenset({"model.validate", "geometry.evaluate", "bom.cost.optimize",
                             "manufacturing.cost.compare", "design.autoplan",
-                            "routing.ir.plan", "routing.ir.retry"})
+                            "routing.ir.plan", "routing.ir.retry",
+                            "routing.freerouting.candidate"})
 _MAX_EVENT_COUNT = 256
 _MAX_TASK_COUNT = 128
 _CHALLENGE_SECONDS = 60.0
@@ -94,12 +95,12 @@ def _safe_routing_error_code(value: Any) -> str:
 
 
 class TaskRegistry:
-    """Closed set of pure calculation handlers.
+    """Closed set of bounded local calculation and candidate handlers.
 
-    Handlers receive only JSON values and must be async and side-effect free.
-    Handlers are non-cancellable unless they opt in explicitly.
-    The registry rejects arbitrary operation names and does not provide an
-    EDA, shell, URL or filesystem execution hook.
+    Handlers receive only JSON values and must be async. Handlers are
+    non-cancellable unless they opt in explicitly. The registry rejects
+    arbitrary operation names and does not provide generic EDA, shell, URL or
+    filesystem execution hooks.
     """
 
     def __init__(self) -> None:
@@ -401,6 +402,22 @@ def default_task_registry() -> TaskRegistry:
         return await asyncio.to_thread(plan)
 
     registry.register("routing.ir.retry", routing_ir_retry, cancellation_safe=False)
+
+    async def freerouting_candidate(value: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
+        documents = target.get("documents")
+        if (not isinstance(documents, list) or len(documents) != 1 or
+                not isinstance(documents[0], dict) or documents[0].get("kind") != "pcb" or
+                not isinstance(target.get("board"), dict)):
+            raise KernelTaskError("target_mismatch")
+        try:
+            from pcb_agent.adapters.freerouting_candidate import (
+                FreeRoutingCandidateError, generate_candidate,
+            )
+            return await generate_candidate(value)
+        except FreeRoutingCandidateError as error:
+            raise KernelTaskError(error.code) from None
+
+    registry.register("routing.freerouting.candidate", freerouting_candidate, cancellation_safe=True)
     return registry
 
 

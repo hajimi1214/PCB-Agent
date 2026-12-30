@@ -569,6 +569,12 @@
           <p id="routing-ir-trace-hint-status" class="message" role="status" aria-live="polite">提示包必须明确绑定本次 PCB Board/capture，并携带 pcb_port→PCB-IR Pad crosswalk 与已确认坐标变换；仅作软 waypoint，不覆盖规则。</p>
           <div class="task-controls"><label for="routing-ir-retry-pitches">有界重试网格间距（mm，逗号分隔，最多 3 个）</label><input id="routing-ir-retry-pitches" type="text" value="0.125,0.25,0.5" spellcheck="false"><button id="submit-routing-ir-retry" type="button" class="secondary" disabled>运行有界路由重试</button></div>
           <p id="routing-ir-result" class="message" role="status" aria-live="polite">按当前捕获 PCB 规则运行两端网络路由；不支持或不完整网络会保留为部分结果，不写入 EDA，也不代替 DRC。</p>
+          <div class="task-controls">
+            <label for="freerouting-max-passes">FreeRouting 最大迭代轮数</label><input id="freerouting-max-passes" type="number" min="1" max="2000" step="1" value="50">
+            <button id="submit-freerouting-candidate" type="button" class="secondary" disabled>生成本地 FreeRouting SES 候选</button>
+            <button id="download-freerouting-candidate" type="button" class="secondary" disabled>下载 SES 候选</button>
+          </div>
+          <p id="freerouting-candidate-status" class="message" role="status" aria-live="polite">需要已安装的本地 FreeRouting CLI 与已认证内核；仅导出当前 PCB 的 DSN、在本机生成 SES 候选并下载，不导入或写入 EDA。原生 DRC 与 PCB-Agent 独立复核均未执行。</p>
           <p id="routing-ir-preview-note" class="message" role="status">预览仅显示网格中心线和层颜色；不显示真实板形、焊盘、障碍、线宽或电气连接。</p>
           <div id="routing-ir-preview" class="preview-canvas" aria-label="PCB-IR 网格路由候选预览"></div>
            <div class="task-controls"><button id="export-routing-ir-report" type="button" class="secondary" disabled>导出飞线候选审核报告</button></div>

@@ -152,13 +152,13 @@ export function createNativeWritebackGuard(storage) {
   }
 
   async function settle(handle, { status, nativeAttemptId = null, errorCode = null } = {}) {
-    if (!isRecord(handle) || !nonEmpty(handle.attempt_id) ||
+    if (!isRecord(handle) || !nonEmpty(handle.key) || !nonEmpty(handle.attempt_id) ||
       !/^[a-f0-9]{64}$/.test(handle.identity_sha256 || '') || !ATTEMPT_STATUSES.has(status) || status === 'pending' ||
       !(nativeAttemptId === null || nonEmpty(nativeAttemptId)) || !(errorCode === null || nonEmpty(errorCode))) {
       throw fail('design_apply_guard_settlement_invalid');
     }
     const key = GUARD_KEY_PREFIX + handle.identity_sha256;
-    if (handle.key !== undefined && handle.key !== key) throw fail('design_apply_guard_settlement_invalid');
+    if (handle.key !== key) throw fail('design_apply_guard_settlement_invalid');
     return serializeStorage(storage, key, async () => {
       const journal = await read(key, handle.identity_sha256);
       const index = journal.attempts.findIndex(attempt => attempt.attempt_id === handle.attempt_id);
@@ -220,7 +220,8 @@ export function createNativeWritebackGuard(storage) {
       const attempt = unresolved[0];
       const jobId = nativeRoutingJobId(attempt);
       if (jobId === null) throw fail('design_apply_guard_native_job_unavailable');
-      return { handle: { identity_sha256: identitySha256, attempt_id: attempt.attempt_id }, jobId };
+      return { handle: { identity_sha256: identitySha256, key, attempt_id: attempt.attempt_id,
+        plan_sha256: attempt.plan_sha256 }, jobId };
     });
   }
 

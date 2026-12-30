@@ -907,14 +907,14 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("opaque-project", logs)
         self.assertIn("safe_code", logs)
 
-    async def test_routing_ir_handler_rejects_unbound_or_non_pcb_targets(self) -> None:
+    async def test_routing_handlers_reject_unbound_or_non_pcb_targets(self) -> None:
         registry = default_task_registry()
         targets = (
             {"board": {"native_id": "board"}, "documents": [{"kind": "schematic"}]},
             {"board": {"native_id": "board"}, "documents": [None]},
             {"board": None, "documents": [{"kind": "pcb", "native_id": "pcb"}]},
         )
-        for task_type in ("routing.ir.plan", "routing.ir.retry"):
+        for task_type in ("routing.ir.plan", "routing.ir.retry", "routing.freerouting.candidate"):
             for target in targets:
                 with self.subTest(task_type=task_type, target=target), self.assertRaises(KernelTaskError) as caught:
                     await registry.run(task_type, {}, target)

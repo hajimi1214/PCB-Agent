@@ -95,6 +95,7 @@ async function main() {
     'iframe/drc.js',
     'iframe/ratlines.js',
     'iframe/native-routing.js',
+    'iframe/freerouting-candidate.js',
     'iframe/ratline-endpoint-selection.js',
     'iframe/geometry-preview.js',
     'iframe/inventory-filter.js',
