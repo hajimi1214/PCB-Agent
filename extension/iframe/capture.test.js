@@ -216,11 +216,15 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
     { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
   ], missingLayerBounds));
   assert.equal(unboundedLayerWidth.statistics.routingRuleFacts.value.trace_width_mm.status, 'unknown');
+  assert.equal(unboundedLayerWidth.statistics.routingRuleFacts.value.trace_width_mm.reason,
+    'net_rule_numeric_track_layer_bounds_incomplete');
   layerSpecificWidths.Physics.Track.Standard.form.data['2'].minValue = 1.27;
   const outOfBoundsLayerWidth = await captureCurrentScope(makeApi([
     { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
   ], layerSpecificWidths));
   assert.equal(outOfBoundsLayerWidth.statistics.routingRuleFacts.value.trace_width_mm.status, 'unknown');
+  assert.equal(outOfBoundsLayerWidth.statistics.routingRuleFacts.value.trace_width_mm.reason,
+    'net_rule_numeric_track_layer_bounds_incompatible');
 
   const mixedViaDrills = structuredClone(config);
   mixedViaDrills.Physics['Via Size'].LargeHole = { form: {

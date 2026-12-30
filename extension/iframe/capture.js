@@ -64,13 +64,17 @@ function resolveRuleConfigEntry(config, groupName, category, name) {
 function resolveTrackRule(config, name) {
   const entry = resolveRuleConfigEntry(config, 'Physics', 'Track', name);
   const data = entry?.form?.data;
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { valid: false, reason: 'net_rule_numeric_track_layer_data_unavailable' };
+  }
   const rows = Object.values(data);
-  if (!rows.length) return null;
+  if (!rows.length) return { valid: false, reason: 'net_rule_numeric_track_layer_data_unavailable' };
   const values = rows.map(row => normalizeRuleLength(
     row?.defaultValue ?? row?.value ?? row?.default, row?.unit ?? entry.unit,
   ));
-  if (values.some(value => value === null || value <= 0)) return null;
+  if (values.some(value => value === null || value <= 0)) {
+    return { valid: false, reason: 'net_rule_numeric_track_layer_value_unknown' };
+  }
   const selectedWidth = values[0];
   const bounds = key => rows.flatMap(row => row?.[key] === undefined ? [] : [
     normalizeRuleLength(row[key], row?.unit ?? entry.unit),
@@ -78,10 +82,14 @@ function resolveTrackRule(config, name) {
   const minimums = bounds('minValue');
   const maximums = bounds('maxValue');
   if (values.some(value => value !== selectedWidth) && rows.some((row, index) =>
-      values[index] !== selectedWidth && (row?.minValue === undefined || row?.maxValue === undefined))) return null;
+      values[index] !== selectedWidth && (row?.minValue === undefined || row?.maxValue === undefined))) {
+    return { valid: false, reason: 'net_rule_numeric_track_layer_bounds_incomplete' };
+  }
   if (minimums.some(value => value === null || selectedWidth < value) ||
-      maximums.some(value => value === null || selectedWidth > value)) return null;
-  return decimalRuleText(selectedWidth);
+      maximums.some(value => value === null || selectedWidth > value)) {
+    return { valid: false, reason: 'net_rule_numeric_track_layer_bounds_incompatible' };
+  }
+  return { valid: true, value: decimalRuleText(selectedWidth) };
 }
 
 function resolveViaRule(config, name) {
@@ -208,14 +216,16 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
       ruleNames.push(name);
     }
     const values = ruleNames.map(resolveRule);
-    if (values.some(value => value === null)) {
-      return { value: null, reason: `net_rule_numeric_${label}_rule_not_resolved` };
+    const unresolved = values.find(value => value === null || value?.valid === false);
+    if (unresolved) {
+      return { value: null, reason: unresolved?.reason || `net_rule_numeric_${label}_rule_not_resolved` };
     }
-    const identities = values.map(value => value && typeof value === 'object' ? JSON.stringify(value) : value);
+    const resolvedValues = values.map(value => value?.valid === true ? value.value : value);
+    const identities = resolvedValues.map(value => value && typeof value === 'object' ? JSON.stringify(value) : value);
     if (identities.some(value => value !== identities[0])) {
       return { value: null, reason: `net_rule_numeric_${label}_conflict` };
     }
-    return { value: values[0], sources: [...new Set(ruleNames)] };
+    return { value: resolvedValues[0], sources: [...new Set(ruleNames)] };
   };
   const track = resolveEffectiveValues('track', 'Physics', 'Track',
     name => resolveTrackRule(config, name), 'track');

@@ -1934,10 +1934,18 @@ export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null)
     ['trace_width_mm', '线宽'], ['clearance_mm', 'Track/导电间距'],
     ['via_diameter_mm', '过孔外径'], ['via_clearance_mm', '过孔/导电间距'],
   ];
+  const trackRuleReasonLabels = {
+    net_rule_numeric_track_layer_data_unavailable: '线宽规则没有可读取的层级数据',
+    net_rule_numeric_track_layer_value_unknown: '至少一层的线宽数值或单位未知',
+    net_rule_numeric_track_layer_bounds_incomplete: '层默认线宽不同，且缺少完整 min/max 范围',
+    net_rule_numeric_track_layer_bounds_incompatible: '首层默认线宽不满足所有层的 min/max 范围',
+  };
   const numericRows = numericRuleLabels.map(([key, label]) => {
     const fact = routingValues?.[key];
+    const trackRuleReason = key === 'trace_width_mm' ? trackRuleReasonLabels[fact?.reason] : null;
     const value = fact?.status === 'observed' && typeof fact.value?.value === 'string' &&
-      fact.value.unit === 'mm' ? `${fact.value.value} mm` : '未知';
+      fact.value.unit === 'mm' ? `${fact.value.value} mm` :
+      trackRuleReason ? `未知（${trackRuleReason}）` : '未知';
     return `${label}：${value}`;
   });
   const allNumericRulesObserved = numericRuleLabels.every(([key]) =>

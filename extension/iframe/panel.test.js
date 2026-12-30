@@ -4592,6 +4592,28 @@ test('panel reports complete per-net widths and clearances without claiming glob
   }
 });
 
+test('panel explains when layer-specific trace widths cannot be safely unified', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    importedPanel.renderNetRuleInventory({ status: 'observed', value: {
+      count: 1, classCount: 0, netCount: 1, memberCount: 0, coverage: 'partial',
+      configurationName: { status: 'observed', value: 'Panel Rules', reason: null },
+    } }, [{ type: 'net', name: 'GND', fields: {} }], { status: 'observed', value: {
+      trace_width_mm: { status: 'unknown', reason: 'net_rule_numeric_track_layer_bounds_incomplete' },
+      clearance_mm: { status: 'unknown', reason: 'unknown' },
+      via_diameter_mm: { status: 'unknown', reason: 'unknown' },
+      via_clearance_mm: { status: 'unknown', reason: 'unknown' },
+      per_net: {},
+    } });
+    assert.match(deepText(panelNodes.get('net-rule-inventory')),
+      /线宽：未知（层默认线宽不同，且缺少完整 min\/max 范围）/);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('geometry panel submits fresh point-distance endpoints alongside area requests', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
