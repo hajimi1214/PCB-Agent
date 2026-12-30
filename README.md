@@ -6,9 +6,9 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 本仓库 `hajimi1214/PCB-Agent` 按项目负责人于 2026-12-07 提供的最新要求保持 **公开**。远端曾由 public 改为 private，随后于北京时间 2026-12-07 20:29 按最新指令恢复 public 并回读确认；完整状态变化和公开前扫描记录见[迁移报告](docs/migration-report.md)。每个实质研发里程碑均须提交、推送并核对远端提交，私有工程和运行证据继续留在 Git 忽略目录。
 
-当前源码 manifest 升至 `v0.1.100`。嘉立创 EDA 原生异步布线仅面向可信本地隔离副本；按完整飞线网络和已观测启用 SIGNAL/PLANE 铜层运行，保留既有走线，提供轮询与取消。热重载后可从本地防重放日志恢复原 jobId，不会重新启动。另新增可选本机 FreeRouting CLI：从当前 PCB 导出 DSN，经认证 IPC 在临时目录生成 SES 候选并供用户下载；不自动导入/写入 EDA，不替代自研路由、独立验证或原生 DRC。FreeRouting 需由用户单独安装；v2.6.0 有后台 GitHub 版本查询。真实宿主运行仍未验证。
+当前源码 manifest 升至 `v0.1.101`。嘉立创 EDA 原生异步布线仅面向可信本地隔离副本；按完整飞线网络和已观测启用 SIGNAL/PLANE 铜层运行，保留既有走线，提供轮询与取消。另新增可选本机 FreeRouting CLI：从当前 PCB 导出 DSN，经认证 IPC 生成 SES 候选；仅在隔离副本、离线模式、网表门禁通过和 EDA 原生确认后允许 SES 导入并请求保存，随后重新捕获、检查飞线和原生 DRC。失败或结果不确定时防重放门禁锁定。FreeRouting 需由用户单独安装；v2.6.0 有后台 GitHub 版本查询。该导入接线尚未在真实宿主验证，不能视为可生产路由。
 
-v0.1.96–v0.1.99 均为历史包。v0.1.100 使用固定官方 SDK 1.6.31 构建，56 个成员、638,442 bytes、SHA-256 `5f13063f790678faa4b57ae423bb758261b915e0cc032c1bf5d442b25cfe5ab8`；未安装到真实 EDA，也不是 GitHub Release artifact。FreeRouting 候选适配的软件 smoke 见[技术说明](docs/freerouting-candidate.md)。
+v0.1.100 是历史包。v0.1.101 已由当前固定构建器产出，56 个成员、645,990 bytes、SHA-256 `e4dec5b8e0b60b37b0b709b5d89daad675eff9be9381ec9091ab7ff2c341a4fb`；未安装到真实 EDA，也不是 GitHub Release artifact。v0.1.100 的历史摘要为 638,442 bytes、SHA-256 `5f13063f790678faa4b57ae423bb758261b915e0cc032c1bf5d442b25cfe5ab8`。FreeRouting 路由边界见[技术说明](docs/freerouting-candidate.md)。
 
 2026-12-29 真实宿主状态：JLCEDA Pro `4.1.126.e878aa07` 的 CLI `doctor` 已连接，运行模式为 ONLINE；当前编辑器仍是 `cll=warn`，本地开发通道监听 59394 但客户端数为 0，因此源码不会热推送，也未再次导入包。热更新无需重复导入的实现已在仓库；要让桌面端订阅仍需通过官方支持的 Debug 流程启用调试页面。当前无真实板设计写入。真实工程读取、规则实读、认证 IPC、原生路由执行、保存/独立重开、DRC、CAM/DFM 和生产仍 **NOT VERIFIED**。
 

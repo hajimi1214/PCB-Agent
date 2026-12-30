@@ -35,7 +35,7 @@ import { buildPinPadCandidateCsv } from './pin-pad-candidate-csv.js';
 import { comparePcbComponentSnapshots } from './component-snapshot-diff.js';
 import { buildComponentSnapshotDiffCsv } from './component-snapshot-diff-csv.js';
 import { downloadSchematicBom } from './bom-export.js';
-import { downloadCandidateSes, encodeDsnFile } from './freerouting-candidate.js';
+import { buildFreeroutingImportGuardPlan, decodeCandidateSes, downloadCandidateSes, encodeDsnFile } from './freerouting-candidate.js';
 import { buildBomCaptureCoverageCsv } from './bom-capture-coverage.js';
 import { compareFootprintPadDefinitions } from './bom-footprint-compare.js';
 import { buildBomCostCsv } from './bom-cost-csv.js';
@@ -199,6 +199,7 @@ const submitRoutingIrButton = byId('submit-routing-ir');
 const submitRoutingIrRetryButton = byId('submit-routing-ir-retry');
 const submitFreeroutingCandidateButton = byId('submit-freerouting-candidate');
 const downloadFreeroutingCandidateButton = byId('download-freerouting-candidate');
+const applyFreeroutingCandidateButton = byId('apply-freerouting-candidate');
 const freeroutingCandidateStatus = byId('freerouting-candidate-status');
 const routingIrGridPitch = byId('routing-ir-grid-pitch');
 const routingIrRetryPitches = byId('routing-ir-retry-pitches');
@@ -292,6 +293,8 @@ let nativeRoutingOutcomeUnknown = false;
 let nativeRoutingRecoveryStored = false;
 let nativeRoutingRecoveryGeneration = 0;
 let nativeRoutingRecoveryTargetSha256 = null;
+let freeroutingCandidateApplyInProgress = false;
+let freeroutingCandidatePreflightPending = false;
 let currentTaskReceipt = null;
 let currentTaskInventory = null;
 let currentGeometryRun = null;
@@ -8103,6 +8106,24 @@ export function renderTaskState(state) {
     lastSnapshot.currentDocument.value.documentType !== 3 ||
     Boolean(active && !isFinishedTask(active.status));
   downloadFreeroutingCandidateButton.disabled = !freeroutingCandidate;
+  const importRunMode = summarizeRunMode(globalThis.eda);
+  const bindingMatchesFreeroutingCandidate = freeroutingCandidate &&
+    isTrustedIsolatedCopyBinding(trustedIsolatedBinding) &&
+    trustedIsolatedBinding.target?.target_sha256 === active.target.target_sha256 &&
+    lastSnapshotTarget?.target_sha256 === active.target.target_sha256;
+  applyFreeroutingCandidateButton.disabled = !freeroutingCandidate || !bindingMatchesFreeroutingCandidate ||
+    (currentDesignApplyReceipt?.candidate_id === 'freerouting-ses-candidate' &&
+      currentDesignApplyReceipt?.target_sha256 === active?.target?.target_sha256 &&
+      currentDesignApplyReceipt?.status === 'save_requested') ||
+    currentNetlistGate?.canWrite !== true || importRunMode.status !== 'observed' || importRunMode.mode !== 'offline' ||
+    typeof globalThis.eda?.pcb_Document?.importAutoRouteSesFile !== 'function' ||
+    typeof globalThis.eda?.sys_Dialog?.showConfirmationMessage !== 'function' ||
+    typeof globalThis.eda?.sys_Storage?.getExtensionUserConfig !== 'function' ||
+    typeof globalThis.eda?.sys_Storage?.setExtensionUserConfig !== 'function' ||
+    designWriteOutcomeUnknown || Boolean(designWriteGuardError) || freeroutingCandidateApplyInProgress ||
+    freeroutingCandidatePreflightPending ||
+    isolatedCopyInProgress || nativeRoutingRunning || nativeRoutingJobId !== null ||
+    refreshButton.getAttribute('aria-busy') === 'true';
   if (freeroutingTask) {
     if (!freeroutingTargetCurrent) {
       freeroutingCandidateStatus.textContent = '此任务属于不同或未确认的 PCB 捕获；请重新读取并重新生成候选。';
@@ -9436,6 +9457,15 @@ function freeroutingCandidateRecovery(code) {
     freerouting_dsn_export_unavailable: '当前 EDA API 未提供 DSN 导出；请确认打开的是 PCB 文档和当前 Pro API 版本。',
     freerouting_candidate_result_invalid: 'SES 回执摘要或文件内容无效；没有下载。',
     freerouting_candidate_download_unavailable: '当前面板不能下载 SES 文件。',
+    freerouting_candidate_target_changed_before_import: '导入前检测到 PCB 目标变化；已取消 SES 导入，没有开始工程写入。请重新读取并生成候选。',
+    freerouting_candidate_preflight_timeout: '导入前 EDA 读取超过 30 秒；已取消本次操作，没有派发 SES 写入。请确认宿主响应后重新读取。',
+    freerouting_candidate_preflight_pending: '上一次导入前读取仍在等待宿主返回；为避免并发读取，当前 SES 导入保持禁用。',
+    freerouting_candidate_import_unknown: 'SES 导入结果未知；防重放门禁已锁定，禁止再次导入。请检查当前隔离副本。',
+    freerouting_candidate_save_unknown: '导入后保存或防重放记录结果未知；已禁止重试，请检查隔离副本。',
+    freerouting_candidate_readback_unknown: '保存后 PCB 读回未确认；禁止再次导入，请检查隔离副本。',
+    freerouting_candidate_postcheck_incomplete: 'SES 已导入、保存且当前 PCB 身份读回已确认；飞线或原生 DRC 后检查未完成。候选已锁定防重放，请重新运行对应检查。',
+    freerouting_candidate_target_changed_after_import: 'SES 导入期间目标发生变化；写入结果未知且已锁定，请检查隔离副本，不要重试。',
+    freerouting_candidate_postimport_netlist_mismatch: '保存后的工程网表门禁未通过或读取不完整；SES 候选已锁定，禁止再次导入。请先检查原理图与 PCB 对账。',
   };
   return messages[code] || 'FreeRouting 候选任务失败；未写入 EDA。';
 }
@@ -9511,6 +9541,225 @@ async function downloadCurrentFreeroutingCandidate() {
     freeroutingCandidateStatus.textContent = freeroutingCandidateRecovery(
       error instanceof Error ? error.message : 'freerouting_candidate_result_invalid',
     );
+  }
+}
+
+function awaitFreeroutingOperation(operation, timeoutMs, timeoutCode) {
+  let timeoutHandle;
+  const timeout = new Promise((resolve, reject) => {
+    timeoutHandle = setTimeout(() => reject(new Error(timeoutCode)), timeoutMs);
+  });
+  return Promise.race([Promise.resolve().then(operation), timeout]).finally(() => clearTimeout(timeoutHandle));
+}
+
+async function captureFreeroutingImportPreflight(api) {
+  if (freeroutingCandidatePreflightPending) throw new Error('freerouting_candidate_preflight_pending');
+  freeroutingCandidatePreflightPending = true;
+  updateDesignApplyControls();
+  const operation = Promise.resolve().then(() => captureWithPreflight(api));
+  const release = () => {
+    freeroutingCandidatePreflightPending = false;
+    updateDesignApplyControls();
+  };
+  operation.then(release, release);
+  return awaitFreeroutingOperation(() => operation, 30000, 'freerouting_candidate_preflight_timeout');
+}
+
+async function applyFreeroutingCandidateToIsolatedCopy() {
+  const active = modelTasks?.active;
+  const binding = trustedIsolatedBinding;
+  const api = globalThis.eda;
+  const sourceTarget = active?.target;
+  if (freeroutingCandidateApplyInProgress) return;
+  if (active?.taskType !== 'routing.freerouting.candidate' || active.status !== 'succeeded' ||
+      active.result?.schema !== 'pcb-agent-freerouting-candidate/1' ||
+      sourceTarget?.target_sha256 !== lastSnapshotTarget?.target_sha256 ||
+      !isTrustedIsolatedCopyBinding(binding) || binding.target?.target_sha256 !== sourceTarget?.target_sha256 ||
+      currentNetlistGate?.canWrite !== true || isolatedCopyInProgress || designWriteOutcomeUnknown ||
+      Boolean(designWriteGuardError) || nativeRoutingRunning || nativeRoutingJobId !== null) {
+    freeroutingCandidateStatus.textContent = 'SES 导入已拒绝：候选、可信隔离副本或通过的网表门禁与当前 PCB 不匹配；未写入 EDA。';
+    return;
+  }
+  if (summarizeRunMode(api).mode !== 'offline' || summarizeRunMode(api).status !== 'observed') {
+    freeroutingCandidateStatus.textContent = 'SES 导入只允许已确认的 EDA 离线模式；当前模式不满足，未写入 EDA。';
+    return;
+  }
+  if (typeof api?.pcb_Document?.importAutoRouteSesFile !== 'function' ||
+      typeof api?.sys_Dialog?.showConfirmationMessage !== 'function') {
+    freeroutingCandidateStatus.textContent = '当前宿主缺少官方 SES 导入或原生确认 API；未写入 EDA。';
+    return;
+  }
+
+  freeroutingCandidateApplyInProgress = true;
+  applyFreeroutingCandidateButton.disabled = true;
+  let guardHandle = null;
+  let importDispatched = false;
+  let saveConfirmed = false;
+  let readbackConfirmed = false;
+  let writebackGuard;
+  let importPlan;
+  try {
+    const sesBytes = await decodeCandidateSes(active.result);
+    importPlan = await buildFreeroutingImportGuardPlan(sourceTarget, active.result);
+    writebackGuard = createNativeWritebackGuard(api.sys_Storage);
+    await writebackGuard.inspect(sourceTarget, importPlan);
+    const host = createOfficialEdaWriteHost(api, () => trustedIsolatedBinding);
+    if (await host.assertTarget(sourceTarget) !== true) {
+      throw new Error('freerouting_candidate_target_changed_before_import');
+    }
+    const approved = await requestEdaConfirmation({
+      api,
+      message: `即将把本地 FreeRouting SES 候选（${active.result.output_bytes} 字节）导入当前已绑定的离线隔离 PCB，并请求原生保存。该候选尚未由 PCB-Agent 独立复核；原始工程不会写入。继续？`,
+      title: 'PCB-Agent 导入 FreeRouting 候选',
+      confirmLabel: '授权导入隔离副本',
+      cancelLabel: '取消',
+    });
+    if (approved !== true) {
+      freeroutingCandidateStatus.textContent = '用户取消 SES 导入；没有创建写入 attempt，也没有修改 EDA。';
+      return;
+    }
+    const freshSnapshot = await captureFreeroutingImportPreflight(api);
+    const freshTarget = await targetForSnapshot(freshSnapshot);
+    if (freshTarget.target_sha256 !== sourceTarget.target_sha256 || lastSnapshotTarget?.target_sha256 !== sourceTarget.target_sha256 ||
+        currentNetlistGate?.canWrite !== true || !isTrustedIsolatedCopyBinding(trustedIsolatedBinding) ||
+        trustedIsolatedBinding.target?.target_sha256 !== sourceTarget.target_sha256 ||
+        summarizeRunMode(api).status !== 'observed' || summarizeRunMode(api).mode !== 'offline' ||
+        await host.assertTarget(sourceTarget) !== true) {
+      throw new Error('freerouting_candidate_target_changed_before_import');
+    }
+    guardHandle = await writebackGuard.begin(sourceTarget, importPlan);
+    const sesFile = new File([sesBytes], 'pcb-agent-freerouting-candidate.ses',
+      { type: 'application/octet-stream' });
+    importDispatched = true;
+    const imported = await awaitFreeroutingOperation(
+      () => api.pcb_Document.importAutoRouteSesFile(sesFile), 60000, 'freerouting_candidate_import_unknown',
+    );
+    if (imported !== true) throw new Error('freerouting_candidate_import_unknown');
+    const postImportSnapshot = await awaitFreeroutingOperation(
+      () => captureWithPreflight(api), 30000, 'freerouting_candidate_readback_unknown',
+    );
+    const postImportTarget = await targetForSnapshot(postImportSnapshot);
+    if (!sameNativeRoutingTargetIdentity(sourceTarget, postImportTarget) ||
+        await host.assertTarget(sourceTarget) !== true) {
+      throw new Error('freerouting_candidate_target_changed_after_import');
+    }
+    const saveResult = await awaitFreeroutingOperation(
+      () => api.pcb_Document.save(), 30000, 'freerouting_candidate_save_unknown',
+    );
+    if (saveResult !== true || await host.assertTarget(sourceTarget) !== true) {
+      throw new Error('freerouting_candidate_save_unknown');
+    }
+    const savedHandle = guardHandle;
+    try {
+      await writebackGuard.settle(savedHandle, { status: 'save_requested' });
+      guardHandle = null;
+      saveConfirmed = true;
+    } catch {
+      designWriteOutcomeUnknown = true;
+      throw new Error('freerouting_candidate_save_unknown');
+    }
+    currentDesignApplyPlan = null;
+    designWriteGuardError = null;
+    designWriteGuardProbeKey = null;
+    designWriteGuardProbeState = 'idle';
+    designWriteOutcomeUnknown = false;
+    const pendingReopen = createPendingReopenReceipt({
+      writebackReceipt: { status: 'save_requested', attempt_id: savedHandle.attempt_id,
+        plan_sha256: importPlan.plan_sha256, operation_count: 1 },
+      target: sourceTarget,
+    });
+    currentIndependentReopenReceipt = safeReopenSummary(pendingReopen);
+    try { await persistPendingReopenReceipt(api.sys_Storage, pendingReopen); } catch { }
+    currentDesignApplyReceipt = {
+      schema: 'pcb-agent-native-writeback-receipt/1',
+      candidate_id: 'freerouting-ses-candidate',
+      task_id: active.taskId,
+      attempt_id: savedHandle.attempt_id,
+      plan_sha256: importPlan.plan_sha256,
+      target_sha256: sourceTarget.target_sha256,
+      status: 'save_requested',
+      operation_count: 1,
+      readback_status: 'pending',
+      persistence: 'not_independently_verified',
+      independent_reopen: currentIndependentReopenReceipt,
+      replay_guard_status: 'save_requested',
+      native_ratlines: { status: 'pending', complete: false, total: null },
+      native_drc: { status: 'pending', state: 'unknown' },
+    };
+    freeroutingCandidateStatus.textContent = 'SES 已导入且 save() 返回 true；正在从当前隔离副本重新读取、运行原生 DRC 并检查飞线。独立会话重开尚未验证。';
+    await readCurrentDocument();
+    if (!isCapturedPcbTarget(lastSnapshot)) throw new Error('freerouting_candidate_readback_unknown');
+    const readbackTarget = await targetForSnapshot(lastSnapshot);
+    if (!sameNativeRoutingTargetIdentity(sourceTarget, readbackTarget) || !trustedIsolatedCopy) {
+      throw new Error('freerouting_candidate_target_changed_after_import');
+    }
+    lastSnapshotTarget = readbackTarget;
+    trustedIsolatedBinding = bindIsolatedCopyToTarget(trustedIsolatedCopy, readbackTarget);
+    if (!nativeRoutingBindingMatchesSnapshot(lastSnapshot)) throw new Error('freerouting_candidate_readback_unknown');
+    readbackConfirmed = true;
+    currentDesignApplyReceipt.readback_status = 'capture_target_identity_confirmed';
+    try { await persistWritebackSummary(api.sys_Storage, currentDesignApplyReceipt); } catch { }
+    await runCurrentPcbDrc();
+    if (currentNetlistGate?.canWrite !== true) throw new Error('freerouting_candidate_postimport_netlist_mismatch');
+    await readCurrentPcbRatlines();
+    const ratlineResult = currentRatlineSnapshot === lastSnapshot ? currentRatlineExport?.result : null;
+    const drcResult = currentDrcSnapshot === lastSnapshot ? currentDrcResult : null;
+    currentDesignApplyReceipt = {
+      ...currentDesignApplyReceipt,
+      readback_status: 'capture_target_identity_confirmed',
+      native_ratlines: ratlineResult?.status === 'observed'
+        ? { status: 'observed', complete: ratlineResult.complete === true && ratlineResult.truncated !== true,
+          total: ratlineResult.complete === true && ratlineResult.truncated !== true ? ratlineResult.total : null }
+        : { status: 'unknown', complete: false, total: null },
+      native_drc: drcResult
+        ? { status: 'observed', state: drcResult.state }
+        : { status: 'unknown', state: 'unknown' },
+    };
+    try { await persistWritebackSummary(api.sys_Storage, currentDesignApplyReceipt); } catch { }
+    freeroutingCandidateStatus.textContent = `SES 已导入隔离副本并请求保存；当前读回：飞线 ${currentDesignApplyReceipt.native_ratlines.complete
+      ? currentDesignApplyReceipt.native_ratlines.total + ' 条' : '未知/不完整'}，原生 DRC ${currentDesignApplyReceipt.native_drc.state}。这是第三方候选，不是独立 PCB-Agent 布线复核；独立会话重开和制造仍未验证。`;
+  } catch (error) {
+    if (guardHandle) {
+      const errorCode = error instanceof Error && [
+        'freerouting_candidate_import_unknown',
+        'freerouting_candidate_save_unknown',
+        'freerouting_candidate_readback_unknown',
+        'freerouting_candidate_target_changed_after_import',
+        'freerouting_candidate_postimport_netlist_mismatch',
+      ].includes(error.message) ? error.message : 'freerouting_candidate_import_unknown';
+      try {
+        await writebackGuard.settle(guardHandle, {
+          status: importDispatched ? 'outcome_unknown' : 'rolled_back',
+          errorCode: importDispatched ? errorCode : null,
+        });
+      } catch { }
+    }
+    if (saveConfirmed && readbackConfirmed && currentDesignApplyReceipt) {
+      currentDesignApplyReceipt = {
+        ...currentDesignApplyReceipt,
+        native_ratlines: { status: 'unknown', complete: false, total: null },
+        native_drc: { status: 'unknown', state: 'unknown' },
+      };
+      try { await persistWritebackSummary(api.sys_Storage, currentDesignApplyReceipt); } catch { }
+    }
+    if (importDispatched && (!saveConfirmed || !readbackConfirmed)) designWriteOutcomeUnknown = true;
+    const recoveryCode = importDispatched
+      ? (saveConfirmed && readbackConfirmed ? 'freerouting_candidate_postcheck_incomplete' : error instanceof Error && [
+        'freerouting_candidate_import_unknown',
+        'freerouting_candidate_save_unknown',
+        'freerouting_candidate_readback_unknown',
+        'freerouting_candidate_target_changed_after_import',
+        'freerouting_candidate_postimport_netlist_mismatch',
+      ].includes(error.message) ? error.message : 'freerouting_candidate_import_unknown')
+      : (error instanceof Error ? error.message : 'freerouting_candidate_import_unknown');
+    freeroutingCandidateStatus.textContent = freeroutingCandidateRecovery(
+      recoveryCode,
+    );
+  } finally {
+    freeroutingCandidateApplyInProgress = false;
+    updateDesignApplyControls();
+    renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
+      error: modelTasks?.error ?? null });
   }
 }
 
@@ -12234,6 +12483,7 @@ submitIncrementalRouteButton.addEventListener('click', () => runTaskAction(async
 submitRoutingIrButton.addEventListener('click', () => runTaskAction(submitRoutingIrTask));
 submitFreeroutingCandidateButton.addEventListener('click', () => runTaskAction(submitFreeroutingCandidateTask));
 downloadFreeroutingCandidateButton.addEventListener('click', () => runTaskAction(downloadCurrentFreeroutingCandidate));
+applyFreeroutingCandidateButton.addEventListener('click', () => runTaskAction(applyFreeroutingCandidateToIsolatedCopy));
 loadRoutingIrTraceHintsButton.addEventListener('click', () => routingIrTraceHintFile.click());
 routingIrTraceHintFile.addEventListener('change', () => {
   const file = routingIrTraceHintFile.files?.[0] || null;

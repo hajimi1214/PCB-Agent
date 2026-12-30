@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decodeCandidateSes, encodeDsnFile } from './freerouting-candidate.js';
+import { buildFreeroutingImportGuardPlan, decodeCandidateSes, encodeDsnFile } from './freerouting-candidate.js';
 import { sha256Hex } from './ipc.js';
 
 test('encodes only a bounded valid Specctra DSN file', async () => {
@@ -35,5 +35,14 @@ test('checks SES bytes and digest before offering the candidate for download', a
   };
   assert.deepEqual(await decodeCandidateSes(result), ses);
   await assert.rejects(decodeCandidateSes({ ...result, output_bytes: ses.length + 1 }),
+    /freerouting_candidate_result_invalid/);
+  const target = { target_sha256: 'a'.repeat(64), project: { native_id: 'p' }, board: { native_id: 'b' },
+    documents: [{ kind: 'pcb', native_id: 'pcb' }] };
+  const plan = await buildFreeroutingImportGuardPlan(target, result);
+  assert.equal(plan.target, target);
+  assert.equal(plan.candidate_sha256, result.output_ses_sha256);
+  assert.equal(plan.plan_sha256.length, 64);
+  assert.equal(plan.schema, 'pcb-agent-freerouting-import-attempt/1');
+  await assert.rejects(buildFreeroutingImportGuardPlan({ ...target, target_sha256: 'bad' }, result),
     /freerouting_candidate_result_invalid/);
 });

@@ -1,4 +1,4 @@
-import { sha256Hex } from './ipc.js';
+import { canonicalJson, sha256Hex } from './ipc.js';
 
 export const MAX_ROUTING_FILE_BYTES = 650_000;
 
@@ -76,6 +76,30 @@ export async function decodeCandidateSes(result) {
   }
   if (!text.trimStart().startsWith('(session')) throw new Error('freerouting_candidate_result_invalid');
   return bytes;
+}
+
+export async function buildFreeroutingImportGuardPlan(target, result) {
+  if (!target || !/^[0-9a-f]{64}$/.test(target.target_sha256 || '') ||
+      !result || result.schema !== 'pcb-agent-freerouting-candidate/1' ||
+      result.status !== 'candidate_ready' || !/^[0-9a-f]{64}$/.test(result.output_ses_sha256 || '') ||
+      !Number.isSafeInteger(result.output_bytes) || result.output_bytes < 1 ||
+      result.eda_written !== false || result.native_drc !== 'not_performed' ||
+      result.independent_verification !== 'not_performed') {
+    throw new Error('freerouting_candidate_result_invalid');
+  }
+  const digestInput = {
+    schema: 'pcb-agent-freerouting-import-attempt/1',
+    target_sha256: target.target_sha256,
+    candidate_sha256: result.output_ses_sha256,
+    candidate_bytes: result.output_bytes,
+  };
+  return {
+    schema: digestInput.schema,
+    target,
+    candidate_sha256: digestInput.candidate_sha256,
+    candidate_bytes: digestInput.candidate_bytes,
+    plan_sha256: await sha256Hex(canonicalJson(digestInput)),
+  };
 }
 
 export async function downloadCandidateSes(result, { documentRef = globalThis.document, urlApi = globalThis.URL } = {}) {
