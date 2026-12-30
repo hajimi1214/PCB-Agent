@@ -169,6 +169,7 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
     via_clearance_mm: unknown('net_rule_numeric_safe_spacing_via_track_not_resolved'),
     via_drill_mm: unknown('net_rule_numeric_via_drill_not_resolved'),
     edge_clearance_mm: unknown('net_rule_numeric_safe_spacing_board_frame_not_resolved'),
+    per_net: {},
   };
   if (!config || typeof config !== 'object' || !Array.isArray(records) ||
     !Array.isArray(netNames) || !netNames.length || netNames.some(name => typeof name !== 'string' || !name) ||
@@ -185,9 +186,10 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
     facts.via_diameter_mm = unknown('net_rule_numeric_net_coverage_incomplete');
     return facts;
   }
-  const resolveEffectiveValues = (fieldName, groupName, category, resolveRule, label) => {
+  const resolveEffectiveValues = (fieldName, groupName, category, resolveRule, label,
+    selectedAssignments = assignments) => {
     const ruleNames = [];
-    for (const assignment of assignments) {
+    for (const assignment of selectedAssignments) {
       const name = resolveNetRuleName(config, groupName, category, assignment.fields?.[fieldName],
         assignment.parentFields?.[fieldName]);
       if (!name) {
@@ -246,6 +248,15 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
     facts.clearance_mm = unknown(safeSpacing.reason);
     facts.via_clearance_mm = unknown(safeSpacing.reason);
     facts.edge_clearance_mm = unknown(safeSpacing.reason);
+  }
+  for (const assignment of assignments) {
+    const netTrack = resolveEffectiveValues('track', 'Physics', 'Track',
+      name => resolveTrackRule(config, name), 'track', [assignment]);
+    facts.per_net[assignment.name] = {
+      trace_width_mm: netTrack.value !== null
+        ? observed({ value: netTrack.value, sources: netTrack.sources, unit: 'mm',
+          conversion: 'explicit_api_unit_normalized' }) : unknown(netTrack.reason),
+    };
   }
   return facts;
 }

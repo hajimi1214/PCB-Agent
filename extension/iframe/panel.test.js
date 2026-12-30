@@ -4564,6 +4564,29 @@ test('constraint region inventory keeps API rule values raw and clears for non-P
   }
 });
 
+test('panel reports complete per-net widths without claiming a global width', () => {
+  assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(panelNodes);
+  try {
+    const observed = value => ({ status: 'observed', value, reason: null });
+    const numeric = value => ({ status: 'observed', value: { value, unit: 'mm' } });
+    importedPanel.renderNetRuleInventory({ status: 'observed', value: {
+      count: 1, classCount: 0, netCount: 1, memberCount: 0, coverage: 'partial',
+      configurationName: observed('Panel Rules'),
+    } }, [{ type: 'net', name: 'GND', fields: {} }], { status: 'observed', value: {
+      trace_width_mm: { status: 'unknown', reason: 'net_rule_numeric_track_conflict' },
+      clearance_mm: numeric('0.25'), via_diameter_mm: numeric('0.6'), via_clearance_mm: numeric('0.3'),
+      per_net: { GND: { trace_width_mm: numeric('0.18') } },
+    } });
+    assert.match(panelNodes.get('net-rule-inventory').children[0].textContent,
+      /全体 1 个 Net 的线宽已逐 Net 捕获/);
+    assert.match(deepText(panelNodes.get('net-rule-inventory')), /GND 0.18 mm/);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('geometry panel submits fresh point-distance endpoints alongside area requests', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from decimal import Decimal
 
 from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.pcb_ir_v1 import (
     Board,
     BoardPrimitive,
+    Coverage,
+    CoverageStatus,
     Constraint,
     ConstraintKind,
     CoordinateFrame,
@@ -17,6 +20,7 @@ from pcb_agent.core.pcb_ir_v1 import (
     Handedness,
     LengthUnit,
     NativeIdentity,
+    Net,
     Point2D,
     PrimitiveKind,
     Quantity,
@@ -143,7 +147,75 @@ class DesignConstraintExtractionTests(unittest.TestCase):
         self.assertEqual(report.routing["trace_width_mm"].reason_code, "applicable_constraint_unresolved")
         self.assertEqual(report.routing["trace_width_mm"].source_ids, ("net-width",))
         self.assertFalse(report.routing_ready)
-        self.assertEqual(report.unresolved_constraints[0]["reason_code"], "constraint_applicability_unsupported")
+        self.assertEqual(report.unresolved_constraints[0]["reason_code"], "constraint_net_identity_unobserved")
+
+    def test_observed_per_net_trace_widths_are_preserved_and_aggregated_conservatively(self):
+        nets = (
+            Net("net:USB_DP", NativeIdentity("fixture", "net", "USB_DP"),
+                observed("USB_DP", "nets.USB_DP.name"), (), Coverage(CoverageStatus.COMPLETE, 0, 0), (E,)),
+            Net("net:USB_DN", NativeIdentity("fixture", "net", "USB_DN"),
+                observed("USB_DN", "nets.USB_DN.name"), (), Coverage(CoverageStatus.COMPLETE, 0, 0), (E,)),
+        )
+        scoped_rules = []
+        for net, value in zip(nets, ("0.18", "0.12")):
+            refs = net.name.evidence_refs
+            scoped_rules.append(Constraint(
+                "width-" + net.net_id,
+                Fact(EvidenceStatus.OBSERVED, ConstraintKind.WIDTH, refs),
+                Fact(EvidenceStatus.OBSERVED,
+                     {"parameter": "trace_width_mm", "value": value, "unit": "mm"}, refs),
+                Fact(EvidenceStatus.OBSERVED, net.net_id, refs), refs,
+            ))
+        source = replace(board(scoped_rules), nets=nets)
+
+        report = extract_design_constraints(source)
+
+        self.assertEqual(report.routing["trace_width_mm"].status, EvidenceStatus.OBSERVED)
+        self.assertEqual(report.routing["trace_width_mm"].value, "0.18")
+        self.assertEqual(report.routing_input_facts_for_net("net:USB_DP")["trace_width_mm"].value.value,
+                         Decimal("0.18"))
+        self.assertEqual(report.routing_input_facts_for_net("net:USB_DN")["trace_width_mm"].value.value,
+                         Decimal("0.12"))
+        self.assertEqual(report.as_dict()["net_routing"]["net:USB_DP"]["trace_width_mm"]["value"],
+                         "0.18")
+        self.assertEqual(report.unresolved_constraints, ())
+
+    def test_unresolved_board_width_rule_prevents_per_net_aggregate_fallback(self):
+        net = Net("net:USB_DP", NativeIdentity("fixture", "net", "USB_DP"),
+                  observed("USB_DP", "nets.USB_DP.name"), (), Coverage(CoverageStatus.COMPLETE, 0, 0), (E,))
+        refs = net.name.evidence_refs
+        scoped_rule = Constraint(
+            "net-width-dp", Fact(EvidenceStatus.OBSERVED, ConstraintKind.WIDTH, refs),
+            Fact(EvidenceStatus.OBSERVED, {"parameter": "trace_width_mm", "value": "0.18", "unit": "mm"}, refs),
+            Fact(EvidenceStatus.OBSERVED, net.net_id, refs), refs,
+        )
+        source = replace(board((
+            rule("width-min", ConstraintKind.WIDTH, "minimum_trace_width_mm", "0.08"), scoped_rule,
+        )), nets=(
+            net,
+        ))
+
+        report = extract_design_constraints(source)
+
+        self.assertEqual(report.routing["trace_width_mm"].status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(report.routing["trace_width_mm"].reason_code, "applicable_constraint_unresolved")
+        self.assertFalse(report.routing_ready)
+
+    def test_net_scoped_rule_requires_same_capture_net_identity_evidence(self):
+        net = Net("net:USB_DP", NativeIdentity("fixture", "net", "USB_DP"),
+                  observed("USB_DP", "nets.USB_DP.name"), (), Coverage(CoverageStatus.COMPLETE, 0, 0), (E,))
+        foreign_net_evidence = EvidenceRef(E.artifact_sha256, E.adapter_id, E.editor_version,
+                                           E.capture_id, E.native_document, "nets.USB_DN.name")
+        scoped_rule = Constraint(
+            "net-width-dp", Fact(EvidenceStatus.OBSERVED, ConstraintKind.WIDTH, (E,)),
+            Fact(EvidenceStatus.OBSERVED,
+                 {"parameter": "trace_width_mm", "value": "0.18", "unit": "mm"}, (E,)),
+            Fact(EvidenceStatus.OBSERVED, net.net_id, (foreign_net_evidence,)), (E,),
+        )
+        report = extract_design_constraints(replace(board((scoped_rule,)), nets=(net,)))
+
+        self.assertEqual(report.routing["trace_width_mm"].status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(report.unresolved_constraints[0]["reason_code"], "constraint_net_evidence_unbound")
 
 
 if __name__ == "__main__":

@@ -1426,6 +1426,25 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                     raise RoutingIrError("routing_ir_captured_rules_override_rejected")
     if rules is None:
         raise RoutingIrError("routing_ir_global_rules_incomplete")
+    net_trace_width_by_id = {}
+    if board.constraints:
+        board_sources = {(ref.artifact_sha256, ref.capture_id) for ref in board.evidence_refs}
+        for net in board.nets:
+            fact = constraint_report.routing_input_facts_for_net(net.net_id).get("trace_width_mm")
+            if fact is None:
+                continue
+            value = _known(fact, "routing_ir_global_rule_unknown")
+            if not any((ref.artifact_sha256, ref.capture_id) in board_sources for ref in fact.evidence_refs):
+                raise RoutingIrError("routing_ir_global_rule_evidence_target_mismatch")
+            if not isinstance(value, Quantity):
+                raise RoutingIrError("routing_ir_global_rule_unit_required")
+            try:
+                width_mm = convert(value.value, value.unit.value, "mm")
+            except GeometryError:
+                raise RoutingIrError("routing_ir_global_rule_unit_unsupported") from None
+            if width_mm <= 0:
+                raise RoutingIrError("routing_ir_global_rule_value_invalid")
+            net_trace_width_by_id[net.net_id] = str(width_mm)
     board_frames = [frame for frame in board.frames if frame.kind == FrameKind.BOARD]
     if len(board_frames) != 1:
         raise RoutingIrError("routing_ir_board_frame_ambiguous")
@@ -2131,8 +2150,11 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                         raise RoutingIrError("routing_ir_net_pad_owner_mismatch")
                     if endpoint["net_id"] != net.net_id:
                         raise RoutingIrError("routing_ir_net_pad_membership_conflict")
-                multi_terminal_nets.append({"id": net.net_id, "terminal_pad_ids": terminal_ids,
-                                            "allowed_layers": list(layers)})
+                multi_terminal_row = {"id": net.net_id, "terminal_pad_ids": terminal_ids,
+                                      "allowed_layers": list(layers)}
+                if net.net_id in net_trace_width_by_id:
+                    multi_terminal_row["trace_width_mm"] = net_trace_width_by_id[net.net_id]
+                multi_terminal_nets.append(multi_terminal_row)
                 continue
             if len({row.terminal_id for row in members}) != len(members):
                 raise RoutingIrError("routing_ir_net_member_identity_ambiguous")
@@ -2145,13 +2167,16 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                     raise RoutingIrError("routing_ir_net_pad_owner_mismatch")
                 if endpoint["net_id"] != net.net_id:
                     raise RoutingIrError("routing_ir_net_pad_membership_conflict")
-            supported_nets.append({
+            supported_net = {
                 "id": net.net_id,
                 "start": {"x": endpoints[0]["x"], "y": endpoints[0]["y"], "layers": endpoints[0]["layers"]},
                 "end": {"x": endpoints[1]["x"], "y": endpoints[1]["y"], "layers": endpoints[1]["layers"]},
                 "allowed_layers": layers,
                 "terminal_pad_ids": [endpoints[0]["pad_id"], endpoints[1]["pad_id"]],
-            })
+            }
+            if net.net_id in net_trace_width_by_id:
+                supported_net["trace_width_mm"] = net_trace_width_by_id[net.net_id]
+            supported_nets.append(supported_net)
     if not supported_nets and not multi_terminal_nets:
         raise RoutingIrError("routing_ir_no_supported_two_terminal_nets")
 
@@ -2263,7 +2288,6 @@ def _route_candidate_operations(routes, problem: dict, provenance: dict) -> tupl
         "coordinate_status": "board_frame_grid_cell_centers",
     }
     operations = []
-    trace_width = problem["rules"]["trace_width_mm"]
     via_diameter = problem["rules"]["via_diameter_mm"]
     via_drill = problem["rules"].get("via_drill_mm")
     for route in routes:
@@ -2276,7 +2300,7 @@ def _route_candidate_operations(routes, problem: dict, provenance: dict) -> tupl
             operations.append({
                 "type": "track.create", "net_id": route["net_id"], "layer": start["layer"],
                 "start_mm": point_mm(start), "end_mm": point_mm(end),
-                "width_mm": trace_width,
+                "width_mm": route.get("trace_width_mm", problem["rules"]["trace_width_mm"]),
             })
         for via in route.get("vias", ()):
             operation = {
@@ -2422,6 +2446,8 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                 )
                 grid_checks.append(single_check)
                 rows.append({**pair_route, "differential_pair_id": current_pair,
+                             **({"trace_width_mm": route_spec_by_net[pair_route["net_id"]]["trace_width_mm"]}
+                                if "trace_width_mm" in route_spec_by_net[pair_route["net_id"]] else {}),
                              "independent_grid_verification": single_check["status"]})
                 if pair_route["status"] == "routed":
                     for index, point in enumerate(pair_route["path"]):
@@ -2481,6 +2507,7 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         grid_checks.append(grid_check)
         route = result["routes"][0]
         rows.append({**route, **pair_metadata,
+                     **({"trace_width_mm": row["trace_width_mm"]} if "trace_width_mm" in row else {}),
                      "independent_grid_verification": grid_check["status"],
                      **({"trace_hint": {"id": trace_hint["trace_hint_id"], "status": trace_hint_status}}
                         if trace_hint else {})})

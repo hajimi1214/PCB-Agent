@@ -256,6 +256,10 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   assert.equal(mixedSnapshot.statistics.routingRuleFacts.value.trace_width_mm.status, 'unknown');
   assert.equal(mixedSnapshot.statistics.routingRuleFacts.value.trace_width_mm.reason,
     'net_rule_numeric_track_conflict');
+  assert.deepEqual(mixedSnapshot.statistics.routingRuleFacts.value.per_net.GND.trace_width_mm,
+    observedFact({ value: '2.032', sources: ['Wide'], unit: 'mm', conversion: 'explicit_api_unit_normalized' }));
+  assert.deepEqual(mixedSnapshot.statistics.routingRuleFacts.value.per_net.VCC.trace_width_mm,
+    observedFact({ value: '1.016', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized' }));
 });
 
 test('keeps Net-rule configuration name unknown when the active configuration changes mid-capture', async () => {

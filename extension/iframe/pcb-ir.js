@@ -1723,6 +1723,18 @@ export async function buildCapturePcbIrV1(snapshot, target) {
 
   const capturedRoutingRuleFacts = snapshot.statistics?.routingRuleFacts;
   const numericRoutingConstraints = [];
+  const perNetRoutingConstraints = [];
+  const expectedNetCount = snapshot.statistics.nets?.status === 'observed' &&
+    Number.isSafeInteger(snapshot.statistics.nets.value?.count)
+    ? snapshot.statistics.nets.value.count : null;
+  const boardNetNames = nets.filter(net => net.name?.status === 'observed' && typeof net.name.value === 'string');
+  const boardNetNamesUnique = new Set(boardNetNames.map(net => net.name.value)).size === boardNetNames.length;
+  const perNetFacts = capturedRoutingRuleFacts?.value?.per_net;
+  const perNetFactNames = perNetFacts && typeof perNetFacts === 'object' && !Array.isArray(perNetFacts)
+    ? Object.keys(perNetFacts) : [];
+  const perNetFactsMatchBoard = Number.isInteger(expectedNetCount) && boardNetNamesUnique &&
+    boardNetNames.length === expectedNetCount && perNetFactNames.length === expectedNetCount &&
+    boardNetNames.every(net => Object.hasOwn(perNetFacts, net.name.value));
   const numericRuleParameters = [
     ['trace_width_mm', 'width'], ['clearance_mm', 'clearance'],
     ['via_diameter_mm', 'via'], ['via_clearance_mm', 'via'],
@@ -1769,17 +1781,49 @@ export async function buildCapturePcbIrV1(snapshot, target) {
         evidence_refs: [ruleEvidence],
       });
     }
+    if (capturedRoutingRuleFacts.value.trace_width_mm?.status !== 'observed' &&
+        perNetFacts && typeof perNetFacts === 'object' && !Array.isArray(perNetFacts)) {
+      for (const [index, net] of boardNetNames.entries()) {
+        const fact = perNetFacts[net.name.value]?.trace_width_mm;
+        if (fact?.status !== 'observed' || typeof fact.value?.value !== 'string' || fact.value.unit !== 'mm') continue;
+        const ruleEvidence = evidence(documentType, documentInfo.uuid,
+          '/statistics/routingRuleFacts/per_net/' + index + '/trace_width_mm');
+        const netApplicability = {
+          status: 'observed', value: net.net_id, evidence_refs: [ruleEvidence, ...net.name.evidence_refs],
+          limitation_codes: [],
+        };
+        perNetRoutingConstraints.push({
+          constraint_id: 'captured:' + net.net_id + ':trace_width_mm',
+          kind: factObserved('width', ruleEvidence),
+          value: factObserved({ parameter: 'trace_width_mm', value: fact.value.value, unit: 'mm' }, ruleEvidence),
+          applicability: netApplicability,
+          evidence_refs: [ruleEvidence, ...net.name.evidence_refs],
+        });
+      }
+    }
   }
-  const allConstraintRows = [...uniqueRegionRows, ...numericRoutingConstraints];
-  const capturedNumericRulesComplete = numericRuleParameters.every(([parameter]) =>
+  const allConstraintRows = [...uniqueRegionRows, ...numericRoutingConstraints, ...perNetRoutingConstraints];
+  const globalNumericRulesComplete = numericRuleParameters.every(([parameter]) =>
     numericRoutingConstraints.some(row => row.constraint_id === 'captured:' + parameter));
+  const perNetTraceWidthsComplete = Number.isInteger(expectedNetCount) && expectedNetCount > 0 &&
+    perNetFactsMatchBoard &&
+    perNetRoutingConstraints.length === expectedNetCount;
+  const nonWidthGlobalRulesComplete = numericRuleParameters.slice(1).every(([parameter]) =>
+    numericRoutingConstraints.some(row => row.constraint_id === 'captured:' + parameter));
+  const capturedNumericRulesComplete = globalNumericRulesComplete ||
+    perNetTraceWidthsComplete && nonWidthGlobalRulesComplete;
+  const usesPerNetTraceWidths = capturedRoutingRuleFacts?.value?.trace_width_mm?.status !== 'observed' &&
+    perNetFacts && typeof perNetFacts === 'object' && !Array.isArray(perNetFacts);
+  const expectedNumericRuleCount = globalNumericRulesComplete ? numericRuleParameters.length
+    : usesPerNetTraceWidths && Number.isInteger(expectedNetCount)
+      ? numericRuleParameters.length - 1 + expectedNetCount : numericRuleParameters.length;
   const optionalCapturedRuleCount = numericRoutingConstraints.filter(row =>
     ['captured:edge_clearance_mm', 'captured:via_drill_mm'].includes(row.constraint_id)).length;
   const allConstraintsCoverage = capturedRoutingRuleFacts?.status === 'observed'
     ? capturedNumericRulesComplete && constraintsCoverage.status === 'complete'
       ? exactCoverage(allConstraintRows.length)
       : partialCoverage(Number.isInteger(regionCount) && regionCount >= 0
-        ? regionCount + numericRuleParameters.length + optionalCapturedRuleCount : null, allConstraintRows.length,
+        ? regionCount + expectedNumericRuleCount + optionalCapturedRuleCount : null, allConstraintRows.length,
       capturedNumericRulesComplete ? 'constraint_region_rows_incomplete' : 'global_routing_rule_facts_incomplete')
     : constraintsCoverage;
 

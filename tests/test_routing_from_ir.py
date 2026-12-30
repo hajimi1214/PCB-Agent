@@ -287,6 +287,45 @@ def constrained_board():
 
 
 class RoutingFromIrTests(unittest.TestCase):
+    def test_per_net_trace_widths_reach_router_and_candidate_operations(self):
+        board = board_with_two_nets()
+        definitions = (
+            ("clearance", ConstraintKind.CLEARANCE, "clearance_mm", "0.10", "all_nets"),
+            ("via-diameter", ConstraintKind.VIA, "via_diameter_mm", "0.20", "all_nets"),
+            ("via-clearance", ConstraintKind.VIA, "via_clearance_mm", "0.10", "all_nets"),
+            ("edge-clearance", ConstraintKind.MECHANICAL, "edge_clearance_mm", "0.30", "board"),
+            ("width-net-1", ConstraintKind.WIDTH, "trace_width_mm", "0.20", "net:net-1"),
+            ("width-net-2", ConstraintKind.WIDTH, "trace_width_mm", "0.10", "net:net-2"),
+        )
+        nets_by_id = {net.net_id: net for net in board.nets}
+        constraints = tuple(Constraint(
+            constraint_id,
+            Fact(EvidenceStatus.OBSERVED, kind, (evidence(f"/constraints/{constraint_id}/kind"),
+                 *(nets_by_id[applicability[len("net:"):]].name.evidence_refs if applicability.startswith("net:") else ()))),
+            Fact(EvidenceStatus.OBSERVED, {"parameter": parameter, "value": value, "unit": "mm"},
+                 (evidence(f"/constraints/{constraint_id}/value"),
+                  *(nets_by_id[applicability[len("net:"):]].name.evidence_refs if applicability.startswith("net:") else ()))),
+            Fact(EvidenceStatus.OBSERVED, applicability,
+                 (evidence(f"/constraints/{constraint_id}/applicability"),
+                  *(nets_by_id[applicability[len("net:"):]].name.evidence_refs if applicability.startswith("net:") else ()))),
+            (evidence(f"/constraints/{constraint_id}"),
+             *(nets_by_id[applicability[len("net:"):]].name.evidence_refs if applicability.startswith("net:") else ())),
+        ) for constraint_id, kind, parameter, value, applicability in definitions)
+        coverage = {**board.coverage,
+                    "constraints": Coverage(CoverageStatus.COMPLETE, len(constraints), len(constraints))}
+        board = replace(board, constraints=constraints, coverage=coverage)
+
+        problem, _ = build_routing_problem(board, grid_pitch_mm="0.5", rules=None)
+        self.assertEqual({row["id"]: row["trace_width_mm"] for row in problem["nets"]},
+                         {"net-1": "0.2", "net-2": "0.1"})
+        result = route_board_ir(board, grid_pitch_mm="0.5")
+        self.assertEqual(result["status"], "candidate")
+        candidate_widths = {
+            row["net_id"]: row["width_mm"] for row in result["candidate_operations"]
+            if row["type"] == "track.create"
+        }
+        self.assertEqual(candidate_widths, {"net-1": "0.2", "net-2": "0.1"})
+
     def test_routing_request_decoder_binds_board_and_rejects_invalid_pitch(self):
         model = build_ir(
             project_fixture(), AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"),

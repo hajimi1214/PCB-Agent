@@ -14,7 +14,7 @@ from pcb_agent.core.model import EvidenceStatus
 from pcb_agent.core.placement_from_ir import FootprintEnvelope
 from pcb_agent.core.pcb_ir_v1 import (
     AdapterVersion, AffineTransform2D, BoardPrimitive, Constraint, ConstraintKind, CoordinateFrame, Coverage, CoverageStatus, Geometry,
-    DifferentialPair, FrameKind, Handedness, LengthUnit, NativeIdentity, NetMember, NetMemberKind, NetReference,
+    DifferentialPair, Fact, FrameKind, Handedness, LengthUnit, NativeIdentity, NetMember, NetMemberKind, NetReference,
     PadShape, Pin, PinPadBinding, Point2D, PrimitiveKind, Quantity, ShapeKind, UnassignedPad, _canonical, build_ir, to_dict,
 )
 from pcb_agent.core.routing_from_ir import build_routing_problem
@@ -81,6 +81,50 @@ def with_exact_corner_radius_facts(board):
 
 
 class AutodesignFromIrTests(unittest.TestCase):
+    def test_per_net_trace_widths_reach_autodesign_candidate_operations(self):
+        source_board = board_with_two_nets()
+        nets_by_id = {net.net_id: net for net in source_board.nets}
+        definitions = (
+            ("clearance", ConstraintKind.CLEARANCE, "clearance_mm", "0.02", "all_nets", None),
+            ("via-diameter", ConstraintKind.VIA, "via_diameter_mm", "0.10", "all_nets", None),
+            ("via-clearance", ConstraintKind.VIA, "via_clearance_mm", "0.02", "all_nets", None),
+            ("edge-clearance", ConstraintKind.MECHANICAL, "edge_clearance_mm", "0.05", "board", None),
+            ("width-net-1", ConstraintKind.WIDTH, "trace_width_mm", "0.06", "net:net-1", "net-1"),
+            ("width-net-2", ConstraintKind.WIDTH, "trace_width_mm", "0.03", "net:net-2", "net-2"),
+        )
+        constraints = []
+        for constraint_id, kind, parameter, value, applicability, net_id in definitions:
+            refs = () if net_id is None else nets_by_id[net_id].name.evidence_refs
+            constraints.append(Constraint(
+                constraint_id,
+                observed(kind, f"/constraints/{constraint_id}/kind"),
+                observed({"parameter": parameter, "value": value, "unit": "mm"},
+                         f"/constraints/{constraint_id}/value"),
+                Fact(EvidenceStatus.OBSERVED, applicability,
+                     (evidence(f"/constraints/{constraint_id}/applicability"), *refs)),
+                (evidence(f"/constraints/{constraint_id}"), *refs),
+            ))
+        source_board = replace(source_board, constraints=tuple(constraints), coverage={
+            **source_board.coverage,
+            "constraints": Coverage(CoverageStatus.COMPLETE, len(constraints), len(constraints)),
+        })
+        board, rules = ir_board_and_rules(source_board=source_board)
+        for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
+                    "edge_clearance_mm"):
+            rules.pop(key)
+
+        problem = build_autodesign_problem(board, rules, "0.25")
+        self.assertEqual(problem["routing"]["rules"]["trace_width_mm"], "0.06")
+        self.assertEqual({net["id"]: net["trace_width_mm"] for net in problem["nets"]},
+                         {"net-1": "0.06", "net-2": "0.03"})
+        result = run_autodesign(problem)
+        self.assertIsNotNone(result["selected"], result["status"])
+        self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
+        operation_widths = {operation["net_id"]: operation["width_mm"]
+                            for operation in result["selected"]["operations"]
+                            if operation["type"] == "track.create"}
+        self.assertEqual(operation_widths, {"net-1": "0.06", "net-2": "0.03"})
+
     def test_complete_captured_routing_rules_fill_omitted_request_values(self):
         source_board = constrained_board()
         drill_rule = Constraint(

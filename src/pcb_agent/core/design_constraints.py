@@ -87,6 +87,7 @@ class DesignConstraintReport:
     placement: Mapping[str, ConstraintFact]
     routing: Mapping[str, ConstraintFact]
     unresolved_constraints: tuple[Mapping[str, Any], ...] = ()
+    net_routing: Mapping[str, Mapping[str, ConstraintFact]] | None = None
 
     @property
     def missing_routing_fields(self) -> tuple[str, ...]:
@@ -126,12 +127,28 @@ class DesignConstraintReport:
                                     fact.evidence_refs, ())
         return result
 
+    def routing_input_facts_for_net(self, net_id: str) -> dict[str, Fact[Quantity]]:
+        result = self.routing_input_facts()
+        for name, fact in (self.net_routing or {}).get(net_id, {}).items():
+            if fact.status is not EvidenceStatus.OBSERVED or fact.value is None or not fact.evidence_refs:
+                continue
+            try:
+                number = Decimal(str(fact.value))
+            except (InvalidOperation, ValueError):
+                continue
+            if number.is_finite():
+                result[name] = Fact(EvidenceStatus.OBSERVED, Quantity(number, LengthUnit.MM),
+                                    fact.evidence_refs, ())
+        return result
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "schema_version": SCHEMA_VERSION,
             "board_id": self.board_id,
             "placement": {key: value.as_dict() for key, value in self.placement.items()},
             "routing": {key: value.as_dict() for key, value in self.routing.items()},
+            "net_routing": {net_id: {key: fact.as_dict() for key, fact in facts.items()}
+                            for net_id, facts in (self.net_routing or {}).items()},
             "routing_ready": self.routing_ready,
             "missing_routing_fields": list(self.missing_routing_fields),
             "unresolved_constraints": [dict(item) for item in self.unresolved_constraints],
@@ -170,7 +187,9 @@ def _parse_rule(constraint: Any) -> tuple[str, Decimal, tuple[EvidenceRef, ...]]
             constraint.value.status is not EvidenceStatus.OBSERVED or
             constraint.applicability.status is not EvidenceStatus.OBSERVED or
             not isinstance(constraint.applicability.value, str) or
-            constraint.applicability.value not in {"board", "all_nets"}):
+            (constraint.applicability.value not in {"board", "all_nets"} and
+             not (constraint.applicability.value.startswith("net:") and
+                  len(constraint.applicability.value) > len("net:")))):
         return None
     kind = constraint.kind.value
     raw = constraint.value.value
@@ -203,12 +222,55 @@ def _unknown_rule_fact(target: str, reason: str, sources: tuple[str, ...] = (),
                           evidence_paths=_evidence_paths(refs), evidence_refs=refs)
 
 
-def _rules_for_board(board: Board) -> dict[str, ConstraintFact]:
+def _rules_for_board(board: Board, *, target_net_id: str | None = None) -> dict[str, ConstraintFact]:
     targets = {target for _, target in _PARAMETERS.values()}
     candidates: dict[str, list[tuple[Decimal, str, tuple[EvidenceRef, ...]]]] = {name: [] for name in targets}
     unresolved: dict[str, list[tuple[str, tuple[EvidenceRef, ...]]]] = {name: [] for name in candidates}
+    known_net_ids = {net.net_id for net in board.nets}
+
+    def net_scope_id(value: Any) -> str | None:
+        if not isinstance(value, str) or not value.startswith("net:") or len(value) <= len("net:"):
+            return None
+        if value in known_net_ids:
+            return value
+        candidate = value[len("net:"):]
+        return candidate if candidate in known_net_ids else None
 
     for constraint in board.constraints:
+        applicability = constraint.applicability.value if constraint.applicability.status is EvidenceStatus.OBSERVED else None
+        is_net_rule = isinstance(applicability, str) and applicability.startswith("net:")
+        scoped_net_id = net_scope_id(applicability)
+        if target_net_id is None and is_net_rule and scoped_net_id is None:
+            kind = constraint.kind.value if constraint.kind.status is EvidenceStatus.OBSERVED else None
+            possible = _KIND_TARGETS.get(kind, ()) if isinstance(kind, ConstraintKind) else ()
+            raw = constraint.value.value
+            parameter = raw.get("parameter") if isinstance(raw, Mapping) else None
+            explicit_target = _PARAMETERS.get(parameter, (None, None))[1] if isinstance(parameter, str) else None
+            possible_targets = ((explicit_target,) if explicit_target in possible else
+                                tuple(dict.fromkeys((*possible, explicit_target))) if explicit_target else possible)
+            refs = tuple(dict.fromkeys((*constraint.kind.evidence_refs, *constraint.value.evidence_refs,
+                                        *constraint.applicability.evidence_refs, *constraint.evidence_refs)))
+            for target in possible_targets:
+                unresolved[target].append((constraint.constraint_id, refs))
+            continue
+        if (target_net_id is None and is_net_rule) or (target_net_id is not None and scoped_net_id != target_net_id):
+            continue
+        if target_net_id is not None:
+            target_net = next((net for net in board.nets if net.net_id == target_net_id), None)
+            constraint_refs = set((*constraint.kind.evidence_refs, *constraint.value.evidence_refs,
+                                   *constraint.applicability.evidence_refs, *constraint.evidence_refs))
+            if target_net is None or not set(target_net.name.evidence_refs).intersection(constraint_refs):
+                kind = constraint.kind.value if constraint.kind.status is EvidenceStatus.OBSERVED else None
+                possible = _KIND_TARGETS.get(kind, ()) if isinstance(kind, ConstraintKind) else ()
+                raw = constraint.value.value
+                parameter = raw.get("parameter") if isinstance(raw, Mapping) else None
+                explicit_target = _PARAMETERS.get(parameter, (None, None))[1] if isinstance(parameter, str) else None
+                possible_targets = ((explicit_target,) if explicit_target in possible else
+                                    tuple(dict.fromkeys((*possible, explicit_target))) if explicit_target else possible)
+                refs = tuple(constraint_refs)
+                for target in possible_targets:
+                    unresolved[target].append((constraint.constraint_id, refs))
+                continue
         kind = constraint.kind.value if constraint.kind.status is EvidenceStatus.OBSERVED else None
         possible = _KIND_TARGETS.get(kind, ()) if isinstance(kind, ConstraintKind) else ()
         parsed = _parse_rule(constraint)
@@ -329,27 +391,51 @@ def _format_decimal(value: Decimal) -> str:
 
 def _unresolved_constraints(board: Board) -> tuple[Mapping[str, Any], ...]:
     unresolved: list[Mapping[str, Any]] = []
+    known_nets_by_scope: dict[str, list[Any]] = {}
+    for net in board.nets:
+        scopes = {net.net_id, "net:" + net.net_id}
+        if net.name.status is EvidenceStatus.OBSERVED and isinstance(net.name.value, str):
+            scopes.add("net:" + net.name.value)
+        for scope in scopes:
+            known_nets_by_scope.setdefault(scope, []).append(net)
     for constraint in board.constraints:
-        if _parse_rule(constraint) is not None:
+        applicability = constraint.applicability.value if constraint.applicability.status is EvidenceStatus.OBSERVED else None
+        if isinstance(applicability, str) and applicability.startswith("net:"):
+            target_nets = known_nets_by_scope.get(applicability, [])
+            constraint_refs = set((*constraint.kind.evidence_refs, *constraint.value.evidence_refs,
+                                   *constraint.applicability.evidence_refs, *constraint.evidence_refs))
+            if len(target_nets) != 1:
+                reason = "constraint_net_identity_ambiguous" if target_nets else "constraint_net_identity_unobserved"
+            elif not set(target_nets[0].name.evidence_refs).intersection(constraint_refs):
+                reason = "constraint_net_evidence_unbound"
+            elif _parse_rule(constraint) is None:
+                reason = "constraint_value_invalid"
+            else:
+                continue
+        elif _parse_rule(constraint) is not None:
             continue
-        raw = constraint.value.value
-        parameter = raw.get("parameter") if isinstance(raw, Mapping) else None
-        if constraint.kind.status is not EvidenceStatus.OBSERVED:
-            reason = "constraint_kind_not_observed"
-        elif constraint.value.status is not EvidenceStatus.OBSERVED:
-            reason = "constraint_value_not_observed"
-        elif constraint.applicability.status is not EvidenceStatus.OBSERVED:
-            reason = "constraint_applicability_not_observed"
-        elif not isinstance(constraint.applicability.value, str) or constraint.applicability.value not in {"board", "all_nets"}:
-            reason = "constraint_applicability_unsupported"
-        elif not isinstance(raw, Mapping) or not isinstance(parameter, str):
-            reason = "constraint_parameter_not_observed"
-        elif parameter not in _PARAMETERS:
-            reason = "constraint_parameter_unsupported"
-        elif _PARAMETERS[parameter][0] is not constraint.kind.value:
-            reason = "constraint_kind_parameter_mismatch"
         else:
-            reason = "constraint_value_invalid"
+            raw = constraint.value.value
+            parameter = raw.get("parameter") if isinstance(raw, Mapping) else None
+            if constraint.kind.status is not EvidenceStatus.OBSERVED:
+                reason = "constraint_kind_not_observed"
+            elif constraint.value.status is not EvidenceStatus.OBSERVED:
+                reason = "constraint_value_not_observed"
+            elif constraint.applicability.status is not EvidenceStatus.OBSERVED:
+                reason = "constraint_applicability_not_observed"
+            elif not isinstance(constraint.applicability.value, str) or (
+                    constraint.applicability.value not in {"board", "all_nets"} and
+                    not (constraint.applicability.value.startswith("net:") and
+                         len(constraint.applicability.value) > len("net:"))):
+                reason = "constraint_applicability_unsupported"
+            elif not isinstance(raw, Mapping) or not isinstance(parameter, str):
+                reason = "constraint_parameter_not_observed"
+            elif parameter not in _PARAMETERS:
+                reason = "constraint_parameter_unsupported"
+            elif _PARAMETERS[parameter][0] is not constraint.kind.value:
+                reason = "constraint_kind_parameter_mismatch"
+            else:
+                reason = "constraint_value_invalid"
         refs = tuple(dict.fromkeys((*constraint.kind.evidence_refs,
                                     *constraint.value.evidence_refs,
                                     *constraint.applicability.evidence_refs,
@@ -370,6 +456,27 @@ def extract_design_constraints(board: Board) -> DesignConstraintReport:
     if not isinstance(board, Board):
         raise TypeError("board must be a PCB-IR V1 Board")
     rules = _rules_for_board(board)
+    net_routing = {net.net_id: _rules_for_board(board, target_net_id=net.net_id) for net in board.nets}
+    unresolved = list(_unresolved_constraints(board))
+    unresolved_ids = {item["constraint_id"] for item in unresolved}
+    unresolved_width_rule = any(constraint.constraint_id in unresolved_ids and (
+        constraint.kind.status is EvidenceStatus.OBSERVED and constraint.kind.value is ConstraintKind.WIDTH or
+        constraint.value.status is EvidenceStatus.OBSERVED and isinstance(constraint.value.value, Mapping) and
+        constraint.value.value.get("parameter") in {"trace_width_mm", "minimum_trace_width_mm",
+                                                     "maximum_trace_width_mm"})
+        for constraint in board.constraints)
+    if (rules["trace_width_mm"].status is EvidenceStatus.UNKNOWN and
+            rules["trace_width_mm"].reason_code == "constraint_not_observed" and net_routing and
+            not unresolved_width_rule):
+        per_net_widths = [facts["trace_width_mm"] for facts in net_routing.values()]
+        if all(fact.status is EvidenceStatus.OBSERVED and fact.value is not None for fact in per_net_widths):
+            values = [Decimal(str(fact.value)) for fact in per_net_widths]
+            refs = _fact_refs(*(fact for fact in per_net_widths))
+            rules["trace_width_mm"] = ConstraintFact(
+                EvidenceStatus.OBSERVED, _format_decimal(max(values)), "mm",
+                source_ids=tuple(sorted({source for fact in per_net_widths for source in fact.source_ids})),
+                evidence_paths=_evidence_paths(refs), evidence_refs=refs,
+            )
     clearance = rules["clearance_mm"]
     edge_clearance = rules["edge_clearance_mm"]
     placement = {
@@ -378,7 +485,6 @@ def extract_design_constraints(board: Board) -> DesignConstraintReport:
         "edge_clearance_mm": edge_clearance,
     }
     routing = {name: rules[name] for name in (*_ROUTING_FIELDS, "via_drill_mm")}
-    unresolved = list(_unresolved_constraints(board))
     via_drill = rules["via_drill_mm"]
     if via_drill.status is EvidenceStatus.CONFLICT:
         unresolved.append({
@@ -387,5 +493,5 @@ def extract_design_constraints(board: Board) -> DesignConstraintReport:
             "evidence_paths": list(via_drill.evidence_paths),
         })
     return DesignConstraintReport(board.board_id, placement, routing,
-                                  unresolved_constraints=tuple(unresolved))
+                                  unresolved_constraints=tuple(unresolved), net_routing=net_routing)
 

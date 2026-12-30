@@ -1,5 +1,7 @@
 # G1 验收台账
 
+2026-12-30 逐 Net 线宽研发切片：只读捕获保存不同 Net 的已观测线宽；PCB-IR 以 net:<native-id> 约束保存逐网适用性，并要求规则与 Net 名称来自同一捕获证据。自研 routing 与完整 autodesign 从 routing payload 到最终 track.create.width_mm 均消费逐网宽度；全局摘要采用最大宽度作保守下界，单 Net 命中精确宽度。单位/身份/覆盖/冲突不完整时保持 fail-closed。定向证据：捕获 1/1、PCB-IR 1/1、面板 2/2、Python 规则提取 8/8、PCB-IR 路由 1/1、完整 autodesign 2-Net 候选 1/1。真实 EDA规则返回、真实 PCB 候选质量/DRC/写回和制造验收仍 **NOT VERIFIED**；未执行宽测试或真实工程操作。
+
 2026-12-30 过孔钻孔写回门禁切片：提交 573951a 为候选写回失败增加脱敏的钻孔未知/几何错误恢复提示；提交 88032cf 在含未知钻孔尺寸的 via 候选上提前禁用写回计划，仍允许导出候选审查。提交 c7152f2 为该 UI 门禁补充单项回归，定向面板用例 1/1 通过；JS 语法与 diff 检查通过。仅软件状态与控制逻辑，不构成真实工程或写回验收，未运行宽套件/重建安装包。最近可用宿主记录仍为 cll=warn、开发客户端数 0；真实规则读取、EDA 写回、保存重开、原生 DRC、CAM/DFM 与生产仍 **NOT VERIFIED**。
 
 2026-12-29 tscircuit 路由提示单位修正：固定的 circuit-json Distance 定义使用米；适配包现允许 coordinate_unit=m，转换在 Board frame 栅格映射前完成。现有软 waypoint 端到端回归使用 0.007 m/0.004 m 并仍命中 7/4 mm 网格点，定向用例 1/1 通过。此软件单位合同不代表真实项目捕获或原生 EDA 路由验证。

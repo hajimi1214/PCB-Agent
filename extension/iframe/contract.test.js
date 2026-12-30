@@ -1405,6 +1405,22 @@ test('PCB-IR keeps captured routing dimensions but marks incomplete global rules
   assert.equal(validation.status, 0, validation.stderr);
   assert.deepEqual(JSON.parse(validation.stdout), []);
 
+  const perNetSnapshot = captureSnapshot('pcb');
+  perNetSnapshot.statistics.routingRuleFacts = { status: 'observed', value: {
+    trace_width_mm: missing('net_specific_widths'),
+    clearance_mm: numeric('0.25'), via_diameter_mm: numeric('0.6'), via_clearance_mm: numeric('0.3'),
+    per_net: { GND: { trace_width_mm: numeric('0.18') } },
+  }, evidence_refs: [], limitation_codes: [] };
+  const perNetIr = await buildCapturePcbIrV1(perNetSnapshot, await targetForSnapshot(perNetSnapshot));
+  const perNetBoard = perNetIr.project.boards[0];
+  const perNetWidth = perNetBoard.constraints.find(row => row.constraint_id === 'captured:net:GND:trace_width_mm');
+  assert.equal(perNetWidth?.applicability?.value, 'net:GND');
+  assert.equal(perNetWidth?.value?.value?.value, '0.18');
+  assert.equal(perNetBoard.coverage.constraints.status, 'complete');
+  const perNetValidation = runPythonIrValidator(perNetIr);
+  assert.equal(perNetValidation.status, 0, perNetValidation.stderr);
+  assert.deepEqual(JSON.parse(perNetValidation.stdout), []);
+
   const completeSnapshot = captureSnapshot('pcb');
   completeSnapshot.statistics.routingRuleFacts = { status: 'observed', value: {
     trace_width_mm: numeric('0.2'), clearance_mm: numeric('0.25'),
