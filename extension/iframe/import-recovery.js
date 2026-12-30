@@ -1,92 +1,167 @@
 import { isFixedSourceFormatError } from './import-source.js';
 
-export const IMPORT_RECOVERY_SCHEMA = 'pcb-agent/isolated-copy/recovery/2';
-export const IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA = 'pcb-agent/isolated-copy/diagnostic-receipt/1';
+export const IMPORT_RECOVERY_SCHEMA = 'pcb-agent/isolated-copy/recovery/3';
+export const IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA = 'pcb-agent/isolated-copy/diagnostic-receipt/2';
 
+const MAX_TRANSITION_AUDIT_ENTRIES = 8;
+const RECOVERY_STATUSES = new Set(['checking', 'accepted', 'rejected', 'unverified']);
+const AUDIT_FROM_STATUSES = new Set(['not_started', 'unknown', ...RECOVERY_STATUSES]);
+const AUDIT_EVENT_CODES = new Set([
+  'check_started', 'source_rejected', 'copy_accepted', 'confirmation_unavailable',
+  'preflight_unavailable', 'preflight_blocked', 'outcome_unverified', 'invalid_transition',
+]);
 const SAFE_FAILURE_REASONS = new Set([
   'invalid_state_transition', 'isolated_copy_confirmation_unavailable',
   'isolated_copy_preflight_unavailable', 'isolated_copy_preflight_blocked',
 ]);
 const SAFE_SOURCE_FORMATS = new Set(['epro2', 'eprj2', 'eprj3', 'eagle', 'kicad', 'unknown']);
+const SAFE_SOURCE_REASONS_BY_FORMAT = Object.freeze({
+  eagle: new Set(['eagle_conversion_required']),
+  kicad: new Set(['kicad_conversion_required']),
+  eprj2: new Set(['eprj2_requires_project_directory_handling']),
+  eprj3: new Set(['eprj3_requires_project_directory_handling']),
+  unknown: new Set(['source_extension_unsupported', 'source_path_missing']),
+});
 const SAFE_REASON_CODES = new Set([
   ...SAFE_FAILURE_REASONS, 'eagle_conversion_required', 'kicad_conversion_required',
   'eprj2_requires_project_directory_handling', 'eprj3_requires_project_directory_handling',
   'source_extension_unsupported', 'source_path_missing', 'import_outcome_unverified',
 ]);
 
-function frozenState(value) {
-  return Object.freeze({ ...value, schema: IMPORT_RECOVERY_SCHEMA });
+function auditEntryIsValid(entry) {
+  if (!entry || typeof entry !== 'object' || !AUDIT_FROM_STATUSES.has(entry.from_status) ||
+      !RECOVERY_STATUSES.has(entry.to_status) || !AUDIT_EVENT_CODES.has(entry.event_code)) return false;
+  if (entry.event_code === 'check_started') return entry.to_status === 'checking';
+  if (entry.event_code === 'source_rejected') return entry.from_status === 'checking' && entry.to_status === 'rejected';
+  if (entry.event_code === 'copy_accepted') return entry.from_status === 'checking' && entry.to_status === 'accepted';
+  return entry.to_status === 'unverified';
+}
+
+function normalizeTransitionAudit(entries, currentStatus) {
+  if (!Array.isArray(entries) || entries.length < 1 || entries.length > MAX_TRANSITION_AUDIT_ENTRIES ||
+      !entries.every(auditEntryIsValid)) return null;
+  const normalized = entries.map(entry => Object.freeze({
+    from_status: entry.from_status,
+    to_status: entry.to_status,
+    event_code: entry.event_code,
+  }));
+  if (normalized.some((entry, index) => index > 0 && normalized[index - 1].to_status !== entry.from_status) ||
+      normalized.at(-1).to_status !== currentStatus) return null;
+  return Object.freeze(normalized);
+}
+
+function stateFactsMatch(state) {
+  if (state.status === 'checking') return state.source_format === 'unknown' && state.reason === null &&
+    state.read_performed === false && state.upload_performed === false && state.source_modified === false;
+  if (state.status === 'accepted') return state.source_format === 'epro2' && state.reason === null &&
+    state.read_performed === true && state.upload_performed === false && state.source_modified === false;
+  if (state.status === 'rejected') return SAFE_SOURCE_REASONS_BY_FORMAT[state.source_format]?.has(state.reason) === true &&
+    state.read_performed === false && state.upload_performed === false && state.source_modified === false;
+  return state.status === 'unverified' && state.source_format === 'unknown' && state.reason !== null &&
+    state.read_performed === null && state.upload_performed === null && state.source_modified === null;
+}
+
+function stateTransitionMatches(state, audit) {
+  const latest = audit.at(-1);
+  if (state.status === 'checking') return latest.event_code === 'check_started';
+  if (state.status === 'accepted') return latest.event_code === 'copy_accepted';
+  if (state.status === 'rejected') return latest.event_code === 'source_rejected';
+  const expectedEventCode = state.reason === 'isolated_copy_confirmation_unavailable' ? 'confirmation_unavailable'
+    : state.reason === 'isolated_copy_preflight_unavailable' ? 'preflight_unavailable'
+      : state.reason === 'isolated_copy_preflight_blocked' ? 'preflight_blocked'
+        : state.reason === 'invalid_state_transition' ? 'invalid_transition' : 'outcome_unverified';
+  return latest.event_code === expectedEventCode;
+}
+
+function isValidState(state) {
+  if (!(state?.schema === IMPORT_RECOVERY_SCHEMA && RECOVERY_STATUSES.has(state.status) &&
+    SAFE_SOURCE_FORMATS.has(state.source_format) && (state.reason === null || SAFE_REASON_CODES.has(state.reason)) &&
+    (state.read_performed === true || state.read_performed === false || state.read_performed === null) &&
+    (state.upload_performed === true || state.upload_performed === false || state.upload_performed === null) &&
+    (state.source_modified === true || state.source_modified === false || state.source_modified === null) &&
+    stateFactsMatch(state))) return false;
+  const audit = normalizeTransitionAudit(state.transition_audit, state.status);
+  return audit !== null && stateTransitionMatches(state, audit);
+}
+
+function freezeState(value) {
+  const transitionAudit = Object.freeze(value.transition_audit.map(entry => Object.freeze({ ...entry })));
+  return Object.freeze({
+    schema: IMPORT_RECOVERY_SCHEMA,
+    status: value.status,
+    source_format: value.source_format,
+    reason: value.reason,
+    read_performed: value.read_performed,
+    upload_performed: value.upload_performed,
+    source_modified: value.source_modified,
+    transition_audit: transitionAudit,
+  });
+}
+
+function transitionState(previous, value, eventCode) {
+  const previousValid = isValidState(previous);
+  const fromStatus = previousValid ? previous.status : previous === null || previous === undefined ? 'not_started' : 'unknown';
+  const priorAudit = previousValid ? normalizeTransitionAudit(previous.transition_audit, previous.status) : [];
+  const transitionAudit = [...priorAudit, {
+    from_status: fromStatus,
+    to_status: value.status,
+    event_code: eventCode,
+  }].slice(-MAX_TRANSITION_AUDIT_ENTRIES);
+  return freezeState({ ...value, transition_audit: transitionAudit });
+}
+
+function unverifiedState(previous, reason, eventCode) {
+  return transitionState(previous, { status: 'unverified', source_format: 'unknown', reason,
+    read_performed: null, upload_performed: null, source_modified: null }, eventCode);
 }
 
 export function transitionImportRecovery(previous, event) {
   if (event?.type === 'begin') {
-    return frozenState({ status: 'checking', source_format: 'unknown', reason: null,
-      read_performed: false, upload_performed: false, source_modified: false,
-      title: '正在检查导入输入', next_step: '尚未选择或读取源文件。' });
+    return transitionState(previous, { status: 'checking', source_format: 'unknown', reason: null,
+      read_performed: false, upload_performed: false, source_modified: false }, 'check_started');
   }
-  if (!previous || previous.schema !== IMPORT_RECOVERY_SCHEMA || previous.status !== 'checking') {
-    return frozenState({ status: 'unverified', source_format: 'unknown', reason: 'invalid_state_transition',
-      read_performed: null, upload_performed: null, source_modified: null,
-      title: '导入状态无法验证', next_step: '不要重试或继续写回；先检查当前 EDA 工程。' });
+  if (!isValidState(previous) || previous.status !== 'checking') {
+    return unverifiedState(previous, 'invalid_state_transition', 'invalid_transition');
   }
   if (event?.type === 'source_rejected' && isFixedSourceFormatError(event.error)) {
-    return frozenState({ status: 'rejected', source_format: event.error.source_format,
+    return transitionState(previous, { status: 'rejected', source_format: event.error.source_format,
       reason: event.error.source_reason, read_performed: false, upload_performed: false,
-      source_modified: false, title: '源格式不受支持',
-      next_step: '请先转换为受支持的 .epro2 本地归档，再重新选择输入。' });
+      source_modified: false }, 'source_rejected');
   }
   if (event?.type === 'accepted' && event.copy?.status === 'local_copy_ready' &&
       typeof event.copy.project_uuid === 'string' && event.copy.project_uuid &&
       Number.isSafeInteger(event.copy.board_count) && event.copy.board_count > 0 &&
       /^[a-f0-9]{64}$/.test(event.copy.source_archive_sha256 || '')) {
-    return frozenState({ status: 'accepted', source_format: 'epro2', reason: null,
-      read_performed: true, upload_performed: false, source_modified: false,
-      title: '本地隔离归档已接受', next_step: '候选只能在刚导入的本地副本中重新生成。' });
+    return transitionState(previous, { status: 'accepted', source_format: 'epro2', reason: null,
+      read_performed: true, upload_performed: false, source_modified: false }, 'copy_accepted');
   }
   const reason = event?.type === 'failed' && SAFE_FAILURE_REASONS.has(event.code)
     ? event.code : 'import_outcome_unverified';
-  return frozenState({ status: 'unverified', source_format: 'unknown', reason,
-    read_performed: null, upload_performed: null, source_modified: null,
-    title: '导入结果无法验证', next_step: '不要重复导入或写回；先检查当前工程和目标目录。' });
+  const eventCode = reason === 'isolated_copy_confirmation_unavailable' ? 'confirmation_unavailable'
+    : reason === 'isolated_copy_preflight_unavailable' ? 'preflight_unavailable'
+      : reason === 'isolated_copy_preflight_blocked' ? 'preflight_blocked'
+        : reason === 'invalid_state_transition' ? 'invalid_transition' : 'outcome_unverified';
+  return unverifiedState(previous, reason, eventCode);
 }
 
 export function normalizeImportRecoveryState(state) {
-  const validBase = state?.schema === IMPORT_RECOVERY_SCHEMA &&
-    ['checking', 'accepted', 'rejected', 'unverified'].includes(state.status) &&
-    SAFE_SOURCE_FORMATS.has(state.source_format) &&
-    (state.reason === null || SAFE_REASON_CODES.has(state.reason));
-  const fact = value => value === true || value === false || value === null;
-  const validFacts = validBase && fact(state.read_performed) && fact(state.upload_performed) &&
-    fact(state.source_modified);
-  if (validFacts && state.status === 'checking' && state.source_format === 'unknown' && state.reason === null &&
-      state.read_performed === false && state.upload_performed === false && state.source_modified === false) {
-    return frozenState({ status: state.status, source_format: state.source_format, reason: state.reason,
-      read_performed: state.read_performed, upload_performed: state.upload_performed,
-      source_modified: state.source_modified });
+  if (isValidState(state)) {
+    return freezeState({
+      status: state.status,
+      source_format: state.source_format,
+      reason: state.reason,
+      read_performed: state.read_performed,
+      upload_performed: state.upload_performed,
+      source_modified: state.source_modified,
+      transition_audit: normalizeTransitionAudit(state.transition_audit, state.status),
+    });
   }
-  if (validFacts && state.status === 'accepted' && state.source_format === 'epro2' && state.reason === null &&
-      state.read_performed === true && state.upload_performed === false && state.source_modified === false) {
-    return frozenState({ status: state.status, source_format: state.source_format, reason: state.reason,
-      read_performed: state.read_performed, upload_performed: state.upload_performed,
-      source_modified: state.source_modified });
-  }
-  if (validFacts && state.status === 'rejected' && state.reason !== null && state.read_performed === false &&
-      state.upload_performed === false && state.source_modified === false) {
-    return frozenState({ status: state.status, source_format: state.source_format, reason: state.reason,
-      read_performed: state.read_performed, upload_performed: state.upload_performed,
-      source_modified: state.source_modified });
-  }
-  if (validFacts && state.status === 'unverified' && state.source_format === 'unknown' && state.reason !== null &&
-      state.read_performed === null && state.upload_performed === null && state.source_modified === null) {
-    return frozenState({ status: state.status, source_format: state.source_format, reason: state.reason,
-      read_performed: state.read_performed, upload_performed: state.upload_performed,
-      source_modified: state.source_modified });
-  }
-  return transitionImportRecovery(null, { type: 'failed', code: 'invalid_state_transition' });
+  return unverifiedState(state ?? { schema: 'invalid' }, 'invalid_state_transition', 'invalid_transition');
 }
 
 export function buildImportRecoveryDiagnosticReceipt(state) {
   const normalized = state === null || state === undefined ? null : normalizeImportRecoveryState(state);
+  const transitionAudit = normalized?.transition_audit || [];
   return Object.freeze({
     schema: IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA,
     recovery_schema: IMPORT_RECOVERY_SCHEMA,
@@ -96,6 +171,11 @@ export function buildImportRecoveryDiagnosticReceipt(state) {
     read_performed: normalized?.read_performed ?? null,
     upload_performed: normalized?.upload_performed ?? null,
     source_modified: normalized?.source_modified ?? null,
+    transition_audit: Object.freeze(transitionAudit.map(entry => Object.freeze({
+      from_status: entry.from_status,
+      to_status: entry.to_status,
+      event_code: entry.event_code,
+    }))),
     runtime_module_contract: 'resolved',
     source_identifiers_included: false,
   });

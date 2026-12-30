@@ -10611,7 +10611,7 @@ function renderIsolatedCopyIdleDiagnostic() {
 export function buildIsolatedCopyDiagnosticSummary(state) {
   const receipt = buildImportRecoveryDiagnosticReceipt(state);
   const statusLabels = { not_started: '尚未开始', checking: '检查中', accepted: '已接受', rejected: '已拒绝',
-    unverified: '未验证' };
+    unverified: '未验证', unknown: '未知' };
   const sourceLabels = { epro2: '嘉立创 EDA 归档', eprj2: '旧版工程目录', eprj3: '工程目录',
     eagle: 'Eagle 来源', kicad: 'KiCad 来源', unknown: '未知' };
   const reasonLabels = {
@@ -10627,15 +10627,27 @@ export function buildIsolatedCopyDiagnosticSummary(state) {
     invalid_state_transition: '状态顺序无效',
     import_outcome_unverified: '导入结果无法验证',
   };
+  const transitionLabels = {
+    check_started: '开始检查', source_rejected: '来源已拒绝', copy_accepted: '隔离副本已接受',
+    confirmation_unavailable: '缺少宿主确认', preflight_unavailable: '前置检查不可用',
+    preflight_blocked: '前置条件未满足', outcome_unverified: '结果无法验证', invalid_transition: '无效迁移',
+  };
   const factLabel = fact => fact === true ? '已执行' : fact === false ? '未执行' : '未知';
   const reason = Object.prototype.hasOwnProperty.call(reasonLabels, receipt.reason)
     ? reasonLabels[receipt.reason] : '导入结果无法验证';
+  const lastTransition = receipt.transition_audit.at(-1);
+  const transitionText = lastTransition
+    ? (statusLabels[lastTransition.from_status] || '未知') + '→' +
+      (statusLabels[lastTransition.to_status] || '未知') + '（' +
+      (transitionLabels[lastTransition.event_code] || '未知迁移') + '）'
+    : '无';
   return '隔离导入：' + statusLabels[receipt.status] + '；来源类型：' +
     (Object.prototype.hasOwnProperty.call(sourceLabels, receipt.source_format)
       ? sourceLabels[receipt.source_format] : '未知') + '；读取：' + factLabel(receipt.read_performed) +
     '；上传：' + factLabel(receipt.upload_performed) + '；源文件修改：' +
     factLabel(receipt.source_modified) + (receipt.reason ? '；原因：' + reason : '') +
-    '；运行时模块契约：' + receipt.runtime_module_contract + '。摘要不显示源文件名或路径，且不代表独立重开、DRC 或制造验收。';
+    '；最近迁移：' + transitionText + '；运行时模块契约：' + receipt.runtime_module_contract +
+    '。摘要不显示源文件名或路径，且不代表独立重开、DRC 或制造验收。';
 }
 
 export function exportIsolatedCopyDiagnosticReceipt() {
