@@ -710,7 +710,7 @@ export function createOfficialEdaWriteHost(api, resolveRegisteredBinding) {
   return host;
 }
 
-export function createDesignApplyController({ host, authorize = async () => false, getSnapshot }) {
+export function createDesignApplyController({ host, authorize = async () => false, validateBeforeWrite = async () => true, getSnapshot }) {
   return {
     async apply(plan, { signal } = {}) {
       const nativeHost = requireHost(host);
@@ -727,7 +727,10 @@ export function createDesignApplyController({ host, authorize = async () => fals
       if (!record(binding) || binding.status !== 'bound' || binding.isolated !== true || binding.original_read_only !== true || !sameTarget(plan.target, binding.target)) throw fail('design_apply_binding_untrusted');
       if (await authorize(plan) !== true) throw fail('design_apply_user_authorization_required');
       abortIfRequested(signal);
+      const postAuthorizationTarget = await targetForSnapshot(await getSnapshot());
+      if (!sameTarget(plan.target, postAuthorizationTarget)) throw fail('design_apply_target_drift_before_write');
       if (await nativeHost.assertTarget(plan.target) !== true) throw fail('design_apply_target_drift_before_write');
+      if (await validateBeforeWrite(plan, { signal }) !== true) throw fail('design_apply_pre_dispatch_validation_failed');
       if (ACTIVE_APPLY_HOSTS.has(nativeHost)) throw fail('design_apply_busy');
       ACTIVE_APPLY_HOSTS.add(nativeHost);
       const attemptId = createTaskId();

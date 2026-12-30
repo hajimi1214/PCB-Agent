@@ -3678,6 +3678,77 @@ function isCompleteDrcRun(result) {
     result.reportedViolationCount === result.violations.length;
 }
 
+async function runAuthorizedFreshNetlistDrc(api, expectedTarget) {
+  const fail = code => Object.assign(new Error(code), { code });
+  if (!api || drcRunning || currentNetlistGate?.canWrite !== true ||
+    !isTrustedIsolatedCopyBinding(trustedIsolatedBinding) ||
+    trustedIsolatedBinding.target?.target_sha256 !== expectedTarget?.target_sha256 ||
+    lastSnapshotTarget?.target_sha256 !== expectedTarget?.target_sha256 ||
+    (refreshButton.getAttribute('aria-busy') === 'true' && !nativeRoutingRunning)) {
+    throw fail('authorized_write_preflight_unavailable');
+  }
+  const ownsRefreshBusy = refreshButton.getAttribute('aria-busy') !== 'true';
+  drcRunning = true;
+  if (ownsRefreshBusy) refreshButton.setAttribute('aria-busy', 'true');
+  runPcbDrcButton.setAttribute('aria-busy', 'true');
+  updateDrcButton();
+  updateRatlineButton();
+  try {
+    const mode = summarizeRunMode(api);
+    if (mode.status !== 'observed' || mode.mode !== 'offline') throw fail('authorized_write_requires_offline_mode');
+    const nativeComparison = currentNativeNetlistComparison;
+    const snapshot = await captureWithPreflight(api);
+    const snapshotTarget = await targetForSnapshot(snapshot);
+    if (snapshotTarget.target_sha256 !== expectedTarget.target_sha256 ||
+      !drcTargetMatchesSnapshot(await readDrcTarget(api), snapshot)) {
+      throw fail('authorized_write_target_changed_before_fresh_drc');
+    }
+    const before = await readDrcTarget(api);
+    if (!drcTargetMatchesSnapshot(before, snapshot)) throw fail('authorized_write_target_changed_before_fresh_drc');
+    const drcSequence = ++netlistGateEvidenceSequence;
+    const result = await runPcbDrc(api);
+    const after = await readDrcTarget(api);
+    if (!sameDrcTarget(before, after) || !drcTargetMatchesSnapshot(after, snapshot)) {
+      throw fail('authorized_write_target_changed_during_fresh_drc');
+    }
+    const afterSnapshot = await captureWithPreflight(api);
+    const afterTarget = await targetForSnapshot(afterSnapshot);
+    const afterMode = summarizeRunMode(api);
+    if (afterTarget.target_sha256 !== expectedTarget.target_sha256 ||
+      lastSnapshotTarget?.target_sha256 !== expectedTarget.target_sha256 ||
+      currentNativeNetlistComparison !== nativeComparison || afterMode.status !== 'observed' || afterMode.mode !== 'offline') {
+      throw fail('authorized_write_evidence_changed_during_fresh_drc');
+    }
+    if (result?.status !== 'observed') {
+      currentDrcResult = result;
+      currentDrcSnapshot = lastSnapshot;
+      currentDrcSequence = drcSequence;
+      currentNetlistGate = classifyNetlistGate(result, lastSnapshot, nativeComparison, drcSequence);
+      updateDesignApplyControls();
+      throw fail('authorized_write_fresh_drc_unavailable');
+    }
+    const targetKey = drcTargetKey(after);
+    const currentRun = targetKey ? { target_key: targetKey, result } : null;
+    const previousRun = currentRun && lastCompleteDrcRun?.target_key === targetKey ? lastCompleteDrcRun : null;
+    const drcComparison = previousRun ? compareDrcRuns(previousRun, currentRun) : null;
+    const complete = Boolean(currentRun) && isCompleteDrcRun(result);
+    lastCompleteDrcRun = complete ? currentRun : null;
+    renderDrcResult(result, drcComparison, complete && !previousRun, drcSequence);
+    if (currentDrcSnapshot !== lastSnapshot || currentNetlistGate?.canWrite !== true ||
+      currentNativeNetlistComparison !== nativeComparison) {
+      throw fail('authorized_write_netlist_gate_not_passed_after_fresh_drc');
+    }
+    return { target: afterTarget, comparison: nativeComparison, result: currentDrcResult, sequence: currentDrcSequence };
+  } finally {
+    drcRunning = false;
+    runPcbDrcButton.removeAttribute('aria-busy');
+    if (ownsRefreshBusy) refreshButton.removeAttribute('aria-busy');
+    updateDrcButton();
+    updateRatlineButton();
+    updateDesignApplyControls();
+  }
+}
+
 function renderDrcResult(result, comparison = null, baselineEstablished = false, drcSequence = null) {
   currentDrcResult = result;
   currentDrcSnapshot = lastSnapshot;
@@ -4570,10 +4641,25 @@ async function runNativeRoutingOnIsolatedCopy() {
       !drcTargetMatchesSnapshot(confirmedCurrent, confirmedSnapshot)) {
       throw Object.assign(new Error('native_routing_target_changed_before_start'), { code: 'native_routing_target_changed_before_start' });
     }
+    const authorizedFreshDrc = await runAuthorizedFreshNetlistDrc(api, latestTarget);
     nativeRoutingGuard = guard;
     nativeRoutingTarget = confirmedTarget;
     nativeRoutingGuardHandle = await guard.begin(confirmedTarget, plan);
+    let nativeRoutingDispatchStarted = false;
     try {
+      const dispatchSnapshot = await captureWithPreflight(api);
+      const dispatchTarget = await targetForSnapshot(dispatchSnapshot);
+      const dispatchCurrent = await readDrcTarget(api);
+      if (dispatchTarget.target_sha256 !== latestTarget.target_sha256 ||
+        !drcTargetMatchesSnapshot(dispatchCurrent, dispatchSnapshot) || currentNetlistGate?.canWrite !== true ||
+        currentDrcSnapshot !== lastSnapshot || currentDrcResult !== authorizedFreshDrc.result ||
+        currentDrcSequence !== authorizedFreshDrc.sequence || currentNativeNetlistComparison !== authorizedFreshDrc.comparison ||
+        summarizeRunMode(api).mode !== 'offline') {
+        throw Object.assign(new Error('native_routing_target_changed_before_dispatch'), {
+          code: 'native_routing_target_changed_before_dispatch',
+        });
+      }
+      nativeRoutingDispatchStarted = true;
       const started = await startNativeRouting(api, request);
       nativeRoutingJobId = started.jobId;
       nativeRoutingCancelRequested = false;
@@ -4598,6 +4684,13 @@ async function runNativeRoutingOnIsolatedCopy() {
             ? '可再次只读轮询或请求取消。'
             : '请保持面板打开后再次轮询，尚无跨面板恢复记录。');
         return;
+      }
+      if (!nativeRoutingDispatchStarted) {
+        await settleNativeRoutingJob('not_started', {
+          errorCode: nativeRoutingSafeErrorCode(error, 'native_routing_target_changed_before_dispatch'),
+        });
+        clearNativeRoutingJob();
+        throw error;
       }
       await settleNativeRoutingJob('outcome_unknown', {
         errorCode: nativeRoutingSafeErrorCode(error, 'native_routing_start_unknown'),
@@ -9682,7 +9775,17 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
         await host.assertTarget(sourceTarget) !== true) {
       throw new Error('freerouting_candidate_target_changed_before_import');
     }
+    const authorizedFreshDrc = await runAuthorizedFreshNetlistDrc(api, sourceTarget);
     guardHandle = await writebackGuard.begin(sourceTarget, importPlan);
+    const dispatchSnapshot = await captureFreeroutingImportPreflight(api);
+    const dispatchTarget = await targetForSnapshot(dispatchSnapshot);
+    if (dispatchTarget.target_sha256 !== sourceTarget.target_sha256 || currentNetlistGate?.canWrite !== true ||
+        currentDrcSnapshot !== lastSnapshot || currentDrcResult !== authorizedFreshDrc.result ||
+        currentDrcSequence !== authorizedFreshDrc.sequence || currentNativeNetlistComparison !== authorizedFreshDrc.comparison ||
+        !isTrustedIsolatedCopyBinding(trustedIsolatedBinding) ||
+        trustedIsolatedBinding.target?.target_sha256 !== sourceTarget.target_sha256 ||
+        summarizeRunMode(api).status !== 'observed' || summarizeRunMode(api).mode !== 'offline' ||
+        await host.assertTarget(sourceTarget) !== true) throw new Error('freerouting_candidate_target_changed_before_import');
     const sesFile = new File([sesBytes], 'pcb-agent-freerouting-candidate.ses',
       { type: 'application/octet-stream' });
     importDispatched = true;
@@ -9786,7 +9889,7 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
       ].includes(error.message) ? error.message : 'freerouting_candidate_import_unknown';
       try {
         await writebackGuard.settle(guardHandle, {
-          status: importDispatched ? 'outcome_unknown' : 'rolled_back',
+          status: importDispatched ? 'outcome_unknown' : 'not_started',
           errorCode: importDispatched ? errorCode : null,
         });
       } catch { }
@@ -10645,6 +10748,7 @@ async function applyCurrentDesignCandidate() {
   applyDesignCandidateButton.disabled = true;
   let writebackGuardHandle = null;
   let writebackGuardStatus = 'not_started';
+  let authorizedFreshDrc = null;
   let finalMessage = '写回未执行。';
   byId('design-apply-status').textContent = '正在重新捕获并核对 PCB 身份；尚未请求写入。';
   try {
@@ -10658,9 +10762,21 @@ async function applyCurrentDesignCandidate() {
           title: 'PCB-Agent 原生写回确认', confirmLabel: '授权并写回', cancelLabel: '取消',
         });
         if (approved !== true) return false;
+        byId('design-apply-status').textContent = '授权已收到；正在重捕获当前 PCB 并重跑完整原生 DRC，尚未创建写入 attempt。';
+        authorizedFreshDrc = await runAuthorizedFreshNetlistDrc(globalThis.eda, plan.target);
         writebackGuardHandle = await writebackGuard.begin(plan.target, plan);
         writebackGuardStatus = 'pending';
         return true;
+      },
+      validateBeforeWrite: pending => {
+        const mode = summarizeRunMode(globalThis.eda);
+        return Boolean(authorizedFreshDrc && pending.target?.target_sha256 === plan.target.target_sha256 &&
+          !drcRunning && currentNetlistGate?.canWrite === true && currentDrcResult === authorizedFreshDrc.result &&
+          currentDrcSequence === authorizedFreshDrc.sequence && currentNativeNetlistComparison === authorizedFreshDrc.comparison &&
+          currentDrcSnapshot === lastSnapshot && lastSnapshotTarget?.target_sha256 === authorizedFreshDrc.target.target_sha256 &&
+          isTrustedIsolatedCopyBinding(trustedIsolatedBinding) &&
+          trustedIsolatedBinding.target?.target_sha256 === pending.target.target_sha256 &&
+          mode.status === 'observed' && mode.mode === 'offline');
       },
     });
     const result = await controller.apply(plan);

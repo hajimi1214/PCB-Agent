@@ -50,7 +50,8 @@ function unlockedSnapshot() {
   return snapshot;
 }
 
-async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan, afterSnapshot,
+async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan, afterAuthorizationSnapshot, afterSnapshot,
+  authorize = async () => true, validateBeforeWrite = async () => true,
   currentBoard = { parentProjectUuid: 'project-1', schematic: { uuid: 'schematic-document-1' },
     pcb: { uuid: 'pcb-document-1' } }, currentMode = 'offline' } = {}) {
   const snapshot = unlockedSnapshot();
@@ -102,9 +103,14 @@ async function applyHarness({ failure, failTargetCheck, plan: suppliedPlan, afte
       isolated: true, original_read_only: true, target };
   });
   let snapshotReadCount = 0;
-  const controller = createDesignApplyController({ host, authorize: async () => true, getSnapshot: async () => {
+  let currentSnapshot = snapshot;
+  const controller = createDesignApplyController({ host, authorize: async (...args) => {
+    const authorized = await authorize(...args);
+    if (authorized === true && afterAuthorizationSnapshot) currentSnapshot = afterAuthorizationSnapshot;
+    return authorized;
+  }, validateBeforeWrite, getSnapshot: async () => {
     snapshotReadCount += 1;
-    return snapshotReadCount > 1 && afterSnapshot ? afterSnapshot : snapshot;
+    return snapshotReadCount > 2 && afterSnapshot ? afterSnapshot : currentSnapshot;
   } });
   return { calls, controller, plan };
 }
@@ -441,6 +447,29 @@ test('accepts post-write capture changes when the isolated PCB identity remains 
   const applied = await harness.controller.apply(plan);
   assert.equal(applied.status, 'save_requested');
   assert.equal(applied.persistence, 'not_independently_verified');
+});
+
+test('rejects captured pad/net changes during authorization before opening a write group', async () => {
+  const afterAuthorizationSnapshot = unlockedSnapshot();
+  afterAuthorizationSnapshot.details.pads[0].net = observed('VCC');
+  const harness = await applyHarness({ afterAuthorizationSnapshot });
+  const changedTarget = await targetForSnapshot(afterAuthorizationSnapshot);
+  assert.notEqual(changedTarget.target_sha256, harness.plan.target.target_sha256);
+  assert.equal(changedTarget.project.native_id, harness.plan.target.project.native_id);
+  assert.equal(changedTarget.board.native_id, harness.plan.target.board.native_id);
+  assert.equal(changedTarget.documents[0].native_id, harness.plan.target.documents[0].native_id);
+
+  await assert.rejects(harness.controller.apply(harness.plan),
+    error => error.code === 'design_apply_target_drift_before_write');
+  assert.equal(harness.calls.some(([name]) => name === 'begin'), false);
+  assert.deepEqual(harness.calls, []);
+});
+
+test('rejects if final evidence validation closes after authorization before opening a write group', async () => {
+  const harness = await applyHarness({ validateBeforeWrite: async () => false });
+  await assert.rejects(harness.controller.apply(harness.plan),
+    error => error.code === 'design_apply_pre_dispatch_validation_failed');
+  assert.deepEqual(harness.calls, []);
 });
 
 test('does not execute a plan when trusted native host binding is absent', async () => {
