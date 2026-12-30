@@ -48,7 +48,8 @@ import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApp
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyPreflight, isTrustedIsolatedCopyBinding,
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { buildSourceFormatRecoveryState } from './import-source.js';
-import { buildImportRecoveryDiagnosticReceipt, normalizeImportRecoveryState, transitionImportRecovery } from './import-recovery.js';
+import { buildImportRecoveryDiagnosticReceipt, IMPORT_RECOVERY_PANEL_EXPORT_SCHEMA,
+  inspectImportRecoveryDiagnosticReceipt, normalizeImportRecoveryState, transitionImportRecovery } from './import-recovery.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { classifyNetlistGate, netlistGateMessage } from './netlist-gate.js';
 import { bindNativeNetlistComparisonTarget, compareNativeNetlists,
@@ -10609,7 +10610,9 @@ function renderIsolatedCopyIdleDiagnostic() {
 }
 
 export function buildIsolatedCopyDiagnosticSummary(state) {
-  const receipt = buildImportRecoveryDiagnosticReceipt(state);
+  const diagnosticExport = buildIsolatedCopyDiagnosticExport(state);
+  const receipt = diagnosticExport.receipt;
+  const compatibilityAudit = diagnosticExport.compatibility_audit;
   const statusLabels = { not_started: '尚未开始', checking: '检查中', accepted: '已接受', rejected: '已拒绝',
     unverified: '未验证', unknown: '未知' };
   const sourceLabels = { epro2: '嘉立创 EDA 归档', eprj2: '旧版工程目录', eprj3: '工程目录',
@@ -10641,20 +10644,38 @@ export function buildIsolatedCopyDiagnosticSummary(state) {
       (statusLabels[lastTransition.to_status] || '未知') + '（' +
       (transitionLabels[lastTransition.event_code] || '未知迁移') + '）'
     : '无';
+  const compatibilityLabels = {
+    current: '当前版本', legacy_read_only: '旧版只读', degraded_unverified: '降级未验证', unsupported: '不支持',
+  };
+  const compatibilityText = compatibilityLabels[compatibilityAudit.compatibility_status] || '未知';
   return '隔离导入：' + statusLabels[receipt.status] + '；来源类型：' +
     (Object.prototype.hasOwnProperty.call(sourceLabels, receipt.source_format)
       ? sourceLabels[receipt.source_format] : '未知') + '；读取：' + factLabel(receipt.read_performed) +
     '；上传：' + factLabel(receipt.upload_performed) + '；源文件修改：' +
     factLabel(receipt.source_modified) + (receipt.reason ? '；原因：' + reason : '') +
     '；最近迁移：' + transitionText + '；运行时模块契约：' + receipt.runtime_module_contract +
-    '；旧版回执兼容：只读、不覆盖当前状态。摘要不显示源文件名或路径，且不代表独立重开、DRC 或制造验收。';
+    '；兼容审计：' + compatibilityText + '，当前状态只读保留。摘要不显示源文件名或路径，且不代表独立重开、DRC 或制造验收。';
+}
+
+export function buildIsolatedCopyDiagnosticExport(state) {
+  const receipt = buildImportRecoveryDiagnosticReceipt(state);
+  const compatibilityAudit = inspectImportRecoveryDiagnosticReceipt(receipt, state);
+  return Object.freeze({
+    schema: IMPORT_RECOVERY_PANEL_EXPORT_SCHEMA,
+    receipt,
+    compatibility_audit: compatibilityAudit,
+  });
+}
+
+export function inspectIsolatedCopyDiagnosticCompatibility(receipt) {
+  return inspectImportRecoveryDiagnosticReceipt(receipt, isolatedCopyRecoveryState);
 }
 
 export function exportIsolatedCopyDiagnosticReceipt() {
   const status = byId('isolated-copy-diagnostic-export-status');
-  const receipt = buildImportRecoveryDiagnosticReceipt(isolatedCopyRecoveryState);
+  const diagnosticExport = buildIsolatedCopyDiagnosticExport(isolatedCopyRecoveryState);
   try {
-    const blob = new Blob([JSON.stringify(receipt, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(diagnosticExport, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -10663,8 +10684,8 @@ export function exportIsolatedCopyDiagnosticReceipt() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    status.textContent = '已导出脱敏诊断回执；不包含源文件名、路径、工程 ID 或归档哈希。';
-    return receipt;
+    status.textContent = '已导出脱敏迁移审计包；当前状态不会被旧回执覆盖，不含源文件名、路径、工程 ID 或归档哈希。';
+    return diagnosticExport;
   } catch {
     status.textContent = '诊断回执导出失败；当前面板摘要仍可查看，源文件与工程均未读取或修改。';
     return null;

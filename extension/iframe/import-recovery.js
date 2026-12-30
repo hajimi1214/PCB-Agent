@@ -3,6 +3,7 @@ import { isFixedSourceFormatError } from './import-source.js';
 export const IMPORT_RECOVERY_SCHEMA = 'pcb-agent/isolated-copy/recovery/3';
 export const IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA = 'pcb-agent/isolated-copy/diagnostic-receipt/3';
 export const IMPORT_RECOVERY_COMPATIBILITY_SCHEMA = 'pcb-agent/isolated-copy/compatibility-audit/1';
+export const IMPORT_RECOVERY_PANEL_EXPORT_SCHEMA = 'pcb-agent/isolated-copy/diagnostic-export/1';
 const LEGACY_RECOVERY_SCHEMA = 'pcb-agent/isolated-copy/recovery/2';
 const LEGACY_DIAGNOSTIC_SCHEMAS = new Set([
   'pcb-agent/isolated-copy/diagnostic-receipt/1', 'pcb-agent/isolated-copy/diagnostic-receipt/2',
@@ -251,6 +252,18 @@ export function inspectImportRecoveryDiagnosticReceipt(receipt, currentState) {
   const versionContractValid = !currentSchema ||
     (receipt.compatibility_contract?.prior_receipts === 'read_only_no_state_restore' &&
       receipt.compatibility_contract?.unknown_transition_event === 'degrade_to_unverified');
+  if (currentSchema && receipt.status === 'not_started') {
+    const notStartedValid = versionContractValid && receipt.recovery_schema === IMPORT_RECOVERY_SCHEMA &&
+      receipt.source_format === 'unknown' && receipt.reason === null && receipt.read_performed === null &&
+      receipt.upload_performed === null && receipt.source_modified === null &&
+      Array.isArray(receipt.transition_audit) && receipt.transition_audit.length === 0 &&
+      receipt.runtime_module_contract === 'resolved' && receipt.source_identifiers_included === false;
+    return compatibilityAuditResult({ compatibility_status: notStartedValid ? 'current' : 'degraded_unverified',
+      source_schema: IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA,
+      receipt_status: notStartedValid ? 'not_started' : 'unverified', source_format: 'unknown',
+      reason_code: notStartedValid ? null : 'receipt_state_invalid',
+      transition_history_status: notStartedValid ? 'not_started' : 'invalid', transition_audit: [], currentReceipt });
+  }
   const candidate = {
     schema: receipt.recovery_schema,
     status: receipt.status,
