@@ -1,6 +1,7 @@
 const TRUSTED_COPIES = new WeakSet();
 const TRUSTED_BINDINGS = new WeakSet();
 const MAX_ARCHIVE_SIZE = 100 * 1024 * 1024;
+import { classifyLocalDesignSource } from './import-source.js';
 const REGISTRATION_KEY = ['pcb-agent', 'isolated-copy', 'registration', 'v1'].join('/');
 const REGISTRATION_SCHEMA = ['pcb-agent', 'copy', 'registration', 'v1'].join('/');
 const PREFLIGHT_SCHEMA = ['pcb-agent', 'isolated-copy', 'preflight', 'v1'].join('/');
@@ -182,7 +183,8 @@ export async function createIsolatedLocalCopy({ api, confirm }) {
   catch { throw fail('isolated_copy_file_picker_unavailable'); }
   if (sourcePathValue === undefined) throw fail('isolated_copy_cancelled');
   const sourcePath = normalizeAbsolutePath(sourcePathValue, 'isolated_copy_source_path_invalid');
-  if (!/\.epro2$/i.test(sourcePath)) throw fail('isolated_copy_source_type_invalid');
+  const sourceType = classifyLocalDesignSource(sourcePath);
+  if (sourceType.status !== 'supported') throw fail(sourceType.code);
   let file;
   try { file = await api.sys_FileSystem.readFileFromFileSystem(sourcePath); }
   catch { throw fail('isolated_copy_file_read_unavailable'); }

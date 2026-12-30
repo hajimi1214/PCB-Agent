@@ -1,5 +1,7 @@
 # G2 真实 PCB 自主设计进度
 
+2026-12-30：新增本地输入格式分类器。隔离导入在读取文件前只接受 `.epro2`；`.eprj2/.eprj3`、Eagle `.brd/.sch/.eagle.zip`、KiCad 文件和未知扩展返回可区分的转换/不支持原因，不读取、不上传、不改写源文件。新增分类与隔离导入窄回归 24/24；真实 EDA 导入、保存重开、DRC 和制造仍 NOT VERIFIED。
+
 2026-12-30：FreeRouting SES 导入的保存前读回现在要求完整组件、物理 Pad、Net、层、板框/覆铜/区域和图元目录；仅允许活动铜层 Line/Arc 与 Via 图元变化，非路由对象漂移、目录缺失或序列化异常均锁定 attempt、防止重试。读回校验纯回归 8/8；尚未在真实宿主派发 SES，不能视为原生写回、保存重开、DRC 或制造通过。
 
 2026-12-30 宿主只读复核：Pro 4.1.126 CLI `doctor` 为 connected/versionMatch=true，mode 为 ONLINE；脱敏 session 摘要只有一个 alive 用户 GUI 会话。开发热推端口 59394 仅 LISTEN、无 ESTABLISHED 客户端；CLI extension-function 索引为空，但它不证明 IFrame 菜单插件未安装。未查看工程路径/标题、未操作工程、未写入；真实插件面板与工程读取仍 NOT VERIFIED。
