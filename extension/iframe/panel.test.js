@@ -352,6 +352,8 @@ test('authentication failure state callback immediately disables the real task c
     assert.match(nodes.get('net-browser-count').textContent, /显式 Net-class 1 个 \/ 1 条成员关系/);
     await waitFor(() => nodes.get('isolated-copy-status').textContent.includes('模式为在线'));
     assert.equal(nodes.get('prepare-isolated-copy').disabled, true);
+    assert.equal(nodes.get('apply-freerouting-candidate').disabled, true);
+    assert.equal(nodes.get('apply-freerouting-candidate').listeners.has('click'), true);
     assert.match(nodes.get('isolated-copy-status').textContent, /离线模式.*不会切换全局模式/);
     projectUnavailable = true;
     await nodes.get('refresh').click();
