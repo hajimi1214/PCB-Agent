@@ -35,7 +35,8 @@ import { buildPinPadCandidateCsv } from './pin-pad-candidate-csv.js';
 import { comparePcbComponentSnapshots } from './component-snapshot-diff.js';
 import { buildComponentSnapshotDiffCsv } from './component-snapshot-diff-csv.js';
 import { downloadSchematicBom } from './bom-export.js';
-import { buildFreeroutingImportGuardPlan, decodeCandidateSes, downloadCandidateSes, encodeDsnFile } from './freerouting-candidate.js';
+import { buildFreeroutingImportGuardPlan, decodeCandidateSes, downloadCandidateSes, encodeDsnFile,
+  verifyFreeroutingImportReadback } from './freerouting-candidate.js';
 import { buildBomCaptureCoverageCsv } from './bom-capture-coverage.js';
 import { compareFootprintPadDefinitions } from './bom-footprint-compare.js';
 import { buildBomCostCsv } from './bom-cost-csv.js';
@@ -9716,6 +9717,8 @@ function freeroutingCandidateRecovery(code) {
     freerouting_candidate_import_unknown: 'SES 导入结果未知；防重放门禁已锁定，禁止再次导入。请检查当前隔离副本。',
     freerouting_candidate_save_unknown: '导入后保存或防重放记录结果未知；已禁止重试，请检查隔离副本。',
     freerouting_candidate_readback_unknown: '保存后 PCB 读回未确认；禁止再次导入，请检查隔离副本。',
+    freerouting_candidate_readback_inventory_incomplete: 'SES 导入后图元目录不完整；无法证明非路由对象未改变，已禁止重试，请检查隔离副本。',
+    freerouting_candidate_readback_nonrouting_changed: 'SES 导入后检测到器件、焊盘、网络、板框或其他非路由图元变化；已禁止重试，请检查隔离副本。',
     freerouting_candidate_postcheck_incomplete: 'SES 已导入、保存且当前 PCB 身份读回已确认；飞线或原生 DRC 后检查未完成。候选已锁定防重放，请重新运行对应检查。',
     freerouting_candidate_target_changed_after_import: 'SES 导入期间目标发生变化；写入结果未知且已锁定，请检查隔离副本，不要重试。',
   };
@@ -9900,6 +9903,9 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
     const postImportSnapshot = await awaitFreeroutingOperation(
       () => captureWithPreflight(api), 30000, 'freerouting_candidate_readback_unknown',
     );
+    const importReadback = verifyFreeroutingImportReadback(dispatchSnapshot, postImportSnapshot);
+    if (importReadback.status === 'unknown') throw new Error('freerouting_candidate_readback_inventory_incomplete');
+    if (importReadback.status !== 'pass') throw new Error('freerouting_candidate_readback_nonrouting_changed');
     const postImportTarget = await targetForSnapshot(postImportSnapshot);
     if (!sameNativeRoutingTargetIdentity(sourceTarget, postImportTarget) ||
         await host.assertTarget(sourceTarget) !== true) {
@@ -9989,6 +9995,8 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
         'freerouting_candidate_import_unknown',
         'freerouting_candidate_save_unknown',
         'freerouting_candidate_readback_unknown',
+        'freerouting_candidate_readback_inventory_incomplete',
+        'freerouting_candidate_readback_nonrouting_changed',
         'freerouting_candidate_target_changed_after_import',
       ].includes(error.message) ? error.message : 'freerouting_candidate_import_unknown';
       try {
@@ -10012,6 +10020,8 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
         'freerouting_candidate_import_unknown',
         'freerouting_candidate_save_unknown',
         'freerouting_candidate_readback_unknown',
+        'freerouting_candidate_readback_inventory_incomplete',
+        'freerouting_candidate_readback_nonrouting_changed',
         'freerouting_candidate_target_changed_after_import',
       ].includes(error.message) ? error.message : 'freerouting_candidate_import_unknown')
       : (error instanceof Error ? error.message : 'freerouting_candidate_import_unknown');
