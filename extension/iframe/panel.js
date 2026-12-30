@@ -8111,6 +8111,14 @@ export function renderTaskState(state) {
     isTrustedIsolatedCopyBinding(trustedIsolatedBinding) &&
     trustedIsolatedBinding.target?.target_sha256 === active.target.target_sha256 &&
     lastSnapshotTarget?.target_sha256 === active.target.target_sha256;
+  const freeroutingImportBlocker = !freeroutingCandidate ? null
+    : !bindingMatchesFreeroutingCandidate ? '需要为本次候选重新确认并绑定可信隔离副本。'
+      : currentNetlistGate?.canWrite !== true ? (netlistGateMessage(currentNetlistGate) ||
+        '当前缺少绑定此 PCB 的原生 DRC 与独立网表写回授权证明。')
+        : importRunMode.status !== 'observed' || importRunMode.mode !== 'offline'
+          ? 'SES 导入仅在已确认 OFFLINE 模式下可用；当前不会自动切换全局模式。'
+          : (designWriteOutcomeUnknown || Boolean(designWriteGuardError))
+            ? '已有未决或防重放异常写回记录；请先人工检查隔离副本。' : null;
   applyFreeroutingCandidateButton.disabled = !freeroutingCandidate || !bindingMatchesFreeroutingCandidate ||
     (currentDesignApplyReceipt?.candidate_id === 'freerouting-ses-candidate' &&
       currentDesignApplyReceipt?.target_sha256 === active?.target?.target_sha256 &&
@@ -8128,7 +8136,8 @@ export function renderTaskState(state) {
     if (!freeroutingTargetCurrent) {
       freeroutingCandidateStatus.textContent = '此任务属于不同或未确认的 PCB 捕获；请重新读取并重新生成候选。';
     } else if (freeroutingCandidate) {
-      freeroutingCandidateStatus.textContent = `FreeRouting 已生成 SES 候选（${freeroutingCandidate.output_bytes} 字节，输入 DSN 摘要 ${freeroutingCandidate.input_dsn_sha256.slice(0, 12)}…）；可下载，但 PCB-Agent 独立复核和原生 DRC 均未运行，也未写入 EDA。`;
+      freeroutingCandidateStatus.textContent = `FreeRouting 已生成 SES 候选（${freeroutingCandidate.output_bytes} 字节，输入 DSN 摘要 ${freeroutingCandidate.input_dsn_sha256.slice(0, 12)}…）；候选未写入 EDA，且未对候选几何执行 PCB-Agent 独立复核或原生 DRC。` +
+        (freeroutingImportBlocker ? ' 导入禁用：' + freeroutingImportBlocker : '');
     } else if (active.status === 'failed') {
       freeroutingCandidateStatus.textContent = freeroutingCandidateRecovery(active.error?.code);
     } else if (active.status === 'cancelled') {
