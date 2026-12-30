@@ -1,8 +1,10 @@
 # G1 验收台账
 
-2026-12-30 全局默认与 Net 覆盖回退修正：当全局宽度、clearance、Via OD/ID 已观测时保持原始默认值；Net 专属 override 只作用于目标 Net，不再把某个更大覆盖值反向扩散到未覆盖 Net。只有全局值未观测且完整逐 Net 数值齐备时，才生成保守聚合摘要。定向全局+override 回归 3/3 通过；真实宿主规则读取仍 **NOT VERIFIED**。
+2026-12-30 直连 autodesign 的板边门禁统一：无论 PCB-IR adapter 是否已提前归一，autodesign 都将 global 与 Net-specific Track/Via 净空钳制到 Board edge rule，并在 differential-pair 的最小间距检查中使用正负 Net 各自的线宽和净空；Via drill 回退按每 Net 外径检查。定向 autodesign 模块 40/40、Net/IR routing 组合回归 5/5；真实 EDA DRC 与板边制造检查仍 NOT VERIFIED。
 
-2026-12-30 Net 专属 Via Size 接线：把每 Net 的 Via 外径、Safe Spacing via-clearance 与有效钻孔径写入 PCB-IR/net routing facts，并贯通 A*、差分/树形路由、独立网格复核及候选 via operation。过孔净空不低于板边硬规则；via drill 必须大于零且小于该 Net 外径，包括全局 drill 对某网较小外径的回退场景。全局规则只作保守汇总/缺省，部分 Via 事实保持未知并影响 coverage。定向证据：JS capture/PCB-IR 77/77、面板 2/2、Python router/verifier 26/26 与 IR/routing/autodesign 8/8。此软件候选与 API 合同不代表真实 EDA 捕获、原生 DRC、写回、保存重开或制造验收。
+2026-12-30 全局默认与 Net 覆盖回退修正：当全局宽度、clearance、Via OD/净空已观测时保持原始默认值；Net 专属 override 只作用于目标 Net，不再把某个更大覆盖值反向扩散到未覆盖 Net。只有全局值未观测且完整逐 Net 数值齐备时，才为可保守聚合的路由规则生成摘要。Via drill 是精确可选尺寸，只保留其全局/逐 Net 原始适用范围，不按最大值聚合。定向全局+override 回归 3/3 通过；真实宿主规则读取仍 **NOT VERIFIED**。
+
+2026-12-30 Net 专属 Via Size 接线：把每 Net 的 Via 外径、Safe Spacing via-clearance 与有效钻孔径写入 PCB-IR/net routing facts，并贯通 A*、差分/树形路由、独立网格复核及候选 via operation。过孔净空不低于板边硬规则；via drill 必须大于零且小于该 Net 外径，包括全局 drill 对某网较小外径的回退场景。Via drill 不按 Net 最大值聚合，以免改写未覆盖 Net 的真实默认孔径。部分 Via 事实保持未知并影响 coverage。定向证据：JS capture/PCB-IR 77/77、面板 2/2、Python router/verifier 26/26 与 IR/routing/autodesign 8/8。此软件候选与 API 合同不代表真实 EDA 捕获、原生 DRC、写回、保存重开或制造验收。
 
 2026-12-30 Net 专属 Safe Spacing 接线：从已捕获 Safe Spacing 矩阵按每个 Net 的有效规则解析 Track 到全部已识别导电类别的最大值，缺字段/未知单位/Net 对账不完整时仍为 unknown。PCB-IR 记录 net:<id> 的 clearance 证据；路由与完整 autodesign 保留每 Net clearance，且不低于 Board edge clearance，候选 track 宽度与独立网格检查沿用对应 Net 规则。定向证据：capture + PCB-IR JS 77/77、面板 2/2、design constraints/routing/autodesign Python 117/117。只证明软件/API 数据流合同；真实 EDA 规则捕获、DRC、写回、保存重开和制造仍 NOT VERIFIED。
 

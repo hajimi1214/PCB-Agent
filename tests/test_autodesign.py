@@ -92,6 +92,40 @@ def differential_pair_route_inputs():
 
 
 class AutodesignTests(unittest.TestCase):
+    def test_net_rule_clearances_respect_board_edge_and_via_drill_fallback(self):
+        source = problem()
+        source["routing"]["rules"].update(
+            edge_clearance_mm="0.75", clearance_mm="0.10", via_clearance_mm="0.20",
+            via_drill_mm="0.10",
+        )
+        source["nets"][0].update(clearance_mm="0.10", via_clearance_mm="0.20",
+                                 via_diameter_mm="0.40", via_drill_mm="0.10")
+        source["nets"][1].update(via_diameter_mm="0.30")
+
+        _, _, nets, _, _, request = _prepare(source)
+
+        self.assertEqual(request["rules"]["clearance_mm"], "0.75")
+        self.assertEqual(request["rules"]["via_clearance_mm"], "0.75")
+        self.assertEqual(nets[0]["clearance_mm"], "0.75")
+        self.assertEqual(nets[0]["via_clearance_mm"], "0.75")
+        self.assertEqual(nets[1]["via_diameter_mm"], "0.30")
+
+        source["routing"]["rules"]["via_drill_mm"] = "0.35"
+        with self.assertRaisesRegex(AutodesignError, "autodesign_via_drill_invalid"):
+            _prepare(source)
+
+    def test_differential_pair_spacing_uses_both_net_specific_widths_and_clearances(self):
+        source = problem()
+        source["nets"][0].update(trace_width_mm="0.4", clearance_mm="0.2")
+        source["nets"][1].update(trace_width_mm="0.2", clearance_mm="0.1")
+        source["routing"]["differential_pairs"] = [{
+            "pair_id": "pair-signal-bias", "positive_net_id": "signal", "negative_net_id": "bias",
+            "pair_spacing_mm": "0.8", "pair_spacing_tolerance_mm": "0.1",
+        }]
+
+        with self.assertRaisesRegex(AutodesignError, "autodesign_differential_pair_rules_unsupported"):
+            _prepare(source)
+
     def test_differential_pair_order_heuristics_are_bounded_deterministic_and_distinct(self):
         pads, nets, pairs = {}, [], []
         definitions = (("pair-a-long", 10, ["F.Cu", "B.Cu"]),
@@ -348,6 +382,7 @@ class AutodesignTests(unittest.TestCase):
         source["routing"]["grid_pitch_mm"] = "0.1"
         source["routing"]["rules"]["trace_width_mm"] = "0.1"
         source["routing"]["rules"]["clearance_mm"] = "0.1"
+        source["routing"]["rules"]["edge_clearance_mm"] = "0.1"
         for pad in source["pads"]:
             pad.pop("layer")
             pad.update(x="0", y="0")

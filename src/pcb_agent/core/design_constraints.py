@@ -470,7 +470,7 @@ def extract_design_constraints(board: Board) -> DesignConstraintReport:
         parameter = raw.get("parameter") if isinstance(raw, Mapping) else None
         if isinstance(parameter, str) and parameter in _PARAMETERS:
             unresolved_rule_targets.add(_PARAMETERS[parameter][1])
-    for target in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm", "via_drill_mm"):
+    for target in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm"):
         if (rules[target].status is not EvidenceStatus.UNKNOWN or
                 rules[target].reason_code != "constraint_not_observed" or not net_routing or
                 target in unresolved_rule_targets):

@@ -295,6 +295,12 @@ def _prepare(problem: dict):
     width_fraction, height_fraction = Fraction(physical_width), Fraction(physical_height)
     if edge_fraction < 0 or edge_fraction * 2 >= min(width_fraction, height_fraction):
         raise AutodesignError("autodesign_edge_clearance_invalid")
+    routing_rule_values = deepcopy(routing["rules"])
+    for key in ("clearance_mm", "via_clearance_mm"):
+        value = _number(routing_rule_values.get(key), "autodesign_clearance_invalid")
+        if value < 0:
+            raise AutodesignError("autodesign_clearance_invalid")
+        routing_rule_values[key] = str(max(value, edge))
     via_drill = routing["rules"].get("via_drill_mm")
     if via_drill is not None:
         via_drill = _number(via_drill, "autodesign_via_drill_invalid")
@@ -393,10 +399,33 @@ def _prepare(problem: dict):
         _layers(row.get("allowed_layers"), layers)
         if type(row.get("max_vias")) is not int or not 0 <= row["max_vias"] <= 32:
             raise AutodesignError("autodesign_via_budget_required")
+        normalized_net = dict(row)
+        for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm"):
+            if key not in normalized_net:
+                continue
+            value = _number(normalized_net[key], "autodesign_net_rule_invalid")
+            if (key in {"trace_width_mm", "via_diameter_mm"} and value <= 0 or
+                    key in {"clearance_mm", "via_clearance_mm"} and value < 0):
+                raise AutodesignError("autodesign_net_rule_invalid")
+            if key in {"clearance_mm", "via_clearance_mm"}:
+                value = max(value, edge)
+            normalized_net[key] = str(value)
+        net_via_diameter = _number(normalized_net.get(
+            "via_diameter_mm", routing_rule_values.get("via_diameter_mm")),
+            "autodesign_net_rule_invalid")
+        net_via_drill = normalized_net.get("via_drill_mm")
+        if net_via_drill is None:
+            net_via_drill = routing_rule_values.get("via_drill_mm")
+        if net_via_drill is not None:
+            net_via_drill = _number(net_via_drill, "autodesign_via_drill_invalid")
+            if net_via_drill <= 0 or net_via_drill >= net_via_diameter:
+                raise AutodesignError("autodesign_via_drill_invalid")
+            normalized_net["via_drill_mm"] = str(net_via_drill)
+        normalized_net["via_diameter_mm"] = str(net_via_diameter)
         references = sorted({pads[item]["reference"] for item in endpoints})
         if len(references) >= 2:
             placement_nets.append({"name": identity, "components": references})
-        nets.append(row)
+        nets.append(normalized_net)
     if isinstance(configured_placement_nets, list):
         placement_nets_by_id = {row["name"]: row for row in placement_nets}
         configured_ids = set()
@@ -434,13 +463,6 @@ def _prepare(problem: dict):
         differential_pairs = []
         pair_ids, paired_nets = set(), set()
         nets_by_id = {row["id"]: row for row in nets}
-        trace_width = _number(routing["rules"].get("trace_width_mm"),
-                              "autodesign_differential_pair_rules_unsupported")
-        clearance = _number(routing["rules"].get("clearance_mm"),
-                            "autodesign_differential_pair_rules_unsupported")
-        if trace_width <= 0 or clearance < 0:
-            raise AutodesignError("autodesign_differential_pair_rules_unsupported")
-        required_spacing = trace_width + 2 * clearance
         expected_pair_keys = {
             "pair_id", "positive_net_id", "negative_net_id",
             "pair_spacing_mm", "pair_spacing_tolerance_mm",
@@ -462,6 +484,18 @@ def _prepare(problem: dict):
                 raise AutodesignError("autodesign_differential_pair_net_unknown")
             if len(positive_net["pad_ids"]) != 2 or len(negative_net["pad_ids"]) != 2:
                 raise AutodesignError("autodesign_differential_pair_topology_unsupported")
+            positive_width = _number(positive_net.get("trace_width_mm", routing_rule_values.get("trace_width_mm")),
+                                     "autodesign_differential_pair_rules_unsupported")
+            negative_width = _number(negative_net.get("trace_width_mm", routing_rule_values.get("trace_width_mm")),
+                                     "autodesign_differential_pair_rules_unsupported")
+            positive_clearance = _number(positive_net.get("clearance_mm", routing_rule_values.get("clearance_mm")),
+                                         "autodesign_differential_pair_rules_unsupported")
+            negative_clearance = _number(negative_net.get("clearance_mm", routing_rule_values.get("clearance_mm")),
+                                         "autodesign_differential_pair_rules_unsupported")
+            if min(positive_width, negative_width) <= 0 or min(positive_clearance, negative_clearance) < 0:
+                raise AutodesignError("autodesign_differential_pair_rules_unsupported")
+            required_spacing = (positive_width / 2 + positive_clearance +
+                                negative_width / 2 + negative_clearance)
             spacing = _number(pair["pair_spacing_mm"],
                               "autodesign_differential_pair_spacing_invalid")
             tolerance = _number(pair["pair_spacing_tolerance_mm"],
@@ -556,7 +590,7 @@ def _prepare(problem: dict):
         obstacles.append(_rectangle(f"board-edge:{index}", bounds, layers, origin, pitch, width, height))
     request = {"board": {"width_cells": width, "height_cells": height,
                          "grid_pitch_mm": str(pitch), "layers": list(layers)},
-               "rules": deepcopy(routing["rules"]), "obstacles": obstacles,
+               "rules": routing_rule_values, "obstacles": obstacles,
                "_autodesign_grid_origin_mm": [str(origin[0]), str(origin[1])]}
     if differential_pairs is not None:
         request["differential_pairs"] = differential_pairs

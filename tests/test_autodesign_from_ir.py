@@ -123,7 +123,7 @@ class AutodesignFromIrTests(unittest.TestCase):
 
         problem = build_autodesign_problem(board, rules, "0.25")
         self.assertEqual(problem["routing"]["rules"]["trace_width_mm"], "0.06")
-        self.assertEqual(problem["routing"]["rules"]["clearance_mm"], "0.08")
+        self.assertEqual(problem["routing"]["rules"]["clearance_mm"], "0.05")
         self.assertEqual({net["id"]: net["trace_width_mm"] for net in problem["nets"]},
                          {"net-1": "0.06", "net-2": "0.03"})
         self.assertEqual({net["id"]: net["clearance_mm"] for net in problem["nets"]},

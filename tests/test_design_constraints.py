@@ -181,7 +181,11 @@ class DesignConstraintExtractionTests(unittest.TestCase):
         self.assertEqual(report.routing["clearance_mm"].value, "0.25")
         self.assertEqual(report.routing["via_diameter_mm"].value, "0.8")
         self.assertEqual(report.routing["via_clearance_mm"].value, "0.35")
-        self.assertEqual(report.routing["via_drill_mm"].value, "0.3")
+        self.assertEqual(report.routing["via_drill_mm"].status, EvidenceStatus.UNKNOWN)
+        self.assertEqual(report.routing_input_facts_for_net("net:USB_DP")["via_drill_mm"].value.value,
+                         Decimal("0.25"))
+        self.assertEqual(report.routing_input_facts_for_net("net:USB_DN")["via_drill_mm"].value.value,
+                         Decimal("0.30"))
         self.assertEqual(report.routing_input_facts_for_net("net:USB_DP")["trace_width_mm"].value.value,
                          Decimal("0.18"))
         self.assertEqual(report.routing_input_facts_for_net("net:USB_DP")["clearance_mm"].value.value,

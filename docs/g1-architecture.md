@@ -64,7 +64,7 @@ PCB-IR V1 用独立版本化 JSON Schema 和 typed Python model 表示，不覆�
 
 模型至少包含：
 
-逐 Net 路由尺寸必须绑定明确的 Net 适用对象和同次捕获证据：路由器保留每 Net 线宽、Track 净空、Via 外径、Via 净空与可用钻孔径，不把它们压成一个全局规则。已观测全局默认值对未覆盖的 Net 保持原值，Net-specific override 仅作用于目标；只有全局值未知且完整逐 Net 事实齐全时才生成保守聚合摘要。Track/Via 净空不低于已观测板边净空；Via drill 必须大于零且小于该 Net 外径。Net 身份、规则数值、单位或覆盖不完整时保持 unknown 并阻止路由；这只是 API/软件合同，不是宿主或 DRC 验收。
+逐 Net 路由尺寸必须绑定明确的 Net 适用对象和同次捕获证据：路由器保留每 Net 线宽、Track 净空、Via 外径、Via 净空与可用钻孔径，不把它们压成一个全局规则。已观测全局默认值对未覆盖的 Net 保持原值，Net-specific override 仅作用于目标；只有全局值未知且完整逐 Net 事实齐全时才为可保守聚合的路由规则生成摘要。Via drill 是精确尺寸，不按 Net 最大值合并。Track/Via 净空不低于已观测板边净空；Via drill 必须大于零且小于该 Net 外径。Net 身份、规则数值、单位或覆盖不完整时保持 unknown 并阻止路由；这只是 API/软件合同，不是宿主或 DRC 验收。
 
 - Project、多个 Board、原理图文档/页和 PCB 文档，均使用命名空间化 `NativeIdentity(adapter_id, document_type, native_id)` 与内部 `entity_id`；不同 board/document 的对象 ID 不混用。
 - Component、Symbol、Device、Footprint、Pin、Physical Pad、Net、明确的 PinPadBinding。每个 Pad 是独立实例，多对多 binding 可表达重复编号，不以 `pad_number` 当主键。
