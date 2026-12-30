@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import WebSocket, { WebSocketServer } from 'ws';
-import { cleanupStaleDevelopmentPackages } from './dev-package-cleanup.mjs';
+import { cleanupStaleDevelopmentPackages, removeDevelopmentPackage } from './dev-package-cleanup.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const manifest = JSON.parse(await readFile(path.join(root, 'extension.json'), 'utf8'));
@@ -165,6 +165,14 @@ async function stop() {
     client.close(1001, 'Development server stopped');
   }
   await new Promise(resolve => server.close(resolve));
+  try {
+    const cleanup = await removeDevelopmentPackage(path.dirname(packagePath), manifest.name, fileName);
+    if (cleanup.removedCount > 0) {
+      console.log('[dev] Removed the current development package (' + cleanup.freedBytes + ' bytes).');
+    }
+  } catch {
+    console.error('[dev] Could not remove the current development package.');
+  }
 }
 
 process.once('SIGINT', () => {

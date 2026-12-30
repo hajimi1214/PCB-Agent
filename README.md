@@ -28,7 +28,7 @@ python -m venv .venv
 本仓库生成的 `.eext` 是开发候选包；**普通源码改动不应重新导入**。首次安装一个版本后，开发者在另一个终端运行 `cd extension; npm run dev`，让嘉立创 EDA 的开发联调端连接 `ws://127.0.0.1:59394`；源码变化会自动重新打包并推送，EDA 端无需再次走扩展管理器。EDA 页面必须处于官方 Debug 模式（编辑器 URL 带 `cll=debug`；普通 `cll=warn` 页面不会订阅热加载通道）。桌面客户端可连续按 `F12` 三次打开开发者工具，在 Console 执行 `window.location.href = 'https://client/editor?cll=debug';`；该操作会重载编辑器，先确认当前没有未保存工程内容。不要附加 `safetyMode=true`，该选项会全局禁用扩展。终端若持续显示 `Updated 0 connected EDA development client(s)`，说明宿主尚未连接开发通道，此时不能把“热更新”误报为已生效。详见[官方调试指南](https://prodocs.lceda.cn/cn/api/guide/invoke-apis.html)。
 
 源码检出目录也可直接运行 `Start-PCB-Agent.cmd dev` 启动同一开发通道；便携预览包不包含 Node.js 和扩展源码，因此该命令会明确提示不可用，不会尝试覆盖已安装扩展。该 watcher 只热推送 `extension/` 目录的面板/扩展代码；Python 内核源码变化需先在内核窗口停止进程（确保没有运行中的 IPC 任务），再运行 `Start-PCB-Agent.cmd kernel` 重新启动；这不要求重新导入扩展包。
-开发 watcher 启动时只清理由本项目命名的旧 `-dev.<12 位时间戳>.eext` 文件，保留正式包、本次调试包和其他扩展文件。
+开发 watcher 启动时只清理由本项目命名的旧 `-dev.<12 位时间戳>.eext` 文件，保留正式包、本次调试包和其他扩展文件；收到 Ctrl+C/SIGTERM 正常退出时再删除本次调试包，避免开发产物长期堆积。
 
 只有以下情况才需要重新导入正式 `.eext`：扩展 UUID、入口、菜单/权限、宿主兼容范围发生变化，或要做一次正式宿主验收/发布。正式构建仍使用 `npm run build`，不因每个小修复递增正式版本。EDA 扩展管理器虽然有“自动更新”开关，但本地导入记录默认是 `isAutoUpdate=false` 且不属于扩展市场（`isInExtensionStore=false`）；没有同 UUID 的市场版本源就没有可检查的更新。本地包因此不能自行替换已安装包；发布同一 UUID 到官方扩展市场后，是否自动更新仍以当前 Pro 宿主和市场状态为准。因此本项目将“开发热推送”作为日常研发路径，将“市场自动更新”作为正式分发路径，将“本地包导入”限制为首次安装和发布验收。参考[官方 SDK 开发推送源码](https://github.com/easyeda/easyeda-api-sdk/blob/53b8e442452a064418e84ed0abf91f789e3160e2/build/dev.ts)、[扩展使用指南](https://prodocs.easyeda.com/cn/api/user-guide/using-extension.html)与[扩展广场说明](https://prodocs.easyeda.com/cn/api/guide/extensions-marketplace.html)。
 
