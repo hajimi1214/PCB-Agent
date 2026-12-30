@@ -1943,9 +1943,9 @@ export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null)
   const allNumericRulesObserved = numericRuleLabels.every(([key]) =>
     routingValues?.[key]?.status === 'observed' &&
     typeof routingValues[key].value?.value === 'string' && routingValues[key].value.unit === 'mm');
-  const perNetWidthFacts = routingValues?.per_net;
-  const perNetWidthCount = perNetWidthFacts && typeof perNetWidthFacts === 'object' && !Array.isArray(perNetWidthFacts)
-    ? Object.keys(perNetWidthFacts).length : 0;
+  const perNetRoutingFacts = routingValues?.per_net;
+  const perNetRoutingCount = perNetRoutingFacts && typeof perNetRoutingFacts === 'object' && !Array.isArray(perNetRoutingFacts)
+    ? Object.keys(perNetRoutingFacts).length : 0;
   const netRuleAssignmentCount = statistic?.status === 'observed'
     ? statistic.value?.netCount + statistic.value?.memberCount : null;
   const inventoryNetNames = Array.isArray(rows) ? rows.flatMap(record => record?.type === 'net'
@@ -1954,25 +1954,34 @@ export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null)
   const inventoryNetNamesValid = inventoryNetNames.length === netRuleAssignmentCount &&
     inventoryNetNames.every(name => typeof name === 'string' && name.length > 0) &&
     new Set(inventoryNetNames).size === inventoryNetNames.length &&
-    perNetWidthFacts && Object.keys(perNetWidthFacts).length === inventoryNetNames.length &&
-    inventoryNetNames.every(name => Object.hasOwn(perNetWidthFacts, name));
+    perNetRoutingFacts && Object.keys(perNetRoutingFacts).length === inventoryNetNames.length &&
+    inventoryNetNames.every(name => Object.hasOwn(perNetRoutingFacts, name));
   const perNetWidthsComplete = statistic?.status === 'observed' && Array.isArray(rows) &&
     statistic.value?.count === rows.length &&
     Number.isSafeInteger(netRuleAssignmentCount) && netRuleAssignmentCount > 0 &&
-    inventoryNetNamesValid && netRuleAssignmentCount === perNetWidthCount && Object.values(perNetWidthFacts).every(fact =>
+    inventoryNetNamesValid && netRuleAssignmentCount === perNetRoutingCount && Object.values(perNetRoutingFacts).every(fact =>
       fact?.trace_width_mm?.status === 'observed' && typeof fact.trace_width_mm.value?.value === 'string' &&
       fact.trace_width_mm.value.unit === 'mm');
-  const nonWidthNumericRulesObserved = numericRuleLabels.slice(1).every(([key]) =>
+  const perNetClearancesComplete = statistic?.status === 'observed' && Array.isArray(rows) &&
+    statistic.value?.count === rows.length &&
+    Number.isSafeInteger(netRuleAssignmentCount) && netRuleAssignmentCount > 0 &&
+    inventoryNetNamesValid && netRuleAssignmentCount === perNetRoutingCount && Object.values(perNetRoutingFacts).every(fact =>
+      fact?.clearance_mm?.status === 'observed' && typeof fact.clearance_mm.value?.value === 'string' &&
+      fact.clearance_mm.value.unit === 'mm');
+  const viaNumericRulesObserved = numericRuleLabels.slice(2).every(([key]) =>
     routingValues?.[key]?.status === 'observed' &&
     typeof routingValues[key].value?.value === 'string' && routingValues[key].value.unit === 'mm');
+  const widthsComplete = routingValues?.trace_width_mm?.status === 'observed' || perNetWidthsComplete;
+  const clearancesComplete = routingValues?.clearance_mm?.status === 'observed' || perNetClearancesComplete;
+  const routingRuleSetComplete = widthsComplete && clearancesComplete && viaNumericRulesObserved;
   const numericSummary = document.createElement('p');
   numericSummary.className = 'message';
   numericSummary.textContent = `保守全局路由规则：${numericRows.join(' · ')}。` +
     (allNumericRulesObserved
       ? '四项数值已观测；仍需满足 PCB-IR 其他硬门槛，且不代表原生 DRC 通过。'
-      : perNetWidthsComplete && nonWidthNumericRulesObserved
-        ? '全体 ' + perNetWidthCount + ' 个 Net 的线宽已逐 Net 捕获；其余三项全局规则已观测。最终仍须通过 PCB-IR 硬门槛。'
-        : '四项规则或逐 Net 线宽覆盖未完整观测，自动路由门槛保持关闭。');
+      : routingRuleSetComplete
+        ? '线宽与 Track/导电间距已从全局或完整逐 Net 规则捕获，过孔外径与净空已观测；仍须满足 PCB-IR 其他硬门槛。'
+        : '四项规则或逐 Net 线宽/间距覆盖未完整观测，自动路由门槛保持关闭。');
   const edgeFact = routingValues?.edge_clearance_mm;
   const edgeClearanceText = edgeFact?.status === 'observed' &&
     typeof edgeFact.value?.value === 'string' && edgeFact.value.unit === 'mm'
@@ -1983,7 +1992,7 @@ export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null)
     ? viaDrillFact.value.value + ' mm' : '未知（制造规则未闭合）';
   numericSummary.textContent += ' 板边净空：' + edgeClearanceText + '。过孔钻孔：' + viaDrillText + '。';
   container.append(numericSummary);
-  const perNetWidthRows = perNetWidthsComplete ? Object.entries(perNetWidthFacts)
+  const perNetWidthRows = perNetWidthsComplete ? Object.entries(perNetRoutingFacts)
     .map(([name, facts]) => [name, facts.trace_width_mm.value.value])
     .sort(([left], [right]) => left.localeCompare(right)) : [];
   if (perNetWidthRows.length) {
@@ -1992,6 +2001,17 @@ export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null)
     perNetSummary.textContent = 'Net 专属线宽：' + perNetWidthRows.slice(0, 64)
       .map(([name, value]) => name + ' ' + value + ' mm').join(' · ') +
       (perNetWidthRows.length > 64 ? ' · 另有 ' + (perNetWidthRows.length - 64) + ' 个 Net 未展开' : '');
+    container.append(perNetSummary);
+  }
+  const perNetClearanceRows = perNetClearancesComplete ? Object.entries(perNetRoutingFacts)
+    .map(([name, facts]) => [name, facts.clearance_mm.value.value])
+    .sort(([left], [right]) => left.localeCompare(right)) : [];
+  if (perNetClearanceRows.length) {
+    const perNetSummary = document.createElement('p');
+    perNetSummary.className = 'message';
+    perNetSummary.textContent = 'Net 专属 Track/导电间距：' + perNetClearanceRows.slice(0, 64)
+      .map(([name, value]) => name + ' ' + value + ' mm').join(' · ') +
+      (perNetClearanceRows.length > 64 ? ' · 另有 ' + (perNetClearanceRows.length - 64) + ' 个 Net 未展开' : '');
     container.append(perNetSummary);
   }
   if (statistic?.status !== 'observed' || !Array.isArray(rows) || statistic.value?.count !== rows.length) {

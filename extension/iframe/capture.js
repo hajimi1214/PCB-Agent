@@ -252,10 +252,16 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
   for (const assignment of assignments) {
     const netTrack = resolveEffectiveValues('track', 'Physics', 'Track',
       name => resolveTrackRule(config, name), 'track', [assignment]);
+    const netSafeSpacing = resolveEffectiveValues('safe_spacing', 'Spacing', 'Safe Spacing',
+      name => resolveSafeSpacingRule(config, name), 'safe_spacing', [assignment]);
     facts.per_net[assignment.name] = {
       trace_width_mm: netTrack.value !== null
         ? observed({ value: netTrack.value, sources: netTrack.sources, unit: 'mm',
           conversion: 'explicit_api_unit_normalized' }) : unknown(netTrack.reason),
+      clearance_mm: netSafeSpacing.value && netSafeSpacing.value.trackConductor !== null
+        ? observed({ value: netSafeSpacing.value.trackConductor, sources: netSafeSpacing.sources, unit: 'mm',
+          conversion: 'explicit_api_unit_normalized', pair: 'Track-all_conductor_categories_max' })
+        : unknown(netSafeSpacing.reason || 'net_rule_numeric_safe_spacing_track_conductor_incomplete'),
     };
   }
   return facts;

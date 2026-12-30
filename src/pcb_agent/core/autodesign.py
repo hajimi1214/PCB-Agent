@@ -890,7 +890,7 @@ def _route_net_spec(pads, net):
                     "layers": _endpoint_layers(endpoints[1])},
             "allowed_layers": list(net["allowed_layers"]),
             "max_vias": net["max_vias"],
-            **({"trace_width_mm": net["trace_width_mm"]} if "trace_width_mm" in net else {})}
+            **{key: net[key] for key in ("trace_width_mm", "clearance_mm") if key in net}}
 
 
 def _differential_pair_quality(pair, routes):
@@ -1065,9 +1065,11 @@ def _route_layout_differential_pair_attempt(pads, nets, request, pad_obstacles, 
             pair_checks.extend(failed["differential_pair_verification"])
             continue
         pair_check = verify_route_candidate(pair_request, paired)
-        pair_routes.extend({**route, **({"trace_width_mm": nets_by_id[route["net_id"]]["trace_width_mm"]}
-                                        if "trace_width_mm" in nets_by_id[route["net_id"]] else {})}
-                           for route in paired["routes"])
+        pair_routes.extend({
+            **route,
+            **{key: nets_by_id[route["net_id"]][key]
+               for key in ("trace_width_mm", "clearance_mm") if key in nets_by_id[route["net_id"]]},
+        } for route in paired["routes"])
         pair_checks.append({"pair_id": pair["pair_id"], "status": pair_check["status"],
                             "diagnostics": pair_check["diagnostics"],
                             "software_grid_estimate": _differential_pair_quality(
@@ -1303,8 +1305,7 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
                             "end": {"x": endpoints[1]["x"], "y": endpoints[1]["y"],
                                     "layers": _endpoint_layers(endpoints[1])},
                             "allowed_layers": list(row["allowed_layers"]), "max_vias": row["max_vias"],
-                            **({"trace_width_mm": row["trace_width_mm"]}
-                               if "trace_width_mm" in row else {})})
+                            **{key: row[key] for key in ("trace_width_mm", "clearance_mm") if key in row}})
     routes, checks, routed_obstacles = [], [], []
     terminals_by_net = {row["id"]: set(row["pad_ids"]) for row in nets}
     obstacle_limit_exceeded = False
@@ -1325,8 +1326,9 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
             result = route_board(payload)
             check = verify_route_candidate(payload, result)
             route = result["routes"][0]
-            if "trace_width_mm" in net:
-                route = {**route, "trace_width_mm": net["trace_width_mm"]}
+            route_rules = {key: net[key] for key in ("trace_width_mm", "clearance_mm") if key in net}
+            if route_rules:
+                route = {**route, **route_rules}
         checks.append(check)
         routes.append(route)
         if check["status"] == "pass" and route["status"] == "routed":
@@ -1435,8 +1437,8 @@ def _route_terminal_tree_attempt(pads, nets_by_id, branch_specs, order_indices, 
         grid_routes.append(route)
         route = {**route, "net_id": logical_id, "branch_index": branch["branch_index"],
                  "branch_pad_ids": list(branch["branch_pad_ids"]),
-                 **({"trace_width_mm": logical_net["trace_width_mm"]}
-                    if "trace_width_mm" in logical_net else {})}
+                 **{key: logical_net[key] for key in ("trace_width_mm", "clearance_mm")
+                    if key in logical_net}}
         routes.append(route)
         generated_vias = len(route.get("vias", []))
         via_count_by_net[logical_id] += generated_vias
@@ -1544,8 +1546,8 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
                           "layers": _endpoint_layers(second)},
                 "allowed_layers": list(logical_net["allowed_layers"]),
                 "max_vias": logical_net["max_vias"],
-                **({"trace_width_mm": logical_net["trace_width_mm"]}
-                   if "trace_width_mm" in logical_net else {}),
+                **{key: logical_net[key] for key in ("trace_width_mm", "clearance_mm")
+                   if key in logical_net},
             })
             internal_index += 1
 

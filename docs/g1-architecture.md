@@ -64,6 +64,8 @@ PCB-IR V1 用独立版本化 JSON Schema 和 typed Python model 表示，不覆�
 
 模型至少包含：
 
+逐 Net 路由尺寸必须绑定明确的 Net 适用对象和同次捕获证据：生成走线时不把线宽与 Safe Spacing 净空压成一个全局值。布局/全局摘要可采用保守聚合，路由器保留每 Net 净空，并将其下限钳制到已观测板边净空。Net 身份、规则数值、单位或覆盖不完整时保持 unknown 并阻止路由；这只是 API/软件合同，不是宿主或 DRC 验收。
+
 - Project、多个 Board、原理图文档/页和 PCB 文档，均使用命名空间化 `NativeIdentity(adapter_id, document_type, native_id)` 与内部 `entity_id`；不同 board/document 的对象 ID 不混用。
 - Component、Symbol、Device、Footprint、Pin、Physical Pad、Net、明确的 PinPadBinding。每个 Pad 是独立实例，多对多 binding 可表达重复编号，不以 `pad_number` 当主键。
 - 组件原生属性可选保留 API `component_type` 原始字符串和 `add_into_bom` 布尔 Fact，分别绑定字段证据；不解释类型枚举，`false` 与 `unknown` 不合并，旧 IR 记录允许缺失。

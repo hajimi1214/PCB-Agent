@@ -740,8 +740,7 @@ def build_autodesign_problem(board: Board, rules: Mapping, grid_pitch_mm: str | 
             raise AutodesignIrError("autodesign_ir_net_routing_policy_unknown")
         nets.append({"id": net_id, "pad_ids": list(pad_ids),
                      "allowed_layers": list(allowed), "max_vias": max_vias,
-                     **({"trace_width_mm": source["trace_width_mm"]}
-                        if "trace_width_mm" in source else {})})
+                     **{key: source[key] for key in ("trace_width_mm", "clearance_mm") if key in source}})
     if provenance["omitted_nets"]:
         raise AutodesignIrError("autodesign_ir_net_topology_unsupported")
     used_pads = {pad_id for net in nets for pad_id in net["pad_ids"]}

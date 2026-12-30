@@ -459,22 +459,29 @@ def extract_design_constraints(board: Board) -> DesignConstraintReport:
     net_routing = {net.net_id: _rules_for_board(board, target_net_id=net.net_id) for net in board.nets}
     unresolved = list(_unresolved_constraints(board))
     unresolved_ids = {item["constraint_id"] for item in unresolved}
-    unresolved_width_rule = any(constraint.constraint_id in unresolved_ids and (
-        constraint.kind.status is EvidenceStatus.OBSERVED and constraint.kind.value is ConstraintKind.WIDTH or
-        constraint.value.status is EvidenceStatus.OBSERVED and isinstance(constraint.value.value, Mapping) and
-        constraint.value.value.get("parameter") in {"trace_width_mm", "minimum_trace_width_mm",
-                                                     "maximum_trace_width_mm"})
-        for constraint in board.constraints)
-    if (rules["trace_width_mm"].status is EvidenceStatus.UNKNOWN and
-            rules["trace_width_mm"].reason_code == "constraint_not_observed" and net_routing and
-            not unresolved_width_rule):
-        per_net_widths = [facts["trace_width_mm"] for facts in net_routing.values()]
-        if all(fact.status is EvidenceStatus.OBSERVED and fact.value is not None for fact in per_net_widths):
-            values = [Decimal(str(fact.value)) for fact in per_net_widths]
-            refs = _fact_refs(*(fact for fact in per_net_widths))
-            rules["trace_width_mm"] = ConstraintFact(
+    unresolved_rule_targets: set[str] = set()
+    for constraint in board.constraints:
+        if constraint.constraint_id not in unresolved_ids:
+            continue
+        kind = constraint.kind.value if constraint.kind.status is EvidenceStatus.OBSERVED else None
+        unresolved_rule_targets.update(_KIND_TARGETS.get(kind, ()) if isinstance(kind, ConstraintKind)
+                                       else _ROUTING_FIELDS)
+        raw = constraint.value.value
+        parameter = raw.get("parameter") if isinstance(raw, Mapping) else None
+        if isinstance(parameter, str) and parameter in _PARAMETERS:
+            unresolved_rule_targets.add(_PARAMETERS[parameter][1])
+    for target in ("trace_width_mm", "clearance_mm"):
+        if (rules[target].status is not EvidenceStatus.UNKNOWN or
+                rules[target].reason_code != "constraint_not_observed" or not net_routing or
+                target in unresolved_rule_targets):
+            continue
+        per_net_values = [facts[target] for facts in net_routing.values()]
+        if all(fact.status is EvidenceStatus.OBSERVED and fact.value is not None for fact in per_net_values):
+            values = [Decimal(str(fact.value)) for fact in per_net_values]
+            refs = _fact_refs(*(fact for fact in per_net_values))
+            rules[target] = ConstraintFact(
                 EvidenceStatus.OBSERVED, _format_decimal(max(values)), "mm",
-                source_ids=tuple(sorted({source for fact in per_net_widths for source in fact.source_ids})),
+                source_ids=tuple(sorted({source for fact in per_net_values for source in fact.source_ids})),
                 evidence_paths=_evidence_paths(refs), evidence_refs=refs,
             )
     clearance = rules["clearance_mm"]

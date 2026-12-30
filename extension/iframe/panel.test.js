@@ -4564,7 +4564,7 @@ test('constraint region inventory keeps API rule values raw and clears for non-P
   }
 });
 
-test('panel reports complete per-net widths without claiming a global width', () => {
+test('panel reports complete per-net widths and clearances without claiming global values', () => {
   assert.ok(importedPanel && panelNodes, 'The panel integration fixture must run first.');
   const previousDocument = globalThis.document;
   globalThis.document = panelDocument(panelNodes);
@@ -4576,12 +4576,14 @@ test('panel reports complete per-net widths without claiming a global width', ()
       configurationName: observed('Panel Rules'),
     } }, [{ type: 'net', name: 'GND', fields: {} }], { status: 'observed', value: {
       trace_width_mm: { status: 'unknown', reason: 'net_rule_numeric_track_conflict' },
-      clearance_mm: numeric('0.25'), via_diameter_mm: numeric('0.6'), via_clearance_mm: numeric('0.3'),
-      per_net: { GND: { trace_width_mm: numeric('0.18') } },
+      clearance_mm: { status: 'unknown', reason: 'net_rule_numeric_safe_spacing_conflict' },
+      via_diameter_mm: numeric('0.6'), via_clearance_mm: numeric('0.3'),
+      per_net: { GND: { trace_width_mm: numeric('0.18'), clearance_mm: numeric('0.22') } },
     } });
     assert.match(panelNodes.get('net-rule-inventory').children[0].textContent,
-      /全体 1 个 Net 的线宽已逐 Net 捕获/);
+      /线宽与 Track.导电间距已从全局或完整逐 Net 规则捕获/);
     assert.match(deepText(panelNodes.get('net-rule-inventory')), /GND 0.18 mm/);
+    assert.match(deepText(panelNodes.get('net-rule-inventory')), /GND 0.22 mm/);
   } finally {
     globalThis.document = previousDocument;
   }

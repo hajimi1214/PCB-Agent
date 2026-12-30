@@ -898,6 +898,7 @@ def _rule_values(rules: Mapping[str, Fact], board: Board) -> tuple[dict, dict]:
             raise RoutingIrError("routing_ir_edge_clearance_unit_unsupported") from None
         if edge_clearance < 0:
             raise RoutingIrError("routing_ir_edge_clearance_invalid")
+        values["edge_clearance_mm"] = str(edge_clearance)
         # The grid router has separate track and via radii; both must include
         # the applicable board-edge rule.
         values["clearance_mm"] = str(max(Decimal(values["clearance_mm"]), edge_clearance))
@@ -1426,25 +1427,32 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                     raise RoutingIrError("routing_ir_captured_rules_override_rejected")
     if rules is None:
         raise RoutingIrError("routing_ir_global_rules_incomplete")
-    net_trace_width_by_id = {}
+    rule_values, rule_evidence = _rule_values(rules, board)
+    net_route_rule_values_by_id = {}
     if board.constraints:
         board_sources = {(ref.artifact_sha256, ref.capture_id) for ref in board.evidence_refs}
         for net in board.nets:
-            fact = constraint_report.routing_input_facts_for_net(net.net_id).get("trace_width_mm")
-            if fact is None:
-                continue
-            value = _known(fact, "routing_ir_global_rule_unknown")
-            if not any((ref.artifact_sha256, ref.capture_id) in board_sources for ref in fact.evidence_refs):
-                raise RoutingIrError("routing_ir_global_rule_evidence_target_mismatch")
-            if not isinstance(value, Quantity):
-                raise RoutingIrError("routing_ir_global_rule_unit_required")
-            try:
-                width_mm = convert(value.value, value.unit.value, "mm")
-            except GeometryError:
-                raise RoutingIrError("routing_ir_global_rule_unit_unsupported") from None
-            if width_mm <= 0:
-                raise RoutingIrError("routing_ir_global_rule_value_invalid")
-            net_trace_width_by_id[net.net_id] = str(width_mm)
+            net_rules = {}
+            for name in ("trace_width_mm", "clearance_mm"):
+                fact = constraint_report.routing_input_facts_for_net(net.net_id).get(name)
+                if fact is None:
+                    continue
+                value = _known(fact, "routing_ir_global_rule_unknown")
+                if not any((ref.artifact_sha256, ref.capture_id) in board_sources for ref in fact.evidence_refs):
+                    raise RoutingIrError("routing_ir_global_rule_evidence_target_mismatch")
+                if not isinstance(value, Quantity):
+                    raise RoutingIrError("routing_ir_global_rule_unit_required")
+                try:
+                    rule_mm = convert(value.value, value.unit.value, "mm")
+                except GeometryError:
+                    raise RoutingIrError("routing_ir_global_rule_unit_unsupported") from None
+                if name == "trace_width_mm" and rule_mm <= 0 or name == "clearance_mm" and rule_mm < 0:
+                    raise RoutingIrError("routing_ir_global_rule_value_invalid")
+                if name == "clearance_mm":
+                    rule_mm = max(rule_mm, Decimal(rule_values.get("edge_clearance_mm", "0")))
+                net_rules[name] = str(rule_mm)
+            if net_rules:
+                net_route_rule_values_by_id[net.net_id] = net_rules
     board_frames = [frame for frame in board.frames if frame.kind == FrameKind.BOARD]
     if len(board_frames) != 1:
         raise RoutingIrError("routing_ir_board_frame_ambiguous")
@@ -1697,7 +1705,6 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         raise RoutingIrError("routing_ir_grid_pitch_invalid") from None
     if pitch <= 0:
         raise RoutingIrError("routing_ir_grid_pitch_invalid")
-    rule_values, rule_evidence = _rule_values(rules, board)
     width_cells = (Fraction(max_x) - Fraction(min_x)) // Fraction(pitch) + 1
     height_cells = (Fraction(max_y) - Fraction(min_y)) // Fraction(pitch) + 1
     if width_cells < 3 or height_cells < 3:
@@ -2152,8 +2159,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                         raise RoutingIrError("routing_ir_net_pad_membership_conflict")
                 multi_terminal_row = {"id": net.net_id, "terminal_pad_ids": terminal_ids,
                                       "allowed_layers": list(layers)}
-                if net.net_id in net_trace_width_by_id:
-                    multi_terminal_row["trace_width_mm"] = net_trace_width_by_id[net.net_id]
+                multi_terminal_row.update(net_route_rule_values_by_id.get(net.net_id, {}))
                 multi_terminal_nets.append(multi_terminal_row)
                 continue
             if len({row.terminal_id for row in members}) != len(members):
@@ -2174,8 +2180,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                 "allowed_layers": layers,
                 "terminal_pad_ids": [endpoints[0]["pad_id"], endpoints[1]["pad_id"]],
             }
-            if net.net_id in net_trace_width_by_id:
-                supported_net["trace_width_mm"] = net_trace_width_by_id[net.net_id]
+            supported_net.update(net_route_rule_values_by_id.get(net.net_id, {}))
             supported_nets.append(supported_net)
     if not supported_nets and not multi_terminal_nets:
         raise RoutingIrError("routing_ir_no_supported_two_terminal_nets")
@@ -2446,8 +2451,9 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                 )
                 grid_checks.append(single_check)
                 rows.append({**pair_route, "differential_pair_id": current_pair,
-                             **({"trace_width_mm": route_spec_by_net[pair_route["net_id"]]["trace_width_mm"]}
-                                if "trace_width_mm" in route_spec_by_net[pair_route["net_id"]] else {}),
+                             **{key: route_spec_by_net[pair_route["net_id"]][key]
+                                for key in ("trace_width_mm", "clearance_mm")
+                                if key in route_spec_by_net[pair_route["net_id"]]},
                              "independent_grid_verification": single_check["status"]})
                 if pair_route["status"] == "routed":
                     for index, point in enumerate(pair_route["path"]):
@@ -2507,7 +2513,7 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         grid_checks.append(grid_check)
         route = result["routes"][0]
         rows.append({**route, **pair_metadata,
-                     **({"trace_width_mm": row["trace_width_mm"]} if "trace_width_mm" in row else {}),
+                     **{key: row[key] for key in ("trace_width_mm", "clearance_mm") if key in row},
                      "independent_grid_verification": grid_check["status"],
                      **({"trace_hint": {"id": trace_hint["trace_hint_id"], "status": trace_hint_status}}
                         if trace_hint else {})})

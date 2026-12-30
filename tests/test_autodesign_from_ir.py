@@ -81,7 +81,7 @@ def with_exact_corner_radius_facts(board):
 
 
 class AutodesignFromIrTests(unittest.TestCase):
-    def test_per_net_trace_widths_reach_autodesign_candidate_operations(self):
+    def test_per_net_widths_and_clearances_reach_autodesign_candidate_operations(self):
         source_board = board_with_two_nets()
         nets_by_id = {net.net_id: net for net in source_board.nets}
         definitions = (
@@ -91,6 +91,8 @@ class AutodesignFromIrTests(unittest.TestCase):
             ("edge-clearance", ConstraintKind.MECHANICAL, "edge_clearance_mm", "0.05", "board", None),
             ("width-net-1", ConstraintKind.WIDTH, "trace_width_mm", "0.06", "net:net-1", "net-1"),
             ("width-net-2", ConstraintKind.WIDTH, "trace_width_mm", "0.03", "net:net-2", "net-2"),
+            ("clearance-net-1", ConstraintKind.CLEARANCE, "clearance_mm", "0.01", "net:net-1", "net-1"),
+            ("clearance-net-2", ConstraintKind.CLEARANCE, "clearance_mm", "0.08", "net:net-2", "net-2"),
         )
         constraints = []
         for constraint_id, kind, parameter, value, applicability, net_id in definitions:
@@ -115,11 +117,17 @@ class AutodesignFromIrTests(unittest.TestCase):
 
         problem = build_autodesign_problem(board, rules, "0.25")
         self.assertEqual(problem["routing"]["rules"]["trace_width_mm"], "0.06")
+        self.assertEqual(problem["routing"]["rules"]["clearance_mm"], "0.05")
         self.assertEqual({net["id"]: net["trace_width_mm"] for net in problem["nets"]},
                          {"net-1": "0.06", "net-2": "0.03"})
+        self.assertEqual({net["id"]: net["clearance_mm"] for net in problem["nets"]},
+                         {"net-1": "0.05", "net-2": "0.08"})
         result = run_autodesign(problem)
         self.assertIsNotNone(result["selected"], result["status"])
         self.assertEqual(result["chosen"]["independent_verification_status"], "pass")
+        route_clearances = {route["net_id"]: route["clearance_mm"]
+                            for route in result["selected"]["routing"]["routes"]}
+        self.assertEqual(route_clearances, {"net-1": "0.05", "net-2": "0.08"})
         operation_widths = {operation["net_id"]: operation["width_mm"]
                             for operation in result["selected"]["operations"]
                             if operation["type"] == "track.create"}
