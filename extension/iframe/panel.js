@@ -3430,7 +3430,8 @@ function nativeNetlistPairReady() {
 function refreshCurrentNetlistGate() {
   if (!currentDrcResult) return;
   currentNetlistGate = classifyNetlistGate(currentDrcResult, currentDrcSnapshot,
-    currentDrcSnapshot === lastSnapshot ? currentNativeNetlistComparison : null, currentDrcSequence);
+    currentDrcSnapshot === lastSnapshot ? currentNativeNetlistComparison : null, currentDrcSequence,
+    currentDrcSnapshot === lastSnapshot ? lastSnapshotTarget?.target_sha256 : null);
   if (currentNetlistGate.canPrepareReviewPlan !== true) {
     currentDesignApplyPlan = null;
     byId('design-apply-plan-json').textContent = '没有生成计划。';
@@ -3530,7 +3531,10 @@ async function captureCurrentNativeNetlist() {
           afterDocument?.documentType !== currentDocument.documentType || afterDocument?.parentProjectUuid !== projectUuid) {
         throw fail('target_changed_during_capture');
       }
-      const coverage = proveNativeNetlistCaptureCoverage(netlist, snapshot, isPcb ? 'pcb' : 'schematic');
+      const captureTarget = await targetForSnapshot(snapshot);
+      if (lastSnapshot !== snapshot) throw fail('target_changed_during_capture');
+      const coverage = proveNativeNetlistCaptureCoverage(netlist, snapshot, isPcb ? 'pcb' : 'schematic',
+        captureTarget.target_sha256);
       return { fileSize: file.size, capture: { netlist, projectUuid, pcbUuid, schematicUuid,
         documentUuid: currentDocument.uuid, boardKey, capturedAt: new Date().toISOString(),
         sourceMetadata: { format: 'JLCEDA', coverage } } };
@@ -3723,7 +3727,8 @@ async function runAuthorizedFreshNetlistDrc(api, expectedTarget) {
       currentDrcResult = result;
       currentDrcSnapshot = lastSnapshot;
       currentDrcSequence = drcSequence;
-      currentNetlistGate = classifyNetlistGate(result, lastSnapshot, nativeComparison, drcSequence);
+      currentNetlistGate = classifyNetlistGate(result, lastSnapshot, nativeComparison, drcSequence,
+        lastSnapshotTarget?.target_sha256);
       updateDesignApplyControls();
       throw fail('authorized_write_fresh_drc_unavailable');
     }
@@ -3753,7 +3758,8 @@ function renderDrcResult(result, comparison = null, baselineEstablished = false,
   currentDrcResult = result;
   currentDrcSnapshot = lastSnapshot;
   currentDrcSequence = drcSequence;
-  currentNetlistGate = classifyNetlistGate(result, lastSnapshot, currentNativeNetlistComparison, currentDrcSequence);
+  currentNetlistGate = classifyNetlistGate(result, lastSnapshot, currentNativeNetlistComparison,
+    currentDrcSequence, lastSnapshotTarget?.target_sha256);
   if (currentNetlistGate.canPrepareReviewPlan !== true) {
     currentDesignApplyPlan = null;
     byId('design-apply-plan-json').textContent = '没有生成计划。';

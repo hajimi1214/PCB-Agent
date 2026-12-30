@@ -5,6 +5,7 @@ import { bindNativeNetlistComparisonTarget, compareNativeNetlists,
   proveNativeNetlistCaptureCoverage } from './native-netlist-compare.js';
 
 function observed(value) { return { status: 'observed', value }; }
+const CAPTURE_SHA256 = 'b'.repeat(64);
 
 const snapshot = {
   project: observed({ uuid: 'project-test' }),
@@ -51,8 +52,9 @@ function comparison(netMismatch = false, sequence = 1) {
   const pcbNetlist = { projectId: 'project-test', components: {
     u1: { props: { Designator: 'U1', 'Unique ID': 'u1' }, pinInfoMap: { p1: { number: '1', net: pcbNet } } },
   } };
-  const schematicCoverage = proveNativeNetlistCaptureCoverage(schematicNetlist, nativeSnapshot('schematic'), 'schematic');
-  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcbNetlist, nativeSnapshot('pcb', pcbNet), 'pcb');
+  const schematicCoverage = proveNativeNetlistCaptureCoverage(schematicNetlist, nativeSnapshot('schematic'), 'schematic',
+    'c'.repeat(64));
+  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcbNetlist, nativeSnapshot('pcb', pcbNet), 'pcb', CAPTURE_SHA256);
   const result = compareNativeNetlists({ schematicNetlist, pcbNetlist, expectedProjectUuid: 'project-test',
     schematicSourceMetadata: { format: 'JLCEDA', coverage: schematicCoverage },
     pcbSourceMetadata: { format: 'JLCEDA', coverage: pcbCoverage } });
@@ -61,26 +63,27 @@ function comparison(netMismatch = false, sequence = 1) {
 }
 
 test('only a current-board netlist match followed by complete passing native DRC can unlock write', () => {
-  const gate = classifyNetlistGate(drc(), snapshot, comparison(), 2);
+  const gate = classifyNetlistGate(drc(), snapshot, comparison(), 2, CAPTURE_SHA256);
   assert.equal(gate.status, 'passed');
   assert.equal(gate.canWrite, true);
 });
 
 test('mismatches, stale DRC, and incomplete DRC all fail closed', () => {
-  assert.equal(classifyNetlistGate(drc(), snapshot, comparison(true), 2).canWrite, false);
-  assert.equal(classifyNetlistGate(drc(), snapshot, comparison(), 1).canWrite, false);
+  assert.equal(classifyNetlistGate(drc(), snapshot, comparison(true), 2, CAPTURE_SHA256).canWrite, false);
+  assert.equal(classifyNetlistGate(drc(), snapshot, comparison(), 1, CAPTURE_SHA256).canWrite, false);
   assert.equal(classifyNetlistGate(drc(), snapshot, comparison()).canWrite, false);
-  assert.equal(classifyNetlistGate(drc({ violationsTruncated: true }), snapshot, comparison(), 2).canWrite, false);
-  assert.equal(classifyNetlistGate(drc({ state: 'failed' }), snapshot, comparison(), 2).canWrite, false);
+  assert.equal(classifyNetlistGate(drc({ violationsTruncated: true }), snapshot, comparison(), 2, CAPTURE_SHA256).canWrite, false);
+  assert.equal(classifyNetlistGate(drc({ state: 'failed' }), snapshot, comparison(), 2, CAPTURE_SHA256).canWrite, false);
 });
 
 test('board identity mismatch and missing capture-coverage proof cannot unlock write', () => {
   const unbound = bindNativeNetlistComparisonTarget(comparison(),
     { projectUuid: 'other', pcbUuid: 'pcb-test', schematicUuid: 'sch-test' }, 2);
-  assert.equal(classifyNetlistGate(drc(), snapshot, unbound, 3).canWrite, false);
+  assert.equal(classifyNetlistGate(drc(), snapshot, unbound, 3, CAPTURE_SHA256).canWrite, false);
   assert.equal(classifyNetlistGate(drc(), snapshot, {
     status: 'match', coverage_status: 'verified', sequence: 2,
     target: { projectUuid: 'project-test', pcbUuid: 'pcb-test', schematicUuid: 'sch-test' },
-  }, 3).canWrite, false);
+  }, 3, CAPTURE_SHA256).canWrite, false);
+  assert.equal(classifyNetlistGate(drc(), snapshot, comparison(), 2, 'd'.repeat(64)).canWrite, false);
   assert.equal(classifyNetlistGate(drc(), snapshot).canWrite, false);
 });

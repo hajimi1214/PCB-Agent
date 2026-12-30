@@ -3,6 +3,7 @@ import test from 'node:test';
 import { compareNativeNetlists, proveNativeNetlistCaptureCoverage } from './native-netlist-compare.js';
 
 const PROJECT_UUID = 'project-private-uuid';
+const CAPTURE_SHA256 = 'a'.repeat(64);
 
 function netlist(components, projectId = PROJECT_UUID) {
   return { projectId, components };
@@ -179,8 +180,8 @@ function coverageSnapshot(side) {
 test('only live exact component and pin inventories prove whole-capture coverage', () => {
   const schematic = netlist({ component: component('U1', [['a', '1', 'VCC'], ['b', '2', null]], 'component-1') });
   const pcb = netlist({ component: component('U1', [['a', '1', 'VCC'], ['b', '2', null]], 'component-1') });
-  const schematicCoverage = proveNativeNetlistCaptureCoverage(schematic, coverageSnapshot('schematic'), 'schematic');
-  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcb, coverageSnapshot('pcb'), 'pcb');
+  const schematicCoverage = proveNativeNetlistCaptureCoverage(schematic, coverageSnapshot('schematic'), 'schematic', CAPTURE_SHA256);
+  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcb, coverageSnapshot('pcb'), 'pcb', CAPTURE_SHA256);
   assert.equal(schematicCoverage?.status, 'verified');
   assert.equal(pcbCoverage?.status, 'verified');
 
@@ -197,24 +198,24 @@ test('array-shaped exports are supported, while incomplete live pad inventory ca
   const pcbArray = netlist([{ uniqueId: 'component-1', designator: 'U1', pins: [
     { number: '1', net: 'VCC' }, { number: '2', net: null },
   ] }]);
-  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcbArray, coverageSnapshot('pcb'), 'pcb');
+  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcbArray, coverageSnapshot('pcb'), 'pcb', CAPTURE_SHA256);
   assert.equal(pcbCoverage?.status, 'verified');
 
   const incomplete = coverageSnapshot('pcb');
   incomplete.details.pads.pop();
-  assert.equal(proveNativeNetlistCaptureCoverage(pcbArray, incomplete, 'pcb'), null);
+  assert.equal(proveNativeNetlistCaptureCoverage(pcbArray, incomplete, 'pcb', CAPTURE_SHA256), null);
 
   const missingPinNumber = netlist([{ uniqueId: 'component-1', designator: 'U1', pins: [
     { net: 'VCC' }, { net: null },
   ] }]);
-  assert.equal(proveNativeNetlistCaptureCoverage(missingPinNumber, coverageSnapshot('pcb'), 'pcb'), null);
+  assert.equal(proveNativeNetlistCaptureCoverage(missingPinNumber, coverageSnapshot('pcb'), 'pcb', CAPTURE_SHA256), null);
 });
 
 test('capture coverage cannot be reused after changing export content', () => {
   const schematic = netlist({ component: component('U1', [['a', '1', 'VCC'], ['b', '2', null]], 'component-1') });
   const pcb = netlist({ component: component('U1', [['a', '1', 'VCC'], ['b', '2', null]], 'component-1') });
-  const schematicCoverage = proveNativeNetlistCaptureCoverage(schematic, coverageSnapshot('schematic'), 'schematic');
-  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcb, coverageSnapshot('pcb'), 'pcb');
+  const schematicCoverage = proveNativeNetlistCaptureCoverage(schematic, coverageSnapshot('schematic'), 'schematic', CAPTURE_SHA256);
+  const pcbCoverage = proveNativeNetlistCaptureCoverage(pcb, coverageSnapshot('pcb'), 'pcb', CAPTURE_SHA256);
   const changedPcb = structuredClone(pcb);
   changedPcb.components.component.pinInfoMap.a.net = 'OTHER';
 

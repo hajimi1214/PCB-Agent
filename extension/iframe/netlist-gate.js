@@ -16,9 +16,9 @@ function snapshotBoardTarget(snapshot) {
     ? { projectUuid, pcbUuid, schematicUuid } : null;
 }
 
-function comparisonMatchesSnapshot(comparison, snapshot) {
+function comparisonMatchesSnapshot(comparison, snapshot, captureTargetSha256) {
   const target = snapshotBoardTarget(snapshot);
-  return Boolean(target && isVerifiedNativeNetlistComparison(comparison, target));
+  return Boolean(target && isVerifiedNativeNetlistComparison(comparison, target, captureTargetSha256));
 }
 
 function completePassingDrc(result) {
@@ -26,7 +26,8 @@ function completePassingDrc(result) {
     Array.isArray(result.violations) && result.reportedViolationCount === result.violations.length;
 }
 
-export function classifyNetlistGate(result, snapshot = null, comparison = null, drcSequence = null) {
+export function classifyNetlistGate(result, snapshot = null, comparison = null, drcSequence = null,
+  captureTargetSha256 = null) {
   const check = result?.netlistCheck;
   if (check?.status === 'blocked') {
     const violations = Array.isArray(result?.violations) ? result.violations : [];
@@ -70,7 +71,7 @@ export function classifyNetlistGate(result, snapshot = null, comparison = null, 
     nextSteps: ['重新读取当前 Board 并运行完整原生 DRC；在此之前写回保持关闭。'],
     evidence: null,
   };
-  const targetMatches = comparisonMatchesSnapshot(comparison, snapshot);
+  const targetMatches = comparisonMatchesSnapshot(comparison, snapshot, captureTargetSha256);
   if (targetMatches && comparison.status === 'mismatch') return {
     schema: 'pcb-agent/netlist-gate/1', status: 'blocked', code: 'independent_netlist_mismatch',
     canGenerateCandidate: false, canPrepareReviewPlan: false, canWrite: false,

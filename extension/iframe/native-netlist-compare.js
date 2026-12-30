@@ -161,13 +161,14 @@ function inspectNetlist(netlist, side, expectedProjectUuid, sourceMetadata, requ
   return { issues, components, componentRows, pinCount, structurallyValid, coverageProof };
 }
 
-export function proveNativeNetlistCaptureCoverage(netlist, snapshot, side) {
+export function proveNativeNetlistCaptureCoverage(netlist, snapshot, side, captureTargetSha256) {
   const projectUuid = snapshot?.project?.status === 'observed' &&
     typeof snapshot.project.value?.uuid === 'string' ? snapshot.project.value.uuid : null;
   const currentDocument = snapshot?.currentDocument?.status === 'observed' ? snapshot.currentDocument.value : null;
   const pcbUuid = observedString(snapshot?.board?.value?.pcbUuid);
   const schematicUuid = observedString(snapshot?.board?.value?.schematicUuid);
   if (!projectUuid || !currentDocument || !pcbUuid || !schematicUuid ||
+    !/^[a-f0-9]{64}$/.test(captureTargetSha256 || '') ||
     !['schematic', 'pcb'].includes(side) || currentDocument.documentType !== (side === 'schematic' ? 1 : 3)) return null;
 
   const parsed = inspectNetlist(netlist, side, projectUuid, { format: 'JLCEDA' }, false);
@@ -242,7 +243,8 @@ export function proveNativeNetlistCaptureCoverage(netlist, snapshot, side) {
   }
   const proof = Object.freeze({ status: 'verified', method: 'live_capture_exact_inventory/1', scope: side,
     componentCount: liveByUniqueId.size, pinCount });
-  verifiedCaptureCoverage.set(proof, { side, projectUuid, pcbUuid, schematicUuid, netlistContent: serializedNetlist(netlist) });
+  verifiedCaptureCoverage.set(proof, { side, projectUuid, pcbUuid, schematicUuid, captureTargetSha256,
+    netlistContent: serializedNetlist(netlist) });
   return proof;
 }
 
@@ -269,9 +271,11 @@ export function bindNativeNetlistComparisonTarget(comparison, target, sequence) 
   return bound;
 }
 
-export function isVerifiedNativeNetlistComparison(comparison, target) {
+export function isVerifiedNativeNetlistComparison(comparison, target, captureTargetSha256) {
   const proof = verifiedComparisons.get(comparison);
-  return Boolean(proof && comparison?.coverage_status === 'verified' && comparison.status === proof.status &&
+  return Boolean(proof && /^[a-f0-9]{64}$/.test(captureTargetSha256 || '') &&
+    proof.pcbCaptureTargetSha256 === captureTargetSha256 &&
+    comparison?.coverage_status === 'verified' && comparison.status === proof.status &&
     ['match', 'mismatch'].includes(proof.status) && proof.projectUuid === target?.projectUuid &&
     proof.pcbUuid === target?.pcbUuid && proof.schematicUuid === target?.schematicUuid &&
     comparison.target?.projectUuid === target.projectUuid && comparison.target?.pcbUuid === target.pcbUuid &&
@@ -352,7 +356,8 @@ export function compareNativeNetlists({
   if (schematicTarget && pcbTarget && schematicTarget.projectUuid === pcbTarget.projectUuid &&
     schematicTarget.pcbUuid === pcbTarget.pcbUuid && schematicTarget.schematicUuid === pcbTarget.schematicUuid) {
     verifiedComparisons.set(comparison, { status: comparison.status, projectUuid: expectedProjectUuid,
-      pcbUuid: pcbTarget.pcbUuid, schematicUuid: pcbTarget.schematicUuid });
+      pcbUuid: pcbTarget.pcbUuid, schematicUuid: pcbTarget.schematicUuid,
+      pcbCaptureTargetSha256: pcbTarget.captureTargetSha256 });
   }
   return Object.freeze(comparison);
 }
