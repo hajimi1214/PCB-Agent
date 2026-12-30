@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import WebSocket, { WebSocketServer } from 'ws';
+import { cleanupStaleDevelopmentPackages } from './dev-package-cleanup.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const manifest = JSON.parse(await readFile(path.join(root, 'extension.json'), 'utf8'));
@@ -139,6 +140,14 @@ try {
 
 server.on('error', () => console.error('[dev] Local development channel error.'));
 console.log(`[dev] Listening on ws://127.0.0.1:${port}`);
+try {
+  const cleanup = await cleanupStaleDevelopmentPackages(path.dirname(packagePath), manifest.name, fileName);
+  if (cleanup.removedCount > 0) {
+    console.log('[dev] Removed ' + cleanup.removedCount + ' stale development package(s) (' + cleanup.freedBytes + ' bytes).');
+  }
+} catch {
+  console.error('[dev] Could not clean stale development packages; continuing without deleting other files.');
+}
 await processChanges();
 
 fileWatcher = watch(root, { recursive: true }, (_eventType, fileNameValue) => {
