@@ -9465,7 +9465,6 @@ function freeroutingCandidateRecovery(code) {
     freerouting_candidate_readback_unknown: '保存后 PCB 读回未确认；禁止再次导入，请检查隔离副本。',
     freerouting_candidate_postcheck_incomplete: 'SES 已导入、保存且当前 PCB 身份读回已确认；飞线或原生 DRC 后检查未完成。候选已锁定防重放，请重新运行对应检查。',
     freerouting_candidate_target_changed_after_import: 'SES 导入期间目标发生变化；写入结果未知且已锁定，请检查隔离副本，不要重试。',
-    freerouting_candidate_postimport_netlist_mismatch: '保存后的工程网表门禁未通过或读取不完整；SES 候选已锁定，禁止再次导入。请先检查原理图与 PCB 对账。',
   };
   return messages[code] || 'FreeRouting 候选任务失败；未写入 EDA。';
 }
@@ -9685,6 +9684,7 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
       replay_guard_status: 'save_requested',
       native_ratlines: { status: 'pending', complete: false, total: null },
       native_drc: { status: 'pending', state: 'unknown' },
+      netlist_gate: { status: 'pending', can_write: null },
     };
     freeroutingCandidateStatus.textContent = 'SES 已导入且 save() 返回 true；正在从当前隔离副本重新读取、运行原生 DRC 并检查飞线。独立会话重开尚未验证。';
     await readCurrentDocument();
@@ -9700,7 +9700,6 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
     currentDesignApplyReceipt.readback_status = 'capture_target_identity_confirmed';
     try { await persistWritebackSummary(api.sys_Storage, currentDesignApplyReceipt); } catch { }
     await runCurrentPcbDrc();
-    if (currentNetlistGate?.canWrite !== true) throw new Error('freerouting_candidate_postimport_netlist_mismatch');
     await readCurrentPcbRatlines();
     const ratlineResult = currentRatlineSnapshot === lastSnapshot ? currentRatlineExport?.result : null;
     const drcResult = currentDrcSnapshot === lastSnapshot ? currentDrcResult : null;
@@ -9714,6 +9713,9 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
       native_drc: drcResult
         ? { status: 'observed', state: drcResult.state }
         : { status: 'unknown', state: 'unknown' },
+      netlist_gate: currentNetlistGate
+        ? { status: currentNetlistGate.status, can_write: currentNetlistGate.canWrite === true }
+        : { status: 'unknown', can_write: false },
     };
     try { await persistWritebackSummary(api.sys_Storage, currentDesignApplyReceipt); } catch { }
     freeroutingCandidateStatus.textContent = `SES 已导入隔离副本并请求保存；当前读回：飞线 ${currentDesignApplyReceipt.native_ratlines.complete
@@ -9725,7 +9727,6 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
         'freerouting_candidate_save_unknown',
         'freerouting_candidate_readback_unknown',
         'freerouting_candidate_target_changed_after_import',
-        'freerouting_candidate_postimport_netlist_mismatch',
       ].includes(error.message) ? error.message : 'freerouting_candidate_import_unknown';
       try {
         await writebackGuard.settle(guardHandle, {
@@ -9749,7 +9750,6 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
         'freerouting_candidate_save_unknown',
         'freerouting_candidate_readback_unknown',
         'freerouting_candidate_target_changed_after_import',
-        'freerouting_candidate_postimport_netlist_mismatch',
       ].includes(error.message) ? error.message : 'freerouting_candidate_import_unknown')
       : (error instanceof Error ? error.message : 'freerouting_candidate_import_unknown');
     freeroutingCandidateStatus.textContent = freeroutingCandidateRecovery(
