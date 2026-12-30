@@ -4843,9 +4843,36 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     assert.equal(unknownEventImportAudit.current_state_status, 'unverified');
     assert.equal(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent.includes('old-design'), false);
     assert.equal((await exportReceipt()).receipt.status, 'unverified');
+    const errorReceiptAudit = await inspectSelectedReceipt({
+      schema: 'pcb-agent/isolated-copy/error/1', code: 'isolated_copy_source_type_invalid',
+      source_format: 'kicad', source_reason: 'kicad_conversion_required',
+      file_name: 'private-board.kicad_pcb', path: 'C:/private/private-board.kicad_pcb',
+    });
+    assert.equal(errorReceiptAudit.compatibility_status, 'unsupported');
+    assert.equal(errorReceiptAudit.reason_code, 'export_schema_unsupported');
+    assert.equal(errorReceiptAudit.current_state_status, 'unverified');
+    assert.match(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent, /版本不支持/);
+    assert.equal(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent.includes('private-board'), false);
+    const tamperedCompatibilityAudit = { ...unverifiedExport.envelope,
+      compatibility_audit: { ...unverifiedExport.compatibility_audit,
+        state_update_applied: true, file_path: 'C:/private/private-board.kicad_pcb',
+        transition_audit: [{ from_status: 'checking', to_status: 'unverified',
+          event_code: 'C:/private/private-board.kicad_pcb', file_name: 'private-board.kicad_pcb' }],
+      },
+      private_file_name: 'private-board.kicad_pcb',
+    };
+    const tamperedAudit = await inspectSelectedReceipt(tamperedCompatibilityAudit);
+    assert.equal(tamperedAudit.compatibility_status, 'degraded_unverified');
+    assert.equal(tamperedAudit.reason_code, 'unknown_transition_event');
+    assert.equal(tamperedAudit.current_state_status, 'unverified');
+    assert.equal(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent.includes('private-board'), false);
+    assert.equal((await exportReceipt()).receipt.status, 'unverified');
     receiptFileInput.files = [{ size: 65537, text: async () => '{}' }];
     assert.equal(await receiptFileInput.listeners.get('change')({ target: receiptFileInput }), null);
     assert.match(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent, /不超过 64 KiB/);
+    receiptFileInput.files = [{ size: 1, text: async () => 'x'.repeat(65537) }];
+    assert.equal(await receiptFileInput.listeners.get('change')({ target: receiptFileInput }), null);
+    assert.match(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent, /JSON 无法解析或回执无效/);
     receiptFileInput.files = [{ size: 6, text: async () => '{bad:}' }];
     assert.equal(await receiptFileInput.listeners.get('change')({ target: receiptFileInput }), null);
     assert.match(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent, /JSON 无法解析/);
