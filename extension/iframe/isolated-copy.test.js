@@ -196,9 +196,15 @@ test('rejects unsupported source formats before reading or importing', async t =
     const fixture = apiFixture({ sourcePath: 'C:/source/board.eagle.zip' });
     await assert.rejects(createIsolatedLocalCopy({ api: fixture.api, confirm: async () => true }), error => {
       assert.equal(error.code, 'isolated_copy_source_type_invalid');
+      assert.equal(error.schema, 'pcb-agent/isolated-copy/error/1');
       assert.equal(error.source_format, 'eagle');
+      assert.equal(error.source_reason, 'eagle_conversion_required');
       assert.equal(error.read_performed, false);
       assert.equal(error.upload_performed, false);
+      assert.equal(error.source_modified, false);
+      assert.equal(error.retry_allowed, true);
+      assert.equal(Object.isFrozen(error), true);
+      assert.throws(() => { error.read_performed = true; }, TypeError);
       return true;
     });
     assert.equal(fixture.getReadCalls(), 0);

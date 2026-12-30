@@ -1,3 +1,5 @@
+export const SOURCE_FORMAT_ERROR_SCHEMA = 'pcb-agent/isolated-copy/error/1';
+
 const SOURCE_FORMATS = Object.freeze({
   epro2: { status: 'supported', format: 'epro2', code: null },
   eprj2: { status: 'unsupported', format: 'eprj2', code: 'isolated_copy_source_type_invalid' },
@@ -6,6 +8,14 @@ const SOURCE_FORMATS = Object.freeze({
   kicad: { status: 'unsupported', format: 'kicad', code: 'isolated_copy_source_type_invalid' },
   unknown: { status: 'unsupported', format: 'unknown', code: 'isolated_copy_source_type_invalid' },
 });
+
+export function isFixedSourceFormatError(error) {
+  return error?.schema === SOURCE_FORMAT_ERROR_SCHEMA &&
+    error?.code === 'isolated_copy_source_type_invalid' &&
+    typeof error.source_format === 'string' && typeof error.source_reason === 'string' &&
+    error.read_performed === false && error.upload_performed === false &&
+    error.source_modified === false && error.retry_allowed === true;
+}
 
 export function classifyLocalDesignSource(sourcePath) {
   if (typeof sourcePath !== 'string' || sourcePath.length === 0) {

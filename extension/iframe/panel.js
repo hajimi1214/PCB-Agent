@@ -47,6 +47,7 @@ import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApp
   createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyPreflight, isTrustedIsolatedCopyBinding,
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
+import { isFixedSourceFormatError } from './import-source.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { classifyNetlistGate, netlistGateMessage } from './netlist-gate.js';
 import { bindNativeNetlistComparisonTarget, compareNativeNetlists,
@@ -6792,6 +6793,9 @@ function taskFailureSummary(active) {
   if (active?.taskType !== 'design.autoplan' || active.status !== 'failed' ||
     typeof active.error?.code !== 'string') return null;
   if (error?.code === 'isolated_copy_source_type_invalid') {
+    if (!isFixedSourceFormatError(error)) {
+      return '源格式拒绝回执不符合固定安全 schema；没有继续读取、上传或修改，请重新打开面板后重试。';
+    }
     const formatMessages = {
       eagle: '检测到 Eagle 源文件；当前隔离导入不读取 Eagle 文件。请先转换为 .epro2，原始文件不会被修改。',
       kicad: '检测到 KiCad 源文件；当前隔离导入不读取 KiCad 文件。请先转换为 .epro2，原始文件不会被修改。',

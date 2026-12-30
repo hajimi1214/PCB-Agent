@@ -1,7 +1,7 @@
 const TRUSTED_COPIES = new WeakSet();
 const TRUSTED_BINDINGS = new WeakSet();
 const MAX_ARCHIVE_SIZE = 100 * 1024 * 1024;
-import { classifyLocalDesignSource } from './import-source.js';
+import { classifyLocalDesignSource, SOURCE_FORMAT_ERROR_SCHEMA } from './import-source.js';
 const REGISTRATION_KEY = ['pcb-agent', 'isolated-copy', 'registration', 'v1'].join('/');
 const REGISTRATION_SCHEMA = ['pcb-agent', 'copy', 'registration', 'v1'].join('/');
 const PREFLIGHT_SCHEMA = ['pcb-agent', 'isolated-copy', 'preflight', 'v1'].join('/');
@@ -186,12 +186,14 @@ export async function createIsolatedLocalCopy({ api, confirm }) {
   const sourceType = classifyLocalDesignSource(sourcePath);
   if (sourceType.status !== 'supported') {
     const error = fail(sourceType.code);
+    error.schema = SOURCE_FORMAT_ERROR_SCHEMA;
     error.source_format = sourceType.format;
     error.source_reason = sourceType.reason;
     error.read_performed = false;
     error.upload_performed = false;
     error.source_modified = false;
-    throw error;
+    error.retry_allowed = true;
+    throw Object.freeze(error);
   }
   let file;
   try { file = await api.sys_FileSystem.readFileFromFileSystem(sourcePath); }
