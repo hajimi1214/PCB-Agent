@@ -299,3 +299,60 @@ export function inspectImportRecoveryDiagnosticReceipt(receipt, currentState) {
     currentReceipt,
   });
 }
+
+function transitionAuditMatches(left, right) {
+  return Array.isArray(left) && Array.isArray(right) && left.length === right.length &&
+    left.every((entry, index) => entry?.from_status === right[index]?.from_status &&
+      entry?.to_status === right[index]?.to_status && entry?.event_code === right[index]?.event_code);
+}
+
+function embeddedCompatibilityMatchesReceipt(audit, receipt) {
+  const expectedHistoryStatus = receipt.transition_audit.length ? 'available' : 'not_started';
+  return audit?.schema === IMPORT_RECOVERY_COMPATIBILITY_SCHEMA && audit.compatibility_status === 'current' &&
+    audit.source_schema === receipt.schema && audit.receipt_status === receipt.status &&
+    audit.source_format === receipt.source_format && audit.reason_code === null &&
+    audit.transition_history_status === expectedHistoryStatus &&
+    audit.current_state_status === receipt.status && audit.current_state_preserved === true &&
+    audit.state_update_applied === false && audit.source_identifiers_included === false &&
+    transitionAuditMatches(audit.transition_audit, receipt.transition_audit);
+}
+
+export function inspectImportRecoveryDiagnosticExport(exported, currentState) {
+  const currentReceipt = buildImportRecoveryDiagnosticReceipt(currentState);
+  if (!exported || typeof exported !== 'object' || Array.isArray(exported) ||
+      exported.schema !== IMPORT_RECOVERY_PANEL_EXPORT_SCHEMA) {
+    if (LEGACY_DIAGNOSTIC_SCHEMAS.has(exported?.schema) || exported?.schema === IMPORT_RECOVERY_DIAGNOSTIC_SCHEMA) {
+      return inspectImportRecoveryDiagnosticReceipt(exported, currentState);
+    }
+    return compatibilityAuditResult({ compatibility_status: 'unsupported', source_schema: 'unknown',
+      receipt_status: 'unverified', source_format: 'unknown', reason_code: 'export_schema_unsupported',
+      transition_history_status: 'invalid', currentReceipt });
+  }
+  const receiptAudit = inspectImportRecoveryDiagnosticReceipt(exported.receipt, currentState);
+  if (receiptAudit.compatibility_status !== 'current') {
+    return compatibilityAuditResult({ compatibility_status: 'degraded_unverified',
+      source_schema: IMPORT_RECOVERY_PANEL_EXPORT_SCHEMA, receipt_status: 'unverified',
+      source_format: 'unknown', reason_code: receiptAudit.reason_code || 'export_receipt_invalid',
+      transition_history_status: 'invalid', transition_audit: receiptAudit.transition_audit, currentReceipt });
+  }
+  if (!embeddedCompatibilityMatchesReceipt(exported.compatibility_audit, exported.receipt)) {
+    const containsUnknownTransition = Array.isArray(exported.compatibility_audit?.transition_audit) &&
+      exported.compatibility_audit.transition_audit.some(entry => !entry || !AUDIT_EVENT_CODES.has(entry.event_code));
+    return compatibilityAuditResult({ compatibility_status: 'degraded_unverified',
+      source_schema: IMPORT_RECOVERY_PANEL_EXPORT_SCHEMA, receipt_status: 'unverified',
+      source_format: 'unknown', reason_code: containsUnknownTransition
+        ? 'unknown_transition_event' : 'export_compatibility_audit_invalid',
+      transition_history_status: 'invalid', transition_audit: receiptAudit.transition_audit, currentReceipt });
+  }
+  const isStale = exported.receipt.status !== currentReceipt.status;
+  return compatibilityAuditResult({
+    compatibility_status: isStale ? 'stale_read_only' : 'current',
+    source_schema: IMPORT_RECOVERY_PANEL_EXPORT_SCHEMA,
+    receipt_status: receiptAudit.receipt_status,
+    source_format: receiptAudit.source_format,
+    reason_code: isStale ? 'exported_state_snapshot_stale' : null,
+    transition_history_status: receiptAudit.transition_history_status,
+    transition_audit: receiptAudit.transition_audit,
+    currentReceipt,
+  });
+}

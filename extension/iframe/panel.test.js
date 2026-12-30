@@ -4808,6 +4808,48 @@ test('panel recovery attributes track checking, accepted, rejected, and unverifi
     const currentAfterLegacyAudit = await exportReceipt();
     assert.equal(currentAfterLegacyAudit.receipt.status, 'unverified');
     assert.equal(currentAfterLegacyAudit.compatibility_audit.current_state_status, 'unverified');
+    const inspectButton = panelNodes.get('inspect-isolated-copy-diagnostic');
+    const receiptFileInput = panelNodes.get('inspect-isolated-copy-diagnostic-file');
+    assert.equal(inspectButton.listeners.has('click'), true);
+    const inputClickCount = receiptFileInput.clickCount;
+    await inspectButton.click();
+    assert.equal(receiptFileInput.clickCount, inputClickCount + 1);
+    const inspectSelectedReceipt = async receiptValue => {
+      const text = JSON.stringify(receiptValue);
+      receiptFileInput.files = [{ size: new TextEncoder().encode(text).length, text: async () => text }];
+      return receiptFileInput.listeners.get('change')({ target: receiptFileInput });
+    };
+    const importedLegacyAudit = await inspectSelectedReceipt(staleRejectedReceipt);
+    assert.equal(importedLegacyAudit.compatibility_status, 'legacy_read_only');
+    assert.equal(importedLegacyAudit.receipt_status, 'rejected');
+    assert.equal(importedLegacyAudit.current_state_status, 'unverified');
+    assert.equal(importedLegacyAudit.state_update_applied, false);
+    assert.match(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent,
+      /旧版本只读.*输入回执：已拒绝.*当前面板：未验证/);
+    assert.equal(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent.includes('old-design'), false);
+    assert.equal(receiptFileInput.value, '');
+    const currentAfterFileAudit = await exportReceipt();
+    assert.equal(currentAfterFileAudit.receipt.status, 'unverified');
+    const unknownEventEnvelope = { ...unverifiedExport.envelope,
+      receipt: { ...unverifiedExport.receipt,
+        transition_audit: [...unverifiedExport.receipt.transition_audit,
+          { from_status: 'checking', to_status: 'unverified', event_code: 'C:/private/old-design.kicad_pcb' }],
+      },
+      source_path: 'C:/private/old-design.kicad_pcb',
+    };
+    const unknownEventImportAudit = await inspectSelectedReceipt(unknownEventEnvelope);
+    assert.equal(unknownEventImportAudit.compatibility_status, 'degraded_unverified');
+    assert.equal(unknownEventImportAudit.reason_code, 'unknown_transition_event');
+    assert.equal(unknownEventImportAudit.current_state_status, 'unverified');
+    assert.equal(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent.includes('old-design'), false);
+    assert.equal((await exportReceipt()).receipt.status, 'unverified');
+    receiptFileInput.files = [{ size: 65537, text: async () => '{}' }];
+    assert.equal(await receiptFileInput.listeners.get('change')({ target: receiptFileInput }), null);
+    assert.match(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent, /不超过 64 KiB/);
+    receiptFileInput.files = [{ size: 6, text: async () => '{bad:}' }];
+    assert.equal(await receiptFileInput.listeners.get('change')({ target: receiptFileInput }), null);
+    assert.match(panelNodes.get('inspect-isolated-copy-diagnostic-status').textContent, /JSON 无法解析/);
+    assert.equal((await exportReceipt()).receipt.status, 'unverified');
     const unknownStatusAudit = importedPanel.inspectIsolatedCopyDiagnosticCompatibility({
       ...unverifiedExport.receipt, status: 'C:/private/old-design.kicad_pcb',
       private_file_name: 'old-design.kicad_pcb',

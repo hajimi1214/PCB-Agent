@@ -49,7 +49,8 @@ import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyP
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { buildSourceFormatRecoveryState } from './import-source.js';
 import { buildImportRecoveryDiagnosticReceipt, IMPORT_RECOVERY_PANEL_EXPORT_SCHEMA,
-  inspectImportRecoveryDiagnosticReceipt, normalizeImportRecoveryState, transitionImportRecovery } from './import-recovery.js';
+  inspectImportRecoveryDiagnosticExport, inspectImportRecoveryDiagnosticReceipt, normalizeImportRecoveryState,
+  transitionImportRecovery } from './import-recovery.js';
 import { createNativeWritebackGuard } from './native-writeback-guard.js';
 import { classifyNetlistGate, netlistGateMessage } from './netlist-gate.js';
 import { bindNativeNetlistComparisonTarget, compareNativeNetlists,
@@ -10671,6 +10672,54 @@ export function inspectIsolatedCopyDiagnosticCompatibility(receipt) {
   return inspectImportRecoveryDiagnosticReceipt(receipt, isolatedCopyRecoveryState);
 }
 
+export function inspectIsolatedCopyDiagnosticExport(exported) {
+  return inspectImportRecoveryDiagnosticExport(exported, isolatedCopyRecoveryState);
+}
+
+export function buildImportedDiagnosticAuditSummary(audit) {
+  const compatibilityLabels = {
+    current: '当前版本有效', legacy_read_only: '旧版本只读', stale_read_only: '旧快照只读',
+    degraded_unverified: '降级为未验证', unsupported: '版本不支持',
+  };
+  const stateLabels = { not_started: '尚未开始', checking: '检查中', accepted: '已接受',
+    rejected: '已拒绝', unverified: '未验证', unknown: '未知' };
+  const eventLabels = {
+    check_started: '开始检查', source_rejected: '来源已拒绝', copy_accepted: '隔离副本已接受',
+    confirmation_unavailable: '缺少宿主确认', preflight_unavailable: '前置检查不可用',
+    preflight_blocked: '前置条件未满足', outcome_unverified: '结果无法验证', invalid_transition: '无效迁移',
+  };
+  const lastTransition = audit?.transition_audit?.at(-1);
+  const transitionText = lastTransition
+    ? (stateLabels[lastTransition.from_status] || '未知') + '→' +
+      (stateLabels[lastTransition.to_status] || '未知') + '（' +
+      (eventLabels[lastTransition.event_code] || '未知迁移') + '）' : '无';
+  const compatibility = compatibilityLabels[audit?.compatibility_status] || '版本不支持';
+  const receiptStatus = stateLabels[audit?.receipt_status] || '未知';
+  const currentStatus = stateLabels[audit?.current_state_status] || '未知';
+  return '只读审计：' + compatibility + '；输入回执：' + receiptStatus +
+    '；当前面板：' + currentStatus + '；最近迁移：' + transitionText +
+    '；当前状态写入：未执行。未读取/恢复工程，未上传输入，不显示文件名或路径。';
+}
+
+export async function inspectImportedIsolatedCopyDiagnosticFile(file) {
+  const status = byId('inspect-isolated-copy-diagnostic-status');
+  if (!file || typeof file.text !== 'function' || !Number.isSafeInteger(file.size) ||
+      file.size < 0 || file.size > 65536) {
+    status.textContent = '只读检查未执行；仅接受不超过 64 KiB 的 JSON 诊断文件，当前工程未读取或修改。';
+    return null;
+  }
+  try {
+    const text = await file.text();
+    if (typeof text !== 'string' || text.length > 65536) throw new Error('invalid_json_size');
+    const audit = inspectIsolatedCopyDiagnosticExport(JSON.parse(text));
+    status.textContent = buildImportedDiagnosticAuditSummary(audit);
+    return audit;
+  } catch {
+    status.textContent = '只读检查失败；JSON 无法解析或回执无效。原始文件未上传，当前面板状态和工程未修改。';
+    return null;
+  }
+}
+
 export function exportIsolatedCopyDiagnosticReceipt() {
   const status = byId('isolated-copy-diagnostic-export-status');
   const diagnosticExport = buildIsolatedCopyDiagnosticExport(isolatedCopyRecoveryState);
@@ -12890,6 +12939,14 @@ exportDesignApplyPlanButton.addEventListener('click', exportDesignApplyPlan);
 buildDesignApplyPlanButton.addEventListener('click', buildCurrentDesignApplyPlan);
 prepareIsolatedCopyButton.addEventListener('click', prepareIsolatedCopy);
 byId('export-isolated-copy-diagnostic').addEventListener('click', exportIsolatedCopyDiagnosticReceipt);
+byId('inspect-isolated-copy-diagnostic').addEventListener('click', () =>
+  byId('inspect-isolated-copy-diagnostic-file').click());
+byId('inspect-isolated-copy-diagnostic-file').addEventListener('change', event => {
+  const input = event.currentTarget || event.target;
+  const file = input?.files?.[0];
+  if (input) input.value = '';
+  return inspectImportedIsolatedCopyDiagnosticFile(file);
+});
 createLayoutBoardButton.addEventListener('click', createLayoutBoardFromSchematic);
 checkIsolatedCopyButton.addEventListener('click', checkIsolatedCopyReadiness);
 applyDesignCandidateButton.addEventListener('click', applyCurrentDesignCandidate);
