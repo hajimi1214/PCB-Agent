@@ -1221,7 +1221,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     differentialPairs: unknown('api_missing:pcb_Drc.getAllDifferentialPairs'),
     netClasses: unknown('api_missing:pcb_Drc.getAllNetClasses'),
     netRules: unknown('api_missing:pcb_Drc.getNetRules'),
-    routingRuleFacts: unknown('api_missing:pcb_Drc.getCurrentRuleConfiguration'),
+    routingRuleFacts: unknown('api_missing:pcb_Drc.getRuleConfiguration'),
     details: { components: [], pins: [], pads: [], footprints: [], nets: [], netClasses: [], netRules: [], layers: [], stackup: unknown('api_missing:pcb_Layer.getStackup'), copperPrimitives: [], pouredCopperRegions: [], constraintRegions: [], primitiveInventory: [], differentialPairs: [] },
   };
   emitCaptureProgress(onProgress, '正在读取 PCB 差分对规则…');
@@ -1427,7 +1427,7 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     }
   }
 
-  emitCaptureProgress(onProgress, '正在读取 PCB 网络规则引用（Beta API）…');
+  emitCaptureProgress(onProgress, '正在读取 PCB 网络规则引用（Beta API）与命名规则配置…');
   if (hasApi(api, 'pcb_Drc', 'getNetRules')) {
     const getRuleConfigurationName = async () => {
       if (!hasApi(api, 'pcb_Drc', 'getCurrentRuleConfigurationName')) {
@@ -1445,9 +1445,10 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     netRuleConfigurationName = await getRuleConfigurationName();
     let rawRuleConfiguration;
     let ruleConfigurationRead = false;
-    if (hasApi(api, 'pcb_Drc', 'getCurrentRuleConfiguration')) {
+    if (netRuleConfigurationName.status === 'observed' &&
+        hasApi(api, 'pcb_Drc', 'getRuleConfiguration')) {
       try {
-        rawRuleConfiguration = await api.pcb_Drc.getCurrentRuleConfiguration();
+        rawRuleConfiguration = await api.pcb_Drc.getRuleConfiguration(netRuleConfigurationName.value);
         ruleConfigurationRead = rawRuleConfiguration !== undefined;
       } catch { /* Keep numeric rule facts unknown. */ }
     }

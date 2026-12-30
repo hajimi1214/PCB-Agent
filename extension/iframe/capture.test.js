@@ -142,7 +142,7 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
     const api = pcbApi(-90);
     api.pcb_Drc = {
       getCurrentRuleConfigurationName: async () => 'Rules',
-      getCurrentRuleConfiguration: async () => activeConfig,
+      getRuleConfiguration: async name => name === 'Rules' ? activeConfig : undefined,
       getNetRules: async () => rules,
     };
     return api;
@@ -181,7 +181,7 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   inherited.pcb_Net.getAllNets = async () => [{ net: 'GND' }];
   inherited.pcb_Drc = {
     getCurrentRuleConfigurationName: async () => 'Rules',
-    getCurrentRuleConfiguration: async () => config,
+    getRuleConfiguration: async name => name === 'Rules' ? config : undefined,
     getNetRules: async () => [{ type: 'netClass', name: 'POWER', Track: 'Wide',
       'Via Size': 'default', 'Safe Spacing': 'default',
       sub: [{ name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' }] }],
@@ -209,7 +209,7 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   mixed.pcb_Net.getAllNets = async () => [{ net: 'GND' }, { net: 'VCC' }];
   mixed.pcb_Drc = {
     getCurrentRuleConfigurationName: async () => 'Rules',
-    getCurrentRuleConfiguration: async () => config,
+    getRuleConfiguration: async name => name === 'Rules' ? config : undefined,
     getNetRules: async () => [
       { type: 'net', name: 'GND', Track: 'Wide', 'Via Size': 'default', 'Safe Spacing': 'default' },
       { type: 'net', name: 'VCC', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
