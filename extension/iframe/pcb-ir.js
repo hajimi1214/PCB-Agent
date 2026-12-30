@@ -1725,7 +1725,7 @@ export async function buildCapturePcbIrV1(snapshot, target) {
   const numericRoutingConstraints = [];
   const numericRuleParameters = [
     ['trace_width_mm', 'width'], ['clearance_mm', 'clearance'],
-    ['via_diameter_mm', 'via'], ['via_clearance_mm', 'clearance'],
+    ['via_diameter_mm', 'via'], ['via_clearance_mm', 'via'],
   ];
   if (capturedRoutingRuleFacts?.status === 'observed' &&
       capturedRoutingRuleFacts.value && typeof capturedRoutingRuleFacts.value === 'object') {

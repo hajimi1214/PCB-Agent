@@ -98,6 +98,20 @@ function runPythonIrValidator(ir, validate = true) {
   return spawnSync(python, ['-c', script], { cwd: projectRoot, input: JSON.stringify(ir), encoding: 'utf8', timeout: 30_000 });
 }
 
+function runPythonRoutingConstraintExtraction(ir) {
+  const script = [
+    'import json,sys',
+    'from pcb_agent.core.pcb_ir_v1 import decode_ir',
+    'from pcb_agent.core.design_constraints import extract_design_constraints',
+    'board=decode_ir(sys.stdin.read()).project.boards[0]',
+    'report=extract_design_constraints(board)',
+    'print(json.dumps(report.routing["via_clearance_mm"].as_dict()))',
+  ].join('\n');
+  return spawnSync(pythonExecutable(), ['-c', script], {
+    cwd: projectRoot, input: JSON.stringify(ir), encoding: 'utf8', timeout: 30_000,
+  });
+}
+
 test('browser WebCrypto matches the Python pairing, request and response fixed vectors', async () => {
   const fields = authVectors.challenge_fields;
   const proofMessage = fields.join('\0');
@@ -1399,10 +1413,18 @@ test('PCB-IR keeps captured routing dimensions but marks incomplete global rules
   const completeIr = await buildCapturePcbIrV1(completeSnapshot, await targetForSnapshot(completeSnapshot));
   const completeBoard = completeIr.project.boards[0];
   assert.equal(completeBoard.constraints.filter(row => row.constraint_id.startsWith('captured:')).length, 4);
+  assert.equal(completeBoard.constraints.find(row => row.constraint_id === 'captured:via_clearance_mm')?.kind?.value,
+    'via');
   assert.equal(completeBoard.coverage.constraints.status, 'complete');
   const completeValidation = runPythonIrValidator(completeIr);
   assert.equal(completeValidation.status, 0, completeValidation.stderr);
   assert.deepEqual(JSON.parse(completeValidation.stdout), []);
+  const extractedViaClearance = runPythonRoutingConstraintExtraction(completeIr);
+  assert.equal(extractedViaClearance.status, 0, extractedViaClearance.stderr);
+  assert.deepEqual(JSON.parse(extractedViaClearance.stdout), {
+    status: 'observed', value: '0.3', unit: 'mm', source_ids: ['captured:via_clearance_mm'],
+    evidence_paths: ['/statistics/routingRuleFacts/via_clearance_mm'],
+  });
 });
 
 test('PCB-IR rule-name mapping fails closed when captured board Net names are ambiguous', async () => {
