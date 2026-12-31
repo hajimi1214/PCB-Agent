@@ -272,7 +272,7 @@ function clearWithMessage(container, documentRef, status, message) {
 }
 
 /** Render only the selected autodesign candidate's explicit millimeter geometry. */
-export function renderAutodesignPreview(container, result) {
+export function renderAutodesignPreview(container, result, onPreviewCandidate = null) {
   const documentRef = container?.ownerDocument || globalThis.document;
   if (!container || typeof container.replaceChildren !== 'function' || !documentRef?.createElementNS) {
     return { status: 'unavailable', componentCount: 0, branchCount: 0 };
@@ -528,7 +528,8 @@ export function renderAutodesignPreview(container, result) {
     (groupingNote ? ` ${groupingNote}` : '') + ` ${NOTE}`;
   const comparison = candidateComparison(documentRef, candidates, selected.placement_candidate_id, candidateId => {
     previewSelections.set(container, { result, candidateId });
-    renderAutodesignPreview(container, result);
+    if (typeof onPreviewCandidate === 'function') onPreviewCandidate(candidateId);
+    renderAutodesignPreview(container, result, onPreviewCandidate);
   });
   container.replaceChildren(...(comparison ? [svg, comparison, note] : [svg, note]));
   return { status: 'rendered', componentCount: components.length, branchCount };

@@ -18,6 +18,7 @@ copper, DRC or DFM.
 """
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation, localcontext
 from fractions import Fraction
@@ -1751,10 +1752,16 @@ def run_autodesign(problem: dict) -> dict:
     """Place components, transform their pads, route and select a grid-legal plan.
 
     Geometric facts are caller-supplied, not authenticated EDA observations.
-    Operations are data-only candidates. Missing via drills and native mapping
-    deliberately keep this result non-executable by any real EDA adapter.
+    Operations are data-only candidates. A requested candidate ID is selected
+    only after the current run regenerates it and verifies it. Missing via
+    drills and native mapping keep results non-executable by any EDA adapter.
     """
     placement_problem, pads, nets, origin, pitch, request = _prepare(problem)
+    requested_candidate_present = "requested_candidate_id" in problem
+    requested_candidate_id = problem.get("requested_candidate_id")
+    if requested_candidate_present and (not isinstance(requested_candidate_id, str) or
+            not re.fullmatch(r'[0-9a-f]{64}', requested_candidate_id)):
+        raise AutodesignError('autodesign_candidate_selection_invalid')
     placements = generate_placement_candidates(placement_problem)
     raw_grouping = placement_problem.get("topology_grouping")
     placement_grouping = None
@@ -1820,6 +1827,13 @@ def run_autodesign(problem: dict) -> dict:
 
     ranked_frontier_ids = sorted(frontier_ids, key=selection_key)
     selected_id = ranked_frontier_ids[0] if ranked_frontier_ids else None
+    if requested_candidate_present:
+        requested = next((row for row in eligible
+                          if row["placement_candidate_id"] == requested_candidate_id and
+                          row["routing"].get("independent_verification", {}).get("status") == "pass"), None)
+        if requested is None:
+            raise AutodesignError('autodesign_requested_candidate_unverified')
+        selected_id = requested_candidate_id
     selected_row = next((row for row in eligible if row["placement_candidate_id"] == selected_id), None)
     selected = deepcopy(selected_row) if selected_row is not None else None
     if selected is not None:
@@ -1835,7 +1849,8 @@ def run_autodesign(problem: dict) -> dict:
                "independent_verification_status": selected["routing"]["independent_verification"]["status"]}
               if selected is not None else None)
     selection = {
-        "policy": "pareto_minimax_normalized_regret/1",
+        "policy": "requested_verified_candidate_recompute/1" if requested_candidate_present
+        else "pareto_minimax_normalized_regret/1",
         "objectives": list(next(iter(objective_values.values())).keys()) if objective_values else [],
         "objective_ranges": {name: {"best": str(bounds[0]), "worst": str(bounds[1])}
                               for name, bounds in objective_ranges.items()},
@@ -1847,6 +1862,8 @@ def run_autodesign(problem: dict) -> dict:
         } for identity in ranked_frontier_ids],
         "selected_candidate_id": selected_id,
     }
+    if requested_candidate_present:
+        selection["requested_candidate_id"] = requested_candidate_id
     result = {"schema": "pcb-agent-autodesign/1", "status": "candidate" if selected else "infeasible",
             "candidate_only": True, "candidate_count": len(candidates), "eligible_candidate_count": len(eligible),
             "chosen": chosen, "selected": selected, "candidates": candidates,
@@ -1863,4 +1880,13 @@ def run_autodesign(problem: dict) -> dict:
                             "Typed operations are candidates without host identity binding or native object mapping; they are not executable."]}
     if placement_grouping is not None:
         result["placement_grouping"] = placement_grouping
+    if requested_candidate_present:
+        result["candidate_reselection"] = {
+            "schema": "pcb-agent-candidate-reselection/1",
+            "status": "recomputed_verified_candidate_selected",
+            "requested_candidate_id": requested_candidate_id,
+            "selected_candidate_id": selected_id,
+            "independent_verification": selected["routing"]["independent_verification"]["status"],
+            "eda_written": False,
+        }
     return result

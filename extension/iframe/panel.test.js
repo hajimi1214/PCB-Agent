@@ -5510,6 +5510,8 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
     assert.match(nodes.get('autodesign-preview-source').textContent, /未提交任务、未读取或修改当前工程/);
     assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
     assert.equal(nodes.get('submit-autodesign').disabled, true);
+    assert.equal(nodes.get('recompute-autodesign-preview-candidate').disabled, true,
+      'Untrusted imported results cannot request a kernel candidate reselection.');
     await exportButton.click();
     const exportedText = await exportedAutodesignJson;
     const downloadedResult = JSON.parse(exportedText);

@@ -514,6 +514,14 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(ipc_result["chosen"]["independent_verification_status"], "pass")
         self.assertEqual(ipc_result["design_writes"], 0)
         self.assertEqual(ipc_result["constraint_coverage"]["status"], "complete")
+        requested_id = ipc_result["selected"]["placement_candidate_id"]
+        reselected_result = asyncio.run(default_task_registry().run("design.autoplan",
+            {**request, "requested_candidate_id": requested_id}, target))
+        self.assertEqual(reselected_result["selected"]["placement_candidate_id"], requested_id)
+        self.assertEqual(reselected_result["candidate_reselection"]["status"],
+                         "recomputed_verified_candidate_selected")
+        self.assertEqual(reselected_result["selected"]["routing"]["independent_verification"]["status"],
+                         "pass")
 
     def test_nonrectangular_board_outline_constrains_autodesign_placement_and_routing(self):
         board, rules = ir_board_and_rules()

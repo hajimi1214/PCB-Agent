@@ -223,6 +223,7 @@ const autodesignAllowedLayers = byId('autodesign-allowed-layers');
 const prepareAutodesignInputButton = byId('prepare-autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
 const exportAutodesignReviewButton = byId('export-autodesign-review');
+const recomputeAutodesignPreviewCandidateButton = byId('recompute-autodesign-preview-candidate');
 const exportDesignReportButton = byId('export-design-report');
 const buildDesignApplyPlanButton = byId('build-design-apply-plan');
 const exportDesignApplyPlanButton = byId('export-design-apply-plan');
@@ -309,6 +310,8 @@ let currentTaskInventory = null;
 let currentGeometryRun = null;
 let currentAutodesignResult = null;
 let currentAutodesignResultSource = null;
+let autodesignPreviewResult = null;
+let previewedAutodesignCandidateId = null;
 let currentDesignApplyPlan = null;
 let currentDesignApplyReceipt = null;
 let currentIndependentReopenReceipt = null;
@@ -6821,6 +6824,10 @@ function taskFailureSummary(active) {
   if (active?.taskType !== 'design.autoplan' || active.status !== 'failed' ||
     typeof active.error?.code !== 'string') return null;
   const messages = {
+    autodesign_candidate_selection_invalid:
+      '候选重算请求 ID 无效；请从当前任务的候选比较表重新选择，本次没有生成候选。',
+    autodesign_requested_candidate_unverified:
+      '候选重算时该候选不在当前结果中或未通过独立网格复核；没有沿用旧预览几何。请按当前捕获重新生成并选择通过复核的候选。',
     autodesign_empty_copper_required:
       '自动设计已停止：当前 PCB 已有铜，但完整自动布局/布线尚未建模现有铜的网络连续性与拆线重布；本次没有生成候选。请保留现有板设计。若只需规划缺失线路，可运行独立 PCB-IR 路由候选，但它不证明旧铜或新铜连通，也不代表 DRC 通过。',
     autodesign_incremental_component_not_locked:
@@ -8417,6 +8424,26 @@ function differentialPairQualitySummary(verification) {
     maximumBendsPerLeg + ' · 非阻抗或原生差分 DRC 结果';
 }
 
+function renderAutodesignCandidatePreview(result) {
+  if (result !== autodesignPreviewResult) {
+    autodesignPreviewResult = result;
+    previewedAutodesignCandidateId = result?.selected?.placement_candidate_id || null;
+  }
+  return renderAutodesignPreview(byId('autodesign-preview'), result, candidateId => {
+    previewedAutodesignCandidateId = candidateId;
+    const candidate = result?.candidates?.find(row => row?.placement_candidate_id === candidateId);
+    const independentlyVerified = candidate?.eligible === true &&
+      candidate.routing?.independent_verification?.status === 'pass';
+    byId('autodesign-preview-source').textContent = independentlyVerified
+      ? `当前只读预览候选 ${candidateId.slice(0, 12)}…；未更改写回候选。可重新计算并复核后再审核。`
+      : `当前只读预览候选 ${candidateId.slice(0, 12)}…；未通过独立资格，不能作为重算或写回候选。`;
+    byId('autodesign-preview-recompute-status').textContent = independentlyVerified
+      ? '将按当前输入与捕获重新运行布局、布线及独立网格复核；只提交重算结果，不提交预览图元。'
+      : '该候选未通过独立网格复核；重算入口保持关闭。';
+    updateDesignApplyControls();
+  });
+}
+
 export function renderTaskState(state) {
   state = {
     ready: modelTasks?.ready ?? false,
@@ -8554,8 +8581,14 @@ export function renderTaskState(state) {
     byId('manufacturing-cost-result').textContent = '尚无制造报价比较结果。';
   }
   if (autodesignTask && !incrementalLockedRouteTask) {
-    renderAutodesignPreview(byId('autodesign-preview'), result);
-    byId('autodesign-preview-source').textContent = '来源：本次内核任务返回的候选；未写入 EDA。';
+    renderAutodesignCandidatePreview(result);
+    const reselection = result?.candidate_reselection;
+    byId('autodesign-preview-source').textContent = reselection?.status === 'recomputed_verified_candidate_selected'
+      ? `来源：当前任务重新计算候选 ${reselection.selected_candidate_id?.slice(0, 12) || '未知'}…；独立网格复核 ${reselection.independent_verification}，未写入 EDA。`
+      : '来源：本次内核任务返回的候选；未写入 EDA。';
+    byId('autodesign-preview-recompute-status').textContent = reselection?.status === 'recomputed_verified_candidate_selected'
+      ? `已按候选 ${reselection.requested_candidate_id?.slice(0, 12) || '未知'}… 重算；新任务重新选择并复核，旧写回计划已失效。`
+      : '仅对当前捕获、当前内核任务中通过独立网格复核的替代候选开放；重算后重新执行全部算法与审核。';
     currentAutodesignResult = result?.schema === 'pcb-agent-autodesign/1' ? result : null;
     currentAutodesignResultSource = currentAutodesignResult ? 'task_result' : null;
     currentAutodesignResultTaskId = currentAutodesignResult && active.taskId === trustedAutodesignTaskId ? active.taskId : null;
@@ -8581,7 +8614,9 @@ export function renderTaskState(state) {
       currentAutodesignResult.selected.routing?.independent_verification?.status === 'pass';
     const repairTargetCurrent = lastSnapshotTarget && active.target?.target_sha256 === lastSnapshotTarget.target_sha256;
     retryDesignRepairButton.disabled = !repairTargetCurrent || !Array.isArray(repairRows) || repairRows.length === 0;
-    byId('design-repair-status').textContent = currentDesignRepairResult && baselinePassed &&
+    byId('design-repair-status').textContent = currentAutodesignResult?.candidate_reselection
+      ? '用户预览候选已重新运行布局/布线并通过独立网格复核；本次没有把旧预览几何提交给写回，也未执行额外自动修复。'
+      : currentDesignRepairResult && baselinePassed &&
       Array.isArray(repairRows) && repairRows.length === 0
       ? '基线候选已通过独立网格复核；无需要修复的问题。未验证原生 DRC、制造或保存重开。'
       : currentDesignRepairResult
@@ -10450,11 +10485,21 @@ async function submitAutodesignTask(inputOverride) {
   incrementalLockedRouteTaskId = null;
   currentDesignApplyPlan = null;
   currentAutodesignResultTaskId = null;
+  trustedAutodesignTaskId = null;
+  currentAutodesignResult = null;
+  currentAutodesignResultSource = null;
+  autodesignPreviewResult = null;
+  previewedAutodesignCandidateId = null;
+  renderAutodesignCandidatePreview(null);
+  byId('autodesign-preview-source').textContent = '旧预览已失效；等待当前任务重新生成候选。';
+  byId('autodesign-preview-recompute-status').textContent = '正在重新运行算法；旧候选与写回计划均不能复用。';
+  byId('export-autodesign-result').disabled = true;
+  exportAutodesignReviewButton.disabled = true;
+  exportDesignReportButton.disabled = true;
+  byId('autodesign-result-export-status').textContent = '重新运行候选时，旧结果已失效；等待当前任务的新审核回执。';
   byId('design-apply-plan-json').textContent = '正在生成新候选，旧写回计划已作废。';
   currentDesignRepairResult = null;
   if (usesIncrementalLockedRoute) {
-    currentAutodesignResult = null;
-    currentAutodesignResultSource = null;
     currentRoutingIrResult = null;
     currentRoutingIrResultTaskId = null;
   }
@@ -10506,6 +10551,40 @@ async function submitAutodesignTask(inputOverride) {
   } catch (error) {
     byId('autodesign-result').textContent = error instanceof Error ? error.message : '自动设计任务提交失败。';
   }
+}
+
+async function recomputePreviewedAutodesignCandidate() {
+  if (recomputeAutodesignPreviewCandidateButton.disabled) return;
+  const active = modelTasks?.active;
+  const candidateId = previewedAutodesignCandidateId;
+  const candidate = currentAutodesignResult?.candidates?.find(row =>
+    row?.placement_candidate_id === candidateId);
+  if (currentAutodesignResultSource !== 'task_result' || active?.taskId !== currentAutodesignResultTaskId ||
+      active?.target?.target_sha256 !== lastSnapshotTarget?.target_sha256 || candidate?.eligible !== true ||
+      candidate.routing?.independent_verification?.status !== 'pass' ||
+      candidateId === currentAutodesignResult?.selected?.placement_candidate_id) {
+    byId('autodesign-preview-recompute-status').textContent =
+      '当前候选、任务或 PCB 捕获已变化；未提交重算任务。请刷新并重新生成当前候选。';
+    updateDesignApplyControls();
+    return;
+  }
+  let input;
+  try {
+    input = JSON.parse(autodesignInput.value);
+  } catch {
+    byId('autodesign-preview-recompute-status').textContent =
+      '当前自动设计输入不是有效 JSON；未提交重算任务。请恢复或重新生成与当前 PCB 对应的输入。';
+    return;
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input) || input.mode !== undefined) {
+    byId('autodesign-preview-recompute-status').textContent =
+      '仅支持全板自动设计输入的候选重算；增量路线未提交。';
+    return;
+  }
+  input.requested_candidate_id = candidateId;
+  byId('autodesign-preview-recompute-status').textContent =
+    '正在重新捕获并完整重跑该候选；不会直接提交预览坐标或走线。';
+  await submitAutodesignTask(input);
 }
 
 function prepareAutodesignInputDraft() {
@@ -11129,6 +11208,14 @@ function updateDesignApplyControls() {
     currentAutodesignResult?.schema === 'pcb-agent-autodesign/1' && lastSnapshotTarget &&
     active.taskId === currentAutodesignResultTaskId &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 && candidateAudit.eligible;
+  const previewedCandidate = currentAutodesignResult?.candidates?.find(candidate =>
+    candidate?.placement_candidate_id === previewedAutodesignCandidateId);
+  const previewedCandidateVerified = previewedCandidate?.eligible === true &&
+    previewedCandidate.routing?.independent_verification?.status === 'pass';
+  recomputeAutodesignPreviewCandidateButton.disabled = !currentTaskResult ||
+    currentAutodesignResultSource !== 'task_result' || !previewedCandidateVerified ||
+    previewedAutodesignCandidateId === currentAutodesignResult?.selected?.placement_candidate_id ||
+    Boolean(modelTasks?.busy);
   const currentRoutingCopperReady = routingCopperVerificationState(currentRoutingIrResult).passed;
   const currentRoutingTaskResult = active?.taskType === 'routing.ir.plan' && active.status === 'succeeded' &&
     currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
@@ -11703,7 +11790,7 @@ function selectBestDesignRepairCandidate() {
   }, selection: repairComparison };
   currentDesignApplyPlan = null;
   byId('design-apply-plan-json').textContent = '已选择重算方案；请重新生成写回计划。';
-  renderAutodesignPreview(byId('autodesign-preview'), currentAutodesignResult);
+  renderAutodesignCandidatePreview(currentAutodesignResult);
   byId('autodesign-result-json').textContent = JSON.stringify(currentAutodesignResult, null, 2);
   byId('autodesign-result').textContent = '原方案与 ' + feedback.repairs.length +
     ' 个修复重跑方案已按八目标 Pareto 遗憾排序；已选择 ' + selected.placement_candidate_id +
@@ -11731,7 +11818,7 @@ async function importAutodesignResult() {
   exportAutodesignReviewButton.disabled = true;
   exportDesignReportButton.disabled = true;
   byId('autodesign-result-export-status').textContent = '正在读取自动设计结果…';
-  renderAutodesignPreview(byId('autodesign-preview'), null);
+  renderAutodesignCandidatePreview(null);
   try {
     if (file.size > 8 * 1024 * 1024) throw new Error('候选文件超过 8 MB，请选择单次自动设计回执。');
     const value = JSON.parse(await file.text());
@@ -11739,7 +11826,7 @@ async function importAutodesignResult() {
       (value?.schema === 'pcb-agent-task-receipt/1' && value.task_type === 'design.autoplan')
       ? value.result : value;
     if (result?.schema !== 'pcb-agent-autodesign/1') throw new Error('请选择自动设计结果或 autodesign/autodesign-ir 生成的 JSON 回执。');
-    const preview = renderAutodesignPreview(byId('autodesign-preview'), result);
+    const preview = renderAutodesignCandidatePreview(result);
     currentAutodesignResult = result;
     currentAutodesignResultSource = 'imported_result';
     byId('export-autodesign-result').disabled = false;
@@ -13240,6 +13327,7 @@ byId('export-task-inventory-csv').addEventListener('click', exportCurrentTaskInv
 byId('export-geometry-result').addEventListener('click', exportGeometryResult);
 byId('export-autodesign-result').addEventListener('click', exportAutodesignResult);
 exportDesignApplyPlanButton.addEventListener('click', exportDesignApplyPlan);
+recomputeAutodesignPreviewCandidateButton.addEventListener('click', recomputePreviewedAutodesignCandidate);
 buildDesignApplyPlanButton.addEventListener('click', buildCurrentDesignApplyPlan);
 prepareIsolatedCopyButton.addEventListener('click', prepareIsolatedCopy);
 byId('export-isolated-copy-diagnostic').addEventListener('click', exportIsolatedCopyDiagnosticReceipt);

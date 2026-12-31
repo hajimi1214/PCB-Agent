@@ -236,7 +236,6 @@ test('compares only candidate metrics present in the result and marks missing va
         placement_objectives: { movement_from_current: '1.5' },
       },
     ];
-
     renderAutodesignPreview(container, current);
 
     const section = container.children.find(child => child.name === 'section');
@@ -280,8 +279,9 @@ test('switches the read-only layout preview without changing the selected writeb
         pads: [], operations: [], routing: { routes: [{ status: 'routed' }] },
         placement_objectives: { hpwl: '3' } },
     ];
+    let previewCandidateId = null;
 
-    renderAutodesignPreview(container, current);
+    renderAutodesignPreview(container, current, candidateId => { previewCandidateId = candidateId; });
 
     const comparison = container.children.find(child => child.name === 'section');
     const table = comparison.children.find(child => child.name === 'table');
@@ -289,6 +289,7 @@ test('switches the read-only layout preview without changing the selected writeb
     const previewButton = previewRow.children[2].children[0];
     assert.equal(previewButton.textContent, '仅预览此候选');
     previewButton.listeners.get('click')();
+    assert.equal(previewCandidateId, 'alternate-b');
 
     const [svg, updatedComparison, note] = container.children;
     assert.match(svg.textContent, /R2/);

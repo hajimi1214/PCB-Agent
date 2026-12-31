@@ -281,7 +281,9 @@ def default_task_registry() -> TaskRegistry:
                         board, rules, pitches, ratline_pairs, ratline_capture, expected_capture_sha256,
                     )
                 if "pcb_ir" in value:
-                    board, rules, grid_pitch = decode_autodesign_ir_request(value)
+                    request_value = {key: item for key, item in value.items()
+                                     if key != "requested_candidate_id"}
+                    board, rules, grid_pitch = decode_autodesign_ir_request(request_value)
                     coverage = board.coverage.get("constraints")
                     constraint_coverage = ({
                         "status": coverage.status.value, "expected": coverage.expected,
@@ -295,6 +297,8 @@ def default_task_registry() -> TaskRegistry:
                             pcb_document.native_id != documents[0].get("native_id")):
                         raise KernelTaskError("target_mismatch")
                     problem = build_autodesign_problem(board, rules, grid_pitch)
+                    if "requested_candidate_id" in value:
+                        problem["requested_candidate_id"] = value["requested_candidate_id"]
                 else:
                     placement = value.get("placement") if isinstance(value, dict) else None
                     board_claim = placement.get("board") if isinstance(placement, dict) else None

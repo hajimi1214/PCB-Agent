@@ -139,6 +139,8 @@ def run_autodesign_repair_loop(problem: dict[str, Any]) -> dict[str, Any]:
     promoted rerun remains at top level. This helper performs no EDA operations.
     """
     baseline_result = run_autodesign(deepcopy(problem))
+    if "requested_candidate_id" in problem:
+        return baseline_result
     suggestions = generate_design_repair_candidates(
         deepcopy(problem), deepcopy(baseline_result),
     )

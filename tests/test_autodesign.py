@@ -962,6 +962,29 @@ class AutodesignTests(unittest.TestCase):
         self.assertEqual(result["design_writes"], 0)
         self.assertFalse(result["drc_verified"])
 
+    def test_requested_candidate_is_recomputed_and_selected_only_after_verification(self):
+        source = problem()
+        baseline = run_autodesign(source)
+        alternate = next(row for row in baseline["candidates"]
+                         if row["eligible"] and row["placement_candidate_id"] !=
+                         baseline["selected"]["placement_candidate_id"])
+
+        result = run_autodesign({**source, "requested_candidate_id": alternate["placement_candidate_id"]})
+
+        self.assertEqual(result["selected"]["placement_candidate_id"], alternate["placement_candidate_id"])
+        self.assertEqual(result["selected"]["routing"]["independent_verification"]["status"], "pass")
+        self.assertTrue(result["selected"]["operations"])
+        self.assertEqual(result["selection"]["policy"], "requested_verified_candidate_recompute/1")
+        self.assertEqual(result["candidate_reselection"]["status"],
+                         "recomputed_verified_candidate_selected")
+        self.assertFalse(result["candidate_reselection"]["eda_written"])
+
+        for requested_id, code in (("not-a-digest", "autodesign_candidate_selection_invalid"),
+                                   ("f" * 64, "autodesign_requested_candidate_unverified")):
+            with self.subTest(code=code), self.assertRaises(AutodesignError) as error:
+                run_autodesign({**source, "requested_candidate_id": requested_id})
+            self.assertEqual(error.exception.code, code)
+
     def test_missing_or_conflicting_hard_facts_are_not_guessed(self):
         for change, code in (
             (lambda value: value["routing"].pop("existing_copper"), "autodesign_empty_copper_required"),
