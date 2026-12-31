@@ -297,3 +297,44 @@ test('kernel health monitor clears stale connection after restart and waits for 
     client.disconnect();
   }
 });
+
+test('missing task after explicit reconnect is marked unavailable and permits only a manual fresh task', async () => {
+  const snapshot = createSnapshot();
+  const submittedIds = [];
+  let persistedTask = null;
+  let missingOldTask = false;
+  const kernel = {
+    connected: true,
+    async submitTask(_type, _input, _target, _deadline, taskId) {
+      submittedIds.push(taskId);
+      return { taskId, status: 'accepted', requestSha256: 'd'.repeat(64) };
+    },
+    async getTaskStatus() {
+      if (missingOldTask) {
+        const error = new Error('task_not_found');
+        error.code = 'task_not_found';
+        throw error;
+      }
+      throw new Error('unexpected_task_status_query');
+    },
+  };
+  const tasks = new ModelValidationTasks({
+    capture: async () => snapshot, getKernel: () => kernel,
+    store: { async load() { return persistedTask; }, async save(task) { persistedTask = structuredClone(task); } },
+  });
+
+  const oldTask = await tasks.submitInput(snapshot, 'model.validate', async () => ({ payload: 'small' }));
+  missingOldTask = true;
+  const unavailable = await tasks.refresh();
+  assert.equal(unavailable.status, 'unavailable');
+  assert.deepEqual(unavailable.error, { code: 'task_result_unavailable_after_reconnect' });
+  assert.equal(unavailable.result, null);
+  assert.equal(persistedTask.status, 'unavailable');
+  assert.equal(taskConnectionRecoveryMessage(unavailable, true), null);
+  assert.equal(submittedIds.length, 1, 'Finding the task missing never automatically resubmits it.');
+
+  const freshTask = await tasks.submitInput(snapshot, 'model.validate', async () => ({ payload: 'small' }));
+  assert.notEqual(freshTask.taskId, oldTask.taskId);
+  assert.equal(freshTask.status, 'accepted');
+  assert.equal(submittedIds.length, 2, 'Only the next explicit submit creates a new task.');
+});

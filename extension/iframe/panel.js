@@ -6679,6 +6679,7 @@ function renderStackupLayerCrosswalk(snapshot) {
 const taskStatusText = Object.freeze({
   submitting: '正在提交', accepted: '已接受', running: '正在运行', cancel_requested: '取消请求中',
   succeeded: '任务执行完成', failed: '任务执行失败', cancelled: '已取消', outcome_unknown: '结果未知',
+  unavailable: '结果不可恢复',
 });
 
 const taskInventoryRows = Object.freeze([
@@ -6890,6 +6891,9 @@ function renderTaskEventTimeline(active) {
 }
 
 function taskFailureSummary(active) {
+  if (active?.status === 'unavailable' && active.error?.code === 'task_result_unavailable_after_reconnect') {
+    return '重连后的内核已找不到旧任务，结果不可恢复；没有自动重提。核对当前工程后，可由你手动重新提交一个新任务。';
+  }
   if (active?.taskType !== 'design.autoplan' || active.status !== 'failed' ||
     typeof active.error?.code !== 'string') return null;
   const messages = {

@@ -1,12 +1,12 @@
 import { canonicalJson, createTaskId, sha256Hex, targetForSnapshot } from './ipc.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
 
-const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
+const FINISHED = new Set(['succeeded', 'failed', 'cancelled', 'unavailable']);
 const TASK_JOURNAL_SCHEMA = 'pcb-agent-model-validation-task/1';
 const TASK_JOURNAL_KEY = 'pcb-agent/model-validation-task/1';
 const TASK_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-const TASK_STATES = new Set(['submitting', 'accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown']);
+const TASK_STATES = new Set(['submitting', 'accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown', 'unavailable']);
 const TASK_TYPES = new Set(['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'manufacturing.cost.compare', 'design.autoplan', 'routing.ir.plan', 'routing.ir.retry', 'routing.freerouting.candidate']);
 
 function hasOnlyKeys(value, keys) {
@@ -47,7 +47,7 @@ async function validateTaskJournal(value) {
     (value.task.taskType !== undefined && !TASK_TYPES.has(value.task.taskType))) {
     throw new Error('task_store_history_invalid');
   }
-  if (Object.hasOwn(value.task, 'error') && (status !== 'failed' ||
+  if (Object.hasOwn(value.task, 'error') && (!['failed', 'unavailable'].includes(status) ||
     !hasOnlyKeys(value.task.error, ['code']) || typeof value.task.error.code !== 'string' ||
     value.task.error.code.length === 0 || value.task.error.code.length > 128 || /[\u0000-\u001f]/.test(value.task.error.code))) {
     throw new Error('task_store_history_invalid');
@@ -161,7 +161,9 @@ export class ModelValidationTasks {
   async persist(task) {
     if (!this.storageAvailable) throw new Error(this.storageError || 'task_store_storage_api_unavailable');
     const record = { taskId: task.taskId, target: task.target, status: task.status, taskType: task.taskType };
-    if (task.status === 'failed' && typeof task.error?.code === 'string') record.error = { code: task.error.code };
+    if (['failed', 'unavailable'].includes(task.status) && typeof task.error?.code === 'string') {
+      record.error = { code: task.error.code };
+    }
     await this.store.save(record);
   }
 
@@ -258,7 +260,18 @@ export class ModelValidationTasks {
       const kernel = this.requireKernel();
       if (!this.active) throw new Error('尚无可查询的任务。');
       const current = this.active;
-      const status = await kernel.getTaskStatus(current.taskId, current.target, current.lastSequence);
+      let status;
+      try {
+        status = await kernel.getTaskStatus(current.taskId, current.target, current.lastSequence);
+      } catch (error) {
+        if (error?.code !== 'task_not_found') throw error;
+        current.status = 'unavailable';
+        current.error = { code: 'task_result_unavailable_after_reconnect' };
+        current.result = null;
+        current.resultSha256 = null;
+        await this.persist(current);
+        return current;
+      }
       // KernelConnection validates the authenticated status and ordered event
       // cursor before handing it to this presentation controller.
       current.status = status.status;
