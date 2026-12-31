@@ -260,6 +260,7 @@ def default_task_registry() -> TaskRegistry:
             from pcb_agent.core.routing_retry import decode_routing_retry_request
             from pcb_agent.core.routing_from_ir import RoutingIrError
 
+            constraint_coverage = None
             try:
                 if isinstance(value, dict) and value.get("mode") == "incremental_locked_route":
                     expected_keys = {"mode", "pcb_ir", "board_id", "grid_pitch_mm_candidates",
@@ -281,6 +282,14 @@ def default_task_registry() -> TaskRegistry:
                     )
                 if "pcb_ir" in value:
                     board, rules, grid_pitch = decode_autodesign_ir_request(value)
+                    coverage = board.coverage.get("constraints")
+                    constraint_coverage = ({
+                        "status": coverage.status.value, "expected": coverage.expected,
+                        "observed": coverage.observed, "omitted_reason": coverage.omitted_reason,
+                    } if coverage is not None else {
+                        "status": "unknown", "expected": None, "observed": None,
+                        "omitted_reason": "constraint_coverage_unavailable",
+                    })
                     pcb_document = board.pcb_document.value if board.pcb_document.status.value in {"observed", "derived"} else None
                     if (board.identity.native_id != target.get("board", {}).get("native_id") or pcb_document is None or
                             pcb_document.native_id != documents[0].get("native_id")):
@@ -292,7 +301,10 @@ def default_task_registry() -> TaskRegistry:
                     if not isinstance(board_claim, dict) or board_claim.get("board_id") != target.get("board", {}).get("native_id"):
                         raise KernelTaskError("target_mismatch")
                     problem = value
-                return run_autodesign_repair_loop(problem)
+                result = run_autodesign_repair_loop(problem)
+                if constraint_coverage is not None:
+                    result["constraint_coverage"] = constraint_coverage
+                return result
             except KernelTaskError:
                 raise
             except AutodesignIrError as error:

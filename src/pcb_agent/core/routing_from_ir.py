@@ -2581,6 +2581,17 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         "schema": "pcb-agent-routing-ir/1",
         "status": "candidate" if complete else "partial_candidate",
         "candidate_only": True, "drc_verified": False, "eda_written": False,
+        "constraint_coverage": (
+            {
+                "status": board.coverage["constraints"].status.value,
+                "expected": board.coverage["constraints"].expected,
+                "observed": board.coverage["constraints"].observed,
+                "omitted_reason": board.coverage["constraints"].omitted_reason,
+            }
+            if board.coverage.get("constraints") is not None else
+            {"status": "unknown", "expected": None, "observed": None,
+             "omitted_reason": "constraint_coverage_unavailable"}
+        ),
         "board": {"board_id": board.board_id, **problem["board"]},
         "routes": rows, "omitted_nets": provenance["omitted_nets"],
         "grid_transform": grid_transform, "candidate_operations": candidate_operations,

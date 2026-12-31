@@ -5952,9 +5952,13 @@ test('routing plan reports tscircuit hint use and still requires complete copper
       schema: 'pcb-agent-tscircuit-trace-hints/1', status: 'applied',
       hint_count: 1, applied_count: 1, fallback_count: 0,
     };
-    const makeResult = (verification, hintUsage = null, candidateOperations = []) => ({
+    const makeResult = (verification, hintUsage = null, candidateOperations = [{ type: 'track.create',
+      net_id: 'net:GND', layer: 'F.Cu', start_mm: { x: '1', y: '1' },
+      end_mm: { x: '2', y: '1' }, width_mm: '0.25' }]) => ({
       schema: 'pcb-agent-routing-ir/1', status: 'candidate', candidate_only: true,
       independent_grid_verification: 'pass', eda_written: false, drc_verified: false,
+      routing_objective: { profile: 'balanced', planar_cost: 1 },
+      constraint_coverage: { status: 'complete', expected: 4, observed: 4, omitted_reason: null },
       copper_connectivity_verification: verification,
       routes: hintUsage ? [{ status: 'routed', trace_hint: { id: 'hint-1', status: 'applied' } }] : [],
       ...(hintUsage ? { trace_hint_usage: hintUsage } : {}), candidate_operations: candidateOperations, omitted_nets: [],
@@ -5991,6 +5995,9 @@ test('routing plan reports tscircuit hint use and still requires complete copper
     await nodes.get('submit-routing-ir').click();
     assert.ok(taskManager, 'The current routed task and captured target are supplied by the task harness: ' +
       nodes.get('routing-ir-result').textContent + ' · ' + nodes.get('task-message').textContent);
+    await waitFor(() => nodes.get('design-apply-candidate-audit').textContent.includes('候选审核通过'));
+    assert.match(nodes.get('design-apply-candidate-audit').textContent,
+      /来源捕获 [0-9a-f]{12}… · 策略 平衡 · 约束 complete 4\/4 · 独立网格复核 pass/);
     await nodes.get('run-pcb-drc').click();
     await waitFor(() => nodes.get('drc-result-state').textContent === '通过');
     const renderVerification = (verification, candidateOperations = []) => {

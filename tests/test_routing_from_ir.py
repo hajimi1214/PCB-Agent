@@ -2155,6 +2155,9 @@ class RoutingFromIrTests(unittest.TestCase):
         result = route_board_ir(board, grid_pitch_mm="1", objective_profile="shorter_planar_path")
         self.assertEqual(result["routing_objective"],
                          {"profile": "shorter_planar_path", "planar_cost": 4})
+        self.assertEqual(result["constraint_coverage"]["status"], "complete")
+        self.assertEqual(result["constraint_coverage"]["expected"],
+                         result["constraint_coverage"]["observed"])
 
         with self.assertRaises(RoutingIrError) as error:
             route_board_ir(board, grid_pitch_mm="1", objective_profile="untrusted")

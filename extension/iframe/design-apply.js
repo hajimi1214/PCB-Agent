@@ -58,10 +58,87 @@ function digestValue(value) {
 
 function planDigestInput(plan) {
   return { target: plan.target, candidate_id: plan.candidate_id, operations: plan.operations,
+    ...(plan.candidate_audit ? { candidate_audit: plan.candidate_audit } : {}),
     ...(plan.routing_retry ? { routing_retry: plan.routing_retry } : {}),
     ...(plan.incremental_ratline_route ? { incremental_ratline_route: plan.incremental_ratline_route } : {}),
     ...(plan.copper_connectivity_verification
       ? { copper_connectivity_verification: plan.copper_connectivity_verification } : {}) };
+}
+
+function verifiedConstraintCoverage(result) {
+  const coverage = result?.constraint_coverage;
+  if (!record(coverage) || coverage.status !== 'complete' ||
+      !Number.isSafeInteger(coverage.expected) || coverage.expected < 0 ||
+      !Number.isSafeInteger(coverage.observed) || coverage.observed !== coverage.expected ||
+      (coverage.omitted_reason !== null && coverage.omitted_reason !== undefined)) {
+    throw fail('design_apply_constraint_coverage_incomplete');
+  }
+  return { status: coverage.status, expected: coverage.expected, observed: coverage.observed, omitted_reason: null };
+}
+
+export function buildCandidateReviewAudit({ active, result, currentTarget, resultTaskId = null }) {
+  const target = active?.target;
+  const pcbDocuments = Array.isArray(target?.documents)
+    ? target.documents.filter(document => document?.kind === 'pcb') : [];
+  const pcbDocument = pcbDocuments.length === 1 ? pcbDocuments[0] : null;
+  const coverage = result?.constraint_coverage;
+  const constraintCoverageComplete = record(coverage) && coverage.status === 'complete' &&
+    Number.isSafeInteger(coverage.expected) && coverage.expected >= 0 &&
+    Number.isSafeInteger(coverage.observed) && coverage.observed === coverage.expected &&
+    (coverage.omitted_reason === null || coverage.omitted_reason === undefined);
+  const gridStatus = active?.taskType === 'design.autoplan'
+    ? result?.selected?.routing?.independent_verification?.status || 'unknown'
+    : result?.independent_grid_verification || 'unknown';
+  const routingStrategy = result?.routing_objective?.profile ||
+    result?.selected?.routing?.selected_routing_order ||
+    result?.selected?.routing?.routing_order ||
+    (active?.taskType === 'design.autoplan' ? 'autodesign-selected' : 'unknown');
+  const reasons = [];
+  if (active?.status !== 'succeeded' || !result || typeof resultTaskId !== 'string' ||
+      resultTaskId.length === 0 || active.taskId !== resultTaskId) {
+    reasons.push(active?.status === 'failed' ? 'candidate_task_failed'
+      : active?.status === 'outcome_unknown' ? 'candidate_task_outcome_unknown'
+        : 'candidate_not_latest_successful_task');
+  }
+  if (!target?.target_sha256 || target.target_sha256 !== currentTarget?.target_sha256) {
+    reasons.push('candidate_capture_mismatch');
+  }
+  if (!pcbDocument || !/^[0-9a-f]{64}$/.test(pcbDocument.capture_sha256 || '')) {
+    reasons.push('candidate_capture_version_unknown');
+  }
+  if (!constraintCoverageComplete) reasons.push('constraint_coverage_incomplete');
+  if (gridStatus !== 'pass') reasons.push(gridStatus === 'fail' ? 'independent_grid_verification_failed'
+    : 'independent_grid_verification_unverified');
+  if (result?.status !== 'candidate') {
+    reasons.push(result?.status === 'partial_candidate' ? 'candidate_partial' : 'candidate_not_complete');
+  }
+  if (active?.taskType === 'design.autoplan') {
+    if (result?.candidate_only !== true || result.eda_written !== false || result.drc_verified !== false ||
+        result?.selected?.eligible !== true || !Array.isArray(result?.selected?.operations) ||
+        result.selected.operations.length === 0) reasons.push('candidate_not_independently_eligible');
+  } else if (result?.candidate_only !== true || result.eda_written !== false || result.drc_verified !== false ||
+      !Array.isArray(result?.candidate_operations) || result.candidate_operations.length === 0) {
+    reasons.push('candidate_not_independently_eligible');
+  }
+  if (active?.taskType !== 'design.autoplan' && result?.copper_connectivity_verification?.status !== 'pass') {
+    reasons.push('candidate_copper_verification_unverified');
+  }
+  return {
+    schema: 'pcb-agent/candidate-review/1',
+    eligible: reasons.length === 0,
+    reasons,
+    capture_sha256: pcbDocument?.capture_sha256 || null,
+    target_sha256: target?.target_sha256 || null,
+    routing_strategy: routingStrategy,
+    constraint_coverage: {
+      status: typeof coverage?.status === 'string' ? coverage.status : 'unknown',
+      expected: Number.isSafeInteger(coverage?.expected) ? coverage.expected : null,
+      observed: Number.isSafeInteger(coverage?.observed) ? coverage.observed : null,
+    },
+    independent_grid_verification: gridStatus,
+    candidate_status: typeof result?.status === 'string' ? result.status : 'unknown',
+    error_code: /^[a-z0-9_-]{1,64}$/i.test(active?.error?.code || '') ? active.error.code : null,
+  };
 }
 
 function verifiedCandidate(result) {
@@ -357,7 +434,7 @@ export async function buildDesignApplyPlan({ result, target, snapshot, netNames,
   const operations = selected.operations.map((operation, index) => operationPlan(operation, index, netNames, layerIds, componentRows));
   const planExtras = record(planMetadata) &&
     (Object.hasOwn(planMetadata, 'routing_retry') || Object.hasOwn(planMetadata, 'incremental_ratline_route') ||
-      Object.hasOwn(planMetadata, 'copper_connectivity_verification'))
+      Object.hasOwn(planMetadata, 'copper_connectivity_verification') || Object.hasOwn(planMetadata, 'candidate_audit'))
     ? planMetadata : planMetadata ? { routing_retry: planMetadata } : {};
   const plan = { schema: PLAN_SCHEMA, target: JSON.parse(JSON.stringify(target)),
     candidate_id: text(selected.placement_candidate_id, 'design_apply_candidate_id_invalid'), operations,
@@ -365,12 +442,16 @@ export async function buildDesignApplyPlan({ result, target, snapshot, netNames,
   return { ...plan, plan_sha256: await sha256Hex(canonicalJson(digestValue(planDigestInput(plan)))) };
 }
 
-export async function buildRoutingApplyPlan({ result, target, snapshot, netNames, layerIds }) {
+export async function buildRoutingApplyPlan({ result, target, snapshot, netNames, layerIds, candidateAudit = null }) {
   if (!record(result) || result.schema !== ROUTING_RESULT_SCHEMA || result.candidate_only !== true ||
     result.eda_written === true || result.drc_verified === true || result.status !== 'candidate' ||
     result.independent_grid_verification !== 'pass' || !Array.isArray(result.candidate_operations) ||
     result.candidate_operations.length === 0) {
     throw fail('design_apply_routing_candidate_not_verified');
+  }
+  if (candidateAudit && (candidateAudit.schema !== 'pcb-agent/candidate-review/1' ||
+      candidateAudit.eligible !== true || candidateAudit.target_sha256 !== target?.target_sha256)) {
+    throw fail('design_apply_candidate_review_rejected');
   }
   const copperConnectivity = verifiedCopperConnectivity(result);
   const capturedNetCount = snapshot?.statistics?.nets?.status === 'observed'
@@ -380,6 +461,7 @@ export async function buildRoutingApplyPlan({ result, target, snapshot, netNames
     throw fail('design_apply_copper_connectivity_scope_mismatch');
   }
   verifyBoardCopperNetCrosswalk(copperConnectivity, snapshot, netNames);
+  verifiedConstraintCoverage(result);
   const retryMetadata = routingRetryMetadata(result);
   return buildDesignApplyPlan({
     result: {
@@ -397,176 +479,17 @@ export async function buildRoutingApplyPlan({ result, target, snapshot, netNames
     planMetadata: {
       ...(retryMetadata ? { routing_retry: retryMetadata } : {}),
       copper_connectivity_verification: copperConnectivity,
+      ...(candidateAudit ? { candidate_audit: candidateAudit } : {}),
     },
   });
 }
 
-async function incrementalRatlineMetadata(result, target) {
-  const pcbDocument = Array.isArray(target?.documents)
-    ? target.documents.find(document => document?.kind === 'pcb') : null;
-  const capture = result?.ratline_capture_provenance;
-  const pairs = result?.ratline_pair_provenance;
-  const routes = result?.routes;
-  const operations = result?.candidate_operations;
-  if (!record(capture) || typeof capture.pcb_capture_sha256 !== 'string' ||
-    capture.pcb_capture_sha256 !== pcbDocument?.capture_sha256 ||
-    !/^[0-9a-f]{64}$/.test(capture.pair_set_sha256 || '') ||
-    result.eda_access !== false || result.design_writes !== 0 ||
-    result.manufacturing_verified !== false || !Number.isSafeInteger(result.locked_component_count) ||
-    result.locked_component_count < 1 ||
-    !Number.isSafeInteger(result.ratline_pair_count) || result.ratline_pair_count < 1 ||
-    result.ratline_pair_count > 1000 || !Array.isArray(pairs) ||
-    pairs.length !== result.ratline_pair_count || !Array.isArray(routes) ||
-    routes.length !== result.ratline_pair_count || !Array.isArray(result.omitted_nets) ||
-    result.omitted_nets.length !== 0 || !Array.isArray(operations) || operations.length === 0 ||
-    operations.length > MAX_OPERATIONS) {
-    throw fail('design_apply_ratline_candidate_invalid');
-  }
-  const pairRows = [];
-  const pairIds = new Set();
-  const netIds = new Set();
-  for (const pair of pairs) {
-    if (!record(pair)) throw fail('design_apply_ratline_pair_invalid');
-    const row = {
-      ratline_id: text(pair.ratline_id, 'design_apply_ratline_pair_invalid'),
-      net_name: text(pair.net_name, 'design_apply_ratline_pair_invalid', 256),
-      net_id: text(pair.net_id, 'design_apply_ratline_pair_invalid'),
-      start_pad_id: text(pair.start_pad_id, 'design_apply_ratline_pair_invalid'),
-      end_pad_id: text(pair.end_pad_id, 'design_apply_ratline_pair_invalid'),
-    };
-    if (row.start_pad_id === row.end_pad_id || pairIds.has(row.ratline_id)) {
-      throw fail('design_apply_ratline_pair_invalid');
-    }
-    pairIds.add(row.ratline_id);
-    netIds.add(row.net_id);
-    pairRows.push(row);
-  }
-  const pairSpecs = pairRows.map(({ ratline_id, net_name, start_pad_id, end_pad_id }) =>
-    ({ ratline_id, net_name, start_pad_id, end_pad_id }));
-  if (await sha256Hex(canonicalJson(pairSpecs)) !== capture.pair_set_sha256) {
-    throw fail('design_apply_ratline_pair_set_mismatch');
-  }
-  const routesById = new Map();
-  for (const route of routes) {
-    if (!record(route) || route.status !== 'routed' ||
-      route.independent_grid_verification !== 'pass' || typeof route.ratline_id !== 'string' ||
-      routesById.has(route.ratline_id)) {
-      throw fail('design_apply_ratline_route_unverified');
-    }
-    routesById.set(route.ratline_id, route);
-  }
-  for (const pair of pairRows) {
-    const route = routesById.get(pair.ratline_id);
-    if (!route || route.net_id !== pair.net_id || route.start_pad_id !== pair.start_pad_id ||
-      route.end_pad_id !== pair.end_pad_id || !Array.isArray(route.path) || route.path.length < 2) {
-      throw fail('design_apply_ratline_route_pair_mismatch');
-    }
-  }
-  if (!incrementalRouteOperationsMatch(result)) {
-    throw fail('design_apply_ratline_operation_path_mismatch');
-  }
-  const copperConnectivity = verifiedCopperConnectivity(result, { ratlineOnly: true });
-  if (routesById.size !== pairIds.size || operations.some(operation =>
-    !record(operation) || !['track.create', 'via.candidate'].includes(operation.type) ||
-    !netIds.has(operation.net_id))) {
-    throw fail('design_apply_ratline_operation_scope_invalid');
-  }
-  return {
-    mode: 'append_only_native_ratline_pairs',
-    pair_count: pairRows.length,
-    locked_component_count: result.locked_component_count,
-    pair_set_sha256: capture.pair_set_sha256,
-    pcb_capture_sha256: capture.pcb_capture_sha256,
-    pairs: pairRows,
-    copper_connectivity_verification: copperConnectivity,
-  };
-}
-
-function incrementalRouteOperationsMatch(result) {
-  const transform = result.grid_transform;
-  const pitch = Number(transform?.pitch_mm);
-  const originX = Number(transform?.origin_mm?.x);
-  const originY = Number(transform?.origin_mm?.y);
-  if (!record(transform) || transform.coordinate_status !== 'board_frame_grid_cell_centers' ||
-    typeof transform.frame_id !== 'string' || !Number.isFinite(pitch) || pitch <= 0 ||
-    !Number.isFinite(originX) || !Number.isFinite(originY) ||
-    result.board?.grid_pitch_mm !== transform.pitch_mm) return false;
-  const operations = result.candidate_operations;
-  let operationIndex = 0;
-  const pointMillimeters = point => ({ x: originX + pitch * point.x, y: originY + pitch * point.y });
-  const coordinateMatches = (actual, expected) => {
-    const x = Number(actual?.x);
-    const y = Number(actual?.y);
-    return Number.isFinite(x) && Number.isFinite(y) &&
-      Math.abs(x - expected.x) <= Math.max(1e-8, Math.abs(expected.x) * 1e-10) &&
-      Math.abs(y - expected.y) <= Math.max(1e-8, Math.abs(expected.y) * 1e-10);
-  };
-  for (const route of result.routes) {
-    const path = route.path;
-    if (!Array.isArray(path) || path.length < 2 || !Array.isArray(route.vias)) return false;
-    const expectedTracks = [];
-    const expectedVias = [];
-    for (let index = 0; index < path.length - 1; index += 1) {
-      const start = path[index];
-      const end = path[index + 1];
-      if (!record(start) || !record(end) || !Number.isSafeInteger(start.x) || !Number.isSafeInteger(start.y) ||
-        !Number.isSafeInteger(end.x) || !Number.isSafeInteger(end.y) ||
-        typeof start.layer !== 'string' || typeof end.layer !== 'string') return false;
-      const samePoint = start.x === end.x && start.y === end.y;
-      if (start.layer !== end.layer) {
-        if (!samePoint) return false;
-        expectedVias.push({ x: end.x, y: end.y, from_layer: start.layer, to_layer: end.layer });
-        continue;
-      }
-      if (samePoint || Math.abs(start.x - end.x) > 1 || Math.abs(start.y - end.y) > 1) return false;
-      expectedTracks.push({ start, end });
-    }
-    for (const track of expectedTracks) {
-      const operation = operations[operationIndex++];
-      if (!record(operation) || operation.type !== 'track.create' || operation.net_id !== route.net_id ||
-        operation.layer !== track.start.layer || !coordinateMatches(operation.start_mm, pointMillimeters(track.start)) ||
-        !coordinateMatches(operation.end_mm, pointMillimeters(track.end))) return false;
-    }
-    if (canonicalJson(route.vias) !== canonicalJson(expectedVias)) return false;
-    for (const via of expectedVias) {
-      const operation = operations[operationIndex++];
-      if (!record(operation) || operation.type !== 'via.candidate' || operation.net_id !== route.net_id ||
-        operation.from_layer !== via.from_layer || operation.to_layer !== via.to_layer ||
-        operation.via_type !== 'through' || !coordinateMatches(operation.center_mm, pointMillimeters(via))) return false;
-    }
-  }
-  return operationIndex === operations.length;
-}
 
 export async function buildIncrementalRatlineApplyPlan({ result, target, snapshot, netNames, layerIds }) {
-  if (!record(result) || result.schema !== ROUTING_RESULT_SCHEMA ||
-    result.status !== 'partial_candidate' || result.candidate_only !== true ||
-    result.eda_written !== false || result.drc_verified !== false ||
-    result.eda_access !== false || result.design_writes !== 0 ||
-    result.manufacturing_verified !== false || !Number.isSafeInteger(result.locked_component_count) ||
-    result.locked_component_count < 1 ||
-    result.independent_grid_verification !== 'pass' ||
-    result.incremental_mode !== 'locked_native_ratline_routing' ||
-    result.existing_geometry_policy !== 'preserve_and_block' ||
-    result.routing_scope !== 'native_ratline_pairs') {
-    throw fail('design_apply_incremental_ratline_candidate_not_verified');
+  if (result?.schema === ROUTING_RESULT_SCHEMA && result.status === 'partial_candidate') {
+    throw fail('design_apply_candidate_partial');
   }
-  const incrementalRatlineRoute = await incrementalRatlineMetadata(result, target);
-  const retryMetadata = routingRetryMetadata(result, { ratlineOnly: true });
-  if (!retryMetadata) throw fail('design_apply_incremental_ratline_retry_required');
-  return buildDesignApplyPlan({
-    result: {
-      schema: RESULT_SCHEMA, candidate_only: true, eda_written: false, drc_verified: false,
-      selected: {
-        placement_candidate_id: `ratline-${incrementalRatlineRoute.pair_set_sha256.slice(0, 16)}`,
-        eligible: true, operations: result.candidate_operations,
-        routing: { independent_verification: { status: 'pass' }, terminal_tree_verification: [] },
-      },
-    },
-    target, snapshot, netNames, layerIds,
-    planMetadata: { routing_retry: retryMetadata, incremental_ratline_route: incrementalRatlineRoute,
-      copper_connectivity_verification: incrementalRatlineRoute.copper_connectivity_verification },
-  });
+  throw fail('design_apply_incremental_ratline_candidate_not_verified');
 }
 
 function abortIfRequested(signal) {

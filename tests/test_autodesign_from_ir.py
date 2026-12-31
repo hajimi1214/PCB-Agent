@@ -513,6 +513,7 @@ class AutodesignFromIrTests(unittest.TestCase):
         ipc_result = asyncio.run(default_task_registry().run("design.autoplan", request, target))
         self.assertEqual(ipc_result["chosen"]["independent_verification_status"], "pass")
         self.assertEqual(ipc_result["design_writes"], 0)
+        self.assertEqual(ipc_result["constraint_coverage"]["status"], "complete")
 
     def test_nonrectangular_board_outline_constrains_autodesign_placement_and_routing(self):
         board, rules = ir_board_and_rules()
@@ -1128,6 +1129,9 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(result["routing_scope"], "native_ratline_pairs")
         self.assertEqual(result["routing_objective"],
                          {"profile": "shorter_planar_path", "planar_cost": 4})
+        self.assertEqual(result["constraint_coverage"]["status"], "complete")
+        self.assertEqual(result["constraint_coverage"]["expected"],
+                         result["constraint_coverage"]["observed"])
         self.assertEqual(result["ratline_pair_provenance"][0]["ratline_id"], "native-ratline-1")
         self.assertEqual(result["ratline_capture_provenance"], request["ratline_capture"])
         self.assertEqual(result["routes"][0]["start_pad_id"], "pad-1")
@@ -1148,6 +1152,7 @@ class AutodesignFromIrTests(unittest.TestCase):
         self.assertEqual(retry_result["status"], "partial_candidate")
         self.assertEqual(retry_result["routing_objective"],
                          {"profile": "shorter_planar_path", "planar_cost": 4})
+        self.assertEqual(retry_result["constraint_coverage"]["status"], "complete")
         self.assertEqual(retry_result["routing_scope"], "native_ratline_pairs")
         self.assertEqual(retry_result["ratline_pair_count"], 1)
         self.assertIn(retry_result["selected_grid_pitch_mm"], {"0.5", "1"})
@@ -1370,6 +1375,7 @@ class AutodesignFromIrTests(unittest.TestCase):
 
         self.assertEqual(result["incremental_mode"], "locked_native_ratline_routing")
         self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertEqual(result["constraint_coverage"]["status"], "complete")
         self.assertEqual(result["design_writes"], 0)
         self.assertFalse(result["eda_written"])
 

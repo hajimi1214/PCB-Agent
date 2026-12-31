@@ -43,7 +43,7 @@ import { buildBomCostCsv } from './bom-cost-csv.js';
 import { buildBomCostInputCsv, parseBomCostInputCsv } from './bom-cost-input-csv.js';
 import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
-import { buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan,
+import { buildCandidateReviewAudit, buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan,
   createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyPreflight, isTrustedIsolatedCopyBinding,
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
@@ -11074,23 +11074,65 @@ async function createLayoutBoardFromSchematic() {
   }
 }
 
+function candidateAuditStatusMessage(audit) {
+  const strategyLabels = { balanced: '平衡', shorter_planar_path: '短路径优先' };
+  const coverage = audit.constraint_coverage;
+  const capture = audit.capture_sha256 ? audit.capture_sha256.slice(0, 12) + '…' : '未知';
+  const strategy = strategyLabels[audit.routing_strategy] || audit.routing_strategy || '未知';
+  const facts = '来源捕获 ' + capture + ' · 策略 ' + strategy + ' · 约束 ' + coverage.status + ' ' +
+    (coverage.observed ?? '未知') + '/' + (coverage.expected ?? '未知') +
+    ' · 独立网格复核 ' + audit.independent_grid_verification;
+  const reasons = {
+    candidate_task_failed: '任务失败',
+    candidate_task_outcome_unknown: '任务结果未能确认',
+    candidate_not_latest_successful_task: '不是当前最新成功任务结果',
+    candidate_capture_mismatch: '候选来源捕获与当前 PCB 不一致',
+    candidate_capture_version_unknown: '来源 PCB 捕获版本未知',
+    constraint_coverage_incomplete: '约束覆盖不是完整且数量一致',
+    independent_grid_verification_failed: '独立网格复核失败',
+    independent_grid_verification_unverified: '独立网格复核未通过',
+    candidate_partial: '候选为 partial，禁止进入写回确认',
+    candidate_not_complete: '候选不是完整 candidate',
+    candidate_not_independently_eligible: '候选资格或候选操作未通过独立门禁',
+    candidate_copper_verification_unverified: '铜连通范围复核未通过',
+  };
+  byId('design-apply-candidate-audit').textContent = audit.eligible
+    ? '候选审核通过：' + facts + '。仍需隔离副本、用户授权和原生 DRC。'
+    : '候选审核拒绝：' + facts + ' · ' + (audit.reasons.map(code => reasons[code] || '拒绝码 ' + code).join('；') || '没有可确认候选') +
+      (audit.error_code ? ' · 内核错误码 ' + audit.error_code : '');
+  byId('design-apply-candidate-audit').className = 'message ' + (audit.eligible ? 'good' : 'bad');
+}
+
 function updateDesignApplyControls() {
   const active = modelTasks?.active;
+  const reviewResultTaskId = active?.taskType === 'design.autoplan'
+    ? currentAutodesignResultTaskId || (active.taskId === incrementalLockedRouteTaskId ? currentRoutingIrResultTaskId : null)
+    : currentRoutingIrResultTaskId;
+  const reviewResult = active?.taskType === 'design.autoplan' && active.taskId === currentAutodesignResultTaskId
+    ? currentAutodesignResult
+    : active?.taskType === 'routing.ir.plan' || active?.taskType === 'routing.ir.retry'
+      ? currentRoutingIrResult || active?.result
+      : active?.result;
+  const candidateAudit = buildCandidateReviewAudit({ active, result: reviewResult, currentTarget: lastSnapshotTarget,
+    resultTaskId: reviewResultTaskId });
+  candidateAuditStatusMessage(candidateAudit);
   const currentTaskResult = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
     currentAutodesignResult?.schema === 'pcb-agent-autodesign/1' && lastSnapshotTarget &&
     active.taskId === currentAutodesignResultTaskId &&
-    active.target?.target_sha256 === lastSnapshotTarget.target_sha256;
+    active.target?.target_sha256 === lastSnapshotTarget.target_sha256 && candidateAudit.eligible;
   const currentRoutingCopperReady = routingCopperVerificationState(currentRoutingIrResult).passed;
   const currentRoutingTaskResult = active?.taskType === 'routing.ir.plan' && active.status === 'succeeded' &&
     currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
     active.taskId === currentRoutingIrResultTaskId &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
+    candidateAudit.eligible &&
     currentRoutingIrResult.status === 'candidate' &&
     currentRoutingIrResult.independent_grid_verification === 'pass' && currentRoutingCopperReady;
   const currentRoutingRetryTaskResult = active?.taskType === 'routing.ir.retry' && active.status === 'succeeded' &&
     currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
     active.taskId === currentRoutingIrResultTaskId &&
     active.target?.target_sha256 === lastSnapshotTarget.target_sha256 &&
+    candidateAudit.eligible &&
     currentRoutingIrResult.status === 'candidate' &&
     hasVerifiedRoutingRetrySelection(currentRoutingIrResult) &&
     currentRoutingIrResult.independent_grid_verification === 'pass' && currentRoutingCopperReady;
@@ -11111,7 +11153,7 @@ function updateDesignApplyControls() {
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
   buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult ||
-    currentIncrementalRatlineTaskResult) || currentCandidateViaDrillUnknown ||
+    currentIncrementalRatlineTaskResult) || !candidateAudit.eligible || currentCandidateViaDrillUnknown ||
     currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy) ||
     nativeRoutingJobId !== null;
   exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan ||
@@ -11270,7 +11312,13 @@ async function applyCurrentDesignCandidate() {
       authorize: async pending => {
         const approved = await requestEdaConfirmation({ api: globalThis.eda,
           message: '即将向本地隔离 PCB 写入 ' + pending.operation_count + ' 条原生操作，候选「' + pending.candidate_id +
-            '」，计划摘要 ' + pending.plan_sha256.slice(0, 16) + '。原始工程不会写入。确认执行？',
+            '」。来源捕获 ' + (pending.candidate_audit?.capture_sha256?.slice(0, 12) || '未知') +
+            '… · 策略 ' + (pending.candidate_audit?.routing_strategy || '未知') +
+            ' · 约束 ' + (pending.candidate_audit?.constraint_coverage?.status || '未知') + ' ' +
+            (pending.candidate_audit?.constraint_coverage?.observed ?? '未知') + '/' +
+            (pending.candidate_audit?.constraint_coverage?.expected ?? '未知') +
+            ' · 独立网格复核 ' + (pending.candidate_audit?.independent_grid_verification || '未知') +
+            ' · 计划摘要 ' + pending.plan_sha256.slice(0, 16) + '。原始工程不会写入。确认执行？',
           title: 'PCB-Agent 原生写回确认', confirmLabel: '授权并写回', cancelLabel: '取消',
         });
         if (approved !== true) return false;
@@ -11470,6 +11518,44 @@ async function buildCurrentDesignApplyPlan() {
     byId('design-apply-status').textContent = '当前没有可审查的本次自动设计任务结果。';
     return;
   }
+  const candidateResult = isIncrementalRatline || isRouting ? currentRoutingIrResult : currentAutodesignResult;
+  const candidateResultTaskId = isIncrementalRatline || isRouting
+    ? currentRoutingIrResultTaskId : currentAutodesignResultTaskId;
+  const candidateAudit = buildCandidateReviewAudit({ active, result: candidateResult,
+    currentTarget: lastSnapshotTarget, resultTaskId: candidateResultTaskId });
+  if (!candidateAudit.eligible) {
+    currentDesignApplyPlan = null;
+    byId('design-apply-plan-json').textContent = '候选审核未通过；没有生成写回计划。';
+    byId('design-apply-candidate-audit').textContent = '候选审核拒绝；生成计划入口已关闭。' +
+      candidateAudit.reasons.join('、');
+    byId('design-apply-status').textContent = '写回计划未生成：候选来源、完整约束、完整 candidate 状态或独立网格复核未全部通过。';
+    updateDesignApplyControls();
+    return;
+  }
+  let capturedIr;
+  try {
+    capturedIr = await buildCapturePcbIrV1(lastSnapshot, active.target);
+  } catch {
+    currentDesignApplyPlan = null;
+    byId('design-apply-plan-json').textContent = '无法重建当前 PCB-IR 约束覆盖；未生成写回计划。';
+    byId('design-apply-candidate-audit').textContent = '候选审核拒绝：当前捕获的约束覆盖不能重新核对。';
+    byId('design-apply-status').textContent = '写回计划未生成；重新读取当前 PCB/规则后重新运行候选。';
+    return;
+  }
+  const capturedBoards = capturedIr?.project?.boards?.filter(board =>
+    board?.identity?.native_id === active.target?.board?.native_id) || [];
+  const capturedCoverage = capturedBoards.length === 1 ? capturedBoards[0].coverage?.constraints : null;
+  if (capturedCoverage?.status !== 'complete' || !Number.isSafeInteger(capturedCoverage.expected) ||
+      capturedCoverage.expected < 0 || capturedCoverage.observed !== capturedCoverage.expected ||
+      candidateAudit.constraint_coverage.status !== capturedCoverage.status ||
+      candidateAudit.constraint_coverage.expected !== capturedCoverage.expected ||
+      candidateAudit.constraint_coverage.observed !== capturedCoverage.observed) {
+    currentDesignApplyPlan = null;
+    byId('design-apply-plan-json').textContent = '当前捕获的规则覆盖与候选审核回执不一致；未生成计划。';
+    byId('design-apply-candidate-audit').textContent = '候选审核拒绝：当前 PCB 约束覆盖不完整或与候选生成时不一致。';
+    byId('design-apply-status').textContent = '写回计划未生成；请重新读取完整规则并重新运行候选。';
+    return;
+  }
   designWriteGuardProbeGeneration += 1;
   designWriteGuardProbeKey = null;
   designWriteGuardProbeState = 'idle';
@@ -11481,9 +11567,10 @@ async function buildCurrentDesignApplyPlan() {
       ? await buildIncrementalRatlineApplyPlan({ result: currentRoutingIrResult, target: active.target, snapshot: lastSnapshot,
         netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) })
       : isRouting ? await buildRoutingApplyPlan({ result: currentRoutingIrResult, target: active.target, snapshot: lastSnapshot,
-        netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) })
+        netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot), candidateAudit })
       : await buildDesignApplyPlan({ result: currentAutodesignResult, target: active.target, snapshot: lastSnapshot,
-        netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot) });
+        netNames: capturedNativeNetNames(lastSnapshot), layerIds: capturedNativeCopperLayerIds(lastSnapshot),
+        planMetadata: { candidate_audit: candidateAudit } });
     byId('design-apply-plan-json').textContent = JSON.stringify(currentDesignApplyPlan, null, 2);
     const retryPlan = currentDesignApplyPlan.routing_retry;
     const retryNote = retryPlan
@@ -11498,6 +11585,9 @@ async function buildCurrentDesignApplyPlan() {
     const errorCode = typeof error?.code === 'string' && /^[a-z0-9_-]{1,64}$/i.test(error.code)
       ? error.code : 'unknown_error';
     const recoveryMessage = {
+      design_apply_constraint_coverage_incomplete: '候选规则覆盖不是 complete 或 observed/expected 不相等；请重新捕获完整约束后重新运行候选。',
+      design_apply_candidate_review_rejected: '候选来源捕获、策略、约束覆盖或独立网格复核与当前审核回执不一致；没有写入。',
+      design_apply_candidate_partial: '这是 partial 候选；按当前门禁不能进入写回确认。请补齐未完成网络后重新生成完整候选。',
       design_apply_via_drill_unknown: '候选包含过孔，但当前目标没有已观测的钻孔尺寸；请先重新读取完整规则并重新生成候选。',
       design_apply_via_geometry_invalid: '候选过孔外径与钻孔尺寸关系无效；请核对同一 PCB 的过孔规则后重新生成候选。',
     }[errorCode];
