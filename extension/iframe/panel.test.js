@@ -142,12 +142,19 @@ test('trace-width candidate rejection gives the capture-and-rerun recovery path'
   globalThis.document = panelDocument(nodes);
   try {
     const { candidateAuditStatusMessage } = await import('./panel.js?trace-width-recovery');
-    candidateAuditStatusMessage({ eligible: false, reasons: ['candidate_trace_width_rules_inconsistent'],
+    const audit = { eligible: false, reasons: ['candidate_trace_width_rules_inconsistent'],
       constraint_coverage: { status: 'complete', observed: 6, expected: 6 },
       independent_grid_verification: 'pass', capture_sha256: 'a'.repeat(64),
-      routing_strategy: 'balanced', trace_width_review: { status: 'inconsistent', nets: [] } });
+      routing_strategy: 'balanced', trace_width_review: { status: 'inconsistent', nets: [] } };
+    const currentFacts = { status: 'observed', value: { trace_width_mm: { status: 'observed',
+      value: { value: '0.25', unit: 'mm', selection: 'maximum_layer_default_within_all_layer_bounds' } } } };
+    candidateAuditStatusMessage(audit, currentFacts, 'a'.repeat(64));
     assert.match(nodes.get('design-apply-candidate-audit').textContent,
       /隔离副本核对\/修正规则.*读取当前文档.*生成自动设计输入草稿.*重新运行/);
+    assert.match(nodes.get('design-apply-candidate-audit').textContent,
+      /当前捕获共用线宽 0\.25 mm：跨层最大默认值，已核对全部层 min\/max/);
+    candidateAuditStatusMessage(audit, currentFacts, 'b'.repeat(64));
+    assert.doesNotMatch(nodes.get('design-apply-candidate-audit').textContent, /当前捕获共用线宽/);
     assert.equal(nodes.get('design-apply-candidate-audit').className, 'message bad');
   } finally {
     globalThis.document = previousDocument;

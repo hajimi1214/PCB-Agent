@@ -11302,7 +11302,7 @@ async function createLayoutBoardFromSchematic() {
   }
 }
 
-export function candidateAuditStatusMessage(audit) {
+export function candidateAuditStatusMessage(audit, routingRuleFacts = null, currentCaptureSha256 = null) {
   const strategyLabels = { balanced: '平衡', shorter_planar_path: '短路径优先' };
   const coverage = audit.constraint_coverage;
   const capture = audit.capture_sha256 ? audit.capture_sha256.slice(0, 12) + '…' : '未知';
@@ -11329,13 +11329,23 @@ export function candidateAuditStatusMessage(audit) {
   };
   const traceWidthRejected = audit.reasons.includes('candidate_trace_width_rules_incomplete') ||
     audit.reasons.includes('candidate_trace_width_rules_inconsistent');
+  const widthFact = audit.capture_sha256 === currentCaptureSha256 && routingRuleFacts?.status === 'observed'
+    ? routingRuleFacts.value?.trace_width_mm : null;
+  const widthSelectionText = widthFact?.status === 'observed' &&
+    typeof widthFact.value?.value === 'string' && widthFact.value.unit === 'mm'
+    ? widthFact.value.selection === 'maximum_layer_default_within_all_layer_bounds'
+      ? ` · 当前捕获共用线宽 ${widthFact.value.value} mm：跨层最大默认值，已核对全部层 min/max`
+      : widthFact.value.selection === 'configured_default_common_to_all_layers'
+        ? ` · 当前捕获共用线宽 ${widthFact.value.value} mm：活动铜层默认值一致`
+        : ` · 当前捕获线宽 ${widthFact.value.value} mm：选择依据未提供`
+    : '';
   byId('design-apply-candidate-audit').textContent = audit.eligible
     ? '候选审核通过：' + facts + '。仍需隔离副本、用户授权和原生 DRC。'
     : '候选审核拒绝：' + facts + ' · ' + (audit.reasons.map(code => reasons[code] || '拒绝码 ' + code).join('；') || '没有可确认候选') +
       (audit.error_code ? ' · 内核错误码 ' + audit.error_code : '') +
       (traceWidthRejected
         ? '。恢复：仅在隔离副本核对/修正规则；然后点击“读取当前文档”→“生成自动设计输入草稿”→重新运行。新候选仍须逐网线宽全部合规。'
-        : '');
+        : '') + widthSelectionText;
   byId('design-apply-candidate-audit').className = 'message ' + (audit.eligible ? 'good' : 'bad');
   const widthReview = audit.trace_width_review;
   const widthStatus = { observed: '已观测且各网一致', not_observed: '未观测到独立最小线宽事实（不代表无规则）',
@@ -11528,7 +11538,8 @@ function updateDesignApplyControls() {
   const active = modelTasks?.active;
   renderCandidateReselectionReviewStatus();
   const candidateAudit = currentCandidateReviewAudit(active);
-  candidateAuditStatusMessage(candidateAudit);
+  const currentPcbCaptureSha256 = lastSnapshotTarget?.documents?.find(document => document?.kind === 'pcb')?.capture_sha256 || null;
+  candidateAuditStatusMessage(candidateAudit, lastSnapshot?.statistics?.routingRuleFacts, currentPcbCaptureSha256);
   const currentPlanMatchesCandidate = currentDesignApplyPlan?.candidate_audit &&
     canonicalJson(currentDesignApplyPlan.candidate_audit) === canonicalJson(candidateAudit);
   if (currentDesignApplyPlan && !currentPlanMatchesCandidate) {
