@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping, Sequence
 
 from pcb_agent.core.pcb_ir_v1 import Board, Fact
-from pcb_agent.core.routing import RoutingError
+from pcb_agent.core.routing import ROUTING_OBJECTIVE_PROFILE_PLANAR_COSTS, RoutingError
 from pcb_agent.core.routing_from_ir import (
     RoutingIrError,
     decode_routing_ir_request,
@@ -62,8 +62,12 @@ def decode_routing_retry_request(
     """Decode a strict PCB-IR retry request with an explicit pitch list."""
     base_keys = {"pcb_ir", "board_id", "grid_pitch_mm_candidates", "rules"}
     ratline_keys = {"ratline_pairs", "ratline_capture"}
+    objective_keys = {"routing_objective_profile"}
+    allowed_keys = {frozenset(base_keys), frozenset(base_keys | ratline_keys),
+                    frozenset(base_keys | objective_keys),
+                    frozenset(base_keys | ratline_keys | objective_keys)}
     if (not isinstance(value, dict) or
-            frozenset(value) not in {frozenset(base_keys), frozenset(base_keys | ratline_keys)} or
+            frozenset(value) not in allowed_keys or
             not isinstance(value.get("pcb_ir"), dict) or
             not isinstance(value.get("board_id"), str) or
             not isinstance(value.get("grid_pitch_mm_candidates"), list) or
@@ -291,6 +295,7 @@ def route_board_ir_with_grid_retries(
     ratline_pairs: list[dict] | None = None,
     ratline_capture: Mapping | None = None,
     expected_capture_sha256: str | None = None,
+    objective_profile: str = "balanced",
 ) -> dict:
     """Run bounded independent grid trials and select a verified candidate.
 
@@ -298,6 +303,9 @@ def route_board_ir_with_grid_retries(
     in sorted order, including failures; only fully routed independently
     checked full-board or selected-pair candidates are eligible for selection.
     """
+    if (not isinstance(objective_profile, str) or
+            objective_profile not in ROUTING_OBJECTIVE_PROFILE_PLANAR_COSTS):
+        raise RoutingIrError("routing_ir_objective_profile_invalid")
     pitches = normalize_grid_pitch_candidates(grid_pitch_mm_candidates)
     differential_pair_rules = rules.get(DIFFERENTIAL_PAIR_RULES_KEY) if isinstance(rules, Mapping) else None
     route_rules = ({key: value for key, value in rules.items() if key != DIFFERENTIAL_PAIR_RULES_KEY}
@@ -327,6 +335,7 @@ def route_board_ir_with_grid_retries(
                 ratline_capture=ratline_capture,
                 expected_capture_sha256=expected_capture_sha256,
                 differential_pair_rules=differential_pair_rules,
+                objective_profile=objective_profile,
             )
         except (RoutingIrError, RoutingError, ValueError, TypeError, ArithmeticError) as error:
             trials.append({

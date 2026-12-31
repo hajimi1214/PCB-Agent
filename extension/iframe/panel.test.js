@@ -72,6 +72,28 @@ async function waitFor(predicate, attempts = 100) {
     (panelNodes?.get('message')?.textContent || 'message-unknown'));
 }
 
+test('routing objective comparison explains estimated length-via tradeoff', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    const { formatRoutingObjectiveComparison } = await import('./panel.js?routing-objective-summary');
+    const balanced = { label: '平衡', lengthMm: '16.485', viaCount: 0, measuredCount: 1, totalCount: 1, status: 'candidate', verification: 'pass' };
+    const shorter = { label: '短路径优先', lengthMm: '10.000', viaCount: 2, measuredCount: 1, totalCount: 1, status: 'candidate', verification: 'pass' };
+    const summary = formatRoutingObjectiveComparison(balanced, shorter, 'shorter_planar_path');
+    assert.match(summary, /平衡：16\.485 mm · 0 vias/);
+    assert.match(summary, /短路径优先：10\.000 mm · 2 vias/);
+    assert.match(summary, /当前候选：短路径优先/);
+    assert.match(summary, /不是原生 DRC/);
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('authentication failure state callback immediately disables the real task controls', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
@@ -5965,6 +5987,7 @@ test('routing plan reports tscircuit hint use and still requires complete copper
       this.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: this.active });
       return this.active;
     };
+    nodes.get('routing-ir-objective-profile').value = 'balanced';
     await nodes.get('submit-routing-ir').click();
     assert.ok(taskManager, 'The current routed task and captured target are supplied by the task harness: ' +
       nodes.get('routing-ir-result').textContent + ' · ' + nodes.get('task-message').textContent);
@@ -6007,6 +6030,12 @@ test('routing plan reports tscircuit hint use and still requires complete copper
     assert.equal(nodes.get('build-design-apply-plan').disabled, true);
     assert.ok(nodes.get('design-apply-status').textContent.includes('没有同一 PCB 的已观测钻孔尺寸'));
 
+    nodes.get('routing-ir-objective-profile').value = 'shorter_planar_path';
+    await nodes.get('routing-ir-objective-profile').listeners.get('change')();
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true);
+    assert.equal(nodes.get('export-routing-ir-report').disabled, true);
+    assert.match(nodes.get('routing-ir-result').textContent, /上一次任务结果不再是当前候选/);
+
     netRows = [...netRows, { net: 'SENSE', length: 0 }];
     await nodes.get('refresh').click();
     await waitFor(() => nodes.get('routing-ir-result').textContent.includes('旧路由候选和写回计划已清除') ||
@@ -6014,6 +6043,7 @@ test('routing plan reports tscircuit hint use and still requires complete copper
     assert.equal(nodes.get('export-routing-ir-report').disabled, true);
     assert.match(nodes.get('routing-ir-result').textContent, /重新评估/);
 
+    nodes.get('routing-ir-objective-profile').value = 'shorter_planar_path';
     await nodes.get('submit-routing-ir').click();
     assert.equal(routeSubmissionCount, 2, 'The current capture can submit a fresh routing plan after stale results are invalidated.');
     taskManager.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: taskManager.active });

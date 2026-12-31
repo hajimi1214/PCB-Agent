@@ -208,6 +208,7 @@ const downloadFreeroutingCandidateButton = byId('download-freerouting-candidate'
 const applyFreeroutingCandidateButton = byId('apply-freerouting-candidate');
 const freeroutingCandidateStatus = byId('freerouting-candidate-status');
 const routingIrGridPitch = byId('routing-ir-grid-pitch');
+const routingIrObjectiveProfile = byId('routing-ir-objective-profile');
 const routingIrRetryPitches = byId('routing-ir-retry-pitches');
 const routingIrRules = byId('routing-ir-rules');
 const routingIrTraceHintFile = byId('routing-ir-trace-hint-file');
@@ -326,6 +327,9 @@ let designWriteGuardProbeGeneration = 0;
 let currentAutodesignResultTaskId = null;
 let currentRoutingIrResult = null;
 let currentRoutingIrResultTaskId = null;
+let routingObjectiveRunContextByTaskId = new Map();
+let routingObjectiveComparisonsByContext = new Map();
+let routingObjectiveTargetSha = null;
 let currentDesignRepairResult = null;
 let trustedAutodesignTaskId = null;
 let incrementalLockedRouteTaskId = null;
@@ -5525,6 +5529,7 @@ function clearBomCandidateSearch(message = '工程数据已刷新；候选搜索
 
 function renderSnapshot(snapshot) {
   const capturedAt = new Date().toISOString();
+  const previousRoutingObjectiveTargetSha = lastSnapshotTarget?.target_sha256 || routingObjectiveTargetSha;
   const beforeSnapshot = lastSuccessfulPcbSnapshot;
   const beforeCapturedAt = lastSuccessfulPcbCapturedAt;
   const currentPcbSnapshot = isCapturedPcbTarget(snapshot) ? snapshot : null;
@@ -5593,6 +5598,7 @@ function renderSnapshot(snapshot) {
   exportRoutingIrReportButton.disabled = true;
   byId('routing-ir-result').textContent = 'PCB/规则已重新捕获；旧路由候选和写回计划已清除。点击“运行 PCB-IR 路由计划”重新评估当前事实。';
   byId('routing-ir-result-json').textContent = '当前捕获尚无路由候选。';
+  byId('routing-ir-objective-summary').textContent = '捕获已刷新；请选择策略并运行路由候选。策略比较只保留同一 PCB 捕获、网格和规则输入的估算摘要。';
   renderRoutingIrPreview(byId('routing-ir-preview'), null);
   byId('routing-ir-preview-note').textContent = '请先按当前 PCB/规则重新生成路线；旧捕获路线不会保留。';
   currentAutodesignResultTaskId = null;
@@ -5609,6 +5615,11 @@ function renderSnapshot(snapshot) {
   void targetForSnapshot(snapshot).then(target => {
     if (generation !== snapshotTargetGeneration || lastSnapshot !== snapshot) return;
     lastSnapshotTarget = target;
+    if (!previousRoutingObjectiveTargetSha || previousRoutingObjectiveTargetSha !== target?.target_sha256) {
+      routingObjectiveRunContextByTaskId.clear();
+      routingObjectiveComparisonsByContext.clear();
+    }
+    routingObjectiveTargetSha = target?.target_sha256 || null;
     trustedIsolatedBinding = trustedIsolatedCopy ? bindIsolatedCopyToTarget(trustedIsolatedCopy, target) : null;
     void restorePendingNativeRoutingJob(snapshot, target);
     if (trustedIsolatedBinding && isTrustedIsolatedCopyBinding(trustedIsolatedBinding)) {
@@ -5623,6 +5634,9 @@ function renderSnapshot(snapshot) {
   }).catch(() => {
     if (generation !== snapshotTargetGeneration || lastSnapshot !== snapshot) return;
     lastSnapshotTarget = null;
+    routingObjectiveRunContextByTaskId.clear();
+    routingObjectiveComparisonsByContext.clear();
+    routingObjectiveTargetSha = null;
     trustedIsolatedBinding = null;
     updateIsolatedCopyControls();
     if (!canRenderPanelState()) return;
@@ -6309,6 +6323,9 @@ function clearCapturedSnapshot(message) {
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   releaseFootprintRenderImages();
   lastSnapshot = null;
+  routingObjectiveRunContextByTaskId.clear();
+  routingObjectiveComparisonsByContext.clear();
+  routingObjectiveTargetSha = null;
   resetNativeNetlistPair('当前捕获已失效；为避免陈旧配对，已清除面板内存中的原生网表。');
   currentNetlistGate = null;
   currentDesignInputPreflight = null;
@@ -8279,6 +8296,85 @@ function routingRetryQualitySummary(retryMetadata) {
   return '过孔 ' + viaCount + ' · 线长 ' + lengthMm.toFixed(3) + ' mm · 转弯 ' + bendCount;
 }
 
+function routingObjectiveQuality(result) {
+  const labels = { balanced: '平衡', shorter_planar_path: '短路径优先' };
+  const profile = result?.routing_objective?.profile;
+  const expectedPlanarCost = profile === 'balanced' ? 1 : profile === 'shorter_planar_path' ? 4 : null;
+  if (!expectedPlanarCost || result.routing_objective.planar_cost !== expectedPlanarCost ||
+      !Array.isArray(result.routes)) return null;
+  let lengthMm = 0;
+  let viaCount = 0;
+  let measuredCount = 0;
+  for (const route of result.routes) {
+    if (!['routed', 'congested'].includes(route?.status)) continue;
+    const cost = route.cost;
+    if (!cost || !Number.isSafeInteger(cost.via_count) || cost.via_count < 0 ||
+        typeof cost.length_mm_estimate !== 'string' ||
+        !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(cost.length_mm_estimate)) return null;
+    const routeLength = Number(cost.length_mm_estimate);
+    if (!Number.isFinite(routeLength)) return null;
+    lengthMm += routeLength;
+    viaCount += cost.via_count;
+    measuredCount += 1;
+  }
+  return { profile, label: labels[profile], lengthMm: lengthMm.toFixed(3), viaCount,
+    measuredCount, totalCount: result.routes.length, status: result.status,
+    verification: result.independent_grid_verification || 'unknown' };
+}
+
+function routingObjectiveQualityText(summary) {
+  return summary.label + '：' + summary.lengthMm + ' mm · 估算过孔 ' + summary.viaCount + ' · 路线估算 ' +
+    summary.measuredCount + '/' + summary.totalCount + ' 条（' + summary.status +
+    ' · 网格复核 ' + summary.verification + '）';
+}
+
+export function formatRoutingObjectiveComparison(balanced, shorter, currentProfile) {
+  const currentLabel = currentProfile === 'shorter_planar_path' ? '短路径优先' : '平衡';
+  if (balanced && shorter) {
+    return '同一 PCB 捕获、网格与规则的软件估算：' + routingObjectiveQualityText(balanced) + '；' +
+      routingObjectiveQualityText(shorter) + '。当前候选：' + currentLabel +
+      '。只有最新任务结果可用于生成写回计划；两种估算都不是原生 DRC/制造结论。';
+  }
+  const current = currentProfile === 'shorter_planar_path' ? shorter : balanced;
+  return current
+    ? '当前候选：' + routingObjectiveQualityText(current) +
+      '。切换另一策略并重新运行可对比同一输入；写回计划只使用最新候选，且仍需独立验证、授权与原生 DRC。'
+    : '当前策略没有可比较的候选估算；修复规则或输入后重新运行，写回计划仍只绑定最新成功候选。';
+}
+
+function renderRoutingObjectiveComparison(result, active) {
+  const status = byId('routing-ir-objective-summary');
+  const summary = routingObjectiveQuality(result);
+  const context = routingObjectiveRunContextByTaskId.get(active?.taskId);
+  const targetSha = active?.target?.target_sha256;
+  if (!summary) {
+    status.textContent = '当前候选没有可比较的策略/长度/via 元数据；重新运行策略候选可生成当前捕获摘要。写回计划仍只绑定最新任务。';
+    return;
+  }
+  if (!targetSha || targetSha !== lastSnapshotTarget?.target_sha256) {
+    status.textContent = '当前路线估算绑定旧 PCB 捕获，已失效；请重新捕获后再比较策略。';
+    return;
+  }
+  if (!context || context.profile !== summary.profile) {
+    status.textContent = '当前任务估算：' + routingObjectiveQualityText(summary) +
+      '。此任务没有同一输入的另一策略比较记录；选择策略并重新运行后，计划只使用最新任务候选。';
+    return;
+  }
+  if (routingObjectiveTargetSha !== targetSha) {
+    routingObjectiveTargetSha = targetSha;
+    routingObjectiveComparisonsByContext.clear();
+  }
+  const comparison = routingObjectiveComparisonsByContext.get(context.contextSha) || new Map();
+  comparison.set(summary.profile, summary);
+  routingObjectiveComparisonsByContext.set(context.contextSha, comparison);
+  while (routingObjectiveComparisonsByContext.size > 8) {
+    routingObjectiveComparisonsByContext.delete(routingObjectiveComparisonsByContext.keys().next().value);
+  }
+  const balanced = comparison.get('balanced');
+  const shorter = comparison.get('shorter_planar_path');
+  status.textContent = formatRoutingObjectiveComparison(balanced, shorter, summary.profile);
+}
+
 function differentialPairQualitySummary(verification) {
   if (verification?.scope !== 'software_grid_centerline_spacing_only' ||
     !Number.isSafeInteger(verification.pair_count) ||
@@ -8441,6 +8537,12 @@ export function renderTaskState(state) {
   const routingTaskTargetStale = routingIrTask &&
     Boolean(active?.target?.target_sha256 && lastSnapshotTarget?.target_sha256 &&
       active.target.target_sha256 !== lastSnapshotTarget.target_sha256);
+  const activeRoutingObjectiveContext = routingIrTask
+    ? routingObjectiveRunContextByTaskId.get(active?.taskId) : null;
+  const activeRoutingObjectiveProfile = activeRoutingObjectiveContext?.profile ||
+    result?.routing_objective?.profile || (result ? 'balanced' : null);
+  const routingTaskObjectiveStale = routingIrTask && activeRoutingObjectiveProfile &&
+    activeRoutingObjectiveProfile !== (routingIrObjectiveProfile.value || 'balanced');
   const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';
   const geometryDistanceResult = geometryTask && typeof result?.distance === 'string' && typeof result.distance_unit === 'string';
   const capturedOutlineAreaResult = geometryAreaResult && currentGeometryRun?.task_id === active.taskId &&
@@ -8500,13 +8602,16 @@ export function renderTaskState(state) {
   const retrySelected = !(routingIrRetryTask || incrementalLockedRouteTask) ||
     hasVerifiedRoutingRetrySelection(result,
       incrementalLockedRouteTask || result?.routing_scope === 'native_ratline_pairs');
-  if (routingIrTask && routingTaskTargetStale) {
+  if (routingIrTask && (routingTaskTargetStale || routingTaskObjectiveStale)) {
     currentRoutingIrResult = null;
     currentRoutingIrResultTaskId = null;
     currentDesignApplyPlan = null;
     exportRoutingIrReportButton.disabled = true;
-    byId('routing-ir-result').textContent = '当前路由任务绑定旧 PCB/规则捕获，结果已失效；写回计划与导出已关闭。请点击“运行 PCB-IR 路由计划”，按当前捕获重新评估。';
+    byId('routing-ir-result').textContent = routingTaskTargetStale
+      ? '当前路由任务绑定旧 PCB/规则捕获，结果已失效；写回计划与导出已关闭。请点击“运行 PCB-IR 路由计划”，按当前捕获重新评估。'
+      : '路由策略已改变；上一次任务结果不再是当前候选，写回计划与导出已关闭。请重新运行以按所选策略评估。';
     byId('routing-ir-result-json').textContent = '旧捕获结果已清除；重新运行路由计划以生成新结果。';
+    byId('routing-ir-objective-summary').textContent = '旧策略比较与候选已失效；需按当前 PCB/规则重新运行。';
     renderRoutingIrPreview(byId('routing-ir-preview'), null);
     byId('routing-ir-preview-note').textContent = '旧捕获路线不可预览或写回；请重新评估当前 PCB/规则。';
     byId('design-apply-plan-json').textContent = '旧捕获的写回计划已作废；需基于新路由候选重新生成。';
@@ -8518,6 +8623,13 @@ export function renderTaskState(state) {
     currentRoutingIrResultTaskId = currentRoutingIrResult ? active.taskId : null;
     if (!currentRoutingIrResult) currentDesignApplyPlan = null;
     exportRoutingIrReportButton.disabled = !currentRoutingIrResult;
+    if (currentRoutingIrResult) renderRoutingObjectiveComparison(currentRoutingIrResult, active);
+    else if (active?.status === 'failed') {
+      const selectedProfile = routingIrObjectiveProfile.value || 'balanced';
+      byId('routing-ir-objective-summary').textContent =
+        (selectedProfile === 'shorter_planar_path' ? '短路径优先' : '平衡') +
+        '策略未生成候选；请按规则错误提示修复后重新运行。旧结果不能用于写回。';
+    }
     const routeRows = Array.isArray(result?.routes) ? result.routes : [];
     const routedCount = routeRows.filter(row => row?.status === 'routed').length;
     const gridStatus = result?.independent_grid_verification || '未知';
@@ -8580,6 +8692,7 @@ export function renderTaskState(state) {
       routing_ir_global_rule_evidence_target_mismatch: '路由规则证据不属于当前 PCB；请重新捕获当前 Board 的规则事实',
       routing_ir_rules_invalid: '路由规则 Fact JSON 结构或单位无效；请使用同一 PCB-IR 捕获中的 Quantity Fact',
       routing_ir_request_invalid: '路由请求结构无效；请重新读取当前 PCB 后再提交',
+      routing_ir_objective_profile_invalid: '路由搜索策略不受支持；请选择平衡或短路径优先后重新评估',
       routing_ir_document_invalid: 'PCB-IR 文档无法解码；请重新捕获，不要继续使用旧 JSON',
       routing_ir_board_required: '路由请求没有唯一目标 Board；请捕获并指定当前 PCB 的 Board 身份',
       routing_ir_board_identity_ambiguous: 'Board 身份不唯一或已漂移；请刷新当前 PCB 捕获',
@@ -9581,6 +9694,11 @@ async function submitRoutingIrTask() {
   const submittedTraceHintBundle = routingIrTraceHintBundle;
   const submittedTraceHintBundleSha256 = routingIrTraceHintBundleSha256;
   const pitch = routingIrGridPitch.value.trim();
+  const objectiveProfile = routingIrObjectiveProfile.value || 'balanced';
+  if (!['balanced', 'shorter_planar_path'].includes(objectiveProfile)) {
+    byId('routing-ir-result').textContent = '路由策略无效；请选择平衡或短路径优先后重试。';
+    return;
+  }
   const currentPairStatistic = submittedSnapshot?.statistics?.differentialPairs;
   const capturedPairs = currentPairStatistic?.status === 'observed' &&
     Array.isArray(submittedSnapshot?.details?.differentialPairs) &&
@@ -9688,7 +9806,12 @@ async function submitRoutingIrTask() {
     : '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则；将按最新事实评估候选，不会猜测 unknown…';
   byId('routing-ir-result-json').textContent = '正在等待 PCB-IR 路由候选。';
   currentDesignApplyPlan = null;
+  currentRoutingIrResult = null;
+  currentRoutingIrResultTaskId = null;
+  exportRoutingIrReportButton.disabled = true;
+  byId('routing-ir-objective-summary').textContent = '正在按所选策略重新评估；旧候选不能再生成写回计划。';
   byId('design-apply-plan-json').textContent = '正在生成新路由候选，旧写回计划已作废。';
+  let objectiveContextSha = null;
   try {
     const task = await modelTasks.submitInput(submittedSnapshot, 'routing.ir.plan', async (fresh, target) => {
       const freshPairs = fresh?.statistics?.differentialPairs?.status === 'observed' &&
@@ -9703,6 +9826,7 @@ async function submitRoutingIrTask() {
         board_id: target.board.native_id,
         grid_pitch_mm: pitch,
         rules,
+        routing_objective_profile: objectiveProfile,
       };
       if (Object.keys(differentialPairRules).length) {
         input.differential_pair_rules = differentialPairRules;
@@ -9718,8 +9842,25 @@ async function submitRoutingIrTask() {
         input.trace_hint_bundle = submittedTraceHintBundle;
         input.trace_hint_bundle_sha256 = submittedTraceHintBundleSha256;
       }
+      const ratlineInputSha = useRatlinePairs ? await sha256Hex(canonicalJson({
+        ratline_pairs: input.ratline_pairs || null, ratline_capture: input.ratline_capture || null,
+      })) : null;
+      objectiveContextSha = await sha256Hex(canonicalJson({
+        target_sha256: target.target_sha256, grid_pitch_mm: pitch, rules,
+        differential_pair_rules: differentialPairRules, ratline_only: useRatlinePairs,
+        ratline_input_sha256: ratlineInputSha,
+        trace_hint_bundle_sha256: submittedTraceHintBundleSha256 || null,
+      }));
       return input;
     });
+    if (task?.taskId && objectiveContextSha) {
+      routingObjectiveRunContextByTaskId.set(task.taskId, { contextSha: objectiveContextSha, profile: objectiveProfile });
+      while (routingObjectiveRunContextByTaskId.size > 24) {
+        routingObjectiveRunContextByTaskId.delete(routingObjectiveRunContextByTaskId.keys().next().value);
+      }
+      renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? task,
+        error: modelTasks?.error ?? null });
+    }
     byId('routing-ir-result').textContent = 'PCB-IR 路由任务 ' + task.taskId + ' 已' +
       (task.status === 'succeeded' ? '完成' : '接受') + '；正在自动读取结果。';
   } catch (error) {
@@ -10072,6 +10213,11 @@ async function applyFreeroutingCandidateToIsolatedCopy() {
 
 async function submitRoutingIrRetryTask() {
   if (refreshButton.getAttribute('aria-busy') === 'true') return;
+  const objectiveProfile = routingIrObjectiveProfile.value || 'balanced';
+  if (!['balanced', 'shorter_planar_path'].includes(objectiveProfile)) {
+    byId('routing-ir-result').textContent = '路由策略无效；请选择平衡或短路径优先后重试。';
+    return;
+  }
   if (currentNetlistGate?.canGenerateCandidate === false) {
     byId('routing-ir-result').textContent = netlistGateMessage(currentNetlistGate) || '当前网表比较已发现 mismatch；没有提交路由重试任务。';
     return;
@@ -10127,7 +10273,12 @@ async function submitRoutingIrRetryTask() {
     : '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并运行有界网格重试…';
   byId('routing-ir-result-json').textContent = '正在等待 PCB-IR 路由重试候选。';
   currentDesignApplyPlan = null;
+  currentRoutingIrResult = null;
+  currentRoutingIrResultTaskId = null;
+  exportRoutingIrReportButton.disabled = true;
+  byId('routing-ir-objective-summary').textContent = '正在按所选策略重试当前候选；旧结果不能再生成写回计划。';
   byId('design-apply-plan-json').textContent = '正在生成新路由候选，旧写回计划已作废。';
+  let objectiveContextSha = null;
   try {
     const task = await modelTasks.submitInput(lastSnapshot, 'routing.ir.retry', async (fresh, target) => {
       const freshInventory = capturedDifferentialPairInventory(fresh);
@@ -10141,13 +10292,30 @@ async function submitRoutingIrRetryTask() {
         board_id: target.board.native_id,
         grid_pitch_mm_candidates: pitches,
         rules: retryRules,
+        routing_objective_profile: objectiveProfile,
       };
       if (differentialPairRules) routingIrDifferentialPairRulesBoundSnapshot = fresh;
       if (useRatlinePairs) {
         Object.assign(input, await buildStableRatlineRoutingInput(globalThis.eda, fresh, target));
       }
+      const ratlineInputSha = useRatlinePairs ? await sha256Hex(canonicalJson({
+        ratline_pairs: input.ratline_pairs || null, ratline_capture: input.ratline_capture || null,
+      })) : null;
+      objectiveContextSha = await sha256Hex(canonicalJson({
+        target_sha256: target.target_sha256, grid_pitch_mm_candidates: pitches, rules: retryRules,
+        differential_pair_rules: differentialPairRules, ratline_only: useRatlinePairs,
+        ratline_input_sha256: ratlineInputSha,
+      }));
       return input;
     });
+    if (task?.taskId && objectiveContextSha) {
+      routingObjectiveRunContextByTaskId.set(task.taskId, { contextSha: objectiveContextSha, profile: objectiveProfile });
+      while (routingObjectiveRunContextByTaskId.size > 24) {
+        routingObjectiveRunContextByTaskId.delete(routingObjectiveRunContextByTaskId.keys().next().value);
+      }
+      renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? task,
+        error: modelTasks?.error ?? null });
+    }
     byId('routing-ir-result').textContent = 'PCB-IR 路由重试任务 ' + task.taskId + ' 已' +
       (task.status === 'succeeded' ? '完成' : '接受') + '；正在自动读取结果。';
   } catch (error) {
@@ -13014,6 +13182,21 @@ submitIncrementalRouteButton.addEventListener('click', () => runTaskAction(async
   });
 }));
 submitRoutingIrButton.addEventListener('click', () => runTaskAction(submitRoutingIrTask));
+routingIrObjectiveProfile.addEventListener('change', () => {
+  const label = routingIrObjectiveProfile.value === 'shorter_planar_path' ? '短路径优先' : '平衡';
+  currentRoutingIrResult = null;
+  currentRoutingIrResultTaskId = null;
+  currentDesignApplyPlan = null;
+  exportRoutingIrReportButton.disabled = true;
+  byId('design-apply-plan-json').textContent = '路由策略已改变；旧写回计划已作废。';
+  byId('design-apply-status').textContent = '请按当前策略重新生成路由候选后再审核写回计划。';
+  renderRoutingIrPreview(byId('routing-ir-preview'), null);
+  updateDesignApplyControls();
+  renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null,
+    error: modelTasks?.error ?? null });
+  byId('routing-ir-objective-summary').textContent =
+    '已选策略：' + label + '。旧候选已失效；点击“运行 PCB-IR 只读路由候选”后才会按所选策略重新评估。';
+});
 submitFreeroutingCandidateButton.addEventListener('click', () => runTaskAction(submitFreeroutingCandidateTask));
 downloadFreeroutingCandidateButton.addEventListener('click', () => runTaskAction(downloadCurrentFreeroutingCandidate));
 applyFreeroutingCandidateButton.addEventListener('click', () => runTaskAction(applyFreeroutingCandidateToIsolatedCopy));

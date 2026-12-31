@@ -2150,6 +2150,16 @@ class RoutingFromIrTests(unittest.TestCase):
 
         self.assertEqual(error.exception.code, "routing_ir_design_constraints_unresolved")
 
+    def test_route_candidate_reports_and_validates_objective_profile(self):
+        board = constrained_board()
+        result = route_board_ir(board, grid_pitch_mm="1", objective_profile="shorter_planar_path")
+        self.assertEqual(result["routing_objective"],
+                         {"profile": "shorter_planar_path", "planar_cost": 4})
+
+        with self.assertRaises(RoutingIrError) as error:
+            route_board_ir(board, grid_pitch_mm="1", objective_profile="untrusted")
+        self.assertEqual(error.exception.code, "routing_ir_objective_profile_invalid")
+
     def test_partial_constraint_coverage_cannot_produce_route_candidate(self):
         board = constrained_board()
         board = replace(board, coverage={

@@ -1109,6 +1109,7 @@ class AutodesignFromIrTests(unittest.TestCase):
             "board_id": board.board_id,
             "grid_pitch_mm": "1",
             "rules": raw_rules,
+            "routing_objective_profile": "shorter_planar_path",
             "ratline_pairs": [{
                 "ratline_id": "native-ratline-1", "net_name": "N1",
                 "start_pad_id": "pad-1", "end_pad_id": "pad-2",
@@ -1125,6 +1126,8 @@ class AutodesignFromIrTests(unittest.TestCase):
         result = asyncio.run(default_task_registry().run("routing.ir.plan", request, target))
 
         self.assertEqual(result["routing_scope"], "native_ratline_pairs")
+        self.assertEqual(result["routing_objective"],
+                         {"profile": "shorter_planar_path", "planar_cost": 4})
         self.assertEqual(result["ratline_pair_provenance"][0]["ratline_id"], "native-ratline-1")
         self.assertEqual(result["ratline_capture_provenance"], request["ratline_capture"])
         self.assertEqual(result["routes"][0]["start_pad_id"], "pad-1")
@@ -1136,12 +1139,15 @@ class AutodesignFromIrTests(unittest.TestCase):
             "board_id": request["board_id"],
             "grid_pitch_mm_candidates": ["1", "0.5"],
             "rules": request["rules"],
+            "routing_objective_profile": "shorter_planar_path",
             "ratline_pairs": request["ratline_pairs"],
             "ratline_capture": request["ratline_capture"],
         }
         retry_result = asyncio.run(default_task_registry().run("routing.ir.retry", retry_request, target))
 
         self.assertEqual(retry_result["status"], "partial_candidate")
+        self.assertEqual(retry_result["routing_objective"],
+                         {"profile": "shorter_planar_path", "planar_cost": 4})
         self.assertEqual(retry_result["routing_scope"], "native_ratline_pairs")
         self.assertEqual(retry_result["ratline_pair_count"], 1)
         self.assertIn(retry_result["selected_grid_pitch_mm"], {"0.5", "1"})

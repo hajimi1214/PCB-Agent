@@ -330,8 +330,9 @@ def default_task_registry() -> TaskRegistry:
                 if (board.identity.native_id != target_board.get("native_id") or
                         pcb_document is None or pcb_document.native_id != documents[0].get("native_id")):
                     raise KernelTaskError("target_mismatch")
-                allowed_keys = {"pcb_ir", "board_id", "grid_pitch_mm", "rules", "differential_pair_rules", "ratline_pairs",
-                                "ratline_capture", "trace_hint_bundle", "trace_hint_bundle_sha256"}
+                allowed_keys = {"pcb_ir", "board_id", "grid_pitch_mm", "rules", "differential_pair_rules",
+                                "ratline_pairs", "ratline_capture", "trace_hint_bundle",
+                                "trace_hint_bundle_sha256", "routing_objective_profile"}
                 if not isinstance(value, dict) or set(value) - allowed_keys:
                     raise RoutingIrError("routing_ir_request_invalid")
                 expected_capture_sha256 = None
@@ -349,6 +350,7 @@ def default_task_registry() -> TaskRegistry:
                     differential_pair_rules=value.get("differential_pair_rules"),
                     trace_hint_bundle=value.get("trace_hint_bundle"),
                     expected_trace_hint_bundle_sha256=value.get("trace_hint_bundle_sha256"),
+                    objective_profile=value.get("routing_objective_profile", "balanced"),
                 )
             except KernelTaskError:
                 raise
@@ -391,6 +393,7 @@ def default_task_registry() -> TaskRegistry:
                     board, grid_pitch_mm_candidates=pitches, rules=rules or None,
                     ratline_pairs=ratline_pairs, ratline_capture=ratline_capture,
                     expected_capture_sha256=expected_capture_sha256,
+                    objective_profile=value.get("routing_objective_profile", "balanced"),
                 )
             except KernelTaskError:
                 raise

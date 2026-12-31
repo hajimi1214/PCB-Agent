@@ -570,6 +570,8 @@
           <textarea id="routing-ir-differential-pair-rules" class="task-result" spellcheck="false" placeholder="示例：{&quot;differential-pair:0&quot;:{&quot;pair_spacing_mm&quot;:&quot;0.20&quot;,&quot;pair_spacing_tolerance_mm&quot;:&quot;0.02&quot;}}；Pair/Net 名称不会自动推导中心距；每对须有明确规则来源。仅验证 PCB 网格中心线间距，不代表阻抗或原生 DRC。"></textarea>
           <p id="routing-ir-differential-pair-guide" class="message" role="status" aria-live="polite">读取 PCB 后显示当前差分对 pair_id 与正负 Net；网格间距规则按本次读取版本绑定。</p>
           <div class="task-controls"><label for="routing-ir-grid-pitch">PCB-IR 试布线网格间距（mm）</label><input id="routing-ir-grid-pitch" type="number" min="0.000001" step="any" value="0.25"><button id="submit-routing-ir" type="button" class="secondary" disabled>运行 PCB-IR 只读路由候选</button></div>
+          <div class="task-controls"><label for="routing-ir-objective-profile">路由策略（只改变搜索偏好）</label><select id="routing-ir-objective-profile"><option value="balanced">平衡</option><option value="shorter_planar_path">短路径优先（可能增加过孔）</option></select></div>
+          <p id="routing-ir-objective-summary" class="message" role="status" aria-live="polite">切换策略并重新运行可对比同一捕获的估算长度与过孔数；写回计划只使用最新候选。两者都不是原生 DRC 结论。</p>
           <label class="inline-check"><input id="routing-ir-ratline-only" type="checkbox">仅路由本 PCB 当前完整原生飞线（每条端点必须唯一匹配 PCB-IR Pad；任务提交前会重新读取）</label>
           <div class="task-controls"><input id="routing-ir-trace-hint-file" type="file" accept="application/json,.json" hidden><button id="load-routing-ir-trace-hints" type="button" class="secondary">加载 tscircuit 路由提示包（实验）</button></div>
           <p id="routing-ir-trace-hint-status" class="message" role="status" aria-live="polite">提示包必须明确绑定本次 PCB Board/capture，并携带 pcb_port→PCB-IR Pad crosswalk 与已确认坐标变换；仅作软 waypoint，不覆盖规则。</p>

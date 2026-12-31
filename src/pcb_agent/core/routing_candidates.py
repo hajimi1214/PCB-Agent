@@ -11,12 +11,16 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from pcb_agent.core.route_verifier import verify_route_candidate
-from pcb_agent.core.routing import RoutingError, route_board
+from pcb_agent.core.routing import (
+    ROUTING_OBJECTIVE_PROFILE_PLANAR_COSTS, RoutingError, route_board,
+)
 
 
 _PROFILES = (
     ("balanced", 1, 1, 1, 1),
-    ("shorter_planar_path", 1, 1, 1, 4),
+    ("shorter_planar_path", 1, 1, 1,
+     ROUTING_OBJECTIVE_PROFILE_PLANAR_COSTS["shorter_planar_path"] //
+     ROUTING_OBJECTIVE_PROFILE_PLANAR_COSTS["balanced"]),
     ("few_vias", 4, 1, 1, 1),
     ("few_bends", 1, 4, 1, 1),
     ("congestion_aware", 1, 1, 4, 1),

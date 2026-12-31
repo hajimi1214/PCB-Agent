@@ -18,6 +18,7 @@ from pcb_agent.core.geometry import GeometryError, number
 
 
 ALGORITHM = "pcb-agent-grid-astar-negotiated/1"
+ROUTING_OBJECTIVE_PROFILE_PLANAR_COSTS = {"balanced": 1, "shorter_planar_path": 4}
 _DIRECTIONS = (
     (1, 0, 10), (0, 1, 10), (-1, 0, 10), (0, -1, 10),
     (1, 1, 14), (-1, 1, 14), (-1, -1, 14), (1, -1, 14),

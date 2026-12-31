@@ -25,7 +25,9 @@ from pcb_agent.core.pcb_ir_v1 import (
     Board, CoordinateFrame, Fact, FrameKind, Geometry, LengthUnit, NativeIdentity, Net, NetMemberKind, NetReference,
     PhysicalPad, Point2D, PrimitiveKind, Quantity, ShapeKind, CoverageStatus, _decode, decode_ir,
 )
-from pcb_agent.core.routing import ALGORITHM, RoutingError, route_board, route_differential_pair
+from pcb_agent.core.routing import (
+    ALGORITHM, ROUTING_OBJECTIVE_PROFILE_PLANAR_COSTS, RoutingError, route_board, route_differential_pair,
+)
 from pcb_agent.core.route_verifier import verify_route_candidate
 
 
@@ -2379,13 +2381,18 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                    expected_capture_sha256: str | None = None,
                    differential_pair_rules: Mapping[str, Mapping] | None = None,
                    trace_hint_bundle: Mapping | None = None,
-                   expected_trace_hint_bundle_sha256: str | None = None) -> dict:
+                   expected_trace_hint_bundle_sha256: str | None = None,
+                   objective_profile: str = "balanced") -> dict:
     """Route the supported PCB-IR subset; report partial/unsupported nets."""
+    if not isinstance(objective_profile, str) or objective_profile not in ROUTING_OBJECTIVE_PROFILE_PLANAR_COSTS:
+        raise RoutingIrError("routing_ir_objective_profile_invalid")
     problem, provenance = build_routing_problem(
         board, grid_pitch_mm=grid_pitch_mm, rules=rules, ratline_pairs=ratline_pairs,
         ratline_capture=ratline_capture, expected_capture_sha256=expected_capture_sha256,
         differential_pair_rules=differential_pair_rules,
     )
+    planar_cost = ROUTING_OBJECTIVE_PROFILE_PLANAR_COSTS[objective_profile]
+    problem["rules"]["planar_cost"] = planar_cost
     if trace_hint_bundle is None and expected_trace_hint_bundle_sha256 is not None:
         raise RoutingIrError("routing_ir_trace_hint_bundle_identity_invalid")
     trace_hints_by_pair = {} if trace_hint_bundle is None else _resolve_tscircuit_trace_hint_bundle(
@@ -2582,6 +2589,7 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         "independent_grid_verification": verification_status,
         "rule_evidence": provenance["rule_evidence"],
         "routing_algorithm": ALGORITHM,
+        "routing_objective": {"profile": objective_profile, "planar_cost": planar_cost},
         "routing_scope": "native_ratline_pairs" if ratline_pair_provenance is not None else "native_supported_nets",
         "limitations": limitations,
     }
