@@ -8524,13 +8524,20 @@ function updateAutodesignPreviewCandidateSummary(result, candidateId) {
   const verification = candidate.routing?.independent_verification?.status ||
     candidate.independent_verification?.status || 'unknown';
   const verificationText = verification === 'pass' ? '通过' : verification === 'fail' ? '失败' : '未知';
-  const role = candidateId === result?.selected?.placement_candidate_id ? '算法默认候选' : '备选只读预览';
+  const role = result?.selection?.policy === 'repair_proposal_preview/1' ? '修复提案只读预览'
+    : result?.selection?.policy === 'user_confirmed_repair_preview/1' ? '用户采纳候选'
+      : candidateId === result?.selected?.placement_candidate_id ? '算法默认候选' : '备选只读预览';
+  const scopeNote = result?.selection?.policy === 'repair_proposal_preview/1'
+    ? '修复提案只供查看；当前候选和写回目标未改变。'
+    : result?.selection?.policy === 'user_confirmed_repair_preview/1'
+      ? '用户已选择为当前软件审核候选；未写入 EDA，不代表原生 DRC。'
+      : '只读查看，不替换算法选择或写回目标；不代表原生 DRC。';
   byId('autodesign-preview-candidate-summary').textContent =
     `${role} ${candidateId.slice(0, 12)}… · 资格 ${eligible} · 独立网格复核 ${verificationText} · ` +
     `估算线长 ${autodesignPreviewMetricText(candidate.routing?.summary?.length_mm_estimate)} mm · ` +
     `过孔 ${autodesignPreviewMetricText(candidate.routing?.summary?.via_count, true)} · ` +
     `转弯 ${autodesignPreviewMetricText(candidate.routing?.summary?.bend_count, true)}。` +
-    '只读查看，不替换算法选择或写回目标；不代表原生 DRC。';
+    scopeNote;
 }
 
 function renderAutodesignCandidatePreview(result) {
@@ -12569,6 +12576,12 @@ function previewSelectedDesignRepairCandidate() {
     return;
   }
   currentDesignRepairPreview = preview;
+  currentDesignApplyPlan = null;
+  const previewResult = { ...currentAutodesignResult, selected: preview.candidate,
+    candidates: [preview.candidate], selection: { policy: 'repair_proposal_preview/1' } };
+  renderAutodesignCandidatePreview(previewResult);
+  byId('design-apply-plan-json').textContent = '正在查看只读修复提案几何；当前软件候选尚未改变，写回计划已清除。';
+  updateDesignApplyControls();
   acceptDesignRepairPreviewButton.disabled = !preview.adoptable;
   designRepairPreviewOutput.textContent = JSON.stringify(preview.summary, null, 2);
   byId('design-repair-status').textContent = preview.adoptable
@@ -14355,6 +14368,7 @@ routingIrDifferentialPairRules.addEventListener('input', () => {
 });
 designRepairProposalSelect.addEventListener('change', () => {
   clearDesignRepairPreview('提案选择已改变；请重新生成只读预览后再决定是否采纳。');
+  if (currentAutodesignResult) renderAutodesignCandidatePreview(currentAutodesignResult);
   if (currentDesignRepairAdoption) {
     const active = modelTasks?.active;
     currentDesignRepairAdoption = null;
@@ -14365,11 +14379,11 @@ designRepairProposalSelect.addEventListener('change', () => {
       renderAutodesignCandidatePreview(currentAutodesignResult);
       byId('autodesign-result-json').textContent = JSON.stringify(currentAutodesignResult, null, 2);
       byId('design-apply-plan-json').textContent = '修复提案选择变化；旧写回计划已清除，当前软件候选恢复为任务原结果。';
-      updateDesignApplyControls();
     }
   }
   retryDesignRepairButton.disabled = !designRepairProposalSelect.value;
   byId('design-repair-status').textContent = '提案选择已改变；尚未重新预览或采纳，未写入 EDA。';
+  updateDesignApplyControls();
 });
 retryDesignRepairButton.addEventListener('click', previewSelectedDesignRepairCandidate);
 acceptDesignRepairPreviewButton.addEventListener('click', adoptDesignRepairPreview);
