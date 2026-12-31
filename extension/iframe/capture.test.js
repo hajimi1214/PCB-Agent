@@ -161,6 +161,7 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
     JSON.stringify({ rules: matched.statistics.netRules, facts: matched.statistics.routingRuleFacts }));
   assert.deepEqual(matched.statistics.routingRuleFacts.value.trace_width_mm, observedFact({
     value: '1.016', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
+    selection: 'configured_default_common_to_all_layers',
   }));
   assert.deepEqual(matched.statistics.routingRuleFacts.value.via_diameter_mm, observedFact({
     value: '2.032', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
@@ -213,6 +214,8 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   assert.equal(missingUnits.statistics.routingRuleFacts.value.via_drill_mm.status, 'unknown');
 
   const layerSpecificWidths = structuredClone(config);
+  layerSpecificWidths.Physics.Track.Standard.form.data['1'].minValue = 0.762;
+  layerSpecificWidths.Physics.Track.Standard.form.data['1'].maxValue = 1.524;
   layerSpecificWidths.Physics.Track.Standard.form.data['2'] = {
     defaultValue: 1.27, minValue: 0.762, maxValue: 1.524, unit: 'mm',
   };
@@ -220,18 +223,19 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
     { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
   ], layerSpecificWidths));
   assert.deepEqual(differingLayers.statistics.routingRuleFacts.value.trace_width_mm, observedFact({
-    value: '1.016', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
+    value: '1.27', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
+    selection: 'maximum_layer_default_within_all_layer_bounds',
   }));
   const missingLayerBounds = structuredClone(layerSpecificWidths);
-  delete missingLayerBounds.Physics.Track.Standard.form.data['2'].minValue;
-  delete missingLayerBounds.Physics.Track.Standard.form.data['2'].maxValue;
+  delete missingLayerBounds.Physics.Track.Standard.form.data['1'].minValue;
+  delete missingLayerBounds.Physics.Track.Standard.form.data['1'].maxValue;
   const unboundedLayerWidth = await captureCurrentScope(makeApi([
     { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
   ], missingLayerBounds));
   assert.equal(unboundedLayerWidth.statistics.routingRuleFacts.value.trace_width_mm.status, 'unknown');
   assert.equal(unboundedLayerWidth.statistics.routingRuleFacts.value.trace_width_mm.reason,
     'net_rule_numeric_track_layer_bounds_incomplete');
-  layerSpecificWidths.Physics.Track.Standard.form.data['2'].minValue = 1.27;
+  layerSpecificWidths.Physics.Track.Standard.form.data['2'].minValue = 1.4;
   const outOfBoundsLayerWidth = await captureCurrentScope(makeApi([
     { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
   ], layerSpecificWidths));
@@ -266,6 +270,7 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   const inheritedSnapshot = await captureCurrentScope(inherited);
   assert.deepEqual(inheritedSnapshot.statistics.routingRuleFacts.value.trace_width_mm, observedFact({
     value: '2.032', sources: ['Wide'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
+    selection: 'configured_default_common_to_all_layers',
   }));
 
   config.Spacing['Safe Spacing'].Standard.status = 1;
@@ -305,9 +310,11 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   assert.equal(mixedSnapshot.statistics.routingRuleFacts.value.trace_width_mm.reason,
     'net_rule_numeric_track_conflict');
   assert.deepEqual(mixedSnapshot.statistics.routingRuleFacts.value.per_net.GND.trace_width_mm,
-    observedFact({ value: '2.032', sources: ['Wide'], unit: 'mm', conversion: 'explicit_api_unit_normalized' }));
+    observedFact({ value: '2.032', sources: ['Wide'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
+      selection: 'configured_default_common_to_all_layers' }));
   assert.deepEqual(mixedSnapshot.statistics.routingRuleFacts.value.per_net.VCC.trace_width_mm,
-    observedFact({ value: '1.016', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized' }));
+    observedFact({ value: '1.016', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
+      selection: 'configured_default_common_to_all_layers' }));
 
   const perNetSpacingConfig = structuredClone(config);
   const standardSpacing = perNetSpacingConfig.Spacing['Safe Spacing'].Standard;

@@ -1964,13 +1964,15 @@ export function renderNetRuleInventory(statistic, rows, routingRuleFacts = null)
     net_rule_numeric_track_layer_data_unavailable: '线宽规则没有可读取的层级数据',
     net_rule_numeric_track_layer_value_unknown: '至少一层的线宽数值或单位未知',
     net_rule_numeric_track_layer_bounds_incomplete: '层默认线宽不同，且缺少完整 min/max 范围',
-    net_rule_numeric_track_layer_bounds_incompatible: '首层默认线宽不满足所有层的 min/max 范围',
+    net_rule_numeric_track_layer_bounds_incompatible: '跨层统一默认线宽与至少一层 min/max 范围冲突',
   };
   const numericRows = numericRuleLabels.map(([key, label]) => {
     const fact = routingValues?.[key];
     const trackRuleReason = key === 'trace_width_mm' ? trackRuleReasonLabels[fact?.reason] : null;
     const value = fact?.status === 'observed' && typeof fact.value?.value === 'string' &&
-      fact.value.unit === 'mm' ? `${fact.value.value} mm` :
+      fact.value.unit === 'mm' ? `${fact.value.value} mm${key === 'trace_width_mm' &&
+        fact.value.selection === 'maximum_layer_default_within_all_layer_bounds'
+        ? '（跨层最大默认值，已核对全部层范围）' : ''}` :
       trackRuleReason ? `未知（${trackRuleReason}）` : '未知';
     return `${label}：${value}`;
   });

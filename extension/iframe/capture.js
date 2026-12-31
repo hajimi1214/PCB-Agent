@@ -75,7 +75,7 @@ function resolveTrackRule(config, name) {
   if (values.some(value => value === null || value <= 0)) {
     return { valid: false, reason: 'net_rule_numeric_track_layer_value_unknown' };
   }
-  const selectedWidth = values[0];
+  const selectedWidth = Math.max(...values);
   const bounds = key => rows.flatMap(row => row?.[key] === undefined ? [] : [
     normalizeRuleLength(row[key], row?.unit ?? entry.unit),
   ]);
@@ -89,7 +89,10 @@ function resolveTrackRule(config, name) {
       maximums.some(value => value === null || selectedWidth > value)) {
     return { valid: false, reason: 'net_rule_numeric_track_layer_bounds_incompatible' };
   }
-  return { valid: true, value: decimalRuleText(selectedWidth) };
+  return { valid: true, value: decimalRuleText(selectedWidth),
+    selection: values.every(value => value === selectedWidth)
+      ? 'configured_default_common_to_all_layers'
+      : 'maximum_layer_default_within_all_layer_bounds' };
 }
 
 function resolveViaRule(config, name) {
@@ -237,7 +240,9 @@ function resolveNamedRoutingRuleFacts(config, records, netNames, expectedCopperL
     if (identities.some(value => value !== identities[0])) {
       return { value: null, reason: `net_rule_numeric_${label}_conflict` };
     }
-    return { value: resolvedValues[0], sources: [...new Set(ruleNames)] };
+    return { value: resolvedValues[0], sources: [...new Set(ruleNames)],
+      selection: values.some(value => value?.selection === 'maximum_layer_default_within_all_layer_bounds')
+        ? 'maximum_layer_default_within_all_layer_bounds' : 'configured_default_common_to_all_layers' };
   };
   const track = resolveEffectiveValues('track', 'Physics', 'Track',
     name => resolveTrackRule(config, name), 'track');
@@ -263,7 +268,7 @@ function resolveNamedRoutingRuleFacts(config, records, netNames, expectedCopperL
       sources: [...new Set(edgeClearanceRows.map(row => row.name))] };
   if (track.value !== null) {
     facts.trace_width_mm = observed({ value: track.value, sources: track.sources, unit: 'mm',
-      conversion: 'explicit_api_unit_normalized' });
+      conversion: 'explicit_api_unit_normalized', selection: track.selection });
   } else {
     facts.trace_width_mm = unknown(track.reason);
   }
@@ -304,7 +309,7 @@ function resolveNamedRoutingRuleFacts(config, records, netNames, expectedCopperL
     facts.per_net[assignment.name] = {
       trace_width_mm: netTrack.value !== null
         ? observed({ value: netTrack.value, sources: netTrack.sources, unit: 'mm',
-          conversion: 'explicit_api_unit_normalized' }) : unknown(netTrack.reason),
+          conversion: 'explicit_api_unit_normalized', selection: netTrack.selection }) : unknown(netTrack.reason),
       clearance_mm: netSafeSpacing.value && netSafeSpacing.value.trackConductor !== null
         ? observed({ value: netSafeSpacing.value.trackConductor, sources: netSafeSpacing.sources, unit: 'mm',
           conversion: 'explicit_api_unit_normalized', pair: 'Track-all_conductor_categories_max' })

@@ -112,6 +112,29 @@ test('autodesign draft drops only superseded captured routing overrides', async 
   }
 });
 
+test('panel explains a conservative common width selected across routed layers', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(nodes);
+  try {
+    const { renderNetRuleInventory } = await import('./panel.js?multilayer-width-display');
+    const observed = value => ({ status: 'observed', value, reason: null });
+    renderNetRuleInventory({ status: 'observed', value: { count: 1, classCount: 0, netCount: 1,
+      memberCount: 0, coverage: 'complete', configurationName: observed('Test') } },
+    [{ type: 'net', name: 'GND', fields: {} }], { status: 'observed', value: {
+      trace_width_mm: { status: 'observed', value: { value: '1.27', unit: 'mm',
+        selection: 'maximum_layer_default_within_all_layer_bounds' } },
+      clearance_mm: { status: 'unknown' }, via_diameter_mm: { status: 'unknown' },
+      via_clearance_mm: { status: 'unknown' }, per_net: {},
+    } });
+    assert.match(deepText(nodes.get('net-rule-inventory')),
+      /线宽：1\.27 mm（跨层最大默认值，已核对全部层范围）/);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 async function waitFor(predicate, attempts = 100) {
   for (let index = 0; index < attempts; index += 1) {
     if (predicate()) return;
