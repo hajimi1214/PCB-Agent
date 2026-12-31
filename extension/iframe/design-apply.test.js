@@ -156,6 +156,22 @@ test('offline apply-plan dry run rechecks the accepted candidate binding before 
   assert.deepEqual(candidateAudit.trace_width_review, { schema: 'pcb-agent-trace-width-review/1',
     status: 'observed', truncated: false, nets: [{ net_ref: 'Net 1', requested_mm: '0.1',
       minimum_mm: '0.2', adopted_mm: '0.2', reason: 'minimum_rule' }] });
+  const underwidthResult = { ...result, selected: { ...result.selected,
+    operations: [{ ...result.selected.operations[0], width_mm: 0.2 },
+      { ...result.selected.operations[0], end_mm: { x: 4, y: 4 }, width_mm: 0.1 }] } };
+  const underwidthAudit = buildCandidateReviewAudit({ active, result: underwidthResult,
+    currentTarget: target, resultTaskId: active.taskId, reselectionReview });
+  assert.equal(underwidthAudit.eligible, false);
+  assert.equal(underwidthAudit.trace_width_review.status, 'inconsistent');
+  assert.ok(underwidthAudit.reasons.includes('candidate_trace_width_rules_inconsistent'));
+  const underwidthReselection = buildCandidateReselectionReview({ baseline, active, result: underwidthResult,
+    currentTarget: target, resultTaskId: active.taskId });
+  assert.equal(underwidthReselection.verified, false);
+  assert.ok(underwidthReselection.reasons.includes('candidate_trace_width_rules_inconsistent'));
+  await assert.rejects(() => buildDesignApplyPlan({ result: underwidthResult, target, snapshot,
+    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    planMetadata: { candidate_audit: underwidthAudit } }),
+  error => error.code === 'design_apply_candidate_review_rejected');
   const partialWidthAudit = buildCandidateReviewAudit({ active,
     result: { ...result, selected: { ...result.selected,
       operations: [...result.selected.operations, { type: 'track.create', net_id: 'net:unknown', width_mm: 0.2 }],
@@ -233,6 +249,12 @@ test('offline apply-plan dry run rechecks the accepted candidate binding before 
   assert.equal(changedDuringExport.status, 'rejected');
   assert.equal(changedDuringExport.json, null);
   assert.ok(changedDuringExport.reason_codes.includes('binding_changed_during_export'));
+  const blockedUnderwidthExport = await serializeDesignApplyPlanDryRun({ plan, active, currentTarget: target,
+    resultTaskId: active.taskId, selectedCandidateId: requestedId, candidateAudit: underwidthAudit,
+    reselectionReview: underwidthReselection, netlistGateReady: true });
+  assert.equal(blockedUnderwidthExport.status, 'rejected');
+  assert.equal(blockedUnderwidthExport.json, null);
+  assert.ok(blockedUnderwidthExport.reason_codes.includes('candidate_trace_width_rules_inconsistent'));
 
   const staleDigest = await serializeDesignApplyPlanDryRun({ plan: { ...plan, plan_sha256: '0'.repeat(64) },
     active, currentTarget: target, resultTaskId: active.taskId, selectedCandidateId: requestedId,
@@ -391,12 +413,15 @@ test('builds a reviewed writeback plan from a verified PCB-IR routing candidate'
     routing_objective: { profile: 'balanced', planar_cost: 1 },
     constraint_coverage: completeConstraintCoverage(),
     copper_connectivity_verification: boardCopperVerification(),
+    routes: [{ net_id: 'net:GND', trace_width_requested_mm: '0.20', minimum_trace_width_mm: '0.254',
+      trace_width_mm: '0.254', trace_width_selection: 'raised_to_captured_minimum' }],
     candidate_operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
       start_mm: { x: '1', y: '2' }, end_mm: { x: '3', y: '4' }, width_mm: '0.254' }],
   };
   const active = { taskId: 'route-task', taskType: 'routing.ir.plan', status: 'succeeded', target };
   const candidateAudit = buildCandidateReviewAudit({ active, result, currentTarget: target,
     resultTaskId: active.taskId });
+  assert.equal(candidateAudit.trace_width_review.status, 'observed');
   const plan = await buildRoutingApplyPlan({
     snapshot, target, netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
     result, candidateAudit,
@@ -408,6 +433,17 @@ test('builds a reviewed writeback plan from a verified PCB-IR routing candidate'
   assert.equal(plan.copper_connectivity_verification.status, 'pass');
   assert.equal(plan.copper_connectivity_verification.expected_net_count, 1);
   assert.deepEqual(plan.candidate_audit, candidateAudit);
+  const underwidthResult = { ...result, candidate_operations: [
+    { ...result.candidate_operations[0], width_mm: '0.20' },
+  ] };
+  const underwidthAudit = buildCandidateReviewAudit({ active, result: underwidthResult,
+    currentTarget: target, resultTaskId: active.taskId });
+  assert.equal(underwidthAudit.eligible, false);
+  assert.ok(underwidthAudit.reasons.includes('candidate_trace_width_rules_inconsistent'));
+  await assert.rejects(buildRoutingApplyPlan({ snapshot, target,
+    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    result: underwidthResult, candidateAudit: underwidthAudit,
+  }), error => error.code === 'design_apply_candidate_review_rejected');
   const copperTamperedPlan = { ...plan, copper_connectivity_verification: {
     ...plan.copper_connectivity_verification,
     per_net: [{ net_id: 'net:OTHER', status: 'pass' }],

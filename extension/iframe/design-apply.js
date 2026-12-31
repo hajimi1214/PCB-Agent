@@ -93,7 +93,10 @@ const TRACE_WIDTH_DECIMAL = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 
 function positiveWidth(value) {
   const text = metricDecimal(value);
-  return typeof text === 'string' && TRACE_WIDTH_DECIMAL.test(text) && Number(text) > 0 ? text : null;
+  if (typeof text !== 'string' || !TRACE_WIDTH_DECIMAL.test(text) || Number(text) <= 0) return null;
+  const [whole, fraction] = text.split('.');
+  const normalizedFraction = fraction?.replace(/0+$/, '');
+  return normalizedFraction ? `${whole}.${normalizedFraction}` : whole;
 }
 
 function compareWidth(left, right) {
@@ -319,6 +322,7 @@ export function buildCandidateReselectionReview({ baseline, active, result, curr
   const metadata = result?.candidate_reselection;
   const selected = result?.selected;
   const gridStatus = selected?.routing?.independent_verification?.status || 'unknown';
+  const traceWidthReview = candidateTraceWidthReview(active, result);
   if (!record(baseline) || baseline.schema !== 'pcb-agent/candidate-reselection-baseline/1') {
     reasons.push('baseline_missing');
   }
@@ -330,6 +334,8 @@ export function buildCandidateReselectionReview({ baseline, active, result, curr
   if (result?.schema !== 'pcb-agent-autodesign/1' || result.status !== 'candidate' ||
       result.candidate_only !== true || result.eda_written !== false || result.drc_verified !== false ||
       selected?.eligible !== true || gridStatus !== 'pass') reasons.push('recomputed_candidate_not_verified');
+  if (traceWidthReview.status === 'incomplete') reasons.push('candidate_trace_width_rules_incomplete');
+  if (traceWidthReview.status === 'inconsistent') reasons.push('candidate_trace_width_rules_inconsistent');
   if (metadata?.schema !== 'pcb-agent-candidate-reselection/1' ||
       metadata.status !== 'recomputed_verified_candidate_selected' ||
       metadata.requested_candidate_id !== baseline?.requested_candidate_id ||
@@ -430,10 +436,16 @@ export async function serializeDesignApplyPlanDryRun({ plan, active, currentTarg
     reasons.push('capture_binding_mismatch');
   }
   if (!record(candidateAudit) || candidateAudit.schema !== 'pcb-agent/candidate-review/1' ||
-      candidateAudit.eligible !== true || candidateAudit.task_id !== active?.taskId ||
+      candidateAudit.task_id !== active?.taskId ||
       candidateAudit.target_sha256 !== currentTarget?.target_sha256 ||
       !record(plan?.candidate_audit) || canonicalJson(plan.candidate_audit) !== canonicalJson(candidateAudit)) {
     reasons.push('candidate_review_mismatch');
+  }
+  if (record(candidateAudit) && candidateAudit.eligible !== true) {
+    const auditReasons = Array.isArray(candidateAudit.reasons)
+      ? candidateAudit.reasons.filter(reason => typeof reason === 'string' && /^[a-z0-9_-]{1,64}$/i.test(reason))
+      : [];
+    reasons.push(...(auditReasons.length ? auditReasons : ['candidate_review_mismatch']));
   }
   if (typeof selectedCandidateId !== 'string' || !selectedCandidateId ||
       plan?.candidate_id !== selectedCandidateId) reasons.push('candidate_binding_mismatch');
@@ -1020,6 +1032,20 @@ export async function buildDesignApplyPlan({ result, target, snapshot, netNames,
     throw fail('design_apply_layer_crosswalk_unverified');
   }
   const selected = verifiedCandidate(result);
+  const actualTraceWidths = candidateTraceWidthReview({ taskType: 'design.autoplan' }, result);
+  if (['incomplete', 'inconsistent'].includes(actualTraceWidths.status)) {
+    throw fail('design_apply_candidate_review_rejected');
+  }
+  if (record(planMetadata) && Object.hasOwn(planMetadata, 'candidate_audit')) {
+    const audit = planMetadata.candidate_audit;
+    const auditedTraceWidths = sanitizedTraceWidthReview(audit?.trace_width_review);
+    if (!record(audit) || audit.schema !== 'pcb-agent/candidate-review/1' || audit.eligible !== true ||
+        audit.candidate_id !== selected.placement_candidate_id || audit.target_sha256 !== target.target_sha256 ||
+        !auditedTraceWidths || ['incomplete', 'inconsistent'].includes(auditedTraceWidths.status) ||
+        canonicalJson(auditedTraceWidths) !== canonicalJson(actualTraceWidths)) {
+      throw fail('design_apply_candidate_review_rejected');
+    }
+  }
   const componentRows = snapshot?.details?.components;
   const operations = selected.operations.map((operation, index) => operationPlan(operation, index, netNames, layerIds, componentRows));
   const planExtras = record(planMetadata) &&
@@ -1059,7 +1085,8 @@ export async function buildRoutingApplyPlan({ result, target, snapshot, netNames
       selected: {
         placement_candidate_id: 'routing-ir-candidate', eligible: true,
         operations: result.candidate_operations,
-        routing: { independent_verification: { status: 'pass' }, terminal_tree_verification: [] },
+        routing: { independent_verification: { status: 'pass' }, terminal_tree_verification: [],
+          routes: result.routes },
       },
     },
     target,

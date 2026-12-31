@@ -11247,7 +11247,7 @@ function candidateAuditStatusMessage(audit) {
     candidate_capture_version_unknown: '来源 PCB 捕获版本未知',
     constraint_coverage_incomplete: '约束覆盖不是完整且数量一致',
     candidate_trace_width_rules_incomplete: '存在网络的最小线宽事实不完整',
-    candidate_trace_width_rules_inconsistent: '线宽请求、捕获下限与采用值互相矛盾',
+    candidate_trace_width_rules_inconsistent: 'Track 操作宽度与合并后的逐网规则不一致',
     independent_grid_verification_failed: '独立网格复核失败',
     independent_grid_verification_unverified: '独立网格复核未通过',
     candidate_partial: '候选为 partial，禁止进入写回确认',
@@ -11324,6 +11324,10 @@ function renderCandidateReselectionReviewStatus() {
     ['hpwl_mm', 'HPWL（mm）'], ['functional_group_spread_mm', '功能组跨度（mm）'],
     ['movement_from_current_mm', '位姿移动（mm）'], ['placement_spread_mm', '布局分散（mm）'],
   ];
+  const reviewReasonLabels = {
+    candidate_trace_width_rules_incomplete: '逐网最小线宽事实不完整，不能接受候选',
+    candidate_trace_width_rules_inconsistent: 'Track 操作宽度未满足合并后的逐网规则，不能接受候选',
+  };
   diffNode.textContent = [
     '来源任务 ' + (review.source_task_id?.slice(0, 12) || '未知') + '… → 新任务 ' +
       (review.result_task_id?.slice(0, 12) || '未知') + '… · 捕获 ' +
@@ -11331,6 +11335,8 @@ function renderCandidateReselectionReviewStatus() {
     '原候选 ' + (review.previous_candidate_id?.slice(0, 12) || '未知') + '… → 请求 ' +
       (review.requested_candidate_id?.slice(0, 12) || '未知') + '… → 新选中 ' +
       (review.selected_candidate_id?.slice(0, 12) || '未知') + '…',
+    '审核原因：' + (Array.isArray(review.reasons) && review.reasons.length
+      ? review.reasons.map(reason => reviewReasonLabels[reason] || reason).join('；') : '无'),
     '指标（新−旧；估算值，不是 DRC）：',
     ...labels.map(([key, label]) => {
       const before = review.metrics_before?.[key];
@@ -11832,6 +11838,8 @@ function dryRunReasonLabel(reason) {
     task_binding_mismatch: '任务不是当前成功结果',
     capture_binding_mismatch: 'PCB 捕获已变化或不匹配',
     candidate_review_mismatch: '候选审核回执不再对应当前任务',
+    candidate_trace_width_rules_incomplete: '逐网最小线宽事实不完整，候选不能闭合',
+    candidate_trace_width_rules_inconsistent: 'Track 操作宽度与合并后的逐网规则不一致，候选不能闭合',
     candidate_binding_mismatch: '选中候选与计划不一致',
     current_drc_gate_unavailable: '当前 DRC 准备门禁不可用',
     reselection_review_not_currently_accepted: '重算候选未被当前任务明确接受',

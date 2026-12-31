@@ -6093,7 +6093,7 @@ test('routing plan reports tscircuit hint use and still requires complete copper
     assert.match(nodes.get('design-apply-candidate-audit').textContent,
       /来源捕获 [0-9a-f]{12}… · 策略 平衡 · 约束 complete 4\/4 · 独立网格复核 pass/);
     assert.ok(nodes.get('design-apply-trace-widths').textContent.includes(
-      'Net 1：请求 0.20 / 最小 0.25 → 采用 0.25 mm（按最小规则抬升）'));
+      'Net 1：请求 0.2 / 最小 0.25 → 采用 0.25 mm（按最小规则抬升）'));
     await nodes.get('run-pcb-drc').click();
     await waitFor(() => nodes.get('drc-result-state').textContent === '通过');
     const renderVerification = (verification, candidateOperations = fullyVerified.candidate_operations) => {
@@ -6101,6 +6101,14 @@ test('routing plan reports tscircuit hint use and still requires complete copper
         result: makeResult(verification, fullyVerified.trace_hint_usage, candidateOperations) };
       taskManager.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: taskManager.active });
     };
+    renderVerification(fullyVerified.copper_connectivity_verification,
+      [fullyVerified.candidate_operations[0],
+        { ...fullyVerified.candidate_operations[0], end_mm: { x: '4', y: '4' }, width_mm: '0.10' }]);
+    assert.match(nodes.get('design-apply-candidate-audit').textContent,
+      /Track 操作宽度与合并后的逐网规则不一致/);
+    assert.match(nodes.get('design-apply-trace-widths').textContent, /规则与采用值不一致，候选拒绝/);
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true);
+    assert.equal(nodes.get('apply-design-candidate').disabled, true);
     try {
       await waitFor(() => {
         renderVerification(fullyVerified.copper_connectivity_verification);
