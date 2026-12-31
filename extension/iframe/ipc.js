@@ -585,7 +585,7 @@ export class KernelConnection {
           ? '当前连接的本地内核明确不支持 chunked_ipc。'
           : '当前连接未能确认本地内核的 chunked_ipc 能力。';
         throw new KernelResponseError('chunked_submit_unavailable',
-          `${capabilityMessage}本次大任务未发送，未创建或续用分块暂存，EDA 未修改。请在当前 PCB-Agent 源码目录的可见内核窗口停止旧内核，再运行 Start-PCB-Agent.cmd kernel；确认窗口就绪后重新连接并重新提交完整任务。若使用便携包，请先更新含分块 IPC 的内核版本。插件不会自动重启、降级或重放旧分块。`);
+          `${capabilityMessage}本次大任务未发送，未创建或续用分块暂存，EDA 未修改。先在面板点击“断开内核”清除旧会话，再在可见内核窗口点击“停止内核”；然后在当前 PCB-Agent 源码目录运行 Start-PCB-Agent.cmd kernel。确认新窗口就绪后，重新输入配对口令并连接，再由你手动重新提交完整任务。若使用便携包，请先更新含分块 IPC 的内核版本。插件不会自动重启、降级、续传或重提旧任务。`);
       }
       response = await this.submitTaskChunked(taskType, inputBytes, inputSha256, target, deadlineMs, taskId);
     }

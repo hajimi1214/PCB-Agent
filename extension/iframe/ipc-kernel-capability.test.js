@@ -3,9 +3,24 @@ import test from 'node:test';
 import {
   KernelConnection, createTaskId, deriveSessionKey, hmacSha256Hex, responseAuthMac,
 } from './ipc.js';
+import { buildHostPreflight, summarizeChunkedIpcCapability } from './host-preflight.js';
 
 const TOKEN = 'K'.repeat(43);
 const PROTOCOL = 'pcb-agent-ipc/1';
+
+function summarizeKernelRecovery(client) {
+  const preflight = buildHostPreflight({
+    hostTransport: {
+      status: client.connected ? 'connected' : 'unknown',
+      chunked_ipc: client.chunkedIpcCapabilityStatus,
+    },
+    capture: { status: 'observed', project_selected: true, current_document_selected: true, document_type: 'pcb' },
+    runMode: { status: 'observed', mode: 'offline' },
+    cli: { status: 'observed', connected: true, version_match: true },
+    extension: { status: 'observed', complete: true, recognized: true, dashboard_callback_registered: true },
+  });
+  return summarizeChunkedIpcCapability(preflight);
+}
 
 class SyntheticKernel {
   constructor(capabilities) {
@@ -135,25 +150,37 @@ test('old kernel refuses oversized tasks and reconnect refreshes chunked IPC wit
   try {
     await client.connect(TOKEN, identity);
     assert.equal(client.chunkedIpcCapabilityStatus, 'unsupported');
+    assert.deepEqual(summarizeKernelRecovery(client), {
+      status: 'unsupported',
+      text: '不支持，大于 1 MiB 的任务将拒绝且不发送分块',
+      recovery_step: 'restart_local_kernel_for_chunked_ipc',
+    });
     oldKernel.pendingUploads.set(oldTaskId, { target_sha256: target.target_sha256, received_bytes: 128 * 1_024 });
     await assert.rejects(
       client.submitTask('model.validate', input, target, 30_000, oldTaskId),
-      error => error.code === 'chunked_submit_unavailable' && error.message.includes('Start-PCB-Agent.cmd kernel'),
+      error => error.code === 'chunked_submit_unavailable' &&
+        error.message.includes('面板点击“断开内核”') && error.message.includes('停止内核') &&
+        error.message.includes('Start-PCB-Agent.cmd kernel') && error.message.includes('不会自动重启、降级、续传或重提旧任务'),
     );
     assert.equal(oldKernel.operations.some(request => request.operation.startsWith('task.submit.')), false);
     assert.equal(oldKernel.pendingUploads.get(oldTaskId).received_bytes, 128 * 1_024);
 
     client.disconnect();
     assert.equal(client.chunkedIpcCapabilityStatus, 'unknown');
+    assert.equal(summarizeKernelRecovery(client).status, 'unknown');
     assert.equal(oldKernel.pendingUploads.size, 0, 'restarting the old kernel discards connection-scoped partial input');
 
     const newKernel = new SyntheticKernel(['model.validate', 'transport.task_submit_chunked']);
     activeKernel = newKernel;
     await client.connect(TOKEN, identity);
     assert.equal(client.chunkedIpcCapabilityStatus, 'supported');
+    assert.deepEqual(summarizeKernelRecovery(client), {
+      status: 'supported', text: '已支持', recovery_step: null,
+    });
     assert.equal(newKernel.pendingUploads.size, 0, 'new connection starts without stale chunks');
 
     const newTaskId = createTaskId();
+    assert.notEqual(newTaskId, oldTaskId, 'Resubmission after reconnect creates a fresh task ID.');
     const submitted = await client.submitTask('model.validate', input, target, 30_000, newTaskId);
     assert.equal(submitted.taskId, newTaskId);
     assert.equal(submitted.status, 'accepted');

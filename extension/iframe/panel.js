@@ -13805,7 +13805,7 @@ function hostPreflightMessage(preflight) {
     align_extension_and_eda_api_versions_then_reread: '安装与当前 EDA API 兼容的扩展/桥接版本，再运行诊断并重新读取规则',
     observe_eda_run_mode: '确认 EDA 当前运行模式后重新运行联调检查',
     use_user_selected_offline_isolated_session: '由用户选择离线隔离会话，插件不会自动切换模式',
-    restart_local_kernel_for_chunked_ipc: '在可见内核窗口停止旧内核，在 PCB-Agent 源码目录运行 Start-PCB-Agent.cmd kernel；窗口就绪后重新连接并重新提交完整任务。便携版需先更新含分块 IPC 的内核。插件不会自动重启或续传旧分块',
+    restart_local_kernel_for_chunked_ipc: '先点击面板“断开内核”清除旧会话，再在可见内核窗口点击“停止内核”；在 PCB-Agent 源码目录运行 Start-PCB-Agent.cmd kernel。新窗口就绪后重新输入配对口令并连接，再手动重新提交完整任务。便携版需先更新含分块 IPC 的内核；插件不会自动重启、续传或重提旧任务',
     reconnect_to_refresh_kernel_capabilities: '重新连接本机内核以重新读取能力清单；能力未确认前，大于 1 MiB 的任务保持拒绝',
     keep_native_writeback_disabled_until_trusted_copy_binding: '在获得可信隔离副本绑定前保持原生写回关闭',
   };
