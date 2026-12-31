@@ -5856,6 +5856,14 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
     assert.match(nodes.get('autodesign-preview-source').textContent, /未提交任务、未读取或修改当前工程/);
     assert.match(nodes.get('autodesign-preview-candidate-summary').textContent,
       /算法默认候选 candidate-a.*资格 通过.*独立网格复核 通过.*估算线长 1.25 mm.*过孔 1.*不替换算法选择或写回目标/);
+    const repairPackageButton = nodes.get('export-repair-candidate-package');
+    assert.equal(repairPackageButton.disabled, true, 'Imported results cannot export a trusted repair package.');
+    file.files = [{ size: 128, text: async () => JSON.stringify({
+      schema: 'pcb-agent-repair-candidate-review/1', status: 'offline_review_only',
+    }) }];
+    await file.listeners.get('change')();
+    assert.equal(exportButton.disabled, false, 'An invalid review package cannot clear the current preview.');
+    assert.match(nodes.get('repair-candidate-package-status').textContent, /审核包拒绝只读检查/);
     assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
     const previewButtons = [];
     const collectButtons = node => {

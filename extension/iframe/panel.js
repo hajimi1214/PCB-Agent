@@ -7,7 +7,8 @@ import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask,
   taskConnectionRecoveryMessage } from './tasks.js';
 import { createPcbPreview } from './preview.js';
 import { renderAutodesignPreview } from './autodesign-preview.js';
-import { buildAutodesignReview } from './autodesign-review.js';
+import { buildAutodesignReview, buildRepairCandidateReviewPackage,
+  inspectRepairCandidateReviewPackage } from './autodesign-review.js';
 import { createBoardOutlinePreview } from './board-outline-preview.js';
 import { buildCapturedBoardOutlineAreaInputs } from './board-outline-area.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
@@ -229,6 +230,7 @@ const autodesignAllowedLayers = byId('autodesign-allowed-layers');
 const prepareAutodesignInputButton = byId('prepare-autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
 const exportAutodesignReviewButton = byId('export-autodesign-review');
+const exportRepairCandidatePackageButton = byId('export-repair-candidate-package');
 const recomputeAutodesignPreviewCandidateButton = byId('recompute-autodesign-preview-candidate');
 const acceptCandidateReselectionButton = byId('accept-candidate-reselection');
 const rejectCandidateReselectionButton = byId('reject-candidate-reselection');
@@ -11172,6 +11174,8 @@ function repairRecomputeReviewContext(context, active = null) {
     requested_candidate_id: context.requestedCandidateId,
     previous_candidate_id: context.previousCandidateId,
     hard_constraints_preserved: context.hardConstraintsPreserved === true,
+    before_independent_grid_verification: ['pass', 'fail', 'unknown'].includes(context.beforeGridVerification)
+      ? context.beforeGridVerification : 'unknown',
     changed_fields: Array.isArray(context.changedFields) ? [...context.changedFields] : [],
   };
 }
@@ -11265,6 +11269,7 @@ async function recomputePreviewedAutodesignCandidate() {
       resultInputSha256: null, patchSha256, requestedCandidateId: candidateId,
       previousCandidateId: baseline.previous_candidate_id, changedFields: [...repairPreview.rerunPatch.changed_fields],
       hardConstraintsPreserved: true, rollbackResult: currentAutodesignResult,
+      beforeGridVerification: repairPreview.summary.before.independent_grid_verification,
     };
   } else {
     currentRepairRecomputeContext = null;
@@ -12024,6 +12029,7 @@ function renderCandidateReselectionReviewStatus() {
     acceptCandidateReselectionButton.disabled = true;
     rejectCandidateReselectionButton.disabled = true;
     exportCandidateReselectionReviewButton.disabled = true;
+    exportRepairCandidatePackageButton.disabled = true;
     rerunDefaultAfterReselectionButton.disabled = true;
     return;
   }
@@ -12085,6 +12091,9 @@ function renderCandidateReselectionReviewStatus() {
   rejectCandidateReselectionButton.disabled = !current || review.status !== 'pending_review';
   exportCandidateReselectionReviewButton.disabled = !current ||
     !['pending_review', 'accepted', 'rejected'].includes(review.status);
+  exportRepairCandidatePackageButton.disabled = !current || review.status !== 'accepted' ||
+    review.repair_recompute?.schema !== 'pcb-agent-repair-recompute/1' ||
+    !currentRepairCandidatePackageBinding();
   rerunDefaultAfterReselectionButton.disabled = !bound ||
     !['rejected', 'failed', 'unverified'].includes(review.status) || Boolean(modelTasks?.busy);
 }
@@ -12930,9 +12939,98 @@ function adoptDesignRepairPreview() {
   updateDesignApplyControls();
 }
 
+function currentRepairCandidatePackageBinding() {
+  const active = modelTasks?.active;
+  const review = currentCandidateReselectionReview;
+  const repair = review?.repair_recompute;
+  if (!candidateReselectionReviewCurrent(review, active) || review.status !== 'accepted' ||
+      repair?.schema !== 'pcb-agent-repair-recompute/1' || currentAutodesignResultSource !== 'task_result' ||
+      active?.resultSha256 !== currentTaskReceipt?.result_sha256) return null;
+  return {
+    authenticated: true,
+    status: 'accepted',
+    taskId: active.taskId,
+    taskInputSha256: active.inputSha256,
+    resultSha256: active.resultSha256,
+    targetSha256: active.target?.target_sha256,
+    captureSha256: active.target?.documents?.length === 1 ? active.target.documents[0].capture_sha256 : null,
+    candidateId: currentAutodesignResult?.selected?.placement_candidate_id,
+    repairId: repair.repair_id,
+    patchSha256: repair.patch_sha256,
+  };
+}
+
+async function exportRepairCandidatePackage() {
+  const button = exportRepairCandidatePackageButton;
+  const status = byId('repair-candidate-package-status');
+  button.disabled = true;
+  try {
+    const packageValue = await buildRepairCandidateReviewPackage({ active: modelTasks?.active,
+      currentTarget: lastSnapshotTarget, review: currentCandidateReselectionReview,
+      result: currentAutodesignResult });
+    if (!packageValue || !currentRepairCandidatePackageBinding()) {
+      status.textContent = '导出拒绝：当前任务、捕获或已接受修复候选不再匹配；没有生成审核包。';
+      return;
+    }
+    const blob = new Blob([JSON.stringify(packageValue, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-repair-candidate-review.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = '已导出目标绑定的本地修复候选审核包。它是未认证的只读软件记录，不能恢复当前候选或取得 EDA 写回资格。';
+  } catch {
+    status.textContent = '审核包导出失败；当前候选与 EDA 状态未改变。';
+  } finally {
+    renderCandidateReselectionReviewStatus();
+  }
+}
+
+async function inspectImportedRepairCandidatePackage(file) {
+  if (!file || typeof file.text !== 'function') return false;
+  if (file.size > 8 * 1024 * 1024) {
+    byId('repair-candidate-package-status').textContent =
+      '审核文件超过 8 MB，未载入；当前任务、候选与 EDA 状态保持不变。';
+    return true;
+  }
+  let value;
+  try {
+    value = JSON.parse(await file.text());
+  } catch {
+    return false;
+  }
+  if (value?.schema !== 'pcb-agent-repair-candidate-review/1') return false;
+  const inspected = await inspectRepairCandidateReviewPackage(value, currentRepairCandidatePackageBinding());
+  const status = byId('repair-candidate-package-status');
+  if (inspected.status !== 'valid_read_only_package') {
+    status.textContent = '审核包拒绝只读检查（' + inspected.reason + '）；没有载入候选、任务或写回授权。';
+  } else {
+    const summary = inspected.package.candidate?.routing?.summary || {};
+    const routeLength = typeof summary.length_mm_estimate === 'string' ? summary.length_mm_estimate : '未知';
+    const viaCount = Number.isSafeInteger(summary.via_count) ? String(summary.via_count) : '未知';
+    status.textContent = '审核包有效但未认证；绑定状态：' +
+      (inspected.binding_status === 'matches_current_receipt_untrusted' ? '与当前回执摘要匹配（仍不可信）' : '过期或无当前绑定') +
+      '。只读摘要：线长估算 ' + routeLength + ' mm，过孔 ' + viaCount + '；未恢复当前候选，未产生写回资格。';
+  }
+  return true;
+}
+
 async function importAutodesignResult() {
   const file = autodesignResultFile.files?.[0];
   if (!file || typeof file.text !== 'function') return;
+  try {
+    if (await inspectImportedRepairCandidatePackage(file)) {
+      autodesignResultFile.value = '';
+      return;
+    }
+  } catch {
+    byId('repair-candidate-package-status').textContent = '审核包无法检查；当前任务、候选和 EDA 状态保持不变。';
+    autodesignResultFile.value = '';
+    return;
+  }
   const source = byId('autodesign-preview-source');
   currentAutodesignResult = null;
   currentAutodesignResultSource = null;
@@ -13102,6 +13200,7 @@ function exportDesignReport() {
 autodesignResultFile.addEventListener('change', importAutodesignResult);
 exportRoutingIrReportButton.addEventListener('click', exportRoutingIrReport);
 exportAutodesignReviewButton.addEventListener('click', exportAutodesignReview);
+exportRepairCandidatePackageButton.addEventListener('click', exportRepairCandidatePackage);
 exportDesignReportButton.addEventListener('click', exportDesignReport);
 
 submitBomCostButton.addEventListener('click', () => runTaskAction(submitBomCostTask));

@@ -603,12 +603,14 @@
           <p id="design-apply-status" class="message" role="status" aria-live="polite">只有本次任务候选通过独立复核、Net 身份可映射且宿主提供可信隔离工程绑定后，才可生成或执行写回计划。</p>
           <p id="production-gate-status" class="message" role="status" aria-live="polite">生产门槛：尚未开始；软件候选不等于可生产 PCB。</p>
           <details class="task-details"><summary>审查原生写回计划</summary><pre id="design-apply-plan-json" class="task-result" aria-live="polite">当前没有可审查的写回计划。</pre></details>
-          <label for="autodesign-result-file">打开已有自动设计结果 JSON（只预览，无需连接内核）</label>
+          <label for="autodesign-result-file">打开自动设计结果 JSON 或修复候选审核包（只读）</label>
           <input id="autodesign-result-file" type="file" accept=".json,application/json">
           <button id="export-autodesign-result" type="button" class="secondary" disabled>保存当前结果 JSON</button>
           <button id="export-autodesign-review" type="button" class="secondary" disabled>导出候选审核包 JSON</button>
+          <button id="export-repair-candidate-package" type="button" class="secondary" disabled>导出已接受修复候选本地审核包</button>
           <button id="export-design-report" type="button" class="secondary" disabled>导出候选设计报告 JSON</button>
           <p id="autodesign-result-export-status" class="message" role="status" aria-live="polite">显示自动设计结果后，可保存与本页导入格式兼容的原结果 JSON；不包含任务回执或工程身份。</p>
+          <p id="repair-candidate-package-status" class="message" role="status" aria-live="polite">修复包仅在当前捕获绑定、完整重算并经用户接受后开放；导入包永远是未认证只读回看，不会恢复当前候选或写回资格。</p>
           <p id="autodesign-preview-source" class="message" role="status">内核返回候选后自动显示；也可导入 CLI 生成的自动设计回执，不会执行其中的操作。</p>
           <p id="autodesign-preview-candidate-summary" class="message" role="status" aria-live="polite">候选检查：当前没有可检查的候选。预览选择不更改写回目标。</p>
           <div id="autodesign-preview" class="preview-canvas"></div>

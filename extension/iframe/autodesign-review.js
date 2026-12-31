@@ -1,3 +1,5 @@
+import { sha256Hex } from './ipc.js';
+
 const OBJECTIVE_FIELDS = Object.freeze([
   'via_count', 'route_length_mm', 'route_bend_count',
   'negotiated_congestion_penalty', 'hpwl', 'functional_group_spread',
@@ -6,6 +8,10 @@ const OBJECTIVE_FIELDS = Object.freeze([
 const REPAIR_CATEGORIES = new Set([
   'unrouted_nets', 'pad_contact', 'obstacle_clearance', 'net_clearance',
   'via_constraint', 'congestion', 'route_integrity', 'no_feasible_route',
+]);
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const REPAIR_PATCH_FIELDS = new Set([
+  'placement.functional_groups', 'placement.objectives', 'placement.nets',
 ]);
 
 function safeMetric(value) {
@@ -156,5 +162,165 @@ export function buildAutodesignReview(result, source = 'unknown') {
       'Native DRC, electrical connectivity, manufacturing validation, save/reopen and write-back were not performed.',
       'The review summary intentionally excludes task identity, project identity, net names and geometry.',
     ],
+  };
+}
+
+function plainRecord(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function canonicalPackageJson(value) {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error('repair_review_package_number_invalid');
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return '[' + value.map(canonicalPackageJson).join(',') + ']';
+  if (plainRecord(value)) return '{' + Object.keys(value).sort()
+    .map(key => JSON.stringify(key) + ':' + canonicalPackageJson(value[key])).join(',') + '}';
+  throw new Error('repair_review_package_value_invalid');
+}
+
+function reviewMetrics(value) {
+  if (!plainRecord(value)) return null;
+  const metrics = {};
+  for (const field of OBJECTIVE_FIELDS) {
+    const metric = value[field];
+    if (metric !== null && metric !== undefined && safeMetric(metric) === null) return null;
+    metrics[field] = metric === undefined ? null : safeMetric(metric);
+  }
+  return metrics;
+}
+
+function repairBindingIsComplete(review, active, result, currentTarget) {
+  const binding = review?.repair_recompute;
+  const candidate = result?.selected;
+  const candidateId = candidate?.placement_candidate_id;
+  const target = active?.target;
+  const document = target?.documents?.length === 1 ? target.documents[0] : null;
+  const changedFields = binding?.changed_fields;
+  return review?.schema === 'pcb-agent/candidate-reselection-review/1' && review.status === 'accepted' &&
+    review.verified === true && binding?.schema === 'pcb-agent-repair-recompute/1' &&
+    typeof binding.repair_id === 'string' && binding.repair_id.length > 0 &&
+    typeof binding.source_task_id === 'string' && binding.source_task_id.length > 0 &&
+    binding.result_task_id === active?.taskId && review.result_task_id === active?.taskId &&
+    active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
+    SHA256_PATTERN.test(binding.target_sha256 || '') && binding.target_sha256 === target?.target_sha256 &&
+    binding.target_sha256 === currentTarget?.target_sha256 &&
+    SHA256_PATTERN.test(document?.capture_sha256 || '') &&
+    SHA256_PATTERN.test(binding.source_input_sha256 || '') &&
+    SHA256_PATTERN.test(binding.result_input_sha256 || '') && binding.result_input_sha256 === active.inputSha256 &&
+    SHA256_PATTERN.test(binding.patch_sha256 || '') && binding.hard_constraints_preserved === true &&
+    ['pass', 'fail', 'unknown'].includes(binding.before_independent_grid_verification) &&
+    Array.isArray(changedFields) && changedFields.length > 0 && changedFields.every(field => REPAIR_PATCH_FIELDS.has(field)) &&
+    binding.requested_candidate_id === candidateId && review.requested_candidate_id === candidateId &&
+    review.selected_candidate_id === candidateId && binding.previous_candidate_id === review.previous_candidate_id &&
+    SHA256_PATTERN.test(active.resultSha256 || '') && result?.schema === 'pcb-agent-autodesign/1' &&
+    result.candidate_only === true && result.eda_written === false &&
+    result.candidate_reselection?.status === 'recomputed_verified_candidate_selected' &&
+    result.candidate_reselection?.requested_candidate_id === candidateId &&
+    result.candidate_reselection?.selected_candidate_id === candidateId &&
+    result.candidate_reselection?.independent_verification === 'pass' &&
+    result.candidate_reselection?.eda_written === false && candidate?.eligible === true &&
+    candidate.routing?.independent_verification?.status === 'pass';
+}
+
+export async function buildRepairCandidateReviewPackage({ active, currentTarget, review, result } = {}) {
+  if (!repairBindingIsComplete(review, active, result, currentTarget)) return null;
+  const candidate = result.selected;
+  const binding = review.repair_recompute;
+  const candidateSha256 = await sha256Hex(canonicalPackageJson(candidate));
+  const payload = {
+    schema: 'pcb-agent-repair-candidate-review/1',
+    status: 'offline_review_only',
+    binding: {
+      source_task_id: binding.source_task_id,
+      source_input_sha256: binding.source_input_sha256,
+      result_task_id: active.taskId,
+      result_input_sha256: binding.result_input_sha256,
+      result_sha256: active.resultSha256,
+      target_sha256: binding.target_sha256,
+      capture_sha256: active.target.documents[0].capture_sha256,
+      repair_id: binding.repair_id,
+      source_candidate_id: binding.previous_candidate_id,
+      selected_candidate_id: candidate.placement_candidate_id,
+      patch_sha256: binding.patch_sha256,
+      changed_fields: [...binding.changed_fields],
+      candidate_sha256: candidateSha256,
+    },
+    decision: { status: 'accepted', verified: true },
+    review: {
+      metrics_before: reviewMetrics(review.metrics_before),
+      metrics_after: reviewMetrics(review.metrics_after),
+      deltas: reviewMetrics(review.deltas),
+      before_independent_grid_verification: binding.before_independent_grid_verification,
+      after_independent_grid_verification: review.independent_grid_verification,
+    },
+    read_only_scope: {
+      mode: 'offline_review_only',
+      authenticated_origin: false,
+      eda_written: false,
+      native_drc: 'not_performed',
+      electrical_connectivity: 'not_performed',
+      manufacturing_validation: 'not_performed',
+      writeback_eligible: false,
+    },
+    candidate,
+    limitations: [
+      'This file is an untrusted local review artifact; its checksum is not an origin signature.',
+      'It cannot restore or replace a current task, capture, candidate, write-back plan, or EDA state.',
+      'Software grid verification is not native DRC, electrical connectivity, save/reopen, or manufacturing acceptance.',
+    ],
+  };
+  return { ...payload, package_sha256: await sha256Hex(canonicalPackageJson(payload)) };
+}
+
+function currentPackageBindingMatches(binding, current) {
+  if (!plainRecord(current) || current.status !== 'accepted' || current.authenticated !== true) return false;
+  return current.taskId === binding.result_task_id && current.taskInputSha256 === binding.result_input_sha256 &&
+    current.resultSha256 === binding.result_sha256 && current.targetSha256 === binding.target_sha256 &&
+    current.captureSha256 === binding.capture_sha256 && current.candidateId === binding.selected_candidate_id &&
+    current.repairId === binding.repair_id && current.patchSha256 === binding.patch_sha256;
+}
+
+export async function inspectRepairCandidateReviewPackage(value, current = null) {
+  if (!plainRecord(value) || value.schema !== 'pcb-agent-repair-candidate-review/1' ||
+    value.status !== 'offline_review_only' || !plainRecord(value.binding) || !plainRecord(value.decision) ||
+    !plainRecord(value.review) || !plainRecord(value.read_only_scope) || !plainRecord(value.candidate) ||
+    !Array.isArray(value.limitations)) return { status: 'invalid', reason: 'repair_review_package_schema_invalid' };
+  const { package_sha256: suppliedPackageSha256, ...payload } = value;
+  if (!SHA256_PATTERN.test(suppliedPackageSha256 || '') ||
+    await sha256Hex(canonicalPackageJson(payload)) !== suppliedPackageSha256) {
+    return { status: 'invalid', reason: 'repair_review_package_checksum_mismatch' };
+  }
+  const binding = value.binding;
+  if (!SHA256_PATTERN.test(binding.target_sha256 || '') || !SHA256_PATTERN.test(binding.capture_sha256 || '') ||
+    !SHA256_PATTERN.test(binding.source_input_sha256 || '') || !SHA256_PATTERN.test(binding.result_input_sha256 || '') ||
+    !SHA256_PATTERN.test(binding.result_sha256 || '') || !SHA256_PATTERN.test(binding.patch_sha256 || '') ||
+    !SHA256_PATTERN.test(binding.candidate_sha256 || '') ||
+    await sha256Hex(canonicalPackageJson(value.candidate)) !== binding.candidate_sha256 ||
+    binding.selected_candidate_id !== value.candidate.placement_candidate_id || value.candidate.eligible !== true ||
+    value.candidate.routing?.independent_verification?.status !== 'pass' ||
+    !['pass', 'fail', 'unknown'].includes(value.review.before_independent_grid_verification) ||
+    !Array.isArray(binding.changed_fields) || binding.changed_fields.length === 0 ||
+    binding.changed_fields.some(field => !REPAIR_PATCH_FIELDS.has(field)) ||
+    value.decision.status !== 'accepted' || value.decision.verified !== true ||
+    value.review.after_independent_grid_verification !== 'pass' ||
+    value.read_only_scope.mode !== 'offline_review_only' || value.read_only_scope.authenticated_origin !== false ||
+    value.read_only_scope.eda_written !== false || value.read_only_scope.native_drc !== 'not_performed' ||
+    value.read_only_scope.electrical_connectivity !== 'not_performed' ||
+    value.read_only_scope.manufacturing_validation !== 'not_performed' ||
+    value.read_only_scope.writeback_eligible !== false) {
+    return { status: 'invalid', reason: 'repair_review_package_binding_invalid' };
+  }
+  const bindingStatus = currentPackageBindingMatches(binding, current)
+    ? 'matches_current_receipt_untrusted' : 'stale_or_unbound';
+  return {
+    status: 'valid_read_only_package',
+    binding_status: bindingStatus,
+    origin_authenticated: false,
+    writeback_eligible: false,
+    package_sha256: suppliedPackageSha256,
+    package: value,
   };
 }

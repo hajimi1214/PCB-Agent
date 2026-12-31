@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildAutodesignReview } from './autodesign-review.js';
+import { buildAutodesignReview, buildRepairCandidateReviewPackage,
+  inspectRepairCandidateReviewPackage } from './autodesign-review.js';
 
 function result() {
   return {
@@ -87,4 +88,68 @@ test('keeps repair-feedback v2 review compatible with the bounded v1 summary', (
   const review = buildAutodesignReview(value, 'task_result');
   assert.equal(review?.repair_summary?.status, 'repair_selected');
   assert.doesNotMatch(JSON.stringify(review), /rerun_patch|net_weight|placement.objectives/);
+});
+
+function repairPackageContext() {
+  const hash = 'a'.repeat(64);
+  const candidate = { placement_candidate_id: 'candidate-repaired', eligible: true,
+    placement_objectives: { hpwl: '3.2' },
+    routing: { summary: { routed_nets: 3, total_nets: 3, via_count: 1, length_mm_estimate: '12.4' },
+      independent_verification: { status: 'pass' } } };
+  const active = { taskId: 'task-recomputed', taskType: 'design.autoplan', status: 'succeeded',
+    inputSha256: hash, resultSha256: 'b'.repeat(64),
+    target: { target_sha256: 'c'.repeat(64), documents: [{ capture_sha256: 'd'.repeat(64) }] } };
+  const currentTarget = { target_sha256: active.target.target_sha256 };
+  const repairRecompute = { schema: 'pcb-agent-repair-recompute/1', repair_id: 'repair-1',
+    source_task_id: 'task-source', result_task_id: active.taskId, target_sha256: currentTarget.target_sha256,
+    source_input_sha256: 'e'.repeat(64), result_input_sha256: active.inputSha256,
+    patch_sha256: 'f'.repeat(64), requested_candidate_id: candidate.placement_candidate_id,
+    previous_candidate_id: 'candidate-before', hard_constraints_preserved: true,
+    before_independent_grid_verification: 'fail', changed_fields: ['placement.objectives'] };
+  const review = { schema: 'pcb-agent/candidate-reselection-review/1', status: 'accepted', verified: true,
+    result_task_id: active.taskId, source_task_id: 'task-source', target_sha256: currentTarget.target_sha256,
+    requested_candidate_id: candidate.placement_candidate_id, previous_candidate_id: 'candidate-before',
+    selected_candidate_id: candidate.placement_candidate_id, independent_grid_verification: 'pass',
+    metrics_before: { via_count: 2, route_length_mm: '14.1' },
+    metrics_after: { via_count: 1, route_length_mm: '12.4' },
+    deltas: { via_count: -1, route_length_mm: '-1.7' }, repair_recompute: repairRecompute };
+  const result = { schema: 'pcb-agent-autodesign/1', candidate_only: true, eda_written: false,
+    selected: candidate,
+    candidate_reselection: { status: 'recomputed_verified_candidate_selected',
+      requested_candidate_id: candidate.placement_candidate_id,
+      selected_candidate_id: candidate.placement_candidate_id, independent_verification: 'pass', eda_written: false } };
+  const current = { authenticated: true, status: 'accepted', taskId: active.taskId,
+    taskInputSha256: active.inputSha256, resultSha256: active.resultSha256,
+    targetSha256: active.target.target_sha256, captureSha256: active.target.documents[0].capture_sha256,
+    candidateId: candidate.placement_candidate_id, repairId: repairRecompute.repair_id,
+    patchSha256: repairRecompute.patch_sha256 };
+  return { active, currentTarget, review, result, current };
+}
+
+test('exports and reopens an accepted repair candidate package as untrusted read-only evidence', async () => {
+  const context = repairPackageContext();
+  const packageValue = await buildRepairCandidateReviewPackage(context);
+  assert.equal(packageValue.schema, 'pcb-agent-repair-candidate-review/1');
+  assert.equal(packageValue.review.before_independent_grid_verification, 'fail');
+  assert.equal(packageValue.review.after_independent_grid_verification, 'pass');
+  assert.equal(packageValue.read_only_scope.writeback_eligible, false);
+  const inspected = await inspectRepairCandidateReviewPackage(packageValue, context.current);
+  assert.equal(inspected.status, 'valid_read_only_package');
+  assert.equal(inspected.binding_status, 'matches_current_receipt_untrusted');
+  assert.equal(inspected.origin_authenticated, false);
+  assert.equal(inspected.writeback_eligible, false);
+});
+
+test('marks stale bindings and rejects package or candidate tampering without activation', async () => {
+  const context = repairPackageContext();
+  const packageValue = await buildRepairCandidateReviewPackage(context);
+  const stale = await inspectRepairCandidateReviewPackage(packageValue,
+    { ...context.current, targetSha256: '9'.repeat(64) });
+  assert.equal(stale.binding_status, 'stale_or_unbound');
+  const tampered = structuredClone(packageValue);
+  tampered.candidate.routing.summary.via_count = 0;
+  assert.equal((await inspectRepairCandidateReviewPackage(tampered, context.current)).reason,
+    'repair_review_package_checksum_mismatch');
+  assert.equal(await buildRepairCandidateReviewPackage({ ...context,
+    review: { ...context.review, status: 'pending_review' } }), null);
 });
