@@ -144,6 +144,9 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
     row: spacingLabels, column: spacingLabels, tables: { '1': { status: 0, content: spacingContent } } } } } };
   const makeApi = (rules, activeConfig = config) => {
     const api = pcbApi(-90);
+    api.pcb_Layer = { getAllLayers: async () => [
+      { id: 1, type: 'SIGNAL', layerStatus: 1 }, { id: 2, type: 'SIGNAL', layerStatus: 1 },
+    ] };
     api.pcb_Drc = {
       getCurrentRuleConfigurationName: async () => 'Rules',
       getRuleConfiguration: async name => name === 'Rules' ? activeConfig : undefined,
@@ -278,6 +281,14 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
     value: '1.016', sources: ['Standard'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
     pair: 'Track-all_conductor_categories_max',
   }));
+
+  const missingLayerTableConfig = structuredClone(config);
+  delete missingLayerTableConfig.Spacing['Safe Spacing'].Standard.tables['2'];
+  const missingLayerTable = await captureCurrentScope(makeApi([
+    { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
+  ], missingLayerTableConfig));
+  assert.equal(missingLayerTable.statistics.routingRuleFacts.value.clearance_mm.status, 'unknown');
+  assert.equal(missingLayerTable.statistics.routingRuleFacts.value.edge_clearance_mm.status, 'unknown');
 
   const mixed = pcbApi(-90);
   mixed.pcb_Net.getAllNets = async () => [{ net: 'GND' }, { net: 'VCC' }];

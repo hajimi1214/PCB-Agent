@@ -106,7 +106,7 @@ function resolveViaRule(config, name) {
   };
 }
 
-function resolveSafeSpacingRule(config, name) {
+function resolveSafeSpacingRule(config, name, expectedCopperLayerIds) {
   const entry = resolveRuleConfigEntry(config, 'Spacing', 'Safe Spacing', name);
   const rowNames = entry?.column;
   const columnNames = entry?.row;
@@ -126,8 +126,16 @@ function resolveSafeSpacingRule(config, name) {
     rowNames.lastIndexOf('Track') !== trackRow || rowNames.lastIndexOf('Via') !== viaRow ||
     conductorNames.some(name => rowNames.filter(label => label === name).length !== 1 ||
       columnNames.filter(label => label === name).length !== 1)) return null;
-  const tableRows = entry.status === 1
-    ? Object.values(tables) : [tables['1']];
+  let tableRows;
+  if (entry.status === 1) {
+    if (!Array.isArray(expectedCopperLayerIds) || !expectedCopperLayerIds.length ||
+        expectedCopperLayerIds.some(id => typeof id !== 'string' || !id) ||
+        new Set(expectedCopperLayerIds).size !== expectedCopperLayerIds.length ||
+        expectedCopperLayerIds.some(id => !Object.hasOwn(tables, id))) return null;
+    tableRows = expectedCopperLayerIds.map(id => tables[id]);
+  } else {
+    tableRows = [tables['1']];
+  }
   if (!tableRows.length || tableRows.some(table => !table || typeof table !== 'object' ||
     !Array.isArray(table.content))) return null;
   const cell = (content, first, second) => {
@@ -183,7 +191,7 @@ function resolveNetRuleName(config, groupName, category, selection, parentSelect
   return defaults.length === 1 ? defaults[0] : null;
 }
 
-function resolveNamedRoutingRuleFacts(config, records, netNames) {
+function resolveNamedRoutingRuleFacts(config, records, netNames, expectedCopperLayerIds) {
   const facts = {
     trace_width_mm: unknown('net_rule_numeric_track_not_resolved'),
     clearance_mm: unknown('net_rule_numeric_safe_spacing_track_track_not_resolved'),
@@ -238,12 +246,12 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
   const viaDrill = resolveEffectiveValues('via_size', 'Physics', 'Via Size',
     name => resolveViaRule(config, name)?.drill_mm ?? null, 'via_drill');
   const safeSpacing = resolveEffectiveValues('safe_spacing', 'Spacing', 'Safe Spacing',
-    name => resolveSafeSpacingRule(config, name), 'safe_spacing');
+    name => resolveSafeSpacingRule(config, name, expectedCopperLayerIds), 'safe_spacing');
   const edgeClearanceRows = assignments.map(assignment => {
     const name = resolveNetRuleName(config, 'Spacing', 'Safe Spacing', assignment.fields?.safe_spacing,
       assignment.parentFields?.safe_spacing);
     if (!name) return { reason: 'net_rule_numeric_safe_spacing_default_or_unset' };
-    const spacing = resolveSafeSpacingRule(config, name);
+    const spacing = resolveSafeSpacingRule(config, name, expectedCopperLayerIds);
     if (!spacing) return { reason: 'net_rule_numeric_safe_spacing_rule_not_resolved' };
     if (spacing.boardFrame === null) return { reason: 'net_rule_numeric_safe_spacing_board_frame_incomplete' };
     return { name, value: spacing.boardFrame };
@@ -292,7 +300,7 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
     const netVia = resolveEffectiveValues('via_size', 'Physics', 'Via Size',
       name => resolveViaRule(config, name), 'via', [assignment]);
     const netSafeSpacing = resolveEffectiveValues('safe_spacing', 'Spacing', 'Safe Spacing',
-      name => resolveSafeSpacingRule(config, name), 'safe_spacing', [assignment]);
+      name => resolveSafeSpacingRule(config, name, expectedCopperLayerIds), 'safe_spacing', [assignment]);
     facts.per_net[assignment.name] = {
       trace_width_mm: netTrack.value !== null
         ? observed({ value: netTrack.value, sources: netTrack.sources, unit: 'mm',
@@ -1515,6 +1523,43 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
     }
   }
 
+  emitCaptureProgress(onProgress, '正在读取 PCB 铜层清单与分层规则适用范围…');
+  if (hasApi(api, 'pcb_Layer', 'getAllLayers')) {
+    try {
+      const layers = await api.pcb_Layer.getAllLayers();
+      if (!Array.isArray(layers)) throw new Error('invalid_layer_inventory');
+      result.details.layers = layers.map(layer => ({
+        id: readPlain(layer, 'id'),
+        name: readPlain(layer, 'name'),
+        type: readPlain(layer, 'type'),
+        layerStatus: readPlain(layer, 'layerStatus'),
+      }));
+      const recognized = result.details.layers.every(layer =>
+        layer.type.status === 'observed' &&
+        ['SIGNAL', 'PLANE', 'SILKSCREEN', 'SOLDER_MASK', 'PASTE_MASK', 'ASSEMBLY', 'OTHER', 'CUSTOM'].includes(layer.type.value) &&
+        layer.layerStatus.status === 'observed' && [0, 1, 2].includes(layer.layerStatus.value));
+      result.copperLayers = recognized
+        ? observed({
+          count: result.details.layers.filter(layer =>
+            ['SIGNAL', 'PLANE'].includes(layer.type.value) && layer.layerStatus.value !== 0).length,
+          scope: 'current_pcb_document',
+        })
+        : unknown('layer_type_or_status_unrecognized');
+    } catch {
+      result.copperLayers = unknown('layer_inventory_read_failed');
+    }
+  } else {
+    result.copperLayers = unknown('api_missing:pcb_Layer.getAllLayers');
+  }
+  const activeCopperLayers = result.details.layers.filter(layer =>
+    layer.type.status === 'observed' && ['SIGNAL', 'PLANE'].includes(layer.type.value) &&
+    layer.layerStatus.status === 'observed' && layer.layerStatus.value !== 0);
+  const expectedCopperLayerIds = result.copperLayers.status === 'observed' && activeCopperLayers.every(layer =>
+    layer.id.status === 'observed' && ((typeof layer.id.value === 'string' && layer.id.value.length > 0) ||
+      (typeof layer.id.value === 'number' && Number.isSafeInteger(layer.id.value)))) &&
+    new Set(activeCopperLayers.map(layer => String(layer.id.value))).size === activeCopperLayers.length
+    ? activeCopperLayers.map(layer => String(layer.id.value)) : null;
+
   emitCaptureProgress(onProgress, '正在读取 PCB 网络规则引用（Beta API）与命名规则配置…');
   if (hasApi(api, 'pcb_Drc', 'getNetRules')) {
     const getRuleConfigurationName = async () => {
@@ -1607,7 +1652,8 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
         result.details.netRules = records;
         const netNames = result.details.nets.map(net => net.name?.status === 'observed' ? net.name.value : null);
         result.routingRuleFacts = ruleConfigurationRead && !netRuleConfigurationChanged
-          ? observed(resolveNamedRoutingRuleFacts(rawRuleConfiguration?.config ?? rawRuleConfiguration, records, netNames))
+          ? observed(resolveNamedRoutingRuleFacts(rawRuleConfiguration?.config ?? rawRuleConfiguration,
+            records, netNames, expectedCopperLayerIds))
           : unknown('net_rule_configuration_not_observed');
         result.netRules = observed({
           count: records.length, classCount, netCount, memberCount,
@@ -1626,35 +1672,6 @@ async function capturePcb(api, capturedComponents = null, onProgress = null) {
         result.routingRuleFacts = unknown('net_rule_numeric_resolution_not_available');
       }
     }
-  }
-
-  emitCaptureProgress(onProgress, '正在读取 PCB 铜层清单…');
-  if (hasApi(api, 'pcb_Layer', 'getAllLayers')) {
-    try {
-      const layers = await api.pcb_Layer.getAllLayers();
-      if (!Array.isArray(layers)) throw new Error('invalid_layer_inventory');
-      result.details.layers = layers.map(layer => ({
-        id: readPlain(layer, 'id'),
-        name: readPlain(layer, 'name'),
-        type: readPlain(layer, 'type'),
-        layerStatus: readPlain(layer, 'layerStatus'),
-      }));
-      const recognized = result.details.layers.every(layer =>
-        layer.type.status === 'observed' &&
-        ['SIGNAL', 'PLANE', 'SILKSCREEN', 'SOLDER_MASK', 'PASTE_MASK', 'ASSEMBLY', 'OTHER', 'CUSTOM'].includes(layer.type.value) &&
-        layer.layerStatus.status === 'observed' && [0, 1, 2].includes(layer.layerStatus.value));
-      result.copperLayers = recognized
-        ? observed({
-          count: result.details.layers.filter(layer =>
-            ['SIGNAL', 'PLANE'].includes(layer.type.value) && layer.layerStatus.value !== 0).length,
-          scope: 'current_pcb_document',
-        })
-        : unknown('layer_type_or_status_unrecognized');
-    } catch {
-      result.copperLayers = unknown('layer_inventory_read_failed');
-    }
-  } else {
-    result.copperLayers = unknown('api_missing:pcb_Layer.getAllLayers');
   }
 
   if (hasApi(api, 'pcb_Layer', 'getStackup')) {

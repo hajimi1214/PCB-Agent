@@ -13,7 +13,7 @@
 2026-12-30 宿主只读复核：Pro 4.1.126 CLI `doctor` 为 connected/versionMatch=true，mode 为 ONLINE；脱敏 session 摘要只有一个 alive 用户 GUI 会话。开发热推端口 59394 仅 LISTEN、无 ESTABLISHED 客户端；CLI extension-function 索引为空，但它不证明 IFrame 菜单插件未安装。未查看工程路径/标题、未操作工程、未写入；真实插件面板与工程读取仍 NOT VERIFIED。
 
 2026-12-30 补充：Track 规则捕获允许不同铜层配置不同默认线宽，按规则数据首层默认值构造当前统一线宽输入；默认值不同的层必须提供完整 minValue/maxValue 证明该输入有效，否则标记 unknown；缺层数据、无效数值/单位与不兼容范围返回不同内部原因，面板对层范围问题显示具体中文恢复提示。捕获回归 35/35，面板初始化与新增提示窄用例 2/2。完整 `panel.test.js` 另有一条原生网表状态文案断言不匹配，与本片改动路径无关，未扩大范围修复。此为离线 API 数据适配，不证明真实宿主规则读取、路由写回或 DRC 已通过。
-2026-12-31：Safe Spacing 捕获拒绝重复/未知类别，并要求全部 12 类导体关系完整；Board Outline 单独产出 edge_clearance_mm，不会把板边要求误用为全板全局间距。多个网络使用不同间距规则时，边缘净距按所有已捕获网络取最大值；任一网络规则未知则保留 unknown。定向规则捕获回归 1/1 通过；仅为离线 API 适配证据，真实 EDA 规则读取、DRC、保存重开与制造仍 NOT VERIFIED。
+2026-12-31：Safe Spacing 捕获拒绝重复/未知类别，要求 12 类导体关系完整，并将分层表与本次活动铜层 ID 对账；缺层表时保留 unknown。Board Outline 单独产出 edge_clearance_mm，不会把板边要求误用为全板全局间距。多个网络使用不同间距规则时，边缘净距按所有已捕获网络取最大值；任一网络规则未知则保留 unknown。规则捕获定向回归 1/1 通过；仅为离线 API 适配证据，真实 EDA 规则读取、DRC、保存重开与制造仍 NOT VERIFIED。
 2026-12-31：PCB-IR 规则捕获补齐 Safe Spacing 的全类别覆盖，包括 Board Outline、Slot Region、Hole 等；Track/Via 余隙按全部规则类别取保守最大值，类别表不完整或出现未知类别时保留 unknown，不再低估板边/孔等净距。规则捕获定向回归 1/1 通过，语法与 diff 检查通过。该变化仅证明软件适配合同；没有真实 EDA 读取或工程写入，宿主规则解读、DRC、保存重开和制造仍 NOT VERIFIED。
 
 2026-12-30 补充：覆盖证明现在还绑定生成它的当前 PCB 捕获 SHA-256；fresh DRC 前重捕获的完整目标摘要必须与网表比较内的 PCB 捕获摘要一致，否则即使同 Board UUID 也关闭写回。SCH 侧仍保留单页捕获限制，无法观察到的外部 SCH 修改不被软件证据代替；真实宿主变化监听和生产验收仍 NOT VERIFIED。
