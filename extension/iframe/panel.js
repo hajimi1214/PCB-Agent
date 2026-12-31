@@ -13802,7 +13802,7 @@ function updateHostApiControls() {
   byId('preview-ir').disabled = !ready || refreshButton.getAttribute('aria-busy') === 'true';
 }
 
-async function applyHostApiHandshake(hostApi) {
+export async function applyHostApiHandshake(hostApi) {
   const transition = hostApiHandshakeTransition(currentHostApiHandshake, hostApi);
   currentHostApiHandshake = hostApi;
   if (transition.recapture) {

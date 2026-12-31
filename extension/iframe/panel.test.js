@@ -695,7 +695,7 @@ test('authentication failure state callback immediately disables the real task c
     assert.deepEqual(mergedDesignDraft.rules.allowed_layers_by_net[firstCapturedNet],
       designDraft.rules.allowed_layers_by_net[firstCapturedNet],
       'Complete per-Net layer policies do not require a redundant global layer selection.');
-    assert.match(nodes.get('autodesign-input-helper-status').textContent, /原样保留/);
+    assert.match(nodes.get('autodesign-input-helper-status').textContent, /未变化的手工规则保留/);
     const malformedDesignDraft = { ...mergedDesignDraft, rules: { ...mergedDesignDraft.rules, allowed_layers_by_net: null } };
     nodes.get('autodesign-input').value = JSON.stringify(malformedDesignDraft);
     await nodes.get('prepare-autodesign-input').click();
@@ -738,12 +738,14 @@ test('authentication failure state callback immediately disables the real task c
         return { taskId: 'panel-differential-pair-task', taskType, status: 'accepted' };
       };
       await nodes.get('submit-routing-ir').click();
+      assert.ok(routingInputs[0], 'Expected a fresh routing request; ' + nodes.get('routing-ir-result').textContent);
       assert.deepEqual(routingInputs[0].differential_pair_rules, {
         'differential-pair:0': { pair_spacing_mm: '0.25', pair_spacing_tolerance_mm: '0.01' },
       }, 'Only the newly confirmed rules for the current captured pair inventory are submitted.');
       nodes.get('autodesign-input').value = JSON.stringify({ pcb_ir: {}, rules: {} });
       nodes.get('autodesign-input').listeners.get('input')?.();
       await nodes.get('submit-autodesign').click();
+      assert.ok(autodesignInputs[0], 'Expected a fresh autoplan request; ' + nodes.get('autodesign-result').textContent);
       assert.deepEqual(autodesignInputs[0].rules.differential_pair_rules, {
         'differential-pair:0': { pair_spacing_mm: '0.25', pair_spacing_tolerance_mm: '0.01' },
       }, 'PCB-IR autodesign forwards the same current-capture-bound pair rules.');
@@ -1380,6 +1382,54 @@ test('authentication failure state callback immediately disables the real task c
     URL.revokeObjectURL = previousRevokeObjectURL;
     if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator);
     else delete globalThis.navigator;
+    if (previousLocation === undefined) delete globalThis.location;
+    else globalThis.location = previousLocation;
+  }
+});
+
+test('host API mismatch clears candidate state and compatibility recovery performs one fresh capture', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  const previousLocation = globalThis.location;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = {
+    dmt_Project: { async getCurrentProjectInfo() {
+      return { uuid: 'synthetic-project', friendlyName: 'Synthetic', name: 'Synthetic' };
+    } },
+    dmt_SelectControl: { async getCurrentDocumentInfo() {
+      return { uuid: 'synthetic-schematic-page', documentType: 1, parentProjectUuid: 'synthetic-project' };
+    } },
+    dmt_Board: { async getAllBoardsInfo() {
+      return [{ name: 'Synthetic Board', parentProjectUuid: 'synthetic-project',
+        schematic: { uuid: 'synthetic-schematic', page: [{ uuid: 'synthetic-schematic-page', name: 'Page' }] },
+        pcb: { uuid: 'synthetic-pcb' } }];
+    } },
+    sch_PrimitiveComponent: { async getAll() { return []; } },
+  };
+  try {
+    const { applyHostApiHandshake } = await import('./panel.js?host-api-recovery-vm');
+    await applyHostApiHandshake({ status: 'compatible', reason: null });
+    const attemptsBeforeMismatch = Number(nodes.get('refresh').getAttribute('data-read-attempt') || 0);
+    await applyHostApiHandshake({ status: 'disconnected', reason: 'eda_cli_disconnected' });
+    await applyHostApiHandshake({ status: 'incompatible', reason: 'eda_api_version_mismatch' });
+    assert.equal(nodes.get('refresh').disabled, true);
+    assert.match(nodes.get('autodesign-result').textContent, /版本不匹配.*候选及写回计划已清除/);
+    assert.equal(Number(nodes.get('refresh').getAttribute('data-read-attempt') || 0), attemptsBeforeMismatch,
+      'Disconnected and mismatched handshakes must not call document capture.');
+    const attemptsAtRecovery = Number(nodes.get('refresh').getAttribute('data-read-attempt') || 0);
+    const recovery = await applyHostApiHandshake({ status: 'compatible', reason: null });
+    assert.equal(recovery.transition.recapture, true);
+    assert.equal(recovery.recaptured, true);
+    assert.equal(Number(nodes.get('refresh').getAttribute('data-read-attempt') || 0), attemptsAtRecovery + 1);
+    assert.equal(nodes.get('refresh').disabled, false);
+    assert.match(nodes.get('autodesign-result').textContent, /旧自动设计结果不能接受或导出/);
+    assert.equal(nodes.get('apply-design-candidate').disabled, true);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
     if (previousLocation === undefined) delete globalThis.location;
     else globalThis.location = previousLocation;
   }
