@@ -5588,6 +5588,13 @@ function renderSnapshot(snapshot) {
   trustedIsolatedBinding = null;
   routingIrDifferentialPairRulesBoundSnapshot = null;
   currentDesignApplyPlan = null;
+  currentRoutingIrResult = null;
+  currentRoutingIrResultTaskId = null;
+  exportRoutingIrReportButton.disabled = true;
+  byId('routing-ir-result').textContent = 'PCB/规则已重新捕获；旧路由候选和写回计划已清除。点击“运行 PCB-IR 路由计划”重新评估当前事实。';
+  byId('routing-ir-result-json').textContent = '当前捕获尚无路由候选。';
+  renderRoutingIrPreview(byId('routing-ir-preview'), null);
+  byId('routing-ir-preview-note').textContent = '请先按当前 PCB/规则重新生成路线；旧捕获路线不会保留。';
   currentAutodesignResultTaskId = null;
   currentDesignRepairResult = null;
   trustedAutodesignTaskId = null;
@@ -8431,6 +8438,9 @@ export function renderTaskState(state) {
   const routingIrRetryTask = active?.taskType === 'routing.ir.retry';
   const routingIrTask = active?.taskType === 'routing.ir.plan' || routingIrRetryTask ||
     incrementalLockedRouteTask;
+  const routingTaskTargetStale = routingIrTask &&
+    Boolean(active?.target?.target_sha256 && lastSnapshotTarget?.target_sha256 &&
+      active.target.target_sha256 !== lastSnapshotTarget.target_sha256);
   const geometryAreaResult = geometryTask && typeof result?.area === 'string' && typeof result.area_unit === 'string';
   const geometryDistanceResult = geometryTask && typeof result?.distance === 'string' && typeof result.distance_unit === 'string';
   const capturedOutlineAreaResult = geometryAreaResult && currentGeometryRun?.task_id === active.taskId &&
@@ -8490,7 +8500,19 @@ export function renderTaskState(state) {
   const retrySelected = !(routingIrRetryTask || incrementalLockedRouteTask) ||
     hasVerifiedRoutingRetrySelection(result,
       incrementalLockedRouteTask || result?.routing_scope === 'native_ratline_pairs');
-  if (routingIrTask) {
+  if (routingIrTask && routingTaskTargetStale) {
+    currentRoutingIrResult = null;
+    currentRoutingIrResultTaskId = null;
+    currentDesignApplyPlan = null;
+    exportRoutingIrReportButton.disabled = true;
+    byId('routing-ir-result').textContent = '当前路由任务绑定旧 PCB/规则捕获，结果已失效；写回计划与导出已关闭。请点击“运行 PCB-IR 路由计划”，按当前捕获重新评估。';
+    byId('routing-ir-result-json').textContent = '旧捕获结果已清除；重新运行路由计划以生成新结果。';
+    renderRoutingIrPreview(byId('routing-ir-preview'), null);
+    byId('routing-ir-preview-note').textContent = '旧捕获路线不可预览或写回；请重新评估当前 PCB/规则。';
+    byId('design-apply-plan-json').textContent = '旧捕获的写回计划已作废；需基于新路由候选重新生成。';
+    byId('design-apply-status').textContent = '规则/PCB 已重新捕获；旧候选不可使用。';
+    updateDesignApplyControls();
+  } else if (routingIrTask) {
     const copperCheck = routingCopperVerificationState(result);
     currentRoutingIrResult = result?.schema === 'pcb-agent-routing-ir/1' ? result : null;
     currentRoutingIrResultTaskId = currentRoutingIrResult ? active.taskId : null;
