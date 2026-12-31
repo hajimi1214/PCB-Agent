@@ -175,6 +175,20 @@ test('the extension task allowlist exposes only target-bound model and geometry 
   }
 });
 
+test('oversized local-kernel capture requests are rejected before transport', async () => {
+  const sent = [];
+  const client = new KernelConnection({ sys_WebSocket: {
+    send(_id, value) { sent.push(value); },
+    close() {},
+  } });
+  client.connected = true;
+  client.sessionKey = new Uint8Array(32);
+  await assert.rejects(client.sendRequest('task.submit', { captured_ir: 'x'.repeat(1_048_576) }), error =>
+    error?.code === 'message_too_large' && /任务未发送，EDA 未修改/.test(error.message));
+  assert.equal(sent.length, 0);
+  assert.equal(client.pending.size, 0);
+});
+
 test('PCB-IR keeps confirmed Board relations separate from unread Board engineering data', async () => {
   const snapshot = captureSnapshot('pcb');
   snapshot.details.boardInventory = observed([

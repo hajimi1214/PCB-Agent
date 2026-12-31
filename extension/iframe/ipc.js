@@ -4,6 +4,7 @@ const SOCKET_ID = 'pcb-agent.kernel';
 const CONNECT_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const EDA_STATUS_TIMEOUT_MS = 20_000;
+const MAX_MESSAGE_BYTES = 1_048_576;
 
 function uuid() {
   if (typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID();
@@ -91,8 +92,8 @@ export async function validateTaskStatus(value, taskId, afterSequence = 0) {
 }
 
 class KernelResponseError extends Error {
-  constructor(code) {
-    super(`内核请求失败：${code}`);
+  constructor(code, message = `内核请求失败：${code}`) {
+    super(message);
     this.name = 'KernelResponseError';
     this.code = code;
   }
@@ -324,9 +325,22 @@ export class KernelConnection {
 
   async sendRequest(operation, payload, timeoutMs = REQUEST_TIMEOUT_MS, options = {}) {
     const envelope = requestEnvelope(operation, payload, options);
-    if (operation !== 'session.hello' && operation !== 'session.prove') {
+    const requiresMac = operation !== 'session.hello' && operation !== 'session.prove';
+    const unauthenticatedBytes = new TextEncoder().encode(JSON.stringify(envelope)).byteLength;
+    const expectedBytes = unauthenticatedBytes + (requiresMac ? 62 : 0);
+    if (expectedBytes > MAX_MESSAGE_BYTES) {
+      throw new KernelResponseError('message_too_large',
+        `本地内核请求为 ${expectedBytes} 字节，超过单条消息上限 ${MAX_MESSAGE_BYTES} 字节；任务未发送，EDA 未修改。请先使用本地预览，或缩小任务输入后重试；工程事实不会被自动截断。`);
+    }
+    if (requiresMac) {
       if (!this.sessionKey) throw new Error('内核会话尚未完成认证。');
       envelope.auth_mac = await requestAuthMac(this.sessionKey, envelope);
+    }
+    const encodedEnvelope = JSON.stringify(envelope);
+    const messageBytes = new TextEncoder().encode(encodedEnvelope).byteLength;
+    if (messageBytes > MAX_MESSAGE_BYTES) {
+      throw new KernelResponseError('message_too_large',
+        `本地内核请求为 ${messageBytes} 字节，超过单条消息上限 ${MAX_MESSAGE_BYTES} 字节；任务未发送，EDA 未修改。请先使用本地预览，或缩小任务输入后重试；工程事实不会被自动截断。`);
     }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -343,7 +357,7 @@ export class KernelConnection {
         operation,
       });
       try {
-        this.api.sys_WebSocket.send(SOCKET_ID, JSON.stringify(envelope));
+        this.api.sys_WebSocket.send(SOCKET_ID, encodedEnvelope);
       } catch {
         clearTimeout(timer);
         this.pending.delete(envelope.message_id);
