@@ -8554,7 +8554,7 @@ export function renderTaskState(state) {
       routing_ir_pad_hole_diameter_unknown: 'Pad 钻孔直径未知，无法安全路由',
       routing_ir_pad_plating_unknown: 'Pad 镀层状态未知，无法判断孔的连接语义',
       routing_ir_plated_pad_attachment_unsupported: '只读 PCB-IR 路由不支持镀通孔端点；可用完整自动设计路径评估带完整层跨度的 THT',
-      routing_ir_global_rules_incomplete: '当前捕获缺少完整路由规则；不会猜测线宽、间距或过孔规则',
+      routing_ir_global_rules_incomplete: '当前捕获缺少完整路由规则；不会猜测线宽、间距或过孔规则。请在 EDA 核对同一 PCB 的规则，点击“读取当前文档”后重新运行路由计划。',
       routing_ir_global_rule_evidence_target_mismatch: '路由规则证据不属于当前 PCB；请重新捕获当前 Board 的规则事实',
       routing_ir_rules_invalid: '路由规则 Fact JSON 结构或单位无效；请使用同一 PCB-IR 捕获中的 Quantity Fact',
       routing_ir_request_invalid: '路由请求结构无效；请重新读取当前 PCB 后再提交',
@@ -8572,7 +8572,7 @@ export function renderTaskState(state) {
       routing_ir_layers_coverage_incomplete: '铜层库存覆盖不完整；请重新捕获活动铜层清单',
       routing_ir_primitives_coverage_incomplete: 'PCB 图元目录覆盖不完整；请重新读取全部图元类别与分页',
       routing_ir_pads_coverage_incomplete: '物理 Pad 清单覆盖不完整；请刷新 Pad 与网络/封装成员映射',
-      routing_ir_constraints_coverage_incomplete: 'PCB 约束库存覆盖不完整；请重新捕获完整规则事实',
+      routing_ir_constraints_coverage_incomplete: 'PCB 约束库存覆盖不完整；请在 EDA 补齐适用规则，再点击“读取当前文档”并重新运行路由计划。路由计划会再次捕获最新 PCB/规则；不要在 JSON 中猜填 unknown。',
       routing_ir_net_membership_incomplete: '网络物理焊盘映射不完整；请刷新捕获并核对网络与 Pad 归属',
       routing_ir_pad_inventory_incomplete: 'Pad 清单覆盖不完整；请刷新捕获并确认分页读取完成',
       routing_ir_grid_pitch_candidates_invalid: '重试网格必须是 1 至 3 个有限正数（mm）；请修正逗号分隔输入',
@@ -8588,7 +8588,7 @@ export function renderTaskState(state) {
       routing_ir_duplicate_frame: 'PCB-IR 坐标框 ID 重复，无法唯一组成 Pad 到 Board 变换链；请刷新坐标框库存',
       routing_ir_edge_clearance_unknown: '板边距约束未知；需提供同板捕获且带明确长度单位的板边距',
       routing_ir_edge_clearance_invalid: '板边距约束数值无效；请检查有限值、非负范围与长度单位',
-      routing_ir_global_rule_unknown: '至少一项全局硬路由规则仍未知；请补齐捕获的线宽、间距和过孔规则',
+      routing_ir_global_rule_unknown: '至少一项全局硬路由规则仍未知；请在 EDA 核对并补齐同一 PCB 的线宽、间距和过孔规则，点击“读取当前文档”后重新运行路由计划。计划会再次读取规则；unknown 不可手工猜值绕过。',
       routing_ir_global_rule_value_invalid: '全局硬路由规则数值不是合法正/非负长度；请检查输入值',
       routing_ir_global_rule_unit_required: '全局路由规则缺少明确长度单位；请提交有单位的 Quantity Fact',
       routing_ir_global_rule_unit_unsupported: '全局路由规则单位不受支持；请使用 PCB-IR 支持的长度单位',
@@ -9662,8 +9662,8 @@ async function submitRoutingIrTask() {
     return;
   }
   byId('routing-ir-result').textContent = useRatlinePairs
-    ? '正在重新捕获 PCB 并重读原生飞线端点；仅提交当前完整飞线对…'
-    : '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则并提交只读路由候选…';
+    ? '正在重新捕获 PCB 与原生飞线端点；仅提交当前完整飞线对。规则/端点不完整时会拒绝候选…'
+    : '正在重新捕获 PCB 身份、焊盘、网络、现有铜和规则；将按最新事实评估候选，不会猜测 unknown…';
   byId('routing-ir-result-json').textContent = '正在等待 PCB-IR 路由候选。';
   currentDesignApplyPlan = null;
   byId('design-apply-plan-json').textContent = '正在生成新路由候选，旧写回计划已作废。';
