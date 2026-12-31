@@ -135,6 +135,64 @@ test('panel explains a conservative common width selected across routed layers',
   }
 });
 
+test('repair proposal preview is capture-bound and requires passing software verification', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="design-repair-proposal"/);
+  assert.match(html, /id="retry-design-repair"[^>]*>预览所选修复提案/);
+  assert.match(html, /id="accept-design-repair-preview"/);
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    const { buildDesignRepairProposalPreview, isDesignRepairProposalPreviewCurrent, resultWithAdoptedRepairCandidate } =
+      await import('./panel.js?repair-proposal-preview-contract');
+    const target = { target_sha256: 'a'.repeat(64) };
+    const before = { placement_candidate_id: 'source-candidate', eligible: false,
+      routing: { independent_verification: { status: 'fail' }, summary: { length_mm_estimate: '12.0', via_count: 3 } } };
+    const after = { placement_candidate_id: 'repaired-candidate', eligible: true,
+      routing: { independent_verification: { status: 'pass' }, summary: { length_mm_estimate: '8.5', via_count: 1 } } };
+    const active = { taskType: 'design.autoplan', status: 'succeeded', taskId: 'repair-task', target,
+      result: { selected: before } };
+    const feedback = { schema: 'pcb-agent-autodesign-repair-feedback/1', selected_repair_id: 'repair-1',
+      baseline: { selected: before }, repairs: [{ repair_id: 'repair-1', source_candidate_id: 'source-candidate',
+        accepted: true,
+        classification: ['unrouted_nets', 'congestion'], affected_net_ids: ['net-a'], movable_components: ['U1', 'R1'],
+        strategy: 'functional_groups', strategy_reason: 'group the affected unlocked components',
+        hard_constraints_preserved: true, changes: { 'placement.functional_groups': { action: 'append',
+          group: { name: 'safe-group', components: ['U1', 'R1'] } } },
+        result: { selected: after } }] };
+    const preview = buildDesignRepairProposalPreview({ active, feedback, repairId: 'repair-1', currentTarget: target });
+    assert.equal(preview.status, 'ready');
+    assert.equal(preview.adoptable, true);
+    assert.deepEqual(preview.summary.triggering_issues, ['未布网络', '拥塞']);
+    assert.equal(preview.summary.change_scope.field, 'placement.functional_groups');
+    assert.equal(preview.summary.before.independent_grid_verification, 'fail');
+    assert.equal(preview.summary.after.independent_grid_verification, 'pass');
+    assert.equal(preview.summary.eda_written, false);
+    assert.equal(preview.summary.native_drc, 'not_performed');
+    const adopted = resultWithAdoptedRepairCandidate(active.result, preview);
+    assert.equal(adopted.selected, after);
+    assert.equal(adopted.selection.policy, 'user_confirmed_repair_preview/1');
+    assert.equal(adopted.design_writes, 0);
+    assert.equal(adopted.eda_written, false);
+    assert.equal(resultWithAdoptedRepairCandidate(active.result, { ...preview, adoptable: false }), null);
+    assert.equal(isDesignRepairProposalPreviewCurrent(preview, active, feedback, target), true);
+    assert.equal(isDesignRepairProposalPreviewCurrent(preview, active, feedback,
+      { target_sha256: 'b'.repeat(64) }), false, 'a refreshed capture invalidates this preview');
+    assert.equal(isDesignRepairProposalPreviewCurrent(preview, { ...active, taskId: 'replacement-task' }, feedback, target),
+      false, 'a replacement task invalidates this preview');
+    const failedAfter = { ...feedback, repairs: [{ ...feedback.repairs[0], result: { selected: { ...after,
+      eligible: false, routing: { independent_verification: { status: 'fail' } } } } }] };
+    const rejected = buildDesignRepairProposalPreview({ active, feedback: failedAfter, repairId: 'repair-1', currentTarget: target });
+    assert.equal(rejected.adoptable, false, 'a repair without eligible/pass software verification cannot be adopted');
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('trace-width candidate rejection gives the capture-and-rerun recovery path', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
@@ -5912,7 +5970,8 @@ test('autodesign task displays routed candidate and keeps native DRC separate', 
     assert.match(nodes.get('autodesign-result').textContent,
       /Pair 顺序试验 2 次 · 联合复核通过 1 次 · 不通过 1 次/);
     assert.match(nodes.get('design-repair-status').textContent,
-      /重新计算可行且独立复核通过 1 个；已自动选择独立网格复核通过的修复 repair-1/);
+      /重新计算可行且独立复核通过 1 个(?!；用户已明确采纳)/,
+      'a passing repair remains a proposal until the user previews and accepts it');
     assert.ok(nodes.get('design-repair-status').textContent.includes(
       '问题分类：Pad 端点接触/焊盘连接；关联网络 1 个'));
     assert.match(nodes.get('autodesign-result').textContent, /没有写入 EDA，未执行原生 DRC 或制造验证/);

@@ -595,8 +595,11 @@
           <div id="routing-ir-preview" class="preview-canvas" aria-label="PCB-IR 网格路由候选预览"></div>
            <div class="task-controls"><button id="export-routing-ir-report" type="button" class="secondary" disabled>导出飞线候选审核报告</button></div>
            <details class="task-details"><summary>PCB-IR 路由候选结果</summary><pre id="routing-ir-result-json" class="task-result" aria-live="polite">尚无 PCB-IR 路由候选。</pre></details>
-          <div class="task-controls"><button id="retry-design-repair" type="button" class="secondary" disabled>比较并选用修复方案</button></div>
-          <p id="design-repair-status" class="message" role="status" aria-live="polite">首次自动设计结果会检查未布网络和拥塞；修复候选重跑后可比较原方案与修复方案。</p>
+          <label for="design-repair-proposal">修复提案（由软件路由/网格反馈生成）</label>
+          <select id="design-repair-proposal" disabled><option value="">尚无当前捕获的修复提案</option></select>
+          <div class="task-controls"><button id="retry-design-repair" type="button" class="secondary" disabled>预览所选修复提案</button><button id="accept-design-repair-preview" type="button" disabled>采纳为当前软件候选</button></div>
+          <pre id="design-repair-preview" class="task-result" aria-live="polite">修复预览：尚未选择提案。预览仅比较本地软件候选，不写入 EDA，也不是原生 DRC 结果。</pre>
+          <p id="design-repair-status" class="message" role="status" aria-live="polite">首次自动设计会基于软件路由/网格反馈生成修复提案；请先预览触发问题、变更范围和前后软件复核，再明确采纳。</p>
           <p id="design-apply-status" class="message" role="status" aria-live="polite">只有本次任务候选通过独立复核、Net 身份可映射且宿主提供可信隔离工程绑定后，才可生成或执行写回计划。</p>
           <p id="production-gate-status" class="message" role="status" aria-live="polite">生产门槛：尚未开始；软件候选不等于可生产 PCB。</p>
           <details class="task-details"><summary>审查原生写回计划</summary><pre id="design-apply-plan-json" class="task-result" aria-live="polite">当前没有可审查的写回计划。</pre></details>
