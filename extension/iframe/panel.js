@@ -11323,10 +11323,15 @@ function candidateAuditStatusMessage(audit) {
     candidate_copper_verification_unverified: '铜连通范围复核未通过',
     candidate_reselection_review_not_accepted: '重算候选尚未由用户接受；写回计划保持关闭',
   };
+  const traceWidthRejected = audit.reasons.includes('candidate_trace_width_rules_incomplete') ||
+    audit.reasons.includes('candidate_trace_width_rules_inconsistent');
   byId('design-apply-candidate-audit').textContent = audit.eligible
     ? '候选审核通过：' + facts + '。仍需隔离副本、用户授权和原生 DRC。'
     : '候选审核拒绝：' + facts + ' · ' + (audit.reasons.map(code => reasons[code] || '拒绝码 ' + code).join('；') || '没有可确认候选') +
-      (audit.error_code ? ' · 内核错误码 ' + audit.error_code : '');
+      (audit.error_code ? ' · 内核错误码 ' + audit.error_code : '') +
+      (traceWidthRejected
+        ? '。恢复：仅在隔离副本核对/修正规则；然后点击“读取当前文档”→“生成自动设计输入草稿”→重新运行。新候选仍须逐网线宽全部合规。'
+        : '');
   byId('design-apply-candidate-audit').className = 'message ' + (audit.eligible ? 'good' : 'bad');
   const widthReview = audit.trace_width_review;
   const widthStatus = { observed: '已观测且各网一致', not_observed: '未观测到独立最小线宽事实（不代表无规则）',
