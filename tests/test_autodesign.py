@@ -92,6 +92,35 @@ def differential_pair_route_inputs():
 
 
 class AutodesignTests(unittest.TestCase):
+    def test_minimum_trace_width_is_applied_to_routes_and_track_operations(self):
+        source = problem()
+        source["routing"]["rules"]["minimum_trace_width_mm"] = "0.30"
+        source["nets"][0]["trace_width_mm"] = "0.20"
+        source["nets"][1].update(trace_width_mm="0.40", minimum_trace_width_mm="0.45")
+
+        _, _, nets, _, _, request = _prepare(source)
+        by_id = {row["id"]: row for row in nets}
+
+        self.assertEqual(request["rules"]["trace_width_mm"], "0.30")
+        self.assertEqual(by_id["signal"]["trace_width_requested_mm"], "0.20")
+        self.assertEqual(by_id["signal"]["trace_width_mm"], "0.30")
+        self.assertEqual(by_id["signal"]["trace_width_selection"], "minimum_rule")
+        self.assertEqual(by_id["bias"]["minimum_trace_width_mm"], "0.45")
+        self.assertEqual(by_id["bias"]["trace_width_mm"], "0.45")
+
+        selected = run_autodesign(source)["selected"]
+        self.assertIsNotNone(selected)
+        route_widths = {route["net_id"]: route["trace_width_mm"]
+                        for route in selected["routing"]["routes"]}
+        self.assertEqual(route_widths, {"signal": "0.30", "bias": "0.45"})
+        track_operations = [operation for operation in selected["operations"]
+                            if operation["type"] == "track.create"]
+        self.assertTrue(track_operations)
+        self.assertEqual({operation["width_mm"] for operation in track_operations},
+                         {"0.30", "0.45"})
+        self.assertTrue(all(operation["width_mm"] == route_widths[operation["net_id"]]
+                            for operation in track_operations))
+
     def test_net_rule_clearances_respect_board_edge_and_via_drill_fallback(self):
         source = problem()
         source["routing"]["rules"].update(

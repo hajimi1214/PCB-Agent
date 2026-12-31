@@ -297,6 +297,18 @@ def _prepare(problem: dict):
     if edge_fraction < 0 or edge_fraction * 2 >= min(width_fraction, height_fraction):
         raise AutodesignError("autodesign_edge_clearance_invalid")
     routing_rule_values = deepcopy(routing["rules"])
+    minimum_width = routing_rule_values.get("minimum_trace_width_mm")
+    if minimum_width is not None:
+        minimum_width = _number(minimum_width, "autodesign_net_rule_invalid")
+        if minimum_width <= 0:
+            raise AutodesignError("autodesign_net_rule_invalid")
+        routing_rule_values["minimum_trace_width_mm"] = str(minimum_width)
+    requested_global_width = _number(routing_rule_values.get("trace_width_mm"),
+                                     "autodesign_net_rule_invalid")
+    if requested_global_width <= 0:
+        raise AutodesignError("autodesign_net_rule_invalid")
+    routing_rule_values["trace_width_mm"] = str(
+        max(requested_global_width, minimum_width or Decimal(0)))
     for key in ("clearance_mm", "via_clearance_mm"):
         value = _number(routing_rule_values.get(key), "autodesign_clearance_invalid")
         if value < 0:
@@ -411,6 +423,24 @@ def _prepare(problem: dict):
             if key in {"clearance_mm", "via_clearance_mm"}:
                 value = max(value, edge)
             normalized_net[key] = str(value)
+        net_minimum_width = normalized_net.get("minimum_trace_width_mm")
+        if net_minimum_width is not None:
+            net_minimum_width = _number(net_minimum_width, "autodesign_net_rule_invalid")
+            if net_minimum_width <= 0:
+                raise AutodesignError("autodesign_net_rule_invalid")
+        applicable_minimum_widths = [value for value in (minimum_width, net_minimum_width)
+                                     if value is not None]
+        if applicable_minimum_widths:
+            applicable_minimum = max(applicable_minimum_widths)
+            requested_width = _number(normalized_net.get("trace_width_mm", requested_global_width),
+                                      "autodesign_net_rule_invalid")
+            if requested_width <= 0:
+                raise AutodesignError("autodesign_net_rule_invalid")
+            normalized_net["trace_width_requested_mm"] = str(requested_width)
+            normalized_net["minimum_trace_width_mm"] = str(applicable_minimum)
+            normalized_net["trace_width_mm"] = str(max(requested_width, applicable_minimum))
+            normalized_net["trace_width_selection"] = (
+                "minimum_rule" if requested_width < applicable_minimum else "requested_width")
         net_via_diameter = _number(normalized_net.get(
             "via_diameter_mm", routing_rule_values.get("via_diameter_mm")),
             "autodesign_net_rule_invalid")
@@ -926,7 +956,8 @@ def _route_net_spec(pads, net):
             "allowed_layers": list(net["allowed_layers"]),
             "max_vias": net["max_vias"],
             **{key: net[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
-                                         "via_clearance_mm", "via_drill_mm") if key in net}}
+                                         "via_clearance_mm", "via_drill_mm", "minimum_trace_width_mm",
+                                         "trace_width_requested_mm", "trace_width_selection") if key in net}}
 
 
 def _differential_pair_quality(pair, routes):
@@ -1105,7 +1136,9 @@ def _route_layout_differential_pair_attempt(pads, nets, request, pad_obstacles, 
             **route,
             **{key: nets_by_id[route["net_id"]][key]
                for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
-                           "via_clearance_mm", "via_drill_mm") if key in nets_by_id[route["net_id"]]},
+                           "via_clearance_mm", "via_drill_mm", "minimum_trace_width_mm",
+                           "trace_width_requested_mm", "trace_width_selection")
+               if key in nets_by_id[route["net_id"]]},
         } for route in paired["routes"])
         pair_checks.append({"pair_id": pair["pair_id"], "status": pair_check["status"],
                             "diagnostics": pair_check["diagnostics"],
@@ -1343,7 +1376,9 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
                                     "layers": _endpoint_layers(endpoints[1])},
                             "allowed_layers": list(row["allowed_layers"]), "max_vias": row["max_vias"],
                             **{key: row[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
-                                                         "via_clearance_mm", "via_drill_mm") if key in row}})
+                                                         "via_clearance_mm", "via_drill_mm",
+                                                         "minimum_trace_width_mm", "trace_width_requested_mm",
+                                                         "trace_width_selection") if key in row}})
     routes, checks, routed_obstacles = [], [], []
     terminals_by_net = {row["id"]: set(row["pad_ids"]) for row in nets}
     obstacle_limit_exceeded = False
@@ -1365,7 +1400,9 @@ def _route_layout_two_terminal(pads, nets, request, pad_obstacles, routing_order
             check = verify_route_candidate(payload, result)
             route = result["routes"][0]
             route_rules = {key: net[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
-                                                     "via_clearance_mm", "via_drill_mm") if key in net}
+                                                     "via_clearance_mm", "via_drill_mm",
+                                                     "minimum_trace_width_mm", "trace_width_requested_mm",
+                                                     "trace_width_selection") if key in net}
             if route_rules:
                 route = {**route, **route_rules}
         checks.append(check)
@@ -1477,7 +1514,9 @@ def _route_terminal_tree_attempt(pads, nets_by_id, branch_specs, order_indices, 
         route = {**route, "net_id": logical_id, "branch_index": branch["branch_index"],
                  "branch_pad_ids": list(branch["branch_pad_ids"]),
                  **{key: logical_net[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
-                                                      "via_clearance_mm", "via_drill_mm")
+                                                      "via_clearance_mm", "via_drill_mm",
+                                                      "minimum_trace_width_mm", "trace_width_requested_mm",
+                                                      "trace_width_selection")
                     if key in logical_net}}
         routes.append(route)
         generated_vias = len(route.get("vias", []))
@@ -1587,7 +1626,9 @@ def _route_layout_terminal_trees(pads, nets, request, pad_obstacles):
                 "allowed_layers": list(logical_net["allowed_layers"]),
                 "max_vias": logical_net["max_vias"],
                 **{key: logical_net[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
-                                                     "via_clearance_mm", "via_drill_mm")
+                                                     "via_clearance_mm", "via_drill_mm",
+                                                     "minimum_trace_width_mm", "trace_width_requested_mm",
+                                                     "trace_width_selection")
                    if key in logical_net},
             })
             internal_index += 1
