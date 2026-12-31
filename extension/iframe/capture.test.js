@@ -318,6 +318,10 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   perNetSpacingApi.pcb_Net.getAllNets = async () => [{ net: 'GND' }, { net: 'VCC' }];
   const perNetSpacing = await captureCurrentScope(perNetSpacingApi);
   assert.equal(perNetSpacing.statistics.routingRuleFacts.value.clearance_mm.status, 'unknown');
+  assert.deepEqual(perNetSpacing.statistics.routingRuleFacts.value.edge_clearance_mm, observedFact({
+    value: '2.524', sources: ['Standard', 'Large'], unit: 'mm', conversion: 'explicit_api_unit_normalized',
+    pair: 'Board Outline-all_conductor_categories_max',
+  }));
   assert.equal(perNetSpacing.statistics.routingRuleFacts.value.per_net.GND.clearance_mm.status, 'observed');
   assert.equal(perNetSpacing.statistics.routingRuleFacts.value.per_net.VCC.clearance_mm.status, 'observed');
   assert.notEqual(perNetSpacing.statistics.routingRuleFacts.value.per_net.GND.clearance_mm.value.value,

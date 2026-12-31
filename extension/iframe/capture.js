@@ -239,6 +239,20 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
     name => resolveViaRule(config, name)?.drill_mm ?? null, 'via_drill');
   const safeSpacing = resolveEffectiveValues('safe_spacing', 'Spacing', 'Safe Spacing',
     name => resolveSafeSpacingRule(config, name), 'safe_spacing');
+  const edgeClearanceRows = assignments.map(assignment => {
+    const name = resolveNetRuleName(config, 'Spacing', 'Safe Spacing', assignment.fields?.safe_spacing,
+      assignment.parentFields?.safe_spacing);
+    if (!name) return { reason: 'net_rule_numeric_safe_spacing_default_or_unset' };
+    const spacing = resolveSafeSpacingRule(config, name);
+    if (!spacing) return { reason: 'net_rule_numeric_safe_spacing_rule_not_resolved' };
+    if (spacing.boardFrame === null) return { reason: 'net_rule_numeric_safe_spacing_board_frame_incomplete' };
+    return { name, value: spacing.boardFrame };
+  });
+  const unresolvedEdgeClearance = edgeClearanceRows.find(row => row.value === undefined);
+  const edgeClearance = unresolvedEdgeClearance
+    ? { value: null, reason: unresolvedEdgeClearance.reason }
+    : { value: decimalRuleText(Math.max(...edgeClearanceRows.map(row => Number(row.value)))),
+      sources: [...new Set(edgeClearanceRows.map(row => row.name))] };
   if (track.value !== null) {
     facts.trace_width_mm = observed({ value: track.value, sources: track.sources, unit: 'mm',
       conversion: 'explicit_api_unit_normalized' });
@@ -264,15 +278,14 @@ function resolveNamedRoutingRuleFacts(config, records, netNames) {
       ? observed({ value: safeSpacing.value.viaConductor, sources: safeSpacing.sources, unit: 'mm',
         conversion: 'explicit_api_unit_normalized', pair: 'Via-all_conductor_categories_max' })
       : unknown('net_rule_numeric_safe_spacing_via_conductor_incomplete');
-    facts.edge_clearance_mm = safeSpacing.value.boardFrame !== null
-      ? observed({ value: safeSpacing.value.boardFrame, sources: safeSpacing.sources, unit: 'mm',
-        conversion: 'explicit_api_unit_normalized', pair: 'Board Outline-all_conductor_categories_max' })
-      : unknown('net_rule_numeric_safe_spacing_board_frame_incomplete');
   } else {
     facts.clearance_mm = unknown(safeSpacing.reason);
     facts.via_clearance_mm = unknown(safeSpacing.reason);
-    facts.edge_clearance_mm = unknown(safeSpacing.reason);
   }
+  facts.edge_clearance_mm = edgeClearance.value !== null
+    ? observed({ value: edgeClearance.value, sources: edgeClearance.sources, unit: 'mm',
+      conversion: 'explicit_api_unit_normalized', pair: 'Board Outline-all_conductor_categories_max' })
+    : unknown(edgeClearance.reason);
   for (const assignment of assignments) {
     const netTrack = resolveEffectiveValues('track', 'Physics', 'Track',
       name => resolveTrackRule(config, name), 'track', [assignment]);
