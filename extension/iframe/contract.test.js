@@ -18,6 +18,7 @@ import {
   validateTaskStatus,
 } from './ipc.js';
 import { buildCapturePcbIrV1 } from './pcb-ir.js';
+import { buildCandidateReviewAudit, buildDesignApplyPlan, serializeDesignApplyPlanDryRun } from './design-apply.js';
 import { createStorageModelTaskStore, ModelValidationTasks } from './tasks.js';
 
 const projectRoot = path.resolve('..');
@@ -110,6 +111,29 @@ function runPythonRoutingConstraintExtraction(ir) {
   return spawnSync(pythonExecutable(), ['-c', script], {
     cwd: projectRoot, input: JSON.stringify(ir), encoding: 'utf8', timeout: 30_000,
   });
+}
+
+function runPythonAutodesignFromCapturedRules(input) {
+  const script = [
+    'import json,sys',
+    'from tests.test_autodesign_from_ir import ir_board_and_rules,observed,q',
+    'from pcb_agent.core.autodesign_from_ir import AutodesignIrError,build_autodesign_problem',
+    'from pcb_agent.core.autodesign import run_autodesign',
+    'request=json.load(sys.stdin)',
+    'board,rules=ir_board_and_rules()',
+    'rules.pop("trace_width_mm",None)',
+    'for key,value in request["rules"].items(): rules[key]=observed(q(value),"/statistics/routingRuleFacts/"+key)',
+    'try:',
+    ' problem=build_autodesign_problem(board,rules,"0.25")',
+    ' result=run_autodesign(problem)',
+    ' coverage=request["constraint_coverage"]',
+    ' result["constraint_coverage"]={"status":coverage["status"],"expected":coverage["expected"],"observed":coverage["observed"],"omitted_reason":coverage.get("omitted_reason")}',
+    ' print(json.dumps(result,separators=(",",":")))',
+    'except AutodesignIrError as error:',
+    ' print(json.dumps({"error":error.code},separators=(",",":")))',
+  ].join('\n');
+  return spawnSync(pythonExecutable(), ['-c', script], { cwd: projectRoot, input: JSON.stringify(input),
+    encoding: 'utf8', timeout: 30_000 });
 }
 
 test('browser WebCrypto matches the Python pairing, request and response fixed vectors', async () => {
@@ -1504,6 +1528,80 @@ test('PCB-IR keeps captured routing dimensions but marks incomplete global rules
       evidence_paths: ['/statistics/routingRuleFacts/edge_clearance_mm'],
     },
   });
+});
+
+test('captured multilayer width drives offline candidate review and dry-run, while unknown width blocks routing', async () => {
+  const snapshot = captureSnapshot('pcb');
+  snapshot.details.components.push({ ...snapshot.details.components[0],
+    primitiveId: observed('component-2'), designator: observed('U2') });
+  snapshot.details.components.forEach(component => { component.primitiveLock = observed(false); });
+  snapshot.statistics.components = observed({ count: 2, scope: 'current_pcb_document' });
+  snapshot.details.nets[0].name = observed('N1');
+  snapshot.details.layers[0].name = observed('F.Cu');
+  const numeric = (value, selection = undefined) => ({ status: 'observed', value: { value, unit: 'mm',
+    sources: ['synthetic-layer-rule'], conversion: 'explicit_api_unit_normalized', ...(selection ? { selection } : {}) },
+    evidence_refs: [], limitation_codes: [] });
+  snapshot.statistics.routingRuleFacts = { status: 'observed', value: {
+    trace_width_mm: numeric('0.25', 'maximum_layer_default_within_all_layer_bounds'),
+    clearance_mm: numeric('0.10'), via_diameter_mm: numeric('0.60'),
+    via_clearance_mm: numeric('0.10'), via_drill_mm: numeric('0.25'), edge_clearance_mm: numeric('0.30'),
+  }, evidence_refs: [], limitation_codes: [] };
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const board = ir.project.boards[0];
+  const widthFact = board.constraints.find(row => row.constraint_id === 'captured:trace_width_mm');
+  assert.equal(widthFact?.value?.value?.value, '0.25');
+  assert.equal(board.coverage.constraints.status, 'complete');
+  const capturedRules = Object.fromEntries(board.constraints.flatMap(row => {
+    const parameter = row.value?.value?.parameter;
+    const value = row.value?.value?.value;
+    return ['trace_width_mm', 'clearance_mm', 'via_diameter_mm', 'via_clearance_mm',
+      'via_drill_mm', 'edge_clearance_mm'].includes(parameter) && typeof value === 'string'
+      ? [[parameter, value]] : [];
+  }));
+  const run = runPythonAutodesignFromCapturedRules({ rules: capturedRules,
+    constraint_coverage: board.coverage.constraints });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.status, 'candidate');
+  assert.equal(result.selected.routing.independent_verification.status, 'pass');
+  assert.ok(result.selected.operations.filter(row => row.type === 'track.create').every(row => row.width_mm === '0.25'));
+  const active = { taskId: 'multilayer-width-flow', taskType: 'design.autoplan', status: 'succeeded', target };
+  const candidateAudit = buildCandidateReviewAudit({ active, result, currentTarget: target, resultTaskId: active.taskId });
+  assert.equal(candidateAudit.eligible, true, JSON.stringify(candidateAudit));
+  assert.equal(candidateAudit.trace_width_review.nets.length, 1);
+  assert.equal(candidateAudit.trace_width_review.nets[0].adopted_mm, '0.25');
+  const plan = await buildDesignApplyPlan({ result, target, snapshot,
+    netNames: new Map([['net-1', 'N1']]), layerIds: new Map([['F.Cu', 1]]),
+    planMetadata: { candidate_audit: candidateAudit } });
+  const dryRun = await serializeDesignApplyPlanDryRun({ plan, active, currentTarget: target,
+    resultTaskId: active.taskId, selectedCandidateId: result.selected.placement_candidate_id,
+    candidateAudit, netlistGateReady: true });
+  assert.equal(dryRun.status, 'ready', JSON.stringify(dryRun));
+  const envelope = JSON.parse(dryRun.json);
+  assert.equal(envelope.mode, 'offline_review_only');
+  assert.equal(envelope.native_write_performed, false);
+  assert.equal(envelope.candidate_review.trace_width_review.nets[0].adopted_mm, '0.25');
+
+  const incompleteSnapshot = structuredClone(snapshot);
+  incompleteSnapshot.statistics.routingRuleFacts.value.trace_width_mm = unknown('track_layer_bounds_incomplete');
+  const incompleteTarget = await targetForSnapshot(incompleteSnapshot);
+  const incompleteIr = await buildCapturePcbIrV1(incompleteSnapshot, incompleteTarget);
+  const incompleteBoard = incompleteIr.project.boards[0];
+  assert.equal(incompleteBoard.coverage.constraints.status, 'partial');
+  const incompleteRules = Object.fromEntries(incompleteBoard.constraints.flatMap(row => {
+    const parameter = row.value?.value?.parameter;
+    const value = row.value?.value?.value;
+    return ['trace_width_mm', 'clearance_mm', 'via_diameter_mm', 'via_clearance_mm',
+      'via_drill_mm', 'edge_clearance_mm'].includes(parameter) && typeof value === 'string'
+      ? [[parameter, value]] : [];
+  }));
+  const blocked = runPythonAutodesignFromCapturedRules({ rules: incompleteRules,
+    constraint_coverage: incompleteBoard.coverage.constraints });
+  assert.ifError(blocked.error);
+  assert.equal(blocked.status, 0, blocked.stderr);
+  assert.equal(JSON.parse(blocked.stdout).error, 'autodesign_ir_global_rules_incomplete');
 });
 
 test('PCB-IR rule-name mapping fails closed when captured board Net names are ambiguous', async () => {

@@ -135,6 +135,25 @@ test('panel explains a conservative common width selected across routed layers',
   }
 });
 
+test('trace-width candidate rejection gives the capture-and-rerun recovery path', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  globalThis.document = panelDocument(nodes);
+  try {
+    const { candidateAuditStatusMessage } = await import('./panel.js?trace-width-recovery');
+    candidateAuditStatusMessage({ eligible: false, reasons: ['candidate_trace_width_rules_inconsistent'],
+      constraint_coverage: { status: 'complete', observed: 6, expected: 6 },
+      independent_grid_verification: 'pass', capture_sha256: 'a'.repeat(64),
+      routing_strategy: 'balanced', trace_width_review: { status: 'inconsistent', nets: [] } });
+    assert.match(nodes.get('design-apply-candidate-audit').textContent,
+      /隔离副本核对\/修正规则.*读取当前文档.*生成自动设计输入草稿.*重新运行/);
+    assert.equal(nodes.get('design-apply-candidate-audit').className, 'message bad');
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 async function waitFor(predicate, attempts = 100) {
   for (let index = 0; index < attempts; index += 1) {
     if (predicate()) return;

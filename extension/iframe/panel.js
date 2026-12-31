@@ -11302,7 +11302,7 @@ async function createLayoutBoardFromSchematic() {
   }
 }
 
-function candidateAuditStatusMessage(audit) {
+export function candidateAuditStatusMessage(audit) {
   const strategyLabels = { balanced: '平衡', shorter_planar_path: '短路径优先' };
   const coverage = audit.constraint_coverage;
   const capture = audit.capture_sha256 ? audit.capture_sha256.slice(0, 12) + '…' : '未知';
