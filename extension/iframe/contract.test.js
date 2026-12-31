@@ -175,18 +175,40 @@ test('the extension task allowlist exposes only target-bound model and geometry 
   }
 });
 
-test('oversized local-kernel capture requests are rejected before transport', async () => {
+test('oversized captures fail before signing or sending while the compatible IPC path still works', async () => {
   const sent = [];
+  let designWrites = 0;
+  let markSent;
+  const sentOnce = new Promise(resolve => { markSent = resolve; });
   const client = new KernelConnection({ sys_WebSocket: {
-    send(_id, value) { sent.push(value); },
+    send(_id, value) { sent.push(value); markSent(); },
     close() {},
-  } });
+  }, pcb_PrimitiveTrack: { create() { designWrites += 1; } } });
   client.connected = true;
-  client.sessionKey = new Uint8Array(32);
   await assert.rejects(client.sendRequest('task.submit', { captured_ir: 'x'.repeat(1_048_576) }), error =>
     error?.code === 'message_too_large' && /任务未发送，EDA 未修改/.test(error.message));
-  assert.equal(sent.length, 0);
-  assert.equal(client.pending.size, 0);
+  assert.equal(sent.length, 0, 'Oversized input must not be transmitted.');
+  assert.equal(client.pending.size, 0, 'A rejected local preflight must not create a pending network request.');
+  assert.equal(designWrites, 0, 'The read-only IPC path must not call a native design-write API.');
+
+  client.sessionKey = await deriveSessionKey(
+    authVectors.pairing_token, authVectors.challenge_fields.join('\0'), authVectors.proof_hex);
+  const responsePromise = client.sendRequest('health.get', {});
+  await sentOnce;
+  assert.equal(sent.length, 1, 'A compatible small request must reach the loopback transport.');
+  const request = JSON.parse(sent[0]);
+  assert.equal(request.auth_mac, await requestAuthMac(client.sessionKey, request),
+    'The normal path signs only after the size preflight.');
+  const response = {
+    protocol: 'pcb-agent-ipc/1', kind: 'response',
+    message_id: '00000000-0000-0000-0000-000000000123',
+    in_reply_to: request.message_id, task_id: null, status: 'succeeded',
+    result: { ready: true }, auth_mac: null,
+  };
+  response.auth_mac = await responseAuthMac(client.sessionKey, response);
+  client.receiveMessage({ data: JSON.stringify(response) });
+  assert.equal((await responsePromise).status, 'succeeded');
+  assert.equal(designWrites, 0);
 });
 
 test('PCB-IR keeps confirmed Board relations separate from unread Board engineering data', async () => {
