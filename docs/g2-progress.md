@@ -1,5 +1,7 @@
 # G2 真实 PCB 自主设计进度
 
+2026-12-31：补齐 per-net clearance unknown → PCB-IR partial constraint coverage → route candidate rejection 的窄集成证据。投影保留每网已知与 unknown 状态，缺任一网间距不会补成默认值；Python 路由预检拒绝 partial constraints，不能进入可选候选。PCB-IR 投影与路由资格各 1/1 定向回归通过。此为离线候选门禁证据，真实 EDA 规则优先级、DRC、写回及保存重开仍 NOT VERIFIED。
+
 2026-12-31：缺失/未知板边安全间距现在在 PCB-IR 保留为 board 级 unknown mechanical constraint，约束表覆盖计数同步包含该行；路由内核遇到它会拒绝候选，而不会把 unknown 当作无板边要求。PCB-IR/ Python 后端定向边界各 1/1 通过。仅为离线 fail-closed 接线，真实 EDA规则读取、原生 DRC、写回、保存重开和制造仍 NOT VERIFIED。
 
 2026-12-31：PCB-IR 路由候选新增 via_geometry 回执；当路线需要过孔而任何候选缺少同板捕获的钻孔直径时，路由总状态降为 partial_candidate，列出未知钻孔计数，面板也明确显示缺项，不再因中心线复核通过而冒充完整候选。缺钻孔 Python 边界回归和面板回执各 1/1 通过。仅为离线候选完整性保护；真实 EDA DRC、写回、保存重开及制造仍 NOT VERIFIED。

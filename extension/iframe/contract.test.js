@@ -1001,6 +1001,37 @@ test('PCB-IR component Pad coverage counts rows with duplicate native Pad identi
   assert.deepEqual(JSON.parse(validation.stdout), []);
 });
 
+test('PCB-IR preserves unknown per-net clearance as incomplete candidate coverage', async () => {
+  const snapshot = captureSnapshot('pcb');
+  const observedNumber = value => ({ status: 'observed', value: { value, unit: 'mm' }, reason: null });
+  const unknownNumber = reason => ({ status: 'unknown', value: null, reason });
+  snapshot.statistics.routingRuleFacts = {
+    status: 'observed', reason: null, value: {
+      trace_width_mm: observedNumber('0.2'),
+      clearance_mm: unknownNumber('net_clearance_rule_conflict'),
+      via_diameter_mm: observedNumber('0.6'),
+      via_clearance_mm: observedNumber('0.2'),
+      via_drill_mm: unknownNumber('net_via_drill_not_observed'),
+      edge_clearance_mm: observedNumber('0.3'),
+      per_net: { GND: {
+        trace_width_mm: observedNumber('0.2'),
+        clearance_mm: unknownNumber('net_clearance_rule_conflict'),
+        via_diameter_mm: observedNumber('0.6'),
+        via_clearance_mm: observedNumber('0.2'),
+        via_drill_mm: unknownNumber('net_via_drill_not_observed'),
+      } },
+    },
+  };
+  const target = await targetForSnapshot(snapshot);
+  const ir = await buildCapturePcbIrV1(snapshot, target);
+  const board = ir.project.boards[0];
+  assert.equal(board.coverage.constraints.status, 'partial');
+  assert.equal(board.constraints.some(row => row.constraint_id === 'captured:net:GND:clearance_mm'), false);
+  const validation = runPythonIrValidator(ir);
+  assert.ifError(validation.error);
+  assert.equal(validation.status, 0, validation.stderr);
+});
+
 test('PCB-IR preserves observed library identities without claiming library completeness', async () => {
   const snapshot = captureSnapshot('pcb');
   Object.assign(snapshot.details.components[0], {

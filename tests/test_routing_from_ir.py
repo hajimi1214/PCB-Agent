@@ -2150,6 +2150,19 @@ class RoutingFromIrTests(unittest.TestCase):
 
         self.assertEqual(error.exception.code, "routing_ir_design_constraints_unresolved")
 
+    def test_partial_constraint_coverage_cannot_produce_route_candidate(self):
+        board = constrained_board()
+        board = replace(board, coverage={
+            **board.coverage,
+            "constraints": Coverage(CoverageStatus.PARTIAL, len(board.constraints) + 1, len(board.constraints),
+                                    "per_net_rule_value_unknown"),
+        })
+
+        with self.assertRaises(RoutingIrError) as error:
+            route_board_ir(board, grid_pitch_mm="1")
+
+        self.assertEqual(error.exception.code, "routing_ir_constraints_coverage_incomplete")
+
     def test_differential_pair_pins_are_not_routed_as_independent_nets(self):
         board = board_fixture()
         component = board.components[0]
