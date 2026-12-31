@@ -8,6 +8,8 @@ It does not expose generic RPC, shell, filesystem, or EDA execution.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -26,6 +28,7 @@ from websockets.exceptions import ConnectionClosed
 from .protocol import (
     MAX_DEADLINE_MS,
     MAX_MESSAGE_BYTES,
+    MAX_TASK_INPUT_BYTES,
     PROTOCOL_VERSION,
     ProtocolError,
     canonical_json,
@@ -55,6 +58,8 @@ _MAX_TASK_COUNT = 128
 _CHALLENGE_SECONDS = 60.0
 _IDLE_TIMEOUT_SECONDS = 120.0
 _MESSAGE_CACHE_SIZE = 2_048
+_TASK_SUBMIT_CHUNK_BYTES = 128 * 1_024
+_TASK_SUBMIT_UPLOAD_TTL_SECONDS = 180.0
 
 TaskHandler = Callable[[dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
 
@@ -147,7 +152,10 @@ def default_task_registry() -> TaskRegistry:
             from pcb_agent.core.ir_inventory import pcb_ir_inventory
 
             try:
-                model = decode_ir(canonical_json(value).decode("utf-8"), validate=False)
+                model = decode_ir(
+                    canonical_json(value, max_bytes=MAX_TASK_INPUT_BYTES).decode("utf-8"),
+                    validate=False,
+                )
             except (ValueError, TypeError):
                 # Decoder text can contain values from private engineering data.
                 raise KernelTaskError("schema_invalid") from None
@@ -588,6 +596,17 @@ class _PendingChallenge:
 
 
 @dataclass
+class _PendingTaskUpload:
+    task_type: str
+    target: dict[str, Any]
+    input_bytes: int
+    input_sha256: str
+    started_at: float
+    received: bytearray = field(default_factory=bytearray)
+    next_chunk_index: int = 0
+
+
+@dataclass
 class _Connection:
     origin: str
     pending: _PendingChallenge | None = None
@@ -598,6 +617,7 @@ class _Connection:
     hello_seen: bool = False
     client_nonce: str | None = None
     responses: OrderedDict[str, tuple[str, dict[str, Any]]] = field(default_factory=OrderedDict)
+    pending_uploads: dict[str, _PendingTaskUpload] = field(default_factory=dict)
 
 
 def _utc_now() -> str:
@@ -706,7 +726,10 @@ class KernelServer:
         return self._pairing_token
 
     def capabilities(self) -> list[str]:
-        return sorted(name for name in _ALLOWED_TASKS if self.registry.supports(name))
+        return sorted(
+            [name for name in _ALLOWED_TASKS if self.registry.supports(name)]
+            + ["transport.task_submit_chunked"]
+        )
 
     @property
     def bound_port(self) -> int | None:
@@ -982,6 +1005,11 @@ class KernelServer:
                 raise ProtocolError("invalid_request")
             result = await asyncio.to_thread(_read_eda_capability_summary)
             return _json_response(request["message_id"], None, status="succeeded", result=result)
+        if operation in {"task.submit.begin", "task.submit.chunk",
+                         "task.submit.commit", "task.submit.abort"}:
+            if request["target"] is None or request["task_id"] is None:
+                raise ProtocolError("target_mismatch")
+            return await self._handle_task_submit_upload(request, connection)
         if operation not in {"task.submit", "task.status", "task.cancel"}:
             raise ProtocolError("invalid_request")
         if request["target"] is None:
@@ -1029,6 +1057,126 @@ class KernelServer:
             "task_id": task.task_id,
             "status": task.status,
         })
+
+    async def _handle_task_submit_upload(
+        self, request: dict[str, Any], connection: _Connection
+    ) -> dict[str, Any]:
+        operation = request["operation"]
+        task_id = request["task_id"]
+        target = request["target"]
+        payload = request["payload"]
+        assert isinstance(task_id, str) and isinstance(target, dict)
+        now = time.monotonic()
+        for stale_id, upload in list(connection.pending_uploads.items()):
+            if now - upload.started_at > _TASK_SUBMIT_UPLOAD_TTL_SECONDS:
+                del connection.pending_uploads[stale_id]
+
+        if operation == "task.submit.begin":
+            if set(payload) != {"task_type", "input_bytes", "input_sha256"}:
+                raise ProtocolError("invalid_request")
+            task_type = payload["task_type"]
+            input_bytes = payload["input_bytes"]
+            input_sha256 = payload["input_sha256"]
+            if not isinstance(task_type, str) or not self.registry.supports(task_type):
+                raise ProtocolError("capability_unavailable")
+            if (isinstance(input_bytes, bool) or not isinstance(input_bytes, int)
+                    or not MAX_MESSAGE_BYTES < input_bytes <= MAX_TASK_INPUT_BYTES):
+                raise ProtocolError("task_input_size_invalid")
+            if (not isinstance(input_sha256, str) or len(input_sha256) != 64
+                    or any(character not in "0123456789abcdef" for character in input_sha256)):
+                raise ProtocolError("invalid_request")
+            current = connection.pending_uploads.get(task_id)
+            if current is not None:
+                if (current.task_type == task_type and current.input_bytes == input_bytes
+                        and hmac.compare_digest(current.input_sha256, input_sha256)
+                        and current.target["target_sha256"] == target["target_sha256"]):
+                    return _json_response(request["message_id"], task_id, status="succeeded", result={
+                        "ready": True, "received_bytes": len(current.received),
+                        "next_chunk_index": current.next_chunk_index,
+                    })
+                raise ProtocolError("idempotency_conflict")
+            if connection.pending_uploads:
+                raise ProtocolError("upload_in_progress", retryable=True)
+            connection.pending_uploads[task_id] = _PendingTaskUpload(
+                task_type=task_type, target=target, input_bytes=input_bytes,
+                input_sha256=input_sha256, started_at=now,
+            )
+            return _json_response(request["message_id"], task_id, status="succeeded", result={
+                "ready": True, "received_bytes": 0, "next_chunk_index": 0,
+                "chunk_bytes": _TASK_SUBMIT_CHUNK_BYTES,
+            })
+
+        current = connection.pending_uploads.get(task_id)
+        if operation == "task.submit.abort":
+            if payload:
+                raise ProtocolError("invalid_request")
+            aborted = current is not None
+            connection.pending_uploads.pop(task_id, None)
+            return _json_response(request["message_id"], task_id, status="succeeded",
+                                  result={"aborted": aborted})
+        if current is None:
+            raise ProtocolError("upload_not_found")
+        if current.target["target_sha256"] != target["target_sha256"]:
+            connection.pending_uploads.pop(task_id, None)
+            raise ProtocolError("target_mismatch")
+        if now - current.started_at > _TASK_SUBMIT_UPLOAD_TTL_SECONDS:
+            connection.pending_uploads.pop(task_id, None)
+            raise ProtocolError("upload_expired")
+
+        if operation == "task.submit.chunk":
+            if set(payload) != {"chunk_index", "chunk_base64"}:
+                raise ProtocolError("invalid_request")
+            chunk_index = payload["chunk_index"]
+            chunk_base64 = payload["chunk_base64"]
+            if (isinstance(chunk_index, bool) or not isinstance(chunk_index, int)
+                    or chunk_index != current.next_chunk_index):
+                raise ProtocolError("upload_chunk_order_invalid")
+            if not isinstance(chunk_base64, str) or len(chunk_base64) > 4 * ((_TASK_SUBMIT_CHUNK_BYTES + 2) // 3):
+                raise ProtocolError("upload_chunk_invalid")
+            try:
+                chunk = base64.b64decode(chunk_base64, validate=True)
+            except (binascii.Error, ValueError):
+                raise ProtocolError("upload_chunk_invalid") from None
+            remaining = current.input_bytes - len(current.received)
+            expected_size = min(_TASK_SUBMIT_CHUNK_BYTES, remaining)
+            if len(chunk) != expected_size:
+                raise ProtocolError("upload_chunk_invalid")
+            current.received.extend(chunk)
+            current.next_chunk_index += 1
+            return _json_response(request["message_id"], task_id, status="succeeded", result={
+                "received_bytes": len(current.received),
+                "next_chunk_index": current.next_chunk_index,
+            })
+
+        if operation != "task.submit.commit" or set(payload) != {"input_sha256"}:
+            raise ProtocolError("invalid_request")
+        if payload["input_sha256"] != current.input_sha256:
+            connection.pending_uploads.pop(task_id, None)
+            raise ProtocolError("upload_digest_mismatch")
+        raw_input = bytes(current.received)
+        if len(raw_input) != current.input_bytes or not hmac.compare_digest(
+            hashlib.sha256(raw_input).hexdigest(), current.input_sha256
+        ):
+            connection.pending_uploads.pop(task_id, None)
+            raise ProtocolError("upload_digest_mismatch")
+        try:
+            task_input = decode_json_message(raw_input, max_bytes=MAX_TASK_INPUT_BYTES)
+            if canonical_json(task_input, max_bytes=MAX_TASK_INPUT_BYTES) != raw_input:
+                raise ProtocolError("upload_payload_not_canonical")
+        except ProtocolError:
+            connection.pending_uploads.pop(task_id, None)
+            raise
+        connection.pending_uploads.pop(task_id, None)
+        submit_request = {
+            **request,
+            "operation": "task.submit",
+            "payload": {
+                "task_type": current.task_type,
+                "input": task_input,
+                "input_sha256": current.input_sha256,
+            },
+        }
+        return await self._submit(submit_request)
 
     async def _submit(self, request: dict[str, Any]) -> dict[str, Any]:
         payload = validate_task_payload(request["payload"])

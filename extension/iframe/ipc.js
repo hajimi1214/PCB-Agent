@@ -5,6 +5,8 @@ const CONNECT_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const EDA_STATUS_TIMEOUT_MS = 20_000;
 const MAX_MESSAGE_BYTES = 1_048_576;
+const MAX_TASK_INPUT_BYTES = 32 * 1_024 * 1_024;
+const TASK_SUBMIT_CHUNK_BYTES = 128 * 1_024;
 
 function uuid() {
   if (typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID();
@@ -39,6 +41,14 @@ function requestEnvelope(operation, payload, options = {}) {
     payload,
     auth_mac: null,
   };
+}
+
+function base64EncodeBytes(bytes) {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 32_768) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.length, offset + 32_768)));
+  }
+  return globalThis.btoa(binary);
 }
 
 const TASK_STATUSES = new Set(['accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown']);
@@ -321,6 +331,7 @@ export class KernelConnection {
     this.rejectConnect = null;
     this.connectionTimer = null;
     this.sessionKey = null;
+    this.chunkedSubmitSupported = false;
   }
 
   async sendRequest(operation, payload, timeoutMs = REQUEST_TIMEOUT_MS, options = {}) {
@@ -437,7 +448,8 @@ export class KernelConnection {
         core_version: identity.coreVersion,
         client_nonce: clientNonce,
         protocol_versions: [PROTOCOL],
-        capabilities: ['session.hello', 'session.prove', 'health.get', 'eda.status.get', 'eda.capabilities.get'],
+        capabilities: ['session.hello', 'session.prove', 'health.get', 'eda.status.get', 'eda.capabilities.get',
+          'task.submit.begin', 'task.submit.chunk', 'task.submit.commit', 'task.submit.abort'],
       });
       const challenge = hello.result;
       if (hello.status !== 'challenge' || challenge.protocol !== PROTOCOL ||
@@ -491,7 +503,8 @@ export class KernelConnection {
         core_version: identity.coreVersion,
         client_nonce: clientNonce,
         protocol_versions: [PROTOCOL],
-        capabilities: ['session.hello', 'session.prove', 'health.get', 'eda.status.get', 'eda.capabilities.get'],
+        capabilities: ['session.hello', 'session.prove', 'health.get', 'eda.status.get', 'eda.capabilities.get',
+          'task.submit.begin', 'task.submit.chunk', 'task.submit.commit', 'task.submit.abort'],
       });
       const challenge = hello.result;
       if (hello.status !== 'challenge' || challenge.protocol !== PROTOCOL ||
@@ -519,6 +532,8 @@ export class KernelConnection {
       if (health.result.ready !== true || health.result.protocol !== PROTOCOL) {
         throw new Error('本地计算内核尚未就绪。');
       }
+      this.chunkedSubmitSupported = Array.isArray(health.result.capabilities) &&
+        health.result.capabilities.includes('transport.task_submit_chunked');
       this.connected = true;
       this.onState('connected', `内核版本 ${String(health.result.kernel_version || authenticated.result.kernel_version || '未知')}，认证与健康检查通过。`);
       return health.result;
@@ -545,17 +560,76 @@ export class KernelConnection {
       throw new Error('该任务类型不在当前内核白名单中。');
     }
     const canonicalInput = canonicalJson(input);
-    const response = await this.sendRequest('task.submit', {
-      task_type: taskType,
-      input,
-      input_sha256: await sha256Hex(canonicalInput),
-    }, REQUEST_TIMEOUT_MS, { taskId, target, deadlineMs });
+    const inputBytes = new TextEncoder().encode(canonicalInput);
+    if (inputBytes.byteLength > MAX_TASK_INPUT_BYTES) {
+      throw new KernelResponseError('task_input_too_large',
+        `PCB-IR 输入超过本地内核限制 ${MAX_TASK_INPUT_BYTES} 字节；任务未发送，EDA 未修改。`);
+    }
+    const inputSha256 = await sha256Hex(canonicalInput);
+    let response;
+    try {
+      response = await this.sendRequest('task.submit', {
+        task_type: taskType,
+        input,
+        input_sha256: inputSha256,
+      }, REQUEST_TIMEOUT_MS, { taskId, target, deadlineMs });
+    } catch (error) {
+      if (!(error instanceof KernelResponseError) || error.code !== 'message_too_large') throw error;
+      if (!this.chunkedSubmitSupported) {
+        throw new KernelResponseError('chunked_submit_unavailable',
+          '本次任务超过单消息上限，当前内核未声明分块上传能力；任务未发送、EDA 未修改。请重启与插件版本匹配的本地内核。');
+      }
+      response = await this.submitTaskChunked(taskType, inputBytes, inputSha256, target, deadlineMs, taskId);
+    }
     if (!['accepted', 'succeeded'].includes(response.status) || response.result?.task_id !== taskId ||
       !['accepted', 'running', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'outcome_unknown'].includes(response.result.status) ||
       !/^[0-9a-f]{64}$/.test(response.result.request_sha256)) {
       throw new Error('内核没有接受该任务。');
     }
     return { taskId, status: response.result.status, requestSha256: response.result.request_sha256 };
+  }
+
+  async submitTaskChunked(taskType, inputBytes, inputSha256, target, deadlineMs, taskId) {
+    const options = { taskId, target, deadlineMs };
+    let uploadStarted = false;
+    try {
+      const begin = await this.sendRequest('task.submit.begin', {
+        task_type: taskType, input_bytes: inputBytes.byteLength, input_sha256: inputSha256,
+      }, REQUEST_TIMEOUT_MS, options);
+      uploadStarted = true;
+      const chunkBytes = begin.result?.chunk_bytes;
+      if (begin.status !== 'succeeded' || begin.result?.ready !== true ||
+        !Number.isSafeInteger(chunkBytes) || chunkBytes < 1 || chunkBytes > TASK_SUBMIT_CHUNK_BYTES ||
+        begin.result.received_bytes !== 0 || begin.result.next_chunk_index !== 0) {
+        throw new Error('本地内核没有接受分块任务上传。');
+      }
+      let receivedBytes = 0;
+      let chunkIndex = 0;
+      for (let offset = 0; offset < inputBytes.byteLength; offset += chunkBytes) {
+        const chunk = inputBytes.subarray(offset, Math.min(inputBytes.byteLength, offset + chunkBytes));
+        const acknowledgement = await this.sendRequest('task.submit.chunk', {
+          chunk_index: chunkIndex, chunk_base64: base64EncodeBytes(chunk),
+        }, REQUEST_TIMEOUT_MS, options);
+        receivedBytes += chunk.byteLength;
+        chunkIndex += 1;
+        if (acknowledgement.status !== 'succeeded' ||
+          acknowledgement.result?.received_bytes !== receivedBytes ||
+          acknowledgement.result?.next_chunk_index !== chunkIndex) {
+          throw new Error('本地内核分块确认与发送进度不一致。');
+        }
+      }
+      const committed = await this.sendRequest('task.submit.commit', { input_sha256: inputSha256 },
+        REQUEST_TIMEOUT_MS, options);
+      uploadStarted = false;
+      return committed;
+    } catch (error) {
+      if (uploadStarted && this.connected && this.sessionKey) {
+        try {
+          await this.sendRequest('task.submit.abort', {}, REQUEST_TIMEOUT_MS, options);
+        } catch {}
+      }
+      throw error;
+    }
   }
 
   async getTaskStatus(taskId, target, afterSequence = 0) {
@@ -596,6 +670,7 @@ export class KernelConnection {
   disconnect() {
     this.connected = false;
     this.sessionKey = null;
+    this.chunkedSubmitSupported = false;
     if (this.connectionTimer !== null) {
       clearTimeout(this.connectionTimer);
       this.connectionTimer = null;

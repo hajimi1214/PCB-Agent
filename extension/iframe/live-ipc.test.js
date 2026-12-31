@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { KernelConnection } from './ipc.js';
+import { KernelConnection, createTaskId } from './ipc.js';
 
 const projectRoot = path.resolve('..');
 const origin = 'https://pcb-agent-loopback-test.invalid';
@@ -284,7 +284,7 @@ test('KernelRunner lifecycle reports startup failure, serves read-only rules/sta
     client = new KernelConnection(api);
     const health = await client.connect(ready.token, {
       extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
-      extensionVersion: '0.1.103', coreVersion: '0.1.0',
+      extensionVersion: '0.1.105', coreVersion: '0.1.0',
     });
     assert.equal(health.ready, true);
     const cliStatus = await client.getEdaStatus();
@@ -345,9 +345,20 @@ test('KernelRunner lifecycle reports startup failure, serves read-only rules/sta
     assert.equal(task.result.valid, true);
     assert.equal(task.result.identity_sha256_revalidated, false);
     assert.equal(syntheticDesignWrites, 0);
-    for (const operation of ['session.hello', 'session.prove', 'health.get', 'eda.status.get', 'task.submit']) {
+    const oversizedTaskId = createTaskId();
+    const oversizedSubmission = await realSubmitTask(
+      'model.validate', { payload: '板'.repeat(400_000) }, submitted[0][2], 30_000, oversizedTaskId,
+    );
+    assert.equal(oversizedSubmission.taskId, oversizedTaskId);
+    assert.ok(['accepted', 'running', 'failed', 'succeeded'].includes(oversizedSubmission.status));
+    assert.equal(syntheticDesignWrites, 0);
+    for (const operation of [
+      'session.hello', 'session.prove', 'health.get', 'eda.status.get', 'task.submit',
+      'task.submit.begin', 'task.submit.chunk', 'task.submit.commit',
+    ]) {
       assert.ok(sentMessages.some(message => message.operation === operation), operation);
     }
+    assert.ok(sentMessages.filter(message => message.operation === 'task.submit.chunk').length > 1);
 
     client.disconnect();
     child.stdin.write('stop\n');

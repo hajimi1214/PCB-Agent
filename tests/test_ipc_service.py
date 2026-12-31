@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from copy import deepcopy
 from datetime import datetime, timezone
 from dataclasses import replace
@@ -17,7 +18,9 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
 from pcb_agent.ipc.protocol import (
+    MAX_TASK_INPUT_BYTES,
     PROTOCOL_VERSION,
+    canonical_json,
     canonical_sha256,
     derive_session_key,
     message_auth_mac,
@@ -164,6 +167,66 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         request = envelope("task.submit", task_id=task_id, target=self.target, payload=payload)
         request["deadline_ms"] = deadline_ms
         return await self.send(client, request)
+
+    async def test_chunked_task_submit_binds_order_and_digest_before_queueing(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+
+        async def summarize(value: dict, _target: dict) -> dict:
+            return {"received_utf8_bytes": len(value["payload"].encode("utf-8"))}
+
+        self.registry._handlers["model.validate"] = summarize
+        oversized_id = str(uuid.uuid4())
+        oversized = envelope("task.submit.begin", task_id=oversized_id, target=self.target, payload={
+            "task_type": "model.validate",
+            "input_bytes": MAX_TASK_INPUT_BYTES + 1,
+            "input_sha256": "a" * 64,
+        })
+        oversized_response = await self.send(client, oversized)
+        self.assertEqual(oversized_response["error"]["code"], "task_input_size_invalid")
+        self.assertNotIn(oversized_id, self.server._tasks)
+
+        value = {"payload": "板" * 400_000}
+        raw_input = canonical_json(value, max_bytes=MAX_TASK_INPUT_BYTES)
+        input_sha256 = hashlib.sha256(raw_input).hexdigest()
+        task_id = str(uuid.uuid4())
+        begin = envelope("task.submit.begin", task_id=task_id, target=self.target, payload={
+            "task_type": "model.validate",
+            "input_bytes": len(raw_input),
+            "input_sha256": input_sha256,
+        })
+        begin_response = await self.send(client, begin)
+        self.assertTrue(begin_response["result"]["ready"])
+        chunk_bytes = begin_response["result"]["chunk_bytes"]
+        chunks = [raw_input[offset:offset + chunk_bytes] for offset in range(0, len(raw_input), chunk_bytes)]
+        out_of_order = envelope("task.submit.chunk", task_id=task_id, target=self.target, payload={
+            "chunk_index": 1, "chunk_base64": base64.b64encode(chunks[0]).decode("ascii"),
+        })
+        order_error = await self.send(client, out_of_order)
+        self.assertEqual(order_error["error"]["code"], "upload_chunk_order_invalid")
+
+        received_bytes = 0
+        for index, chunk in enumerate(chunks):
+            request = envelope("task.submit.chunk", task_id=task_id, target=self.target, payload={
+                "chunk_index": index,
+                "chunk_base64": base64.b64encode(chunk).decode("ascii"),
+            })
+            acknowledgement = await self.send(client, request)
+            received_bytes += len(chunk)
+            self.assertEqual(acknowledgement["result"]["received_bytes"], received_bytes)
+            self.assertEqual(acknowledgement["result"]["next_chunk_index"], index + 1)
+        self.assertNotIn(task_id, self.server._tasks)
+
+        commit = envelope("task.submit.commit", task_id=task_id, target=self.target, payload={
+            "input_sha256": input_sha256,
+        })
+        accepted = await self.send(client, commit)
+        self.assertEqual(accepted["status"], "accepted")
+        task = self.server._tasks[task_id]
+        await task.worker
+        self.assertEqual(task.status, "succeeded")
+        self.assertEqual(task.result, {"received_utf8_bytes": len(value["payload"].encode("utf-8"))})
+        self.assertIn("transport.task_submit_chunked", self.server.capabilities())
 
     async def test_origin_filter_and_loopback_bound_listener(self) -> None:
         self.assertEqual(self.server._server.sockets[0].getsockname()[0], "127.0.0.1")

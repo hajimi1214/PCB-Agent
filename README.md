@@ -6,9 +6,9 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 本仓库 `hajimi1214/PCB-Agent` 按项目负责人于 2026-12-07 提供的最新要求保持 **公开**。远端曾由 public 改为 private，随后于北京时间 2026-12-07 20:29 按最新指令恢复 public 并回读确认；完整状态变化和公开前扫描记录见[迁移报告](docs/migration-report.md)。每个实质研发里程碑均须提交、推送并核对远端提交，私有工程和运行证据继续留在 Git 忽略目录。
 
-当前源码 manifest 为 `v0.1.104`。嘉立创 EDA 原生异步布线仅面向可信本地隔离副本；按完整飞线网络和已观测启用 SIGNAL/PLANE 铜层运行，保留既有走线，提供轮询与取消。另新增可选本机 FreeRouting CLI：从当前 PCB 导出 DSN，经认证 IPC 生成 SES 候选；仅在隔离副本、离线模式、网表门禁通过和 EDA 原生确认后允许 SES 导入并请求保存，随后重新捕获、检查飞线和原生 DRC。失败或结果不确定时防重放门禁锁定。FreeRouting 需由用户单独安装；v2.6.0 有后台 GitHub 版本查询。该导入接线尚未在真实宿主验证，不能视为可生产路由。
+当前源码 manifest 为 `v0.1.105`。嘉立创 EDA 原生异步布线仅面向可信本地隔离副本；按完整飞线网络和已观测启用 SIGNAL/PLANE 铜层运行，保留既有走线，提供轮询与取消。另新增可选本机 FreeRouting CLI：从当前 PCB 导出 DSN，经认证 IPC 生成 SES 候选；仅在隔离副本、离线模式、网表门禁通过和 EDA 原生确认后允许 SES 导入并请求保存，随后重新捕获、检查飞线和原生 DRC。失败或结果不确定时防重放门禁锁定。FreeRouting 需由用户单独安装；v2.6.0 有后台 GitHub 版本查询。该导入接线尚未在真实宿主验证，不能视为可生产路由。
 
-当前 `v0.1.104` 官方 SDK 1.6.31 候选为 56 个成员、727,325 bytes，SHA-256 `cd8a80c480cf22f13c9b86254ccfb5f45e92d16f67f085f09eb35314d3ec6124`；使用固定 SDK commit 双构建可复现。它保存在本机忽略目录，未安装到真实 EDA，也不是公开下载 artifact。FreeRouting 路由边界见[技术说明](docs/freerouting-candidate.md)。
+当前 `v0.1.105` 官方 SDK 1.6.31 候选包有 56 个归档项（54 文件、2 目录）、728,960 bytes，SHA-256 `f7d2618b8abbb2c828cb0636a56467a923b561c1f1a20453375ff54a3442c78a`；固定 SDK commit 双构建可复现，包内含分块 IPC 上传入口。候选位于本机忽略目录，未安装到真实 EDA，也不是公开下载 artifact。FreeRouting 路由边界见[技术说明](docs/freerouting-candidate.md)。
 
 2026-12-30 真实宿主只读状态：JLCEDA Pro `4.1.126.e878aa07` 的 CLI `doctor` 为 connected/versionMatch=true，运行模式 ONLINE；脱敏 session 摘要仅有一个 alive 用户 GUI 会话。开发热推端口 59394 只有 LISTEN、无 ESTABLISHED 客户端，因此没有证据证明热推已生效；CLI extension-function 索引为空，但不据此判定 IFrame 菜单插件未安装。v0.1.104 候选另行生成于本机忽略目录，尚未安装到真实 EDA。未读取工程路径/标题、未操作工程、未写入。真实工程读取、规则实读、认证 IPC、原生路由执行、保存/独立重开、DRC、CAM/DFM 和生产仍 **NOT VERIFIED**。
 2026-12-31 合成 loopback 测试返回的 `synthetic_no_eda` 是明确注入的无真实 EDA 状态，只证明本地合成 IPC 生命周期；不证明宿主连接、工程读取或规则实读成功。
@@ -26,7 +26,7 @@ python -m venv .venv
 
 ### 开发包与正式更新
 
-首次本地安装时，在嘉立创 EDA 扩展管理器导入并启用一个 `.eext`；本机 `v0.1.104` 候选位于 `local/ci/official-eext-v0.1.104/pcb-agent_v0.1.104.eext`（该忽略目录不随公开仓库分发）。普通源码改动优先使用下述 Debug 热推送，不重复导入包；只有热推端确有已连接 EDA 客户端时才能确认热更新生效。
+首次本地安装时，在嘉立创 EDA 扩展管理器导入并启用一个 `.eext`；本机 `v0.1.105` 候选位于 `local/ci/official-eext-v0.1.105/pcb-agent_v0.1.105.eext`（该忽略目录不随公开仓库分发）。普通源码改动优先使用下述 Debug 热推送，不重复导入包；只有热推端确有已连接 EDA 客户端时才能确认热更新生效。
 
 本仓库生成的 `.eext` 是开发候选包；**普通源码改动不应重新导入**。首次安装一个版本后，开发者在另一个终端运行 `cd extension; npm run dev`，让嘉立创 EDA 的开发联调端连接 `ws://127.0.0.1:59394`；源码变化会自动重新打包并推送，EDA 端无需再次走扩展管理器。EDA 页面必须处于官方 Debug 模式（编辑器 URL 带 `cll=debug`；普通 `cll=warn` 页面不会订阅热加载通道）。桌面客户端可连续按 `F12` 三次打开开发者工具，在 Console 执行 `window.location.href = 'https://client/editor?cll=debug';`；该操作会重载编辑器，先确认当前没有未保存工程内容。不要附加 `safetyMode=true`，该选项会全局禁用扩展。终端若持续显示 `Updated 0 connected EDA development client(s)`，说明宿主尚未连接开发通道，此时不能把“热更新”误报为已生效。详见[官方调试指南](https://prodocs.lceda.cn/cn/api/guide/invoke-apis.html)。
 

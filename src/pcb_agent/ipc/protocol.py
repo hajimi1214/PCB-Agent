@@ -12,6 +12,7 @@ from typing import Any, Mapping
 
 PROTOCOL_VERSION = "pcb-agent-ipc/1"
 MAX_MESSAGE_BYTES = 1_048_576
+MAX_TASK_INPUT_BYTES = 32 * 1_024 * 1_024
 MAX_JSON_DEPTH = 48
 MAX_JSON_NODES = 100_000
 MAX_DEADLINE_MS = 120_000
@@ -32,7 +33,7 @@ class ProtocolError(ValueError):
         self.retryable = retryable
 
 
-def canonical_json(value: Any) -> bytes:
+def canonical_json(value: Any, *, max_bytes: int = MAX_MESSAGE_BYTES) -> bytes:
     """Encode JSON deterministically across Python and JavaScript clients.
 
     Object keys use UTF-16 code-unit ordering (the ordering used by JavaScript
@@ -101,13 +102,13 @@ def canonical_json(value: Any) -> bytes:
         encoded = text.encode("utf-8", errors="strict")
     except UnicodeError as exc:
         raise ProtocolError("invalid_request") from exc
-    if len(encoded) > MAX_MESSAGE_BYTES:
+    if len(encoded) > max_bytes:
         raise ProtocolError("message_too_large")
     return encoded
 
 
-def canonical_sha256(value: Any) -> str:
-    return hashlib.sha256(canonical_json(value)).hexdigest()
+def canonical_sha256(value: Any, *, max_bytes: int = MAX_MESSAGE_BYTES) -> str:
+    return hashlib.sha256(canonical_json(value, max_bytes=max_bytes)).hexdigest()
 
 
 def _check_json_tree(value: Any) -> None:
@@ -128,8 +129,8 @@ def _check_json_tree(value: Any) -> None:
             raise ProtocolError("invalid_request")
 
 
-def decode_json_message(data: bytes) -> dict[str, Any]:
-    if len(data) > MAX_MESSAGE_BYTES:
+def decode_json_message(data: bytes, *, max_bytes: int = MAX_MESSAGE_BYTES) -> dict[str, Any]:
+    if len(data) > max_bytes:
         raise ProtocolError("message_too_large")
     try:
         text = data.decode("utf-8", errors="strict")
@@ -296,7 +297,9 @@ def validate_task_payload(value: Any) -> dict[str, Any]:
     if not isinstance(payload["input"], dict):
         raise ProtocolError("invalid_request")
     _sha(payload["input_sha256"])
-    if payload["input_sha256"] != canonical_sha256(payload["input"]):
+    if payload["input_sha256"] != canonical_sha256(
+        payload["input"], max_bytes=MAX_TASK_INPUT_BYTES
+    ):
         raise ProtocolError("invalid_request")
     return payload
 
@@ -309,7 +312,7 @@ def request_idempotency_digest(request: Mapping[str, Any]) -> str:
         "task_id": request["task_id"],
         "target": request["target"],
         "payload": request["payload"],
-    })
+    }, max_bytes=MAX_TASK_INPUT_BYTES + MAX_MESSAGE_BYTES)
 
 
 def derive_session_key(pairing_token: str, proof_message: bytes, proof_hex: str) -> bytes:
