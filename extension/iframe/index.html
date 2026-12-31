@@ -604,6 +604,9 @@
           <div id="autodesign-preview" class="preview-canvas"></div>
           <div class="task-controls"><button id="recompute-autodesign-preview-candidate" type="button" class="secondary" disabled>重算并复核当前预览候选</button></div>
           <p id="autodesign-preview-recompute-status" class="message" role="status" aria-live="polite">仅对当前捕获、当前内核任务中通过独立网格复核的替代候选开放；重算后重新执行全部算法与审核，单纯预览不改变写回目标。</p>
+          <p id="candidate-reselection-review-status" class="message" role="status" aria-live="polite">尚无重算候选需要决策；普通候选仍须通过来源绑定、完整约束和独立网格审核。</p>
+          <pre id="candidate-reselection-review-diff" class="task-result" aria-live="polite">尚无可比较的新旧候选指标。</pre>
+          <div class="task-controls"><button id="accept-candidate-reselection" type="button" disabled>接受新候选并进入写回审核</button><button id="reject-candidate-reselection" type="button" class="secondary" disabled>拒绝此次重算</button><button id="export-candidate-reselection-review" type="button" class="secondary" disabled>导出本次差异审核 JSON</button><button id="rerun-default-after-reselection" type="button" class="secondary" disabled>恢复默认候选并重新运行</button></div>
           <pre id="autodesign-result-json" class="task-result" aria-live="polite">尚无自动设计结果。</pre>
         </details>
         <details id="manufacturing-cost-input-details" class="task-details">

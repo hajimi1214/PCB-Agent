@@ -43,7 +43,9 @@ import { buildBomCostCsv } from './bom-cost-csv.js';
 import { buildBomCostInputCsv, parseBomCostInputCsv } from './bom-cost-input-csv.js';
 import { buildStackupLayerCrosswalk } from './stackup-layer-crosswalk.js';
 import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js';
-import { buildCandidateReviewAudit, buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan,
+import { buildCandidateReselectionBaseline, buildCandidateReselectionFailureReview,
+  buildCandidateReselectionReview, buildCandidateReviewAudit,
+  buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan, candidateReselectionReviewReceipt,
   createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyPreflight, isTrustedIsolatedCopyBinding,
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
@@ -224,6 +226,10 @@ const prepareAutodesignInputButton = byId('prepare-autodesign-input');
 const autodesignResultFile = byId('autodesign-result-file');
 const exportAutodesignReviewButton = byId('export-autodesign-review');
 const recomputeAutodesignPreviewCandidateButton = byId('recompute-autodesign-preview-candidate');
+const acceptCandidateReselectionButton = byId('accept-candidate-reselection');
+const rejectCandidateReselectionButton = byId('reject-candidate-reselection');
+const exportCandidateReselectionReviewButton = byId('export-candidate-reselection-review');
+const rerunDefaultAfterReselectionButton = byId('rerun-default-after-reselection');
 const exportDesignReportButton = byId('export-design-report');
 const buildDesignApplyPlanButton = byId('build-design-apply-plan');
 const exportDesignApplyPlanButton = byId('export-design-apply-plan');
@@ -312,6 +318,8 @@ let currentAutodesignResult = null;
 let currentAutodesignResultSource = null;
 let autodesignPreviewResult = null;
 let previewedAutodesignCandidateId = null;
+let candidateReselectionBaseline = null;
+let currentCandidateReselectionReview = null;
 let currentDesignApplyPlan = null;
 let currentDesignApplyReceipt = null;
 let currentIndependentReopenReceipt = null;
@@ -8592,6 +8600,21 @@ export function renderTaskState(state) {
     currentAutodesignResult = result?.schema === 'pcb-agent-autodesign/1' ? result : null;
     currentAutodesignResultSource = currentAutodesignResult ? 'task_result' : null;
     currentAutodesignResultTaskId = currentAutodesignResult && active.taskId === trustedAutodesignTaskId ? active.taskId : null;
+    if (candidateReselectionBaseline && active.taskId !== candidateReselectionBaseline.source_task_id) {
+      if (active.status === 'succeeded' && currentAutodesignResultTaskId === active.taskId) {
+        currentCandidateReselectionReview = buildCandidateReselectionReview({ baseline: candidateReselectionBaseline,
+          active, result: currentAutodesignResult, currentTarget: lastSnapshotTarget, resultTaskId: active.taskId });
+      } else if (active.status === 'failed' || active.status === 'cancelled' || active.status === 'outcome_unknown') {
+        currentCandidateReselectionReview = buildCandidateReselectionFailureReview({ baseline: candidateReselectionBaseline,
+          active, reason: active.status === 'cancelled' ? 'reselection_task_cancelled'
+            : active.status === 'outcome_unknown' ? 'reselection_task_outcome_unknown' : 'reselection_task_failed' });
+      } else if (active.status === 'succeeded') {
+        currentCandidateReselectionReview = buildCandidateReselectionFailureReview({ baseline: candidateReselectionBaseline,
+          active, reason: 'reselection_result_not_trusted' });
+      } else if (currentCandidateReselectionReview?.status === 'running') {
+        currentCandidateReselectionReview = { ...currentCandidateReselectionReview, result_task_id: active.taskId };
+      }
+    }
     currentDesignRepairResult = currentAutodesignResult?.repair_feedback || null;
     const repairRows = currentDesignRepairResult?.repairs;
     const repairFeasible = Array.isArray(repairRows)
@@ -10438,6 +10461,17 @@ async function submitAutodesignTask(inputOverride) {
     byId('autodesign-result').textContent = '自动设计输入必须是 JSON 对象。';
     return;
   }
+  const requestedCandidatePresent = Object.hasOwn(input, 'requested_candidate_id');
+  if (requestedCandidatePresent && (!candidateReselectionBaseline ||
+      candidateReselectionBaseline.requested_candidate_id !== input.requested_candidate_id ||
+      currentCandidateReselectionReview?.status !== 'running')) {
+    byId('autodesign-result').textContent = '候选重算请求没有绑定当前只读预览审核；请从当前候选比较表重新选择。';
+    return;
+  }
+  if (!requestedCandidatePresent) {
+    candidateReselectionBaseline = null;
+    currentCandidateReselectionReview = null;
+  }
   const usesIncrementalLockedRoute = input.mode === 'incremental_locked_route';
   if (input.mode !== undefined && !usesIncrementalLockedRoute) {
     byId('autodesign-result').textContent = '自动设计 mode 不受支持；没有提交任务。';
@@ -10550,6 +10584,12 @@ async function submitAutodesignTask(inputOverride) {
     byId('autodesign-result').textContent = `自动设计任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；正在自动读取结果。`;
   } catch (error) {
     byId('autodesign-result').textContent = error instanceof Error ? error.message : '自动设计任务提交失败。';
+    if (requestedCandidatePresent && currentCandidateReselectionReview?.status === 'running') {
+      currentCandidateReselectionReview = { ...currentCandidateReselectionReview, status: 'failed', verified: false,
+        reasons: ['reselection_task_submission_failed'], result_task_id: modelTasks?.active?.taskId || null };
+      renderCandidateReselectionReviewStatus();
+      updateDesignApplyControls();
+    }
   }
 }
 
@@ -10568,6 +10608,11 @@ async function recomputePreviewedAutodesignCandidate() {
     updateDesignApplyControls();
     return;
   }
+  if (currentNetlistGate?.canGenerateCandidate !== true || currentDesignInputPreflight?.ready !== true) {
+    byId('autodesign-preview-recompute-status').textContent =
+      '当前网表或设计输入预检未通过；候选未提交重算。请先按预检恢复后再试。';
+    return;
+  }
   let input;
   try {
     input = JSON.parse(autodesignInput.value);
@@ -10581,10 +10626,40 @@ async function recomputePreviewedAutodesignCandidate() {
       '仅支持全板自动设计输入的候选重算；增量路线未提交。';
     return;
   }
+  const baseline = buildCandidateReselectionBaseline({ active, result: currentAutodesignResult,
+    currentTarget: lastSnapshotTarget, resultTaskId: currentAutodesignResultTaskId, requestedCandidateId: candidateId });
+  if (!baseline) {
+    byId('autodesign-preview-recompute-status').textContent =
+      '当前基线候选审核或捕获绑定已变化；没有提交重算。请刷新当前任务后重新选择。';
+    return;
+  }
+  candidateReselectionBaseline = baseline;
+  const emptyMetrics = Object.fromEntries(Object.keys(baseline.metrics_before).map(key => [key, null]));
+  currentCandidateReselectionReview = {
+    schema: 'pcb-agent/candidate-reselection-review/1', status: 'running', verified: false, reasons: [],
+    source_task_id: baseline.source_task_id, result_task_id: null, target_sha256: baseline.target_sha256,
+    requested_candidate_id: baseline.requested_candidate_id, previous_candidate_id: baseline.previous_candidate_id,
+    selected_candidate_id: null, independent_grid_verification: 'not_run',
+    metrics_before: baseline.metrics_before, metrics_after: emptyMetrics, deltas: emptyMetrics,
+  };
   input.requested_candidate_id = candidateId;
   byId('autodesign-preview-recompute-status').textContent =
     '正在重新捕获并完整重跑该候选；不会直接提交预览坐标或走线。';
-  await submitAutodesignTask(input);
+  renderCandidateReselectionReviewStatus();
+  try {
+    await runTaskAction(() => submitAutodesignTask(input));
+  } finally {
+    const activeAfter = modelTasks?.active || active;
+    if (currentCandidateReselectionReview?.status === 'running' &&
+        activeAfter?.taskId === baseline.source_task_id) {
+      currentCandidateReselectionReview = buildCandidateReselectionFailureReview({ baseline, active: activeAfter,
+        reason: 'reselection_task_not_submitted' });
+      byId('autodesign-preview-recompute-status').textContent =
+        '重算任务未被接受；旧候选数据未改变。可恢复默认策略重新运行，或重新选择候选再重算。';
+      renderCandidateReselectionReviewStatus();
+      updateDesignApplyControls();
+    }
+  }
 }
 
 function prepareAutodesignInputDraft() {
@@ -11174,12 +11249,153 @@ function candidateAuditStatusMessage(audit) {
     candidate_not_complete: '候选不是完整 candidate',
     candidate_not_independently_eligible: '候选资格或候选操作未通过独立门禁',
     candidate_copper_verification_unverified: '铜连通范围复核未通过',
+    candidate_reselection_review_not_accepted: '重算候选尚未由用户接受；写回计划保持关闭',
   };
   byId('design-apply-candidate-audit').textContent = audit.eligible
     ? '候选审核通过：' + facts + '。仍需隔离副本、用户授权和原生 DRC。'
     : '候选审核拒绝：' + facts + ' · ' + (audit.reasons.map(code => reasons[code] || '拒绝码 ' + code).join('；') || '没有可确认候选') +
       (audit.error_code ? ' · 内核错误码 ' + audit.error_code : '');
   byId('design-apply-candidate-audit').className = 'message ' + (audit.eligible ? 'good' : 'bad');
+}
+
+function candidateReselectionReviewTaskBound(review, active = modelTasks?.active) {
+  return review?.schema === 'pcb-agent/candidate-reselection-review/1' &&
+    typeof review.result_task_id === 'string' && review.result_task_id === active?.taskId &&
+    active?.taskType === 'design.autoplan' &&
+    review.target_sha256 === active.target?.target_sha256 &&
+    review.target_sha256 === lastSnapshotTarget?.target_sha256;
+}
+
+function candidateReselectionReviewCurrent(review, active = modelTasks?.active) {
+  return candidateReselectionReviewTaskBound(review, active) && review.verified === true &&
+    active?.status === 'succeeded' && currentAutodesignResultTaskId === active.taskId &&
+    currentAutodesignResult?.candidate_reselection?.requested_candidate_id === review.requested_candidate_id &&
+    currentAutodesignResult?.selected?.placement_candidate_id === review.selected_candidate_id;
+}
+
+function renderCandidateReselectionReviewStatus() {
+  const review = currentCandidateReselectionReview;
+  const statusNode = byId('candidate-reselection-review-status');
+  const diffNode = byId('candidate-reselection-review-diff');
+  if (!review) {
+    statusNode.textContent = '尚无重算候选需要决策；普通候选仍须通过来源绑定、完整约束和独立网格审核。';
+    diffNode.textContent = '尚无可比较的新旧候选指标。';
+    acceptCandidateReselectionButton.disabled = true;
+    rejectCandidateReselectionButton.disabled = true;
+    exportCandidateReselectionReviewButton.disabled = true;
+    rerunDefaultAfterReselectionButton.disabled = true;
+    return;
+  }
+  const active = modelTasks?.active;
+  const current = candidateReselectionReviewCurrent(review, active);
+  const bound = candidateReselectionReviewTaskBound(review, active);
+  const statusText = {
+    running: '正在重算；旧候选和旧写回计划已失效，当前没有可接受候选。',
+    unverified: '重算回执未能绑定到当前成功任务/PCB，禁止写回；可以恢复默认策略重新运行。',
+    failed: '候选重算任务失败；旧结果不会自动恢复，可以恢复默认策略重新运行。',
+    pending_review: '新任务已独立复核通过，等待用户决定；接受后才可生成新写回计划。',
+    accepted: '新任务的候选与审核回执已接受；可基于本任务生成新的写回计划。',
+    rejected: '用户已拒绝本次重算；写回保持关闭，可恢复默认策略重新运行。',
+  }[review.status] || '重算审核状态未知；写回保持关闭。';
+  statusNode.textContent = current || (review.status === 'running' || (bound && ['failed', 'unverified'].includes(review.status)))
+    ? statusText : '重算审核已失效：任务或 PCB 捕获发生变化，不能接受或写回；请重新运行当前候选。';
+  const labels = [
+    ['route_length_mm', '估算走线长度（mm）'], ['via_count', '过孔数'],
+    ['bend_count', '转弯数'], ['congestion_penalty', '拥塞搜索代价'],
+    ['hpwl_mm', 'HPWL（mm）'], ['functional_group_spread_mm', '功能组跨度（mm）'],
+    ['movement_from_current_mm', '位姿移动（mm）'], ['placement_spread_mm', '布局分散（mm）'],
+  ];
+  diffNode.textContent = [
+    '来源任务 ' + (review.source_task_id?.slice(0, 12) || '未知') + '… → 新任务 ' +
+      (review.result_task_id?.slice(0, 12) || '未知') + '… · 捕获 ' +
+      (review.target_sha256?.slice(0, 12) || '未知') + '…',
+    '原候选 ' + (review.previous_candidate_id?.slice(0, 12) || '未知') + '… → 请求 ' +
+      (review.requested_candidate_id?.slice(0, 12) || '未知') + '… → 新选中 ' +
+      (review.selected_candidate_id?.slice(0, 12) || '未知') + '…',
+    '指标（新−旧；估算值，不是 DRC）：',
+    ...labels.map(([key, label]) => {
+      const before = review.metrics_before?.[key];
+      const after = review.metrics_after?.[key];
+      const delta = review.deltas?.[key];
+      const unit = key.endsWith('_mm') || key === 'route_length_mm' ? ' mm' : '';
+      return label + '：' + (before ?? '未知') + ' → ' + (after ?? '未知') + unit +
+        '（Δ ' + (delta ?? '未知') + (unit ? ' mm' : '') + '）';
+    }),
+    '独立网格复核：' + (review.independent_grid_verification || '未知') +
+      ' · 原生 DRC/保存重开/制造：未验证',
+  ].join('\n');
+  acceptCandidateReselectionButton.disabled = !current || review.status !== 'pending_review';
+  rejectCandidateReselectionButton.disabled = !current || review.status !== 'pending_review';
+  exportCandidateReselectionReviewButton.disabled = !current ||
+    !['pending_review', 'accepted', 'rejected'].includes(review.status);
+  rerunDefaultAfterReselectionButton.disabled = !bound ||
+    !['rejected', 'failed', 'unverified'].includes(review.status) || Boolean(modelTasks?.busy);
+}
+
+function acceptCandidateReselection() {
+  const review = currentCandidateReselectionReview;
+  if (!candidateReselectionReviewCurrent(review) || review.status !== 'pending_review') {
+    byId('candidate-reselection-review-status').textContent =
+      '审核确认被拒绝：重算结果不是当前成功任务绑定；重新读取后再运行。';
+    updateDesignApplyControls();
+    return;
+  }
+  currentCandidateReselectionReview = { ...review, status: 'accepted' };
+  renderCandidateReselectionReviewStatus();
+  updateDesignApplyControls();
+}
+
+function rejectCandidateReselection() {
+  const review = currentCandidateReselectionReview;
+  if (!candidateReselectionReviewCurrent(review) || review.status !== 'pending_review') {
+    byId('candidate-reselection-review-status').textContent =
+      '拒绝操作未绑定当前成功任务；不会改变或接受任何候选。';
+    updateDesignApplyControls();
+    return;
+  }
+  currentCandidateReselectionReview = { ...review, status: 'rejected' };
+  currentDesignApplyPlan = null;
+  byId('design-apply-plan-json').textContent = '重算候选已拒绝；没有写回计划。可恢复默认策略重新运行。';
+  renderCandidateReselectionReviewStatus();
+  updateDesignApplyControls();
+}
+
+function exportCandidateReselectionReview() {
+  const review = currentCandidateReselectionReview;
+  if (!candidateReselectionReviewCurrent(review)) return;
+  const receipt = candidateReselectionReviewReceipt(review);
+  if (!receipt) return;
+  try {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(receipt, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pcb-agent-candidate-reselection-review.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    byId('candidate-reselection-review-status').textContent =
+      '已导出当前新旧指标差异审核回执；仅含任务/候选/捕获前缀、估算差值和未验证边界，不含路径或坐标。';
+  } catch {
+    byId('candidate-reselection-review-status').textContent = '差异审核 JSON 导出失败；当前审核状态保持不变。';
+  }
+}
+
+async function rerunDefaultAfterCandidateReselection() {
+  if (rerunDefaultAfterReselectionButton.disabled) return;
+  let input;
+  try {
+    input = JSON.parse(autodesignInput.value);
+  } catch {
+    byId('candidate-reselection-review-status').textContent = '输入 JSON 无效；默认候选未提交，旧重算回执仍可查看。';
+    return;
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    byId('candidate-reselection-review-status').textContent = '输入不是自动设计 JSON 对象；默认候选未提交。';
+    return;
+  }
+  delete input.requested_candidate_id;
+  await runTaskAction(() => submitAutodesignTask(input));
 }
 
 function currentCandidateReviewAudit(active = modelTasks?.active) {
@@ -11191,11 +11407,13 @@ function currentCandidateReviewAudit(active = modelTasks?.active) {
     : active?.taskType === 'routing.ir.plan' || active?.taskType === 'routing.ir.retry'
       ? currentRoutingIrResult || active?.result
       : active?.result;
-  return buildCandidateReviewAudit({ active, result, currentTarget: lastSnapshotTarget, resultTaskId });
+  return buildCandidateReviewAudit({ active, result, currentTarget: lastSnapshotTarget, resultTaskId,
+    reselectionReview: currentCandidateReselectionReview });
 }
 
 function updateDesignApplyControls() {
   const active = modelTasks?.active;
+  renderCandidateReselectionReviewStatus();
   const candidateAudit = currentCandidateReviewAudit(active);
   candidateAuditStatusMessage(candidateAudit);
   const currentPlanMatchesCandidate = currentDesignApplyPlan?.candidate_audit &&
@@ -11215,7 +11433,14 @@ function updateDesignApplyControls() {
   recomputeAutodesignPreviewCandidateButton.disabled = !currentTaskResult ||
     currentAutodesignResultSource !== 'task_result' || !previewedCandidateVerified ||
     previewedAutodesignCandidateId === currentAutodesignResult?.selected?.placement_candidate_id ||
+    currentNetlistGate?.canGenerateCandidate !== true || currentDesignInputPreflight?.ready !== true ||
     Boolean(modelTasks?.busy);
+  const reselectionNeedsAcceptance = Boolean(currentAutodesignResult?.candidate_reselection);
+  const reselectionAccepted = !reselectionNeedsAcceptance ||
+    (candidateReselectionReviewCurrent(currentCandidateReselectionReview, active) &&
+      currentCandidateReselectionReview.status === 'accepted');
+  exportAutodesignReviewButton.disabled = !currentAutodesignResult || !reselectionAccepted;
+  exportDesignReportButton.disabled = !currentAutodesignResult || !reselectionAccepted;
   const currentRoutingCopperReady = routingCopperVerificationState(currentRoutingIrResult).passed;
   const currentRoutingTaskResult = active?.taskType === 'routing.ir.plan' && active.status === 'succeeded' &&
     currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
@@ -11629,7 +11854,8 @@ async function buildCurrentDesignApplyPlan() {
   const candidateResultTaskId = isIncrementalRatline || isRouting
     ? currentRoutingIrResultTaskId : currentAutodesignResultTaskId;
   const candidateAudit = buildCandidateReviewAudit({ active, result: candidateResult,
-    currentTarget: lastSnapshotTarget, resultTaskId: candidateResultTaskId });
+    currentTarget: lastSnapshotTarget, resultTaskId: candidateResultTaskId,
+    reselectionReview: currentCandidateReselectionReview });
   if (!candidateAudit.eligible) {
     currentDesignApplyPlan = null;
     byId('design-apply-plan-json').textContent = '候选审核未通过；没有生成写回计划。';
@@ -13328,6 +13554,10 @@ byId('export-geometry-result').addEventListener('click', exportGeometryResult);
 byId('export-autodesign-result').addEventListener('click', exportAutodesignResult);
 exportDesignApplyPlanButton.addEventListener('click', exportDesignApplyPlan);
 recomputeAutodesignPreviewCandidateButton.addEventListener('click', recomputePreviewedAutodesignCandidate);
+acceptCandidateReselectionButton.addEventListener('click', acceptCandidateReselection);
+rejectCandidateReselectionButton.addEventListener('click', rejectCandidateReselection);
+exportCandidateReselectionReviewButton.addEventListener('click', exportCandidateReselectionReview);
+rerunDefaultAfterReselectionButton.addEventListener('click', rerunDefaultAfterCandidateReselection);
 buildDesignApplyPlanButton.addEventListener('click', buildCurrentDesignApplyPlan);
 prepareIsolatedCopyButton.addEventListener('click', prepareIsolatedCopy);
 byId('export-isolated-copy-diagnostic').addEventListener('click', exportIsolatedCopyDiagnosticReceipt);

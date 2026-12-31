@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { captureSnapshot } from '../capture-fixture.js';
 import { canonicalJson, sha256Hex, targetForSnapshot } from './ipc.js';
-import { buildCandidateReviewAudit, buildDesignApplyPlan, buildIncrementalRatlineApplyPlan,
+import { buildCandidateReselectionBaseline, buildCandidateReselectionFailureReview,
+  buildCandidateReselectionReview, candidateReselectionReviewReceipt, buildCandidateReviewAudit,
+  buildDesignApplyPlan, buildIncrementalRatlineApplyPlan,
   buildRoutingApplyPlan, createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 
 const observed = value => ({ status: 'observed', value, reason: null });
@@ -54,6 +56,68 @@ test('candidate review binds the current capture and rejects stale, partial, or 
     result: { ...result, constraint_coverage: { status: 'partial', expected: 5, observed: 4 } },
     currentTarget: target, resultTaskId: active.taskId });
   assert.ok(incompleteRules.reasons.includes('constraint_coverage_incomplete'));
+});
+
+test('recomputed candidate review is task-bound and requires explicit acceptance before planning', async () => {
+  const snapshot = unlockedSnapshot();
+  const target = await targetForSnapshot(snapshot);
+  const previousId = 'a'.repeat(64);
+  const requestedId = 'b'.repeat(64);
+  const sourceActive = { taskId: 'source-task', taskType: 'design.autoplan', status: 'succeeded', target };
+  const sourceResult = {
+    selected: { placement_candidate_id: previousId, eligible: true,
+      routing: { independent_verification: { status: 'pass' }, summary: { length_mm_estimate: '20.0', via_count: 2 } },
+      placement_objectives: { hpwl: '10.0' } },
+    candidates: [{ placement_candidate_id: requestedId, eligible: true,
+      routing: { independent_verification: { status: 'pass' }, summary: { length_mm_estimate: '18.0', via_count: 1 } },
+      placement_objectives: { hpwl: '9.0' } }],
+  };
+  const baseline = buildCandidateReselectionBaseline({ active: sourceActive, result: sourceResult,
+    currentTarget: target, resultTaskId: sourceActive.taskId, requestedCandidateId: requestedId });
+  assert.ok(baseline);
+  const active = { taskId: 'recomputed-task', taskType: 'design.autoplan', status: 'succeeded', target };
+  const rerunResult = {
+    schema: 'pcb-agent-autodesign/1', status: 'candidate', candidate_only: true, eda_written: false,
+    drc_verified: false, constraint_coverage: completeConstraintCoverage(),
+    selected: { placement_candidate_id: requestedId, eligible: true, operations: [{ type: 'track.create' }],
+      routing: { independent_verification: { status: 'pass' }, summary: { length_mm_estimate: '17.5', via_count: 1 } } },
+    candidate_reselection: { schema: 'pcb-agent-candidate-reselection/1',
+      status: 'recomputed_verified_candidate_selected', requested_candidate_id: requestedId,
+      selected_candidate_id: requestedId, independent_verification: 'pass', eda_written: false },
+  };
+  const review = buildCandidateReselectionReview({ baseline, active, result: rerunResult,
+    currentTarget: target, resultTaskId: active.taskId });
+  assert.equal(review.status, 'pending_review');
+  const audit = buildCandidateReviewAudit({ active, result: rerunResult, currentTarget: target,
+    resultTaskId: active.taskId, reselectionReview: review });
+  assert.equal(audit.eligible, false);
+  assert.ok(audit.reasons.includes('candidate_reselection_review_not_accepted'));
+  assert.equal(buildCandidateReviewAudit({ active, result: rerunResult, currentTarget: target,
+    resultTaskId: active.taskId, reselectionReview: { ...review, status: 'accepted' } }).eligible, true);
+  assert.equal(buildCandidateReviewAudit({ active, result: rerunResult, currentTarget: target,
+    resultTaskId: active.taskId, reselectionReview: { ...review, status: 'rejected' } }).eligible, false);
+  const missingReselectionMarker = { ...rerunResult };
+  delete missingReselectionMarker.candidate_reselection;
+  const missingMarkerReview = buildCandidateReselectionReview({ baseline, active,
+    result: missingReselectionMarker, currentTarget: target, resultTaskId: active.taskId });
+  const missingMarkerAudit = buildCandidateReviewAudit({ active, result: missingReselectionMarker,
+    currentTarget: target, resultTaskId: active.taskId, reselectionReview: missingMarkerReview });
+  assert.equal(missingMarkerAudit.eligible, false);
+  assert.ok(missingMarkerAudit.reasons.includes('candidate_reselection_review_not_accepted'));
+  assert.equal(buildCandidateReviewAudit({ active: { ...active, taskId: 'another-task' }, result: rerunResult,
+    currentTarget: target, resultTaskId: 'another-task',
+    reselectionReview: { ...review, status: 'accepted' } }).eligible, false);
+  const receipt = candidateReselectionReviewReceipt(review);
+  assert.equal(receipt.decision, 'pending_review');
+  assert.equal(receipt.eda_written, false);
+  assert.equal(Object.keys(receipt).some(key => /path|coordinate|project/i.test(key)), false);
+  const failed = buildCandidateReselectionFailureReview({ baseline,
+    active: { ...active, status: 'failed' }, reason: 'reselection_task_failed' });
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.result_task_id, active.taskId);
+  const notSubmitted = buildCandidateReselectionFailureReview({ baseline: { ...baseline },
+    active: sourceActive, reason: 'reselection_task_not_submitted' });
+  assert.equal(notSubmitted.status, 'unverified');
 });
 
 function pairCopperVerification(pair) {

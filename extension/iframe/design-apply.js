@@ -76,7 +76,162 @@ function verifiedConstraintCoverage(result) {
   return { status: coverage.status, expected: coverage.expected, observed: coverage.observed, omitted_reason: null };
 }
 
-export function buildCandidateReviewAudit({ active, result, currentTarget, resultTaskId = null }) {
+function metricDecimal(value) {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return String(value);
+  if (typeof value === 'string' && /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return value;
+  return null;
+}
+
+function metricCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+export function candidateReselectionMetrics(candidate) {
+  const summary = candidate?.routing?.summary;
+  const objectives = candidate?.placement_objectives;
+  return {
+    route_length_mm: metricDecimal(summary?.length_mm_estimate),
+    via_count: metricCount(summary?.via_count),
+    bend_count: metricCount(summary?.bend_count),
+    congestion_penalty: metricCount(summary?.negotiated_congestion_penalty),
+    hpwl_mm: metricDecimal(objectives?.hpwl),
+    functional_group_spread_mm: metricDecimal(objectives?.functional_group_spread),
+    movement_from_current_mm: metricDecimal(objectives?.movement_from_current),
+    placement_spread_mm: metricDecimal(objectives?.placement_spread),
+  };
+}
+
+function candidateMetricDeltas(before, after) {
+  return Object.fromEntries(Object.keys(before).map(key => {
+    const left = before[key];
+    const right = after[key];
+    if (left === null || right === null || !Number.isFinite(Number(left)) || !Number.isFinite(Number(right))) {
+      return [key, null];
+    }
+    const delta = Number(right) - Number(left);
+    const cleanDelta = Math.abs(delta) < 0.0005 ? 0 : delta;
+    return [key, (cleanDelta > 0 ? '+' : '') + cleanDelta.toFixed(3)];
+  }));
+}
+
+export function buildCandidateReselectionBaseline({ active, result, currentTarget, resultTaskId, requestedCandidateId }) {
+  const candidate = result?.candidates?.find(row => row?.placement_candidate_id === requestedCandidateId);
+  if (active?.taskType !== 'design.autoplan' || active.status !== 'succeeded' ||
+      typeof active.taskId !== 'string' || active.taskId !== resultTaskId ||
+      !active.target?.target_sha256 || active.target.target_sha256 !== currentTarget?.target_sha256 ||
+      typeof requestedCandidateId !== 'string' || !/^[0-9a-f]{64}$/.test(requestedCandidateId) ||
+      requestedCandidateId === result?.selected?.placement_candidate_id ||
+      candidate?.eligible !== true || candidate.routing?.independent_verification?.status !== 'pass' ||
+      !result?.selected?.placement_candidate_id) return null;
+  return {
+    schema: 'pcb-agent/candidate-reselection-baseline/1',
+    source_task_id: active.taskId,
+    target_sha256: active.target.target_sha256,
+    requested_candidate_id: requestedCandidateId,
+    previous_candidate_id: result.selected.placement_candidate_id,
+    metrics_before: candidateReselectionMetrics(result.selected),
+  };
+}
+
+export function buildCandidateReselectionReview({ baseline, active, result, currentTarget, resultTaskId }) {
+  const reasons = [];
+  const metadata = result?.candidate_reselection;
+  const selected = result?.selected;
+  const gridStatus = selected?.routing?.independent_verification?.status || 'unknown';
+  if (!record(baseline) || baseline.schema !== 'pcb-agent/candidate-reselection-baseline/1') {
+    reasons.push('baseline_missing');
+  }
+  if (active?.taskType !== 'design.autoplan' || active.status !== 'succeeded' ||
+      typeof resultTaskId !== 'string' || !resultTaskId || active.taskId !== resultTaskId ||
+      active.taskId === baseline?.source_task_id) reasons.push('result_task_binding_mismatch');
+  if (!baseline?.target_sha256 || baseline.target_sha256 !== currentTarget?.target_sha256 ||
+      active?.target?.target_sha256 !== currentTarget?.target_sha256) reasons.push('capture_binding_mismatch');
+  if (result?.schema !== 'pcb-agent-autodesign/1' || result.status !== 'candidate' ||
+      result.candidate_only !== true || result.eda_written !== false || result.drc_verified !== false ||
+      selected?.eligible !== true || gridStatus !== 'pass') reasons.push('recomputed_candidate_not_verified');
+  if (metadata?.schema !== 'pcb-agent-candidate-reselection/1' ||
+      metadata.status !== 'recomputed_verified_candidate_selected' ||
+      metadata.requested_candidate_id !== baseline?.requested_candidate_id ||
+      metadata.selected_candidate_id !== metadata.requested_candidate_id ||
+      metadata.selected_candidate_id !== selected?.placement_candidate_id ||
+      metadata.independent_verification !== 'pass' || metadata.eda_written !== false) {
+    reasons.push('reselection_result_mismatch');
+  }
+  const metricsAfter = candidateReselectionMetrics(selected);
+  const metricsBefore = record(baseline?.metrics_before) ? baseline.metrics_before : candidateReselectionMetrics(null);
+  const verified = reasons.length === 0;
+  return {
+    schema: 'pcb-agent/candidate-reselection-review/1',
+    status: verified ? 'pending_review' : 'unverified',
+    verified,
+    reasons,
+    source_task_id: typeof baseline?.source_task_id === 'string' ? baseline.source_task_id : null,
+    result_task_id: typeof resultTaskId === 'string' ? resultTaskId : null,
+    target_sha256: typeof currentTarget?.target_sha256 === 'string' ? currentTarget.target_sha256 : null,
+    requested_candidate_id: typeof baseline?.requested_candidate_id === 'string'
+      ? baseline.requested_candidate_id : null,
+    previous_candidate_id: typeof baseline?.previous_candidate_id === 'string'
+      ? baseline.previous_candidate_id : null,
+    selected_candidate_id: typeof selected?.placement_candidate_id === 'string'
+      ? selected.placement_candidate_id : null,
+    independent_grid_verification: gridStatus,
+    metrics_before: metricsBefore,
+    metrics_after: metricsAfter,
+    deltas: candidateMetricDeltas(metricsBefore, metricsAfter),
+  };
+}
+
+export function buildCandidateReselectionFailureReview({ baseline, active, reason }) {
+  const failureReasons = new Set([
+    'reselection_task_failed', 'reselection_task_cancelled', 'reselection_task_outcome_unknown',
+    'reselection_task_not_submitted', 'reselection_result_not_trusted',
+  ]);
+  const metricsBefore = record(baseline?.metrics_before) ? baseline.metrics_before : candidateReselectionMetrics(null);
+  return {
+    schema: 'pcb-agent/candidate-reselection-review/1',
+    status: ['reselection_task_outcome_unknown', 'reselection_task_not_submitted',
+      'reselection_result_not_trusted'].includes(reason) ? 'unverified' : 'failed',
+    verified: false,
+    reasons: [failureReasons.has(reason) ? reason : 'reselection_task_failed'],
+    source_task_id: typeof baseline?.source_task_id === 'string' ? baseline.source_task_id : null,
+    result_task_id: typeof active?.taskId === 'string' ? active.taskId : null,
+    target_sha256: typeof active?.target?.target_sha256 === 'string'
+      ? active.target.target_sha256 : (typeof baseline?.target_sha256 === 'string' ? baseline.target_sha256 : null),
+    requested_candidate_id: typeof baseline?.requested_candidate_id === 'string'
+      ? baseline.requested_candidate_id : null,
+    previous_candidate_id: typeof baseline?.previous_candidate_id === 'string'
+      ? baseline.previous_candidate_id : null,
+    selected_candidate_id: null,
+    independent_grid_verification: 'unknown',
+    metrics_before: metricsBefore,
+    metrics_after: Object.fromEntries(Object.keys(metricsBefore).map(key => [key, null])),
+    deltas: Object.fromEntries(Object.keys(metricsBefore).map(key => [key, null])),
+  };
+}
+
+export function candidateReselectionReviewReceipt(review) {
+  if (!record(review) || review.schema !== 'pcb-agent/candidate-reselection-review/1' ||
+      review.verified !== true || !['pending_review', 'accepted', 'rejected'].includes(review.status)) return null;
+  const prefix = value => typeof value === 'string' ? value.slice(0, 12) : null;
+  return {
+    schema: 'pcb-agent-candidate-reselection-export/1',
+    decision: review.status,
+    source_task_ref: prefix(review.source_task_id),
+    result_task_ref: prefix(review.result_task_id),
+    target_ref: prefix(review.target_sha256),
+    previous_candidate_ref: prefix(review.previous_candidate_id),
+    requested_candidate_ref: prefix(review.requested_candidate_id),
+    selected_candidate_ref: prefix(review.selected_candidate_id),
+    metrics_before: review.metrics_before,
+    metrics_after: review.metrics_after,
+    deltas: review.deltas,
+    independent_grid_verification: review.independent_grid_verification,
+    native_drc: 'not_performed',
+    eda_written: false,
+  };
+}
+
+export function buildCandidateReviewAudit({ active, result, currentTarget, resultTaskId = null, reselectionReview = null }) {
   const target = active?.target;
   const pcbDocuments = Array.isArray(target?.documents)
     ? target.documents.filter(document => document?.kind === 'pcb') : [];
@@ -123,6 +278,17 @@ export function buildCandidateReviewAudit({ active, result, currentTarget, resul
   if (active?.taskType !== 'design.autoplan' && result?.copper_connectivity_verification?.status !== 'pass') {
     reasons.push('candidate_copper_verification_unverified');
   }
+  const currentReselectionReview = reselectionReview?.schema === 'pcb-agent/candidate-reselection-review/1' &&
+    reselectionReview.result_task_id === active?.taskId && reselectionReview.source_task_id !== active?.taskId;
+  if ((result?.candidate_reselection || currentReselectionReview) &&
+      (result?.candidate_reselection?.schema !== 'pcb-agent-candidate-reselection/1' ||
+      reselectionReview?.schema !== 'pcb-agent/candidate-reselection-review/1' ||
+      reselectionReview.verified !== true || reselectionReview.status !== 'accepted' ||
+      reselectionReview.result_task_id !== active?.taskId || reselectionReview.target_sha256 !== target?.target_sha256 ||
+      reselectionReview.selected_candidate_id !== result?.selected?.placement_candidate_id ||
+      reselectionReview.requested_candidate_id !== result?.candidate_reselection?.requested_candidate_id)) {
+    reasons.push('candidate_reselection_review_not_accepted');
+  }
   return {
     schema: 'pcb-agent/candidate-review/1',
     task_id: typeof active?.taskId === 'string' ? active.taskId : null,
@@ -138,6 +304,11 @@ export function buildCandidateReviewAudit({ active, result, currentTarget, resul
     },
     independent_grid_verification: gridStatus,
     candidate_status: typeof result?.status === 'string' ? result.status : 'unknown',
+    candidate_reselection_review: result?.candidate_reselection
+      ? { status: typeof reselectionReview?.status === 'string' ? reselectionReview.status : 'unverified',
+        result_task_id: reselectionReview?.result_task_id || null,
+        selected_candidate_id: reselectionReview?.selected_candidate_id || null }
+      : null,
     error_code: /^[a-z0-9_-]{1,64}$/i.test(active?.error?.code || '') ? active.error.code : null,
   };
 }
