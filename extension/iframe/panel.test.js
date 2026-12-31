@@ -62,6 +62,38 @@ function deepText(element) {
 let importedPanel;
 let panelNodes;
 
+test('autodesign draft drops only superseded captured routing overrides', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    const { reconcileAutodesignRulesWithCapture } = await import('./panel.js?draft-rule-refresh');
+    const snapshot = { statistics: { routingRuleFacts: { status: 'observed', value: {
+      trace_width_mm: { status: 'observed', value: { value: '0.25', unit: 'mm' } },
+      clearance_mm: { status: 'unknown', reason: 'safe_spacing_not_observed' },
+      via_diameter_mm: { status: 'observed', value: { value: '0.60', unit: 'mm' } },
+    } } } };
+    const result = reconcileAutodesignRulesWithCapture({ trace_width_mm: '0.20', clearance_mm: '0.10',
+      via_diameter_mm: '0.60', minimum_trace_width_mm: '0.18', allowed_layers_by_net: { 'net:A': ['F.Cu'] } },
+    { trace_width_mm: '0.20', clearance_mm: '0.10', via_diameter_mm: '0.60' }, snapshot);
+    assert.deepEqual(result.clearedFields, ['trace_width_mm', 'clearance_mm']);
+    assert.equal(Object.hasOwn(result.rules, 'trace_width_mm'), false);
+    assert.equal(Object.hasOwn(result.rules, 'clearance_mm'), false, 'unknown current facts must not reuse old captured values');
+    assert.equal(result.rules.via_diameter_mm, '0.60', 'unchanged captured facts are retained');
+    assert.equal(result.rules.minimum_trace_width_mm, '0.18', 'unmatched explicit user rules are preserved');
+    assert.deepEqual(result.rules.allowed_layers_by_net, { 'net:A': ['F.Cu'] });
+    const manualOverride = reconcileAutodesignRulesWithCapture({ trace_width_mm: '0.22' },
+      { trace_width_mm: '0.20' }, snapshot);
+    assert.equal(manualOverride.rules.trace_width_mm, '0.22', 'a value not matching the old capture remains user-controlled');
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 async function waitFor(predicate, attempts = 100) {
   for (let index = 0; index < attempts; index += 1) {
     if (predicate()) return;

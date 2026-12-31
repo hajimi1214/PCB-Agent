@@ -346,6 +346,8 @@ let routingObjectiveComparisonsByContext = new Map();
 let routingObjectiveTargetSha = null;
 let currentDesignRepairResult = null;
 let trustedAutodesignTaskId = null;
+let invalidatedAutodesignTaskId = null;
+let lastAutodesignDraftRuleFacts = null;
 let incrementalLockedRouteTaskId = null;
 let currentBomCostResult = null;
 let currentManufacturingCostResult = null;
@@ -5547,6 +5549,9 @@ function renderSnapshot(snapshot) {
   const beforeSnapshot = lastSuccessfulPcbSnapshot;
   const beforeCapturedAt = lastSuccessfulPcbCapturedAt;
   const currentPcbSnapshot = isCapturedPcbTarget(snapshot) ? snapshot : null;
+  const activeAutodesignTask = modelTasks?.active?.taskType === 'design.autoplan'
+    ? modelTasks.active : null;
+  invalidatedAutodesignTaskId = activeAutodesignTask?.taskId || null;
   lastSuccessfulPcbSnapshot = currentPcbSnapshot;
   lastSuccessfulPcbCapturedAt = currentPcbSnapshot ? capturedAt : null;
   clearIrPreview('工程数据已刷新；可重新生成本地预览。');
@@ -5616,11 +5621,24 @@ function renderSnapshot(snapshot) {
   renderRoutingIrPreview(byId('routing-ir-preview'), null);
   byId('routing-ir-preview-note').textContent = '请先按当前 PCB/规则重新生成路线；旧捕获路线不会保留。';
   currentAutodesignResultTaskId = null;
+  currentAutodesignResult = null;
+  currentAutodesignResultSource = null;
+  previewedAutodesignCandidateId = null;
+  candidateReselectionBaseline = null;
+  currentCandidateReselectionReview = null;
   currentDesignRepairResult = null;
   trustedAutodesignTaskId = null;
   incrementalLockedRouteTaskId = null;
   retryDesignRepairButton.disabled = true;
   byId('design-apply-plan-json').textContent = '当前没有可审查的写回计划。';
+  byId('autodesign-preview-source').textContent = 'PCB/规则已重新捕获；旧候选已失效。';
+  byId('autodesign-preview-recompute-status').textContent = '请基于最新捕获重新生成候选；旧审核、预览和写回计划不可复用。';
+  byId('autodesign-result').textContent = 'PCB/规则已重新捕获；旧自动设计结果不能接受或导出，请生成新候选。';
+  byId('autodesign-result-json').textContent = '旧任务回执仍保留在任务历史中，但不再作为当前候选。';
+  byId('export-autodesign-result').disabled = true;
+  exportAutodesignReviewButton.disabled = true;
+  exportDesignReportButton.disabled = true;
+  renderAutodesignCandidatePreview(null);
   lastSnapshotCapturedAt = capturedAt;
   clearBomCandidateSearch();
   renderBomCaptureCoverage(snapshot);
@@ -8482,7 +8500,9 @@ export function renderTaskState(state) {
     ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256 ? `${active.inputSha256.slice(0, 16)}…` : '重启后未保存'} · 事件 ${active.lastSequence}${targetFreshness ? ` · ${targetFreshness}` : ''}`
     : state.ready === false ? '正在恢复本地任务记录…' : '需要先读取工程身份并连接本地计算内核。');
   renderTaskEventTimeline(active);
-  const result = !state.busy && !state.error && active?.status === 'succeeded' && active.result
+  const staleAutodesignTask = active?.taskType === 'design.autoplan' &&
+    active.taskId === invalidatedAutodesignTaskId;
+  const result = !staleAutodesignTask && !state.busy && !state.error && active?.status === 'succeeded' && active.result
     ? active.result : null;
   const freeroutingTask = active?.taskType === 'routing.freerouting.candidate';
   const freeroutingTargetCurrent = freeroutingTask &&
@@ -8594,10 +8614,14 @@ export function renderTaskState(state) {
   if (autodesignTask && !incrementalLockedRouteTask) {
     renderAutodesignCandidatePreview(result);
     const reselection = result?.candidate_reselection;
-    byId('autodesign-preview-source').textContent = reselection?.status === 'recomputed_verified_candidate_selected'
+    byId('autodesign-preview-source').textContent = staleAutodesignTask
+      ? '旧候选因 PCB/规则重新捕获而失效；历史结果不能作为当前候选。'
+      : reselection?.status === 'recomputed_verified_candidate_selected'
       ? `来源：当前任务重新计算候选 ${reselection.selected_candidate_id?.slice(0, 12) || '未知'}…；独立网格复核 ${reselection.independent_verification}，未写入 EDA。`
       : '来源：本次内核任务返回的候选；未写入 EDA。';
-    byId('autodesign-preview-recompute-status').textContent = reselection?.status === 'recomputed_verified_candidate_selected'
+    byId('autodesign-preview-recompute-status').textContent = staleAutodesignTask
+      ? '请用最新捕获生成输入草稿并重新运行；旧候选、审核和写回计划均已关闭。'
+      : reselection?.status === 'recomputed_verified_candidate_selected'
       ? `已按候选 ${reselection.requested_candidate_id?.slice(0, 12) || '未知'}… 重算；新任务重新选择并复核，旧写回计划已失效。`
       : '仅对当前捕获、当前内核任务中通过独立网格复核的替代候选开放；重算后重新执行全部算法与审核。';
     currentAutodesignResult = result?.schema === 'pcb-agent-autodesign/1' ? result : null;
@@ -9026,14 +9050,16 @@ export function renderTaskState(state) {
     const paretoCount = Array.isArray(result?.pareto_candidate_ids)
       ? result.pareto_candidate_ids.length : '未知';
     const layoutCandidateCount = result?.layout_candidate_count ?? result?.candidate_count ?? '未知';
-    conclusion.textContent = result
+    conclusion.textContent = staleAutodesignTask ? '旧候选因 PCB/规则重新捕获而失效' : result
       ? (verified ? '设计候选已通过独立网格复核' : '设计候选已生成，独立复核未通过或未知')
       : '等待布局与布线候选';
-    conclusion.className = verified ? 'pill good' : result ? 'pill bad' : 'pill neutral';
-    byId('autodesign-result-json').textContent = result
+    conclusion.className = staleAutodesignTask ? 'pill neutral' : verified ? 'pill good' : result ? 'pill bad' : 'pill neutral';
+    byId('autodesign-result-json').textContent = staleAutodesignTask
+      ? '旧任务结果已失效；请重新运行当前 PCB/规则捕获。' : result
       ? JSON.stringify(result, null, 2)
       : active?.error?.code ? `任务失败：${active.error.code}` : `任务状态：${taskStatusText[status] || '等待操作'}`;
-    byId('autodesign-result').textContent = result
+    byId('autodesign-result').textContent = staleAutodesignTask
+      ? 'PCB/规则已重新捕获；旧候选未被接受、导出或用于写回，请重新生成。' : result
       ? `软件候选估算：布局候选 ${layoutCandidateCount} 个 · 可行 ${result.eligible_candidate_count ?? '未知'} 个 · Pareto 前沿 ${paretoCount} 个 · 布线状态 ${routingStatus} · 预计走线 ${metricText(routeSummary?.length_mm_estimate)} mm · 过孔 ${metricText(routeSummary?.via_count)} 个 · 转弯 ${metricText(routeSummary?.bend_count)} 次 · 拥塞搜索代价 ${metricText(routeSummary?.negotiated_congestion_penalty)} · HPWL ${metricText(placementObjectives?.hpwl)} mm · 功能组跨度 ${metricText(placementObjectives?.functional_group_spread)} mm · 位姿移动 ${metricText(placementObjectives?.movement_from_current)} mm · 布局分散 ${metricText(placementObjectives?.placement_spread)}${differentialPairText}。独立网格复核 ${verificationStatus}。没有写入 EDA，未执行原生 DRC 或制造验证。`
       : '任务运行中；自动读取完成状态。';
     if (result && differentialPairOrderText) {
@@ -10665,6 +10691,42 @@ async function recomputePreviewedAutodesignCandidate() {
   }
 }
 
+const AUTODESIGN_CAPTURED_RULE_KEYS = Object.freeze([
+  'trace_width_mm', 'clearance_mm', 'via_diameter_mm', 'via_clearance_mm', 'via_drill_mm', 'edge_clearance_mm',
+]);
+
+function capturedAutodesignRuleValues(snapshot) {
+  const facts = snapshot?.statistics?.routingRuleFacts;
+  if (facts?.status !== 'observed' || !facts.value || typeof facts.value !== 'object' || Array.isArray(facts.value)) {
+    return {};
+  }
+  return Object.fromEntries(AUTODESIGN_CAPTURED_RULE_KEYS.flatMap(key => {
+    const fact = facts.value[key];
+    return fact?.status === 'observed' && typeof fact.value?.value === 'string' &&
+      fact.value.unit === 'mm' && /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(fact.value.value)
+      ? [[key, fact.value.value]] : [];
+  }));
+}
+
+export function reconcileAutodesignRulesWithCapture(rules, previousCapturedValues, snapshot) {
+  const nextRules = rules && typeof rules === 'object' && !Array.isArray(rules) ? { ...rules } : {};
+  const capturedValues = capturedAutodesignRuleValues(snapshot);
+  const clearedFields = [];
+  for (const key of AUTODESIGN_CAPTURED_RULE_KEYS) {
+    const previousValue = previousCapturedValues?.[key];
+    if (typeof previousValue !== 'string' || !Object.hasOwn(nextRules, key)) continue;
+    const parsedOverride = typeof nextRules[key] === 'string' || typeof nextRules[key] === 'number'
+      ? Number(nextRules[key]) : NaN;
+    const parsedPrevious = Number(previousValue);
+    if (Number.isFinite(parsedOverride) && Number.isFinite(parsedPrevious) && parsedOverride === parsedPrevious &&
+        capturedValues[key] !== previousValue) {
+      delete nextRules[key];
+      clearedFields.push(key);
+    }
+  }
+  return { rules: nextRules, capturedValues, clearedFields };
+}
+
 function prepareAutodesignInputDraft() {
   const status = byId('autodesign-input-helper-status');
   const snapshot = lastSnapshot;
@@ -10720,7 +10782,7 @@ function prepareAutodesignInputDraft() {
     return;
   }
   const allowedLayers = [...new Set(selectedLayers)];
-  const rules = previousDraft.rules ? { ...previousDraft.rules } : {};
+  let rules = previousDraft.rules ? { ...previousDraft.rules } : {};
   if (Object.hasOwn(rules, 'allowed_layers_by_net') &&
       (!rules.allowed_layers_by_net || typeof rules.allowed_layers_by_net !== 'object' ||
         Array.isArray(rules.allowed_layers_by_net)) ||
@@ -10745,6 +10807,8 @@ function prepareAutodesignInputDraft() {
     status.textContent = '尚有 ' + netsMissingLayerPolicy.length + ' 个网络缺少层策略；请选择至少一个当前可用铜层，未生成草稿。';
     return;
   }
+  const refreshedRules = reconcileAutodesignRulesWithCapture(rules, lastAutodesignDraftRuleFacts, snapshot);
+  rules = refreshedRules.rules;
   for (const netId of netNames.keys()) {
     if (allowedLayersByNet[netId] === undefined) allowedLayersByNet[netId] = [...allowedLayers];
     if (maxViasByNet[netId] === undefined) maxViasByNet[netId] = viaBudget;
@@ -10758,7 +10822,7 @@ function prepareAutodesignInputDraft() {
   }
   rules.allowed_layers_by_net = allowedLayersByNet;
   rules.max_vias_by_net = maxViasByNet;
-  const draft = { ...previousDraft, pcb_ir: previousDraft.pcb_ir || {}, grid_pitch_mm: pitch, rules };
+  const draft = { ...previousDraft, pcb_ir: {}, grid_pitch_mm: pitch, rules };
   const footprintGeometry = new Map();
   for (const footprint of Array.isArray(snapshot.details?.footprints) ? snapshot.details.footprints : []) {
     const uuid = footprint?.uuid;
@@ -10790,13 +10854,16 @@ function prepareAutodesignInputDraft() {
     ['mm', 'mil', 'um', 'inch'].includes(edgeFact.value.unit) &&
     edgeFact.evidence_refs?.length > 0;
   autodesignInput.value = JSON.stringify(draft, null, 2);
+  lastAutodesignDraftRuleFacts = refreshedRules.capturedValues;
   if (typeof autodesignInput.dispatchEvent === 'function') {
     autodesignInput.dispatchEvent(new Event('input', { bubbles: true }));
   } else {
     autodesignInput.listeners?.get('input')?.();
   }
   const missingReferences = [...new Set(missingEnvelopeReferences)];
-  status.textContent = `草稿已生成：逐网手工策略与其他规则原样保留，只补缺失项；${observedEnvelopeCount} 个唯一封装可从 fullBBox 自动生成包络。` +
+  status.textContent = `草稿已生成：逐网层/过孔策略与未变化的手工规则保留，只补缺失项；${refreshedRules.clearedFields.length
+    ? '已清除与旧捕获匹配但现已过期的规则项：' + refreshedRules.clearedFields.join('、') + '。'
+    : '未检测到可确认的旧捕获规则覆盖。'} ${observedEnvelopeCount} 个唯一封装可从 fullBBox 自动生成包络。` +
     (missingReferences.length ? `缺少封装边界的位号：${missingReferences.slice(0, 12).join('、')}${missingReferences.length > 12 ? '等' : ''}；请提供同源 footprint_envelopes，候选否则会被拒绝。`
       : '封装 fullBBox 可在内核侧绑定。') + '尚未提交任务。';
   if (!edgeClearanceReady) {
