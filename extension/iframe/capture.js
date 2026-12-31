@@ -111,11 +111,15 @@ function resolveSafeSpacingRule(config, name) {
   const rowNames = entry?.column;
   const columnNames = entry?.row;
   const tables = entry?.tables;
-  const conductorNames = ['Track', 'SMD Pad', 'TH Pad', 'SMD Test Point', 'TH Test Point', 'Via',
-    'Fill Region/Teardrop', 'Copper/Plane Zone'];
+  const ruleCategoryNames = ['Track', 'SMD Pad', 'TH Pad', 'SMD Test Point', 'TH Test Point', 'Via',
+    'Fill Region/Teardrop', 'Copper/Plane Zone', 'Slot Region', 'Line', 'Text/Image', 'Board Outline', 'Hole'];
+  const conductorNames = ruleCategoryNames.filter(name => name !== 'Board Outline');
   if (!Array.isArray(rowNames) || !Array.isArray(columnNames) || !tables || typeof tables !== 'object' ||
     Array.isArray(tables) || ![0, 1].includes(entry.status) || rowNames.length !== columnNames.length ||
-    rowNames.some((name, index) => name !== columnNames[index])) return null;
+    rowNames.some((name, index) => name !== columnNames[index]) || new Set(rowNames).size !== rowNames.length ||
+    rowNames.some(name => !ruleCategoryNames.includes(name)) ||
+    rowNames.filter(name => name === 'Board Outline').length > 1 ||
+    conductorNames.some(name => rowNames.filter(label => label === name).length !== 1)) return null;
   const trackRow = rowNames.indexOf('Track');
   const viaRow = rowNames.indexOf('Via');
   if (trackRow < 0 || viaRow < 0 ||

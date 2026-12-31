@@ -188,6 +188,16 @@ test('captures numeric routing rules only when every PCB Net resolves to the sam
   assert.equal(missingBoardFrame.statistics.routingRuleFacts.value.edge_clearance_mm.reason,
     'net_rule_numeric_safe_spacing_board_frame_incomplete');
 
+  const incompleteSpacingConfig = structuredClone(config);
+  incompleteSpacingConfig.Spacing['Safe Spacing'].Standard.row.pop();
+  incompleteSpacingConfig.Spacing['Safe Spacing'].Standard.column.pop();
+  incompleteSpacingConfig.Spacing['Safe Spacing'].Standard.tables['1'].content.pop();
+  const incompleteSpacing = await captureCurrentScope(makeApi([
+    { type: 'net', name: 'GND', Track: 'default', 'Via Size': 'default', 'Safe Spacing': 'default' },
+  ], incompleteSpacingConfig));
+  assert.equal(incompleteSpacing.statistics.routingRuleFacts.value.clearance_mm.status, 'unknown');
+  assert.equal(incompleteSpacing.statistics.routingRuleFacts.value.via_clearance_mm.status, 'unknown');
+
   const missingUnitsConfig = structuredClone(config);
   delete missingUnitsConfig.Physics.Track.Standard.form.data['1'].unit;
   delete missingUnitsConfig.Physics.Track.Standard.form.data['2'].unit;
