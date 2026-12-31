@@ -1,5 +1,7 @@
 # G1 验收台账
 
+2026-12-31 面板新增目标绑定的只读设计流程摘要：按当前 PCB capture target 展示捕获、PCB-IR、布局/布线候选数与选中方案估算长度/过孔、独立软件复核及下一步；捕获变化会使旧 PCB-IR/候选不再显示为当前结果。结果固定声明未执行原生写回，DRC/制造未验证。流程纯函数回归 3/3、`.eext` 构建成员合同 2/2、语法与差异检查通过；panel suite 中此项 PCB-IR 集成断言通过，但整文件仍有其他用例失败，未记为全套通过。未重新构建或安装 `.eext`，没有操作真实工程；宿主读取、写回、保存重开、原生 DRC 与制造仍 **NOT VERIFIED**。
+
 2026-12-30 直连 autodesign 的板边门禁统一：无论 PCB-IR adapter 是否已提前归一，autodesign 都将 global 与 Net-specific Track/Via 净空钳制到 Board edge rule，并在 differential-pair 的最小间距检查中使用正负 Net 各自的线宽和净空；Via drill 回退按每 Net 外径检查。定向 autodesign 模块 40/40、Net/IR routing 组合回归 5/5；真实 EDA DRC 与板边制造检查仍 NOT VERIFIED。
 
 2026-12-30 全局默认与 Net 覆盖回退修正：当全局宽度、clearance、Via OD/净空已观测时保持原始默认值；Net 专属 override 只作用于目标 Net，不再把某个更大覆盖值反向扩散到未覆盖 Net。只有全局值未观测且完整逐 Net 数值齐备时，才为可保守聚合的路由规则生成摘要。Via drill 是精确可选尺寸，只保留其全局/逐 Net 原始适用范围，不按最大值聚合。定向全局+override 回归 3/3 通过；真实宿主规则读取仍 **NOT VERIFIED**。

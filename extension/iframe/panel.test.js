@@ -1547,6 +1547,8 @@ test('local PCB-IR preview uses a fresh read without connecting to the kernel', 
     await button.click();
     const model = JSON.parse(panelNodes.get('ir-preview-json').textContent);
     assert.equal(model.schema_id, 'pcb-agent-project-ir/1');
+    assert.match(panelNodes.get('design-workflow-summary').textContent,
+      /只读 PCB 捕获 已完成.*PCB-IR 已完成.*布局\/布线候选 待处理.*独立软件复核 待处理/);
     assert.equal(model.project.identity.native_id, 'preview-project');
     assert.equal(model.project.boards[0].identity.native_id, 'preview-project/preview-schematic/preview-pcb');
     assert.equal(model.project.boards[0].coverage.primitives.status, 'partial');

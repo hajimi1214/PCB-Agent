@@ -61,6 +61,7 @@ import { bindNativeNetlistComparisonTarget, compareNativeNetlists,
   proveNativeNetlistCaptureCoverage } from './native-netlist-compare.js';
 import { buildProductionGate } from './production-gate.js';
 import { buildDesignInputPreflight, designInputPreflightMessage } from './design-input-preflight.js';
+import { buildDesignWorkflowSummary, formatDesignWorkflowSummary } from './design-workflow-summary.js';
 import { buildHostPreflight, hostApiHandshakeTransition, resolveHostApiHandshake,
   summarizeChunkedIpcCapability } from './host-preflight.js';
 import { createPendingReopenReceipt, persistPendingReopenReceipt, restorePendingReopenReceipt,
@@ -373,6 +374,7 @@ let taskAutoRefreshTimer = null;
 let taskAutoRefreshId = null;
 let taskAutoRefreshCount = 0;
 let currentPcbIr = null;
+let currentPcbIrTargetSha256 = null;
 let capturedGeometryTrackSelection = null;
 let capturedGeometrySelectionDirty = false;
 let candidateSchematicSnapshot = null;
@@ -6035,6 +6037,7 @@ async function openBoardDocument(board, button, documentUuid, documentType, labe
 
 function clearIrPreview(message) {
   currentPcbIr = null;
+  currentPcbIrTargetSha256 = null;
   capturedGeometryTrackSelection = null;
   capturedGeometrySelectionDirty = false;
   renderCapturedGeometryTrackOptions(null);
@@ -9245,6 +9248,7 @@ export function renderTaskState(state) {
   byId('refresh-task').disabled = state.busy || !kernel?.connected || !active;
   byId('cancel-task').disabled = state.busy || !kernel?.connected || !active || isFinishedTask(active.status) || active.status === 'outcome_unknown' || active.status === 'cancel_requested';
   scheduleTaskAutoRefresh(state);
+  updateDesignWorkflowSummary(active);
 }
 
 function exportCurrentTaskResult() {
@@ -9570,6 +9574,7 @@ async function previewLocalPcbIr() {
 
 function renderLocalPcbIr(model, message) {
   currentPcbIr = model;
+  currentPcbIrTargetSha256 = lastSnapshotTarget?.target_sha256 || null;
   renderCapturedGeometryTrackOptions(model);
   renderPcbIrCoverage(model);
   exportIrButton.disabled = false;
@@ -9577,6 +9582,23 @@ function renderLocalPcbIr(model, message) {
   byId('ir-preview-json').textContent = JSON.stringify(model, null, 2);
   byId('ir-preview-details').open = true;
   byId('ir-preview-message').textContent = message;
+}
+
+function updateDesignWorkflowSummary(active = modelTasks?.active) {
+  const documentType = lastSnapshot?.currentDocument?.status === 'observed'
+    ? lastSnapshot.currentDocument.value.documentType === 3 ? 'pcb'
+      : lastSnapshot.currentDocument.value.documentType === 1 ? 'schematic' : 'unknown'
+    : 'unknown';
+  const summary = buildDesignWorkflowSummary({
+    capture: { status: lastSnapshot?.status === 'observed' ? 'observed' : 'unknown', document_type: documentType },
+    currentTargetSha256: lastSnapshotTarget?.target_sha256 || null,
+    pcbIr: currentPcbIr,
+    pcbIrTargetSha256: currentPcbIrTargetSha256,
+    task: active,
+    taskResult: currentAutodesignResult,
+    resultTaskId: currentAutodesignResultTaskId,
+  });
+  byId('design-workflow-summary').textContent = formatDesignWorkflowSummary(summary);
 }
 
 async function submitGeometryTask() {

@@ -147,6 +147,7 @@ jobs:
                       "iframe/schematic-layout.js",
                       "iframe/native-writeback-guard.js",
                       "iframe/design-input-preflight.js",
+                      "iframe/design-workflow-summary.js",
                       "iframe/autodesign-preview.js",
                       "iframe/autodesign-review.js",
                       "iframe/netlist-gate.js",

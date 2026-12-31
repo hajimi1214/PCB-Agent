@@ -89,6 +89,7 @@ async function main() {
     'iframe/import-source.js',
     'iframe/import-recovery.js',
     'iframe/design-input-preflight.js',
+    'iframe/design-workflow-summary.js',
     'iframe/schematic-layout.js',
     'iframe/netlist-gate.js',
     'iframe/native-netlist-compare.js',
