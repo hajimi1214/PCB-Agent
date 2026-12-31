@@ -46,7 +46,7 @@ import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js'
 import { buildCandidateReselectionBaseline, buildCandidateReselectionFailureReview,
   buildCandidateReselectionReview, buildCandidateReviewAudit,
   buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan, candidateReselectionReviewReceipt,
-  createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
+  createDesignApplyController, createOfficialEdaWriteHost, serializeDesignApplyPlanDryRun } from './design-apply.js';
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyPreflight, isTrustedIsolatedCopyBinding,
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { buildSourceFormatRecoveryState } from './import-source.js';
@@ -11807,23 +11807,55 @@ async function applyCurrentDesignCandidate() {
   }
 }
 
-function exportDesignApplyPlan() {
-  if (!currentDesignApplyPlan || currentNetlistGate?.canPrepareReviewPlan !== true) {
-    byId('design-apply-status').textContent = '审核计划导出已拒绝：没有基于完整当前 DRC 的计划。';
+async function exportDesignApplyPlan() {
+  const plan = currentDesignApplyPlan;
+  const active = modelTasks?.active;
+  const resultTaskId = active?.taskType === 'design.autoplan'
+    ? currentAutodesignResultTaskId : currentRoutingIrResultTaskId;
+  const selectedCandidateId = active?.taskType === 'design.autoplan'
+    ? currentAutodesignResult?.selected?.placement_candidate_id
+    : currentRoutingIrResult?.status === 'candidate' ? 'routing-ir-candidate' : null;
+  const candidateAudit = currentCandidateReviewAudit(active);
+  const getCurrentState = () => {
+    const liveActive = modelTasks?.active;
+    return {
+      plan: currentDesignApplyPlan,
+      active: liveActive,
+      currentTarget: lastSnapshotTarget,
+      resultTaskId: liveActive?.taskType === 'design.autoplan'
+        ? currentAutodesignResultTaskId : currentRoutingIrResultTaskId,
+      selectedCandidateId: liveActive?.taskType === 'design.autoplan'
+        ? currentAutodesignResult?.selected?.placement_candidate_id
+        : currentRoutingIrResult?.status === 'candidate' ? 'routing-ir-candidate' : null,
+      candidateAudit: currentCandidateReviewAudit(liveActive),
+      reselectionReview: currentCandidateReselectionReview,
+      netlistGateReady: currentNetlistGate?.canPrepareReviewPlan === true,
+    };
+  };
+  const validation = await serializeDesignApplyPlanDryRun({ plan, active, currentTarget: lastSnapshotTarget,
+    resultTaskId, selectedCandidateId, candidateAudit, reselectionReview: currentCandidateReselectionReview,
+    netlistGateReady: currentNetlistGate?.canPrepareReviewPlan === true, getCurrentState });
+  if (validation.status !== 'ready' || typeof validation.json !== 'string') {
+    currentDesignApplyPlan = null;
+    byId('design-apply-plan-json').textContent =
+      '离线 dry-run 导出已拒绝；未生成任何写回内容。请重新审核当前候选后再导出。';
+    updateDesignApplyControls();
+    byId('design-apply-status').textContent = '计划导出未通过即时复核：' +
+      (validation.reason_codes || ['dry_run_plan_invalid']).join('、') + '。没有创建下载文件或写入 EDA。';
     return;
   }
   try {
-    const blob = new Blob([JSON.stringify(currentDesignApplyPlan, null, 2)], { type: 'application/json' });
+    const blob = new Blob([validation.json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'pcb-agent-design-apply-plan.json';
+    link.download = 'pcb-agent-design-apply-dry-run.json';
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    byId('design-apply-status').textContent = '已下载写回计划 JSON（' + currentDesignApplyPlan.operation_count +
-      ' 条操作，摘要 ' + currentDesignApplyPlan.plan_sha256.slice(0, 16) + '…）；文件仅供审核或受控适配器使用，未写入 EDA。';
+    byId('design-apply-status').textContent = '已导出离线 dry-run 审核包（' + plan.operation_count +
+      ' 条候选操作，摘要 ' + plan.plan_sha256.slice(0, 16) + '…）；执行权限为 none，未写入 EDA。';
   } catch {
     byId('design-apply-status').textContent = '写回计划 JSON 下载失败；当前计划仍保留在页面中，未写入 EDA。';
   }

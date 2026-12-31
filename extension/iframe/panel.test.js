@@ -94,6 +94,32 @@ test('routing objective comparison explains estimated length-via tradeoff', asyn
   }
 });
 
+test('offline design-plan dry-run refuses stale state without creating a download', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  const previousCreateObjectURL = URL.createObjectURL;
+  const previousRevokeObjectURL = URL.revokeObjectURL;
+  let blobCreationCount = 0;
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  URL.createObjectURL = () => { blobCreationCount += 1; return 'blob:dry-run'; };
+  URL.revokeObjectURL = () => {};
+  try {
+    await import('./panel.js?dry-run-export-stale-state');
+    await nodes.get('export-design-apply-plan').click();
+    assert.equal(blobCreationCount, 0);
+    assert.match(nodes.get('design-apply-status').textContent, /没有创建下载文件或写入 EDA/);
+    assert.match(nodes.get('design-apply-plan-json').textContent, /未生成任何写回内容/);
+  } finally {
+    URL.createObjectURL = previousCreateObjectURL;
+    URL.revokeObjectURL = previousRevokeObjectURL;
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('authentication failure state callback immediately disables the real task controls', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));

@@ -4,7 +4,7 @@ import { captureSnapshot } from '../capture-fixture.js';
 import { canonicalJson, sha256Hex, targetForSnapshot } from './ipc.js';
 import { buildCandidateReselectionBaseline, buildCandidateReselectionFailureReview,
   buildCandidateReselectionReview, candidateReselectionReviewReceipt, buildCandidateReviewAudit,
-  buildDesignApplyPlan, buildIncrementalRatlineApplyPlan,
+  buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, serializeDesignApplyPlanDryRun,
   buildRoutingApplyPlan, createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 
 const observed = value => ({ status: 'observed', value, reason: null });
@@ -118,6 +118,79 @@ test('recomputed candidate review is task-bound and requires explicit acceptance
   const notSubmitted = buildCandidateReselectionFailureReview({ baseline: { ...baseline },
     active: sourceActive, reason: 'reselection_task_not_submitted' });
   assert.equal(notSubmitted.status, 'unverified');
+});
+
+test('offline apply-plan dry run rechecks the accepted candidate binding before serialization', async () => {
+  const snapshot = unlockedSnapshot();
+  const target = await targetForSnapshot(snapshot);
+  const previousId = 'c'.repeat(64);
+  const requestedId = 'd'.repeat(64);
+  const sourceActive = { taskId: 'dry-run-source', taskType: 'design.autoplan', status: 'succeeded', target };
+  const sourceResult = { selected: { placement_candidate_id: previousId },
+    candidates: [{ placement_candidate_id: requestedId, eligible: true,
+      routing: { independent_verification: { status: 'pass' } } }] };
+  const baseline = buildCandidateReselectionBaseline({ active: sourceActive, result: sourceResult,
+    currentTarget: target, resultTaskId: sourceActive.taskId, requestedCandidateId: requestedId });
+  assert.ok(baseline);
+  const active = { taskId: 'dry-run-result', taskType: 'design.autoplan', status: 'succeeded', target };
+  const result = { schema: 'pcb-agent-autodesign/1', status: 'candidate', candidate_only: true,
+    eda_written: false, drc_verified: false, constraint_coverage: completeConstraintCoverage(),
+    selected: { placement_candidate_id: requestedId, eligible: true,
+      operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
+        start_mm: { x: 1, y: 2 }, end_mm: { x: 3, y: 4 }, width_mm: 0.254 }],
+      routing: { independent_verification: { status: 'pass' }, terminal_tree_verification: [] } },
+    candidate_reselection: { schema: 'pcb-agent-candidate-reselection/1',
+      status: 'recomputed_verified_candidate_selected', requested_candidate_id: requestedId,
+      selected_candidate_id: requestedId, independent_verification: 'pass', eda_written: false } };
+  const pendingReview = buildCandidateReselectionReview({ baseline, active, result,
+    currentTarget: target, resultTaskId: active.taskId });
+  const reselectionReview = { ...pendingReview, status: 'accepted' };
+  const candidateAudit = buildCandidateReviewAudit({ active, result, currentTarget: target,
+    resultTaskId: active.taskId, reselectionReview });
+  assert.equal(candidateAudit.eligible, true);
+  const plan = await buildDesignApplyPlan({ result, target, snapshot,
+    netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
+    planMetadata: { candidate_audit: candidateAudit } });
+  const getCurrentState = () => ({ plan, active, currentTarget: target, resultTaskId: active.taskId,
+    selectedCandidateId: requestedId, candidateAudit, reselectionReview, netlistGateReady: true });
+  const exported = await serializeDesignApplyPlanDryRun({ plan, active, currentTarget: target,
+    resultTaskId: active.taskId, selectedCandidateId: requestedId, candidateAudit, reselectionReview,
+    netlistGateReady: true, getCurrentState });
+  assert.equal(exported.status, 'ready');
+  const envelope = JSON.parse(exported.json);
+  assert.equal(envelope.schema, 'pcb-agent-design-apply-dry-run/1');
+  assert.equal(envelope.mode, 'offline_review_only');
+  assert.equal(envelope.native_write_performed, false);
+  assert.equal(envelope.plugin_execution_authority, 'none');
+  assert.equal(envelope.plan.plan_sha256, plan.plan_sha256);
+
+  const staleBindings = await serializeDesignApplyPlanDryRun({ plan, active,
+    currentTarget: { ...target, target_sha256: 'e'.repeat(64) }, resultTaskId: active.taskId,
+    selectedCandidateId: requestedId, candidateAudit, reselectionReview, netlistGateReady: true });
+  assert.equal(staleBindings.status, 'rejected');
+  assert.equal(staleBindings.json, null);
+  assert.ok(staleBindings.reason_codes.includes('capture_binding_mismatch'));
+
+  const unaccepted = await serializeDesignApplyPlanDryRun({ plan, active, currentTarget: target,
+    resultTaskId: active.taskId, selectedCandidateId: requestedId, candidateAudit,
+    reselectionReview: { ...reselectionReview, status: 'pending_review' }, netlistGateReady: true });
+  assert.equal(unaccepted.status, 'rejected');
+  assert.equal(unaccepted.json, null);
+  assert.ok(unaccepted.reason_codes.includes('reselection_review_not_currently_accepted'));
+
+  const changedDuringExport = await serializeDesignApplyPlanDryRun({ plan, active, currentTarget: target,
+    resultTaskId: active.taskId, selectedCandidateId: requestedId, candidateAudit, reselectionReview,
+    netlistGateReady: true, getCurrentState: () => ({ ...getCurrentState(), active: { ...active, taskId: 'changed-task' } }) });
+  assert.equal(changedDuringExport.status, 'rejected');
+  assert.equal(changedDuringExport.json, null);
+  assert.ok(changedDuringExport.reason_codes.includes('binding_changed_during_export'));
+
+  const staleDigest = await serializeDesignApplyPlanDryRun({ plan: { ...plan, plan_sha256: '0'.repeat(64) },
+    active, currentTarget: target, resultTaskId: active.taskId, selectedCandidateId: requestedId,
+    candidateAudit, reselectionReview, netlistGateReady: true });
+  assert.equal(staleDigest.status, 'rejected');
+  assert.equal(staleDigest.json, null);
+  assert.ok(staleDigest.reason_codes.includes('plan_digest_mismatch'));
 });
 
 function pairCopperVerification(pair) {

@@ -231,6 +231,80 @@ export function candidateReselectionReviewReceipt(review) {
   };
 }
 
+export async function serializeDesignApplyPlanDryRun({ plan, active, currentTarget, resultTaskId,
+  selectedCandidateId, candidateAudit, reselectionReview = null, netlistGateReady = false, getCurrentState = null }) {
+  const reasons = [];
+  if (!record(plan) || plan.schema !== PLAN_SCHEMA || !Array.isArray(plan.operations) ||
+      !Number.isSafeInteger(plan.operation_count) || plan.operation_count !== plan.operations.length) {
+    reasons.push('plan_invalid');
+  }
+  if (!active || active.status !== 'succeeded' ||
+      !['design.autoplan', 'routing.ir.plan', 'routing.ir.retry'].includes(active.taskType) ||
+      typeof active.taskId !== 'string' || active.taskId !== resultTaskId) {
+    reasons.push('task_binding_mismatch');
+  }
+  if (!currentTarget?.target_sha256 || active?.target?.target_sha256 !== currentTarget.target_sha256 ||
+      plan?.target?.target_sha256 !== currentTarget.target_sha256) {
+    reasons.push('capture_binding_mismatch');
+  }
+  if (!record(candidateAudit) || candidateAudit.schema !== 'pcb-agent/candidate-review/1' ||
+      candidateAudit.eligible !== true || candidateAudit.task_id !== active?.taskId ||
+      candidateAudit.target_sha256 !== currentTarget?.target_sha256 ||
+      !record(plan?.candidate_audit) || canonicalJson(plan.candidate_audit) !== canonicalJson(candidateAudit)) {
+    reasons.push('candidate_review_mismatch');
+  }
+  if (typeof selectedCandidateId !== 'string' || !selectedCandidateId ||
+      plan?.candidate_id !== selectedCandidateId) reasons.push('candidate_binding_mismatch');
+  if (netlistGateReady !== true) reasons.push('current_drc_gate_unavailable');
+  if (candidateAudit?.candidate_reselection_review) {
+    const review = reselectionReview;
+    if (!record(review) || review.schema !== 'pcb-agent/candidate-reselection-review/1' ||
+        review.verified !== true || review.status !== 'accepted' ||
+        review.result_task_id !== active?.taskId || review.target_sha256 !== currentTarget?.target_sha256 ||
+        review.selected_candidate_id !== selectedCandidateId ||
+        candidateAudit.candidate_reselection_review.status !== 'accepted' ||
+        candidateAudit.candidate_reselection_review.result_task_id !== active?.taskId ||
+        candidateAudit.candidate_reselection_review.selected_candidate_id !== selectedCandidateId) {
+      reasons.push('reselection_review_not_currently_accepted');
+    }
+  }
+  if (record(plan) && plan.schema === PLAN_SCHEMA && Array.isArray(plan.operations) &&
+      Number.isSafeInteger(plan.operation_count) && plan.operation_count === plan.operations.length) {
+    try {
+      const expectedDigest = await sha256Hex(canonicalJson(digestValue(planDigestInput(plan))));
+      if (plan.plan_sha256 !== expectedDigest) reasons.push('plan_digest_mismatch');
+    } catch {
+      reasons.push('plan_digest_unverifiable');
+    }
+  }
+  if (typeof getCurrentState === 'function') {
+    let live;
+    try { live = getCurrentState(); } catch { live = null; }
+    if (!record(live) || live.plan !== plan || live.active?.taskId !== active?.taskId ||
+        live.active?.taskType !== active?.taskType || live.active?.status !== 'succeeded' ||
+        live.resultTaskId !== resultTaskId || live.currentTarget?.target_sha256 !== currentTarget?.target_sha256 ||
+        live.selectedCandidateId !== selectedCandidateId || live.netlistGateReady !== true ||
+        !record(live.candidateAudit) || canonicalJson(live.candidateAudit) !== canonicalJson(candidateAudit) ||
+        canonicalJson(live.reselectionReview || null) !== canonicalJson(reselectionReview || null)) {
+      reasons.push('binding_changed_during_export');
+    }
+  }
+  if (reasons.length) return { status: 'rejected', reason_codes: [...new Set(reasons)], json: null };
+  const envelope = {
+    schema: 'pcb-agent-design-apply-dry-run/1',
+    mode: 'offline_review_only',
+    status: 'ready_for_manual_review',
+    task_id: active.taskId,
+    target_sha256: currentTarget.target_sha256,
+    candidate_id: selectedCandidateId,
+    plan_sha256: plan.plan_sha256,
+    native_write_performed: false,
+    plugin_execution_authority: 'none',
+    plan: JSON.parse(JSON.stringify(plan)),
+  };
+  return { status: 'ready', reason_codes: [], json: JSON.stringify(envelope, null, 2) };
+}
+
 export function buildCandidateReviewAudit({ active, result, currentTarget, resultTaskId = null, reselectionReview = null }) {
   const target = active?.target;
   const pcbDocuments = Array.isArray(target?.documents)
