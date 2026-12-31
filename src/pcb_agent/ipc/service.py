@@ -604,6 +604,7 @@ class _PendingTaskUpload:
     started_at: float
     received: bytearray = field(default_factory=bytearray)
     next_chunk_index: int = 0
+    expiry_task: asyncio.Task[None] | None = None
 
 
 @dataclass
@@ -836,6 +837,9 @@ class KernelServer:
                     return
         except (ConnectionClosed, ConnectionError, OSError, ProtocolError):
             pass
+        finally:
+            for task_id in tuple(connection.pending_uploads):
+                self._drop_task_upload(connection, task_id)
 
     async def _dispatch(self, raw_request: dict[str, Any], connection: _Connection) -> tuple[dict[str, Any], bool]:
         # The network handler validates the complete envelope before calling
@@ -1067,9 +1071,11 @@ class KernelServer:
         payload = request["payload"]
         assert isinstance(task_id, str) and isinstance(target, dict)
         now = time.monotonic()
+        expired_current = False
         for stale_id, upload in list(connection.pending_uploads.items()):
             if now - upload.started_at > _TASK_SUBMIT_UPLOAD_TTL_SECONDS:
-                del connection.pending_uploads[stale_id]
+                self._drop_task_upload(connection, stale_id)
+                expired_current = expired_current or stale_id == task_id
 
         if operation == "task.submit.begin":
             if set(payload) != {"task_type", "input_bytes", "input_sha256"}:
@@ -1094,12 +1100,18 @@ class KernelServer:
                         "ready": True, "received_bytes": len(current.received),
                         "next_chunk_index": current.next_chunk_index,
                     })
+                self._drop_task_upload(connection, task_id)
                 raise ProtocolError("idempotency_conflict")
             if connection.pending_uploads:
                 raise ProtocolError("upload_in_progress", retryable=True)
-            connection.pending_uploads[task_id] = _PendingTaskUpload(
+            ttl_seconds = _TASK_SUBMIT_UPLOAD_TTL_SECONDS
+            upload = _PendingTaskUpload(
                 task_type=task_type, target=target, input_bytes=input_bytes,
                 input_sha256=input_sha256, started_at=now,
+            )
+            connection.pending_uploads[task_id] = upload
+            upload.expiry_task = asyncio.create_task(
+                self._expire_task_submit_upload(connection, task_id, upload, ttl_seconds)
             )
             return _json_response(request["message_id"], task_id, status="succeeded", result={
                 "ready": True, "received_bytes": 0, "next_chunk_index": 0,
@@ -1109,37 +1121,48 @@ class KernelServer:
         current = connection.pending_uploads.get(task_id)
         if operation == "task.submit.abort":
             if payload:
+                self._drop_task_upload(connection, task_id)
                 raise ProtocolError("invalid_request")
-            aborted = current is not None
-            connection.pending_uploads.pop(task_id, None)
+            if current is not None and current.target["target_sha256"] != target["target_sha256"]:
+                self._drop_task_upload(connection, task_id)
+                raise ProtocolError("target_mismatch")
+            aborted = self._drop_task_upload(connection, task_id) is not None
             return _json_response(request["message_id"], task_id, status="succeeded",
                                   result={"aborted": aborted})
         if current is None:
-            raise ProtocolError("upload_not_found")
+            raise ProtocolError("upload_expired" if expired_current else "upload_not_found")
         if current.target["target_sha256"] != target["target_sha256"]:
-            connection.pending_uploads.pop(task_id, None)
+            self._drop_task_upload(connection, task_id)
             raise ProtocolError("target_mismatch")
         if now - current.started_at > _TASK_SUBMIT_UPLOAD_TTL_SECONDS:
-            connection.pending_uploads.pop(task_id, None)
+            self._drop_task_upload(connection, task_id)
             raise ProtocolError("upload_expired")
 
         if operation == "task.submit.chunk":
             if set(payload) != {"chunk_index", "chunk_base64"}:
+                self._drop_task_upload(connection, task_id)
                 raise ProtocolError("invalid_request")
             chunk_index = payload["chunk_index"]
             chunk_base64 = payload["chunk_base64"]
             if (isinstance(chunk_index, bool) or not isinstance(chunk_index, int)
                     or chunk_index != current.next_chunk_index):
+                self._drop_task_upload(connection, task_id)
                 raise ProtocolError("upload_chunk_order_invalid")
             if not isinstance(chunk_base64, str) or len(chunk_base64) > 4 * ((_TASK_SUBMIT_CHUNK_BYTES + 2) // 3):
+                self._drop_task_upload(connection, task_id)
                 raise ProtocolError("upload_chunk_invalid")
             try:
                 chunk = base64.b64decode(chunk_base64, validate=True)
             except (binascii.Error, ValueError):
+                self._drop_task_upload(connection, task_id)
                 raise ProtocolError("upload_chunk_invalid") from None
             remaining = current.input_bytes - len(current.received)
+            if remaining <= 0:
+                self._drop_task_upload(connection, task_id)
+                raise ProtocolError("upload_chunk_invalid")
             expected_size = min(_TASK_SUBMIT_CHUNK_BYTES, remaining)
             if len(chunk) != expected_size:
+                self._drop_task_upload(connection, task_id)
                 raise ProtocolError("upload_chunk_invalid")
             current.received.extend(chunk)
             current.next_chunk_index += 1
@@ -1148,25 +1171,26 @@ class KernelServer:
                 "next_chunk_index": current.next_chunk_index,
             })
 
-        if operation != "task.submit.commit" or set(payload) != {"input_sha256"}:
+        if set(payload) != {"input_sha256"}:
+            self._drop_task_upload(connection, task_id)
             raise ProtocolError("invalid_request")
         if payload["input_sha256"] != current.input_sha256:
-            connection.pending_uploads.pop(task_id, None)
+            self._drop_task_upload(connection, task_id)
             raise ProtocolError("upload_digest_mismatch")
         raw_input = bytes(current.received)
         if len(raw_input) != current.input_bytes or not hmac.compare_digest(
             hashlib.sha256(raw_input).hexdigest(), current.input_sha256
         ):
-            connection.pending_uploads.pop(task_id, None)
+            self._drop_task_upload(connection, task_id)
             raise ProtocolError("upload_digest_mismatch")
         try:
             task_input = decode_json_message(raw_input, max_bytes=MAX_TASK_INPUT_BYTES)
             if canonical_json(task_input, max_bytes=MAX_TASK_INPUT_BYTES) != raw_input:
                 raise ProtocolError("upload_payload_not_canonical")
         except ProtocolError:
-            connection.pending_uploads.pop(task_id, None)
+            self._drop_task_upload(connection, task_id)
             raise
-        connection.pending_uploads.pop(task_id, None)
+        self._drop_task_upload(connection, task_id)
         submit_request = {
             **request,
             "operation": "task.submit",
@@ -1177,6 +1201,23 @@ class KernelServer:
             },
         }
         return await self._submit(submit_request)
+
+    def _drop_task_upload(self, connection: _Connection, task_id: str) -> _PendingTaskUpload | None:
+        upload = connection.pending_uploads.pop(task_id, None)
+        if upload is not None and upload.expiry_task is not None:
+            if upload.expiry_task is not asyncio.current_task():
+                upload.expiry_task.cancel()
+        return upload
+
+    async def _expire_task_submit_upload(
+        self, connection: _Connection, task_id: str, upload: _PendingTaskUpload, ttl_seconds: float
+    ) -> None:
+        try:
+            await asyncio.sleep(ttl_seconds)
+        except asyncio.CancelledError:
+            return
+        if connection.pending_uploads.get(task_id) is upload:
+            connection.pending_uploads.pop(task_id, None)
 
     async def _submit(self, request: dict[str, Any]) -> dict[str, Any]:
         payload = validate_task_payload(request["payload"])

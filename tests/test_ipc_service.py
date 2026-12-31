@@ -199,12 +199,6 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(begin_response["result"]["ready"])
         chunk_bytes = begin_response["result"]["chunk_bytes"]
         chunks = [raw_input[offset:offset + chunk_bytes] for offset in range(0, len(raw_input), chunk_bytes)]
-        out_of_order = envelope("task.submit.chunk", task_id=task_id, target=self.target, payload={
-            "chunk_index": 1, "chunk_base64": base64.b64encode(chunks[0]).decode("ascii"),
-        })
-        order_error = await self.send(client, out_of_order)
-        self.assertEqual(order_error["error"]["code"], "upload_chunk_order_invalid")
-
         received_bytes = 0
         for index, chunk in enumerate(chunks):
             request = envelope("task.submit.chunk", task_id=task_id, target=self.target, payload={
@@ -227,6 +221,117 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.status, "succeeded")
         self.assertEqual(task.result, {"received_utf8_bytes": len(value["payload"].encode("utf-8"))})
         self.assertIn("transport.task_submit_chunked", self.server.capabilities())
+
+    async def test_chunked_submit_failures_release_staging_and_recover(self) -> None:
+        client = await self.open()
+        await self.authenticate(client)
+
+        async def summarize(value: dict, _target: dict) -> dict:
+            return {"received_utf8_bytes": len(value["payload"].encode("utf-8"))}
+
+        self.registry._handlers["model.validate"] = summarize
+        value = {"payload": "x" * (MAX_TASK_INPUT_BYTES // 32)}
+        raw_input = canonical_json(value, max_bytes=MAX_TASK_INPUT_BYTES)
+        self.assertGreater(len(raw_input), 1_048_576)
+        input_sha256 = hashlib.sha256(raw_input).hexdigest()
+
+        async def begin_upload(task_id: str, target: dict | None = None) -> int:
+            request = envelope("task.submit.begin", task_id=task_id, target=target or self.target, payload={
+                "task_type": "model.validate",
+                "input_bytes": len(raw_input),
+                "input_sha256": input_sha256,
+            })
+            response = await self.send(client, request)
+            self.assertEqual(response["status"], "succeeded", response.get("error"))
+            self.assertTrue(response["result"]["ready"])
+            return response["result"]["chunk_bytes"]
+
+        async def push_chunk(task_id: str, index: int, chunk_bytes: int, target: dict | None = None) -> dict:
+            start = index * chunk_bytes
+            chunk = raw_input[start:start + chunk_bytes]
+            return await self.send(client, envelope("task.submit.chunk", task_id=task_id,
+                target=target or self.target, payload={
+                    "chunk_index": index,
+                    "chunk_base64": base64.b64encode(chunk).decode("ascii"),
+                }))
+
+        async def assert_protocol_error(response: dict, code: str, task_id: str) -> None:
+            self.assertEqual(response["error"]["code"], code)
+            self.assertNotIn(task_id, self.server._tasks)
+
+        missing_id = str(uuid.uuid4())
+        chunk_bytes = await begin_upload(missing_id)
+        await push_chunk(missing_id, 0, chunk_bytes)
+        missing_commit = await self.send(client, envelope("task.submit.commit", task_id=missing_id,
+            target=self.target, payload={"input_sha256": input_sha256}))
+        await assert_protocol_error(missing_commit, "upload_digest_mismatch", missing_id)
+
+        order_id = str(uuid.uuid4())
+        chunk_bytes = await begin_upload(order_id)
+        order_error = await push_chunk(order_id, 1, chunk_bytes)
+        await assert_protocol_error(order_error, "upload_chunk_order_invalid", order_id)
+
+        duplicate_id = str(uuid.uuid4())
+        chunk_bytes = await begin_upload(duplicate_id)
+        first_chunk = await push_chunk(duplicate_id, 0, chunk_bytes)
+        self.assertEqual(first_chunk["status"], "succeeded")
+        duplicate_error = await push_chunk(duplicate_id, 0, chunk_bytes)
+        await assert_protocol_error(duplicate_error, "upload_chunk_order_invalid", duplicate_id)
+
+        extra_id = str(uuid.uuid4())
+        chunk_bytes = await begin_upload(extra_id)
+        chunk_count = (len(raw_input) + chunk_bytes - 1) // chunk_bytes
+        for index in range(chunk_count):
+            response = await push_chunk(extra_id, index, chunk_bytes)
+            self.assertEqual(response["status"], "succeeded")
+        extra_error = await push_chunk(extra_id, chunk_count, chunk_bytes)
+        await assert_protocol_error(extra_error, "upload_chunk_invalid", extra_id)
+
+        digest_id = str(uuid.uuid4())
+        chunk_bytes = await begin_upload(digest_id)
+        chunk_count = (len(raw_input) + chunk_bytes - 1) // chunk_bytes
+        for index in range(chunk_count):
+            response = await push_chunk(digest_id, index, chunk_bytes)
+            self.assertEqual(response["status"], "succeeded")
+        digest_error = await self.send(client, envelope("task.submit.commit", task_id=digest_id,
+            target=self.target, payload={"input_sha256": hashlib.sha256(b"wrong digest").hexdigest()}))
+        await assert_protocol_error(digest_error, "upload_digest_mismatch", digest_id)
+
+        target_id = str(uuid.uuid4())
+        chunk_bytes = await begin_upload(target_id)
+        changed_target = deepcopy(self.target)
+        changed_target["board"]["native_id"] = "different-board"
+        changed_target = rehash_target(changed_target)
+        target_error = await push_chunk(target_id, 0, chunk_bytes, changed_target)
+        await assert_protocol_error(target_error, "target_mismatch", target_id)
+
+        expired_id = str(uuid.uuid4())
+        with patch("pcb_agent.ipc.service._TASK_SUBMIT_UPLOAD_TTL_SECONDS", 0.02):
+            await begin_upload(expired_id)
+        await asyncio.sleep(0.05)
+        self.assertNotIn(expired_id, self.server._tasks)
+
+        cancelled_id = str(uuid.uuid4())
+        await begin_upload(cancelled_id)
+        aborted = await self.send(client, envelope("task.submit.abort", task_id=cancelled_id,
+            target=self.target, payload={}))
+        self.assertEqual(aborted["result"], {"aborted": True})
+        self.assertNotIn(cancelled_id, self.server._tasks)
+
+        recovery_id = str(uuid.uuid4())
+        chunk_bytes = await begin_upload(recovery_id)
+        chunk_count = (len(raw_input) + chunk_bytes - 1) // chunk_bytes
+        for index in range(chunk_count):
+            response = await push_chunk(recovery_id, index, chunk_bytes)
+            self.assertEqual(response["status"], "succeeded")
+        self.assertNotIn(recovery_id, self.server._tasks)
+        committed = await self.send(client, envelope("task.submit.commit", task_id=recovery_id,
+            target=self.target, payload={"input_sha256": input_sha256}))
+        self.assertEqual(committed["status"], "accepted")
+        task = self.server._tasks[recovery_id]
+        await task.worker
+        self.assertEqual(task.status, "succeeded")
+        self.assertEqual(task.result, {"received_utf8_bytes": len(value["payload"].encode("utf-8"))})
 
     async def test_origin_filter_and_loopback_bound_listener(self) -> None:
         self.assertEqual(self.server._server.sockets[0].getsockname()[0], "127.0.0.1")
