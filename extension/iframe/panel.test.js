@@ -4,6 +4,7 @@ import test from 'node:test';
 import { canonicalJson, deriveSessionKey, hmacSha256Hex, responseAuthMac, sha256Hex } from './ipc.js';
 import { ModelValidationTasks } from './tasks.js';
 import { buildImportRecoveryDiagnosticReceipt, transitionImportRecovery } from './import-recovery.js';
+import { buildRepairCandidateReviewPackage } from './autodesign-review.js';
 
 const extensionVersion = JSON.parse(readFileSync(new URL('../extension.json', import.meta.url), 'utf8')).version;
 
@@ -5865,6 +5866,45 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
     assert.equal(exportButton.disabled, false, 'An invalid review package cannot clear the current preview.');
     assert.match(nodes.get('repair-candidate-package-status').textContent, /审核包拒绝只读检查/);
     assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
+    const reviewHash = 'a'.repeat(64);
+    const reviewCandidate = { placement_candidate_id: 'repair-candidate', eligible: true,
+      routing: { summary: { routed_nets: 2, total_nets: 2, via_count: 1, length_mm_estimate: '12.4' },
+        independent_verification: { status: 'pass' } } };
+    const reviewActive = { taskId: 'repair-task', taskType: 'design.autoplan', status: 'succeeded',
+      inputSha256: reviewHash, resultSha256: 'b'.repeat(64),
+      target: { target_sha256: 'c'.repeat(64), documents: [{ capture_sha256: 'd'.repeat(64) }] } };
+    const reviewPackage = await buildRepairCandidateReviewPackage({
+      active: reviewActive, currentTarget: { target_sha256: reviewActive.target.target_sha256 },
+      review: { schema: 'pcb-agent/candidate-reselection-review/1', status: 'accepted', verified: true,
+        source_task_id: 'source-task', result_task_id: reviewActive.taskId,
+        target_sha256: reviewActive.target.target_sha256,
+        requested_candidate_id: reviewCandidate.placement_candidate_id,
+        previous_candidate_id: 'before-candidate', selected_candidate_id: reviewCandidate.placement_candidate_id,
+        independent_grid_verification: 'pass',
+        metrics_before: { route_length_mm: '14.1', via_count: 2, route_bend_count: 8 },
+        metrics_after: { route_length_mm: '12.4', via_count: 1, route_bend_count: 5 },
+        deltas: { route_length_mm: '-1.7', via_count: -1, route_bend_count: -3 },
+        repair_recompute: { schema: 'pcb-agent-repair-recompute/1', repair_id: 'repair-1',
+          source_task_id: 'source-task', result_task_id: reviewActive.taskId,
+          target_sha256: reviewActive.target.target_sha256, source_input_sha256: 'e'.repeat(64),
+          result_input_sha256: reviewActive.inputSha256, patch_sha256: 'f'.repeat(64),
+          requested_candidate_id: reviewCandidate.placement_candidate_id,
+          previous_candidate_id: 'before-candidate', hard_constraints_preserved: true,
+          before_independent_grid_verification: 'fail', changed_fields: ['placement.objectives'] } },
+      result: { schema: 'pcb-agent-autodesign/1', candidate_only: true, eda_written: false,
+        selected: reviewCandidate, candidate_reselection: {
+          status: 'recomputed_verified_candidate_selected',
+          requested_candidate_id: reviewCandidate.placement_candidate_id,
+          selected_candidate_id: reviewCandidate.placement_candidate_id,
+          independent_verification: 'pass', eda_written: false } },
+    });
+    const reviewPackageText = JSON.stringify(reviewPackage);
+    file.files = [{ size: reviewPackageText.length, text: async () => reviewPackageText }];
+    await file.listeners.get('change')();
+    assert.match(nodes.get('repair-candidate-package-status').textContent,
+      /过期或无当前绑定.*线长 14.1→12.4 mm.*过孔 2→1.*网格复核 fail→pass.*placement.objectives/);
+    assert.match(deepText(nodes.get('autodesign-preview')), /U1/,
+      'A valid review package is preview-only and cannot replace the active result.');
     const previewButtons = [];
     const collectButtons = node => {
       if (node?.listeners?.has('click') && typeof node.textContent === 'string') previewButtons.push(node);

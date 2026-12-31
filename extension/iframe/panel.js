@@ -13008,12 +13008,23 @@ async function inspectImportedRepairCandidatePackage(file) {
   if (inspected.status !== 'valid_read_only_package') {
     status.textContent = '审核包拒绝只读检查（' + inspected.reason + '）；没有载入候选、任务或写回授权。';
   } else {
-    const summary = inspected.package.candidate?.routing?.summary || {};
-    const routeLength = typeof summary.length_mm_estimate === 'string' ? summary.length_mm_estimate : '未知';
-    const viaCount = Number.isSafeInteger(summary.via_count) ? String(summary.via_count) : '未知';
+    const review = inspected.package.review;
+    const formatMetric = value => typeof value === 'number' && Number.isFinite(value)
+      ? String(value) : typeof value === 'string' && value.length <= 48 &&
+        /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) ? value : '未知';
+    const before = review.metrics_before || {};
+    const after = review.metrics_after || {};
+    const comparisons = [
+      '线长 ' + formatMetric(before.route_length_mm) + '→' + formatMetric(after.route_length_mm) + ' mm',
+      '过孔 ' + formatMetric(before.via_count) + '→' + formatMetric(after.via_count),
+      '转弯 ' + formatMetric(before.route_bend_count) + '→' + formatMetric(after.route_bend_count),
+    ];
+    const changedFields = inspected.package.binding.changed_fields.join('、');
     status.textContent = '审核包有效但未认证；绑定状态：' +
       (inspected.binding_status === 'matches_current_receipt_untrusted' ? '与当前回执摘要匹配（仍不可信）' : '过期或无当前绑定') +
-      '。只读摘要：线长估算 ' + routeLength + ' mm，过孔 ' + viaCount + '；未恢复当前候选，未产生写回资格。';
+      '。前→后差异：' + comparisons.join('；') + '；网格复核 ' +
+      review.before_independent_grid_verification + '→' + review.after_independent_grid_verification +
+      '；修复范围 ' + changedFields + '。未恢复当前候选，未产生写回资格。';
   }
   return true;
 }
