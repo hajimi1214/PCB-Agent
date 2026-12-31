@@ -11246,6 +11246,8 @@ function candidateAuditStatusMessage(audit) {
     candidate_capture_mismatch: '候选来源捕获与当前 PCB 不一致',
     candidate_capture_version_unknown: '来源 PCB 捕获版本未知',
     constraint_coverage_incomplete: '约束覆盖不是完整且数量一致',
+    candidate_trace_width_rules_incomplete: '存在网络的最小线宽事实不完整',
+    candidate_trace_width_rules_inconsistent: '线宽请求、捕获下限与采用值互相矛盾',
     independent_grid_verification_failed: '独立网格复核失败',
     independent_grid_verification_unverified: '独立网格复核未通过',
     candidate_partial: '候选为 partial，禁止进入写回确认',
@@ -11259,6 +11261,20 @@ function candidateAuditStatusMessage(audit) {
     : '候选审核拒绝：' + facts + ' · ' + (audit.reasons.map(code => reasons[code] || '拒绝码 ' + code).join('；') || '没有可确认候选') +
       (audit.error_code ? ' · 内核错误码 ' + audit.error_code : '');
   byId('design-apply-candidate-audit').className = 'message ' + (audit.eligible ? 'good' : 'bad');
+  const widthReview = audit.trace_width_review;
+  const widthStatus = { observed: '已观测且各网一致', not_observed: '未观测到独立最小线宽事实（不代表无规则）',
+    incomplete: '规则事实不完整，候选拒绝', inconsistent: '规则与采用值不一致，候选拒绝',
+    unknown: '未知' }[widthReview?.status] || '未知';
+  const widthReasons = { minimum_rule: '按最小规则抬升', requested_width: '采用请求值',
+    raised_to_captured_minimum: '抬升到已捕获下限', within_captured_minimum: '请求值满足已捕获下限',
+    unknown: '原因未知' };
+  const widthLines = Array.isArray(widthReview?.nets) ? widthReview.nets.map(row =>
+    `${row.net_ref}：请求 ${row.requested_mm ?? '未知'} / 最小 ${row.minimum_mm ?? '未知'} → 采用 ${row.adopted_mm ?? '未知'} mm（${widthReasons[row.reason] || '原因未知'}）`) : [];
+  byId('design-apply-trace-widths').textContent = [
+    `每网线宽（请求 / 最小值 → 采用值，mm）：${widthStatus}`,
+    ...(widthLines.length ? widthLines : ['没有可显示的逐网线宽事实。']),
+    ...(widthReview?.truncated ? ['列表已截断；当前候选审核保持关闭。'] : []),
+  ].join('\n');
 }
 
 function candidateReselectionReviewTaskBound(review, active = modelTasks?.active) {
@@ -11925,6 +11941,15 @@ async function inspectDesignApplyDryRunFile() {
     const reselection = candidateReview.reselection;
     const candidateReviewStatus = candidateReview.status === 'legacy_summary_unavailable'
       ? '旧版审核包（无新旧差异摘要）' : candidateReview.status;
+    const widthReview = candidateReview.trace_width_review;
+    const widthStatus = { observed: '已观测且一致', not_observed: '未观测（不代表无规则）',
+      incomplete: '不完整', inconsistent: '不一致', unknown: '未知' }[widthReview?.status] || '未知';
+    const widthReasons = { minimum_rule: '按最小规则抬升', requested_width: '采用请求值',
+      raised_to_captured_minimum: '抬升到已捕获下限', within_captured_minimum: '请求值满足已捕获下限',
+      unknown: '原因未知' };
+    const widthLines = Array.isArray(widthReview?.nets) && widthReview.nets.length
+      ? widthReview.nets.map(row => `${row.net_ref}：请求 ${row.requested_mm ?? '未知'} / 最小 ${row.minimum_mm ?? '未知'} → 采用 ${row.adopted_mm ?? '未知'} mm（${widthReasons[row.reason] || '原因未知'}）`)
+      : ['没有可显示的逐网线宽事实。'];
     const metricLabels = [
       ['route_length_mm', '估算走线长度（mm）'], ['via_count', '过孔数'],
       ['bend_count', '转弯数'], ['congestion_penalty', '拥塞搜索代价'],
@@ -11946,6 +11971,8 @@ async function inspectDesignApplyDryRunFile() {
       '路由策略 ' + (candidateReview.routing_strategy || '未知') + ' · 约束 ' +
         candidateReview.constraint_coverage.observed + '/' + candidateReview.constraint_coverage.expected +
         '（' + candidateReview.constraint_coverage.status + '） · 独立网格复核 ' + candidateReview.independent_grid_verification,
+      '逐网线宽审核 ' + widthStatus + (widthReview?.truncated ? '（列表截断）' : ''),
+      ...widthLines,
       '候选审核 ' + candidateReviewStatus + ' · 拒绝原因 ' +
         (candidateReview.rejection_reasons.length ? formatDryRunReasons(candidateReview.rejection_reasons) : '无'),
       ...(reselection ? [

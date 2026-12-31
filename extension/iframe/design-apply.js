@@ -86,6 +86,134 @@ function metricCount(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+const TRACE_WIDTH_REASONS = new Set([
+  'minimum_rule', 'requested_width', 'raised_to_captured_minimum', 'within_captured_minimum',
+]);
+const TRACE_WIDTH_DECIMAL = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
+
+function positiveWidth(value) {
+  const text = metricDecimal(value);
+  return typeof text === 'string' && TRACE_WIDTH_DECIMAL.test(text) && Number(text) > 0 ? text : null;
+}
+
+function compareWidth(left, right) {
+  const [leftWhole, leftFraction = ''] = left.split('.');
+  const [rightWhole, rightFraction = ''] = right.split('.');
+  const scale = Math.max(leftFraction.length, rightFraction.length);
+  const leftValue = BigInt(leftWhole + leftFraction.padEnd(scale, '0'));
+  const rightValue = BigInt(rightWhole + rightFraction.padEnd(scale, '0'));
+  return leftValue === rightValue ? 0 : leftValue < rightValue ? -1 : 1;
+}
+
+function unknownTraceWidthReview(status = 'unknown') {
+  return { schema: 'pcb-agent-trace-width-review/1', status, truncated: false, nets: [] };
+}
+
+function candidateTraceWidthReview(active, result) {
+  const selected = active?.taskType === 'design.autoplan' ? result?.selected : result;
+  const routes = active?.taskType === 'design.autoplan'
+    ? selected?.routing?.routes : result?.routes;
+  const operations = active?.taskType === 'design.autoplan'
+    ? selected?.operations : result?.candidate_operations;
+  if (!Array.isArray(routes) || routes.length === 0) return unknownTraceWidthReview();
+  const byNet = new Map();
+  routes.forEach((route, index) => {
+    if (!record(route)) return;
+    const key = typeof route.net_id === 'string' && route.net_id ? route.net_id : `route:${index}`;
+    if (!byNet.has(key)) byNet.set(key, { routeRows: [], operationWidths: [] });
+    byNet.get(key).routeRows.push(route);
+  });
+  if (Array.isArray(operations)) {
+    operations.forEach(operation => {
+      if (!record(operation) || operation.type !== 'track.create' ||
+          typeof operation.net_id !== 'string' || !operation.net_id) return;
+      if (!byNet.has(operation.net_id)) byNet.set(operation.net_id, { routeRows: [], operationWidths: [] });
+      const width = positiveWidth(operation.width_mm);
+      byNet.get(operation.net_id).operationWidths.push(width);
+    });
+  }
+  const netGroups = [...byNet.values()];
+  const truncated = netGroups.length > 2048;
+  const nets = netGroups.slice(0, 2048).map((group, index) => {
+    const fieldValues = field => group.routeRows.map(row =>
+      Object.hasOwn(row, field) && row[field] !== null ? positiveWidth(row[field]) : null);
+    const values = field => [...new Set(fieldValues(field).filter(value => value !== null))];
+    const requestedValues = values('trace_width_requested_mm');
+    const minimumValues = values('minimum_trace_width_mm');
+    const adoptedValues = [...new Set([
+      ...values('trace_width_mm'), ...group.operationWidths.filter(value => value !== null),
+    ])];
+    const reasonValues = [...new Set(group.routeRows.map(row => row.trace_width_selection)
+      .filter(value => typeof value === 'string'))];
+    const invalidNumeric = ['trace_width_requested_mm', 'minimum_trace_width_mm', 'trace_width_mm']
+      .some(field => group.routeRows.some(row => Object.hasOwn(row, field) && row[field] !== null &&
+        positiveWidth(row[field]) === null)) || group.operationWidths.includes(null);
+    const minimumIsPresent = group.routeRows.some(row =>
+      Object.hasOwn(row, 'minimum_trace_width_mm') && row.minimum_trace_width_mm !== null);
+    const requested = requestedValues.length === 1 ? requestedValues[0] : null;
+    const minimum = minimumValues.length === 1 ? minimumValues[0] : null;
+    const adopted = adoptedValues.length === 1 ? adoptedValues[0] : null;
+    const reason = reasonValues.length === 1 && TRACE_WIDTH_REASONS.has(reasonValues[0])
+      ? reasonValues[0] : null;
+    const incompleteRuleFields = minimumIsPresent && group.routeRows.some(row =>
+      !positiveWidth(row.trace_width_requested_mm) || !positiveWidth(row.minimum_trace_width_mm) ||
+      !positiveWidth(row.trace_width_mm) || !TRACE_WIDTH_REASONS.has(row.trace_width_selection));
+    let inconsistent = invalidNumeric || requestedValues.length > 1 || minimumValues.length > 1 ||
+      adoptedValues.length > 1 || reasonValues.length > 1 ||
+      (reasonValues.length === 1 && !TRACE_WIDTH_REASONS.has(reasonValues[0]));
+    if (minimumIsPresent && requested && minimum && adopted && reason) {
+      const compare = compareWidth(requested, minimum);
+      const expected = compare < 0 ? minimum : requested;
+      const expectedReasons = compare < 0
+        ? new Set(['minimum_rule', 'raised_to_captured_minimum'])
+        : new Set(['requested_width', 'within_captured_minimum']);
+      if (compareWidth(adopted, expected) !== 0 || !expectedReasons.has(reason)) inconsistent = true;
+    }
+    return { net_ref: `Net ${index + 1}`, requested_mm: requested, minimum_mm: minimum,
+      adopted_mm: adopted, reason: reason || 'unknown',
+      minimum_present: minimumIsPresent, incomplete_rule_fields: incompleteRuleFields, inconsistent };
+  });
+  const inconsistent = nets.some(row => row.inconsistent);
+  const anyMinimum = nets.some(row => row.minimum_present);
+  const incomplete = truncated || (anyMinimum && nets.some(row => !row.minimum_present || row.incomplete_rule_fields));
+  const status = inconsistent ? 'inconsistent' : incomplete ? 'incomplete' : anyMinimum ? 'observed'
+    : nets.every(row => row.adopted_mm !== null) ? 'not_observed' : 'unknown';
+  return { schema: 'pcb-agent-trace-width-review/1', status, truncated,
+    nets: nets.map(({ net_ref, requested_mm, minimum_mm, adopted_mm, reason }) =>
+      ({ net_ref, requested_mm, minimum_mm, adopted_mm, reason })) };
+}
+
+function sanitizedTraceWidthReview(value) {
+  if (!record(value) || value.schema !== 'pcb-agent-trace-width-review/1' ||
+      !['observed', 'not_observed', 'incomplete', 'inconsistent', 'unknown'].includes(value.status) ||
+      typeof value.truncated !== 'boolean' || !Array.isArray(value.nets) || value.nets.length > 2048) return null;
+  const nets = [];
+  for (const [index, row] of value.nets.entries()) {
+    if (!record(row) || Object.keys(row).sort().join(',') !==
+        'adopted_mm,minimum_mm,net_ref,reason,requested_mm' || row.net_ref !== `Net ${index + 1}` ||
+        !['requested_width', 'minimum_rule', 'raised_to_captured_minimum',
+          'within_captured_minimum', 'unknown'].includes(row.reason)) return null;
+    const widths = ['requested_mm', 'minimum_mm', 'adopted_mm'].map(key =>
+      row[key] === null ? null : positiveWidth(row[key]));
+    if (['requested_mm', 'minimum_mm', 'adopted_mm'].some((key, position) =>
+        row[key] !== null && widths[position] === null)) return null;
+    nets.push({ net_ref: row.net_ref, requested_mm: widths[0], minimum_mm: widths[1],
+      adopted_mm: widths[2], reason: row.reason });
+  }
+  if (value.status === 'observed' && (value.truncated || nets.length === 0 || nets.some(row =>
+      row.requested_mm === null || row.minimum_mm === null || row.adopted_mm === null || row.reason === 'unknown'))) return null;
+  if (value.status === 'not_observed' && nets.some(row => row.minimum_mm !== null)) return null;
+  if (value.status === 'observed' && nets.some(row => {
+    const comparison = compareWidth(row.requested_mm, row.minimum_mm);
+    const expected = comparison < 0 ? row.minimum_mm : row.requested_mm;
+    const expectedReasons = comparison < 0
+      ? ['minimum_rule', 'raised_to_captured_minimum']
+      : ['requested_width', 'within_captured_minimum'];
+    return compareWidth(row.adopted_mm, expected) !== 0 || !expectedReasons.includes(row.reason);
+  })) return null;
+  return { schema: value.schema, status: value.status, truncated: value.truncated, nets };
+}
+
 export function candidateReselectionMetrics(candidate) {
   const summary = candidate?.routing?.summary;
   const objectives = candidate?.placement_objectives;
@@ -160,6 +288,7 @@ function dryRunCandidateReviewSummary(candidateAudit, reselectionReview) {
     },
     independent_grid_verification: typeof candidateAudit?.independent_grid_verification === 'string'
       ? candidateAudit.independent_grid_verification : 'unknown',
+    trace_width_review: sanitizedTraceWidthReview(candidateAudit?.trace_width_review) || unknownTraceWidthReview(),
     rejection_reasons: Array.isArray(candidateAudit?.reasons)
       ? candidateAudit.reasons.filter(reason => typeof reason === 'string' && /^[a-z0-9_-]{1,64}$/i.test(reason)) : [],
     reselection,
@@ -425,6 +554,7 @@ export async function inspectDesignApplyDryRunPackage({ rawText, currentTaskId =
           ? plan.candidate_audit.constraint_coverage.observed : null },
         independent_grid_verification: typeof plan.candidate_audit.independent_grid_verification === 'string'
           ? plan.candidate_audit.independent_grid_verification : 'unknown',
+        trace_width_review: unknownTraceWidthReview(),
         rejection_reasons: Array.isArray(plan.candidate_audit.reasons)
           ? plan.candidate_audit.reasons.filter(reason => typeof reason === 'string' && /^[a-z0-9_-]{1,64}$/i.test(reason))
             .slice(0, 16) : [],
@@ -441,6 +571,18 @@ export async function inspectDesignApplyDryRunPackage({ rawText, currentTaskId =
         review.candidate_ref !== plan.candidate_id.slice(0, 12) ||
         typeof envelope.candidate_review_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(envelope.candidate_review_sha256) ||
         await sha256Hex(canonicalJson(digestValue(review))) !== envelope.candidate_review_sha256) {
+        return rejected('dry_run_candidate_review_invalid');
+      }
+      const hasReviewTraceWidths = Object.hasOwn(review, 'trace_width_review');
+      const hasAuditTraceWidths = Object.hasOwn(plan.candidate_audit, 'trace_width_review');
+      const reviewTraceWidths = hasReviewTraceWidths
+        ? sanitizedTraceWidthReview(review.trace_width_review) : null;
+      const auditTraceWidths = hasAuditTraceWidths
+        ? sanitizedTraceWidthReview(plan.candidate_audit.trace_width_review) : null;
+      if (hasReviewTraceWidths !== hasAuditTraceWidths ||
+          (hasReviewTraceWidths && (!reviewTraceWidths || !auditTraceWidths ||
+            ['incomplete', 'inconsistent'].includes(reviewTraceWidths.status) ||
+            canonicalJson(reviewTraceWidths) !== canonicalJson(auditTraceWidths)))) {
         return rejected('dry_run_candidate_review_invalid');
       }
       const auditHasReselection = Boolean(plan.candidate_audit.candidate_reselection_review);
@@ -462,6 +604,7 @@ export async function inspectDesignApplyDryRunPackage({ rawText, currentTaskId =
       constraint_coverage: { status: review.constraint_coverage.status,
         expected: review.constraint_coverage.expected, observed: review.constraint_coverage.observed },
       independent_grid_verification: review.independent_grid_verification,
+      trace_width_review: reviewTraceWidths || unknownTraceWidthReview(),
       rejection_reasons: review.rejection_reasons.slice(0, 16),
       reselection: review.reselection ? {
         status: review.reselection.status,
@@ -517,6 +660,7 @@ export function buildCandidateReviewAudit({ active, result, currentTarget, resul
     result?.selected?.routing?.routing_order ||
     (active?.taskType === 'design.autoplan' ? 'autodesign-selected' : 'unknown');
   const reasons = [];
+  const traceWidthReview = candidateTraceWidthReview(active, result);
   if (active?.status !== 'succeeded' || !result || typeof resultTaskId !== 'string' ||
       resultTaskId.length === 0 || active.taskId !== resultTaskId) {
     reasons.push(active?.status === 'failed' ? 'candidate_task_failed'
@@ -530,6 +674,8 @@ export function buildCandidateReviewAudit({ active, result, currentTarget, resul
     reasons.push('candidate_capture_version_unknown');
   }
   if (!constraintCoverageComplete) reasons.push('constraint_coverage_incomplete');
+  if (traceWidthReview.status === 'incomplete') reasons.push('candidate_trace_width_rules_incomplete');
+  if (traceWidthReview.status === 'inconsistent') reasons.push('candidate_trace_width_rules_inconsistent');
   if (gridStatus !== 'pass') reasons.push(gridStatus === 'fail' ? 'independent_grid_verification_failed'
     : 'independent_grid_verification_unverified');
   if (result?.status !== 'candidate') {
@@ -574,6 +720,7 @@ export function buildCandidateReviewAudit({ active, result, currentTarget, resul
       observed: Number.isSafeInteger(coverage?.observed) ? coverage.observed : null,
     },
     independent_grid_verification: gridStatus,
+    trace_width_review: traceWidthReview,
     candidate_status: typeof result?.status === 'string' ? result.status : 'unknown',
     candidate_reselection_review: result?.candidate_reselection
       ? { status: typeof reselectionReview?.status === 'string' ? reselectionReview.status : 'unverified',

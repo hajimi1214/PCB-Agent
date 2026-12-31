@@ -131,6 +131,8 @@ test('panel locally reviews a dry-run package without restoring an executable pl
   const candidateAudit = { schema: 'pcb-agent/candidate-review/1', task_id: taskId,
     candidate_id: candidateId, eligible: true, reasons: [], target_sha256: targetSha256,
     routing_strategy: 'balanced', constraint_coverage: { status: 'complete', expected: 4, observed: 4 },
+    trace_width_review: { schema: 'pcb-agent-trace-width-review/1', status: 'observed', truncated: false,
+      nets: [{ net_ref: 'Net 1', requested_mm: '0.1', minimum_mm: '0.2', adopted_mm: '0.2', reason: 'minimum_rule' }] },
     independent_grid_verification: 'pass', candidate_reselection_review: { status: 'accepted',
       result_task_id: taskId, selected_candidate_id: candidateId } };
   const plan = { schema: 'pcb-agent-design-apply-plan/1', target: { target_sha256: targetSha256 },
@@ -150,6 +152,7 @@ test('panel locally reviews a dry-run package without restoring an executable pl
     target_ref: targetSha256.slice(0, 12), candidate_ref: candidateId.slice(0, 12),
     routing_strategy: 'balanced', constraint_coverage: candidateAudit.constraint_coverage,
     independent_grid_verification: 'pass', rejection_reasons: [],
+    trace_width_review: candidateAudit.trace_width_review,
     reselection: { status: 'accepted', source_task_ref: 'source-task12',
       result_task_ref: taskId.slice(0, 12), previous_candidate_ref: 'c'.repeat(12),
       requested_candidate_ref: 'd'.repeat(12),
@@ -169,6 +172,8 @@ test('panel locally reviews a dry-run package without restoring an executable pl
     await nodes.get('inspect-design-apply-dry-run').click();
     assert.match(nodes.get('design-apply-dry-run-status').textContent, /本地结构与摘要核对/);
     assert.match(nodes.get('design-apply-dry-run-summary').textContent, /18.0 → 17.5 mm/);
+    assert.ok(nodes.get('design-apply-dry-run-summary').textContent.includes(
+      'Net 1：请求 0.1 / 最小 0.2 → 采用 0.2 mm'));
     assert.match(nodes.get('design-apply-dry-run-summary').textContent, /无 EDA 执行权限|不启用写回/);
     assert.equal(nodes.get('apply-design-candidate').disabled, true);
     assert.equal(nodes.get('build-design-apply-plan').disabled, true);
@@ -6047,7 +6052,9 @@ test('routing plan reports tscircuit hint use and still requires complete copper
       routing_objective: { profile: 'balanced', planar_cost: 1 },
       constraint_coverage: { status: 'complete', expected: 4, observed: 4, omitted_reason: null },
       copper_connectivity_verification: verification,
-      routes: hintUsage ? [{ status: 'routed', trace_hint: { id: 'hint-1', status: 'applied' } }] : [],
+      routes: hintUsage ? [{ net_id: 'net:GND', status: 'routed', trace_width_requested_mm: '0.20',
+        minimum_trace_width_mm: '0.25', trace_width_mm: '0.25', trace_width_selection: 'minimum_rule',
+        trace_hint: { id: 'hint-1', status: 'applied' } }] : [],
       ...(hintUsage ? { trace_hint_usage: hintUsage } : {}), candidate_operations: candidateOperations, omitted_nets: [],
     });
     const fullyVerified = makeResult({
@@ -6085,9 +6092,11 @@ test('routing plan reports tscircuit hint use and still requires complete copper
     await waitFor(() => nodes.get('design-apply-candidate-audit').textContent.includes('候选审核通过'));
     assert.match(nodes.get('design-apply-candidate-audit').textContent,
       /来源捕获 [0-9a-f]{12}… · 策略 平衡 · 约束 complete 4\/4 · 独立网格复核 pass/);
+    assert.ok(nodes.get('design-apply-trace-widths').textContent.includes(
+      'Net 1：请求 0.20 / 最小 0.25 → 采用 0.25 mm（按最小规则抬升）'));
     await nodes.get('run-pcb-drc').click();
     await waitFor(() => nodes.get('drc-result-state').textContent === '通过');
-    const renderVerification = (verification, candidateOperations = []) => {
+    const renderVerification = (verification, candidateOperations = fullyVerified.candidate_operations) => {
       taskManager.active = { ...taskManager.active,
         result: makeResult(verification, fullyVerified.trace_hint_usage, candidateOperations) };
       taskManager.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: taskManager.active });

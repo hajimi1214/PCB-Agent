@@ -139,9 +139,11 @@ test('offline apply-plan dry run rechecks the accepted candidate binding before 
     eda_written: false, drc_verified: false, constraint_coverage: completeConstraintCoverage(),
     selected: { placement_candidate_id: requestedId, eligible: true,
       operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
-        start_mm: { x: 1, y: 2 }, end_mm: { x: 3, y: 4 }, width_mm: 0.254 }],
+        start_mm: { x: 1, y: 2 }, end_mm: { x: 3, y: 4 }, width_mm: 0.2 }],
       routing: { independent_verification: { status: 'pass' }, terminal_tree_verification: [],
-        summary: { length_mm_estimate: '17.5', via_count: 1 } } },
+        summary: { length_mm_estimate: '17.5', via_count: 1 },
+        routes: [{ net_id: 'net:GND', trace_width_requested_mm: '0.1', minimum_trace_width_mm: '0.2',
+          trace_width_mm: '0.2', trace_width_selection: 'minimum_rule' }] } },
     candidate_reselection: { schema: 'pcb-agent-candidate-reselection/1',
       status: 'recomputed_verified_candidate_selected', requested_candidate_id: requestedId,
       selected_candidate_id: requestedId, independent_verification: 'pass', eda_written: false } };
@@ -151,6 +153,17 @@ test('offline apply-plan dry run rechecks the accepted candidate binding before 
   const candidateAudit = buildCandidateReviewAudit({ active, result, currentTarget: target,
     resultTaskId: active.taskId, reselectionReview });
   assert.equal(candidateAudit.eligible, true);
+  assert.deepEqual(candidateAudit.trace_width_review, { schema: 'pcb-agent-trace-width-review/1',
+    status: 'observed', truncated: false, nets: [{ net_ref: 'Net 1', requested_mm: '0.1',
+      minimum_mm: '0.2', adopted_mm: '0.2', reason: 'minimum_rule' }] });
+  const partialWidthAudit = buildCandidateReviewAudit({ active,
+    result: { ...result, selected: { ...result.selected,
+      operations: [...result.selected.operations, { type: 'track.create', net_id: 'net:unknown', width_mm: 0.2 }],
+      routing: { ...result.selected.routing, routes: [...result.selected.routing.routes,
+        { net_id: 'net:unknown', trace_width_mm: '0.2' }] } } },
+    currentTarget: target, resultTaskId: active.taskId, reselectionReview });
+  assert.equal(partialWidthAudit.eligible, false);
+  assert.ok(partialWidthAudit.reasons.includes('candidate_trace_width_rules_incomplete'));
   const plan = await buildDesignApplyPlan({ result, target, snapshot,
     netNames: new Map([['net:GND', 'GND']]), layerIds: new Map([['F.Cu', 1]]),
     planMetadata: { candidate_audit: candidateAudit } });
@@ -166,11 +179,13 @@ test('offline apply-plan dry run rechecks the accepted candidate binding before 
   assert.equal(envelope.native_write_performed, false);
   assert.equal(envelope.plugin_execution_authority, 'none');
   assert.equal(envelope.plan.plan_sha256, plan.plan_sha256);
+  assert.deepEqual(envelope.candidate_review.trace_width_review, candidateAudit.trace_width_review);
   const inspected = await inspectDesignApplyDryRunPackage({ rawText: exported.json,
     currentTaskId: active.taskId, currentTargetSha256: target.target_sha256 });
   assert.equal(inspected.status, 'ready');
   assert.deepEqual(inspected.binding_warnings, []);
   assert.equal(inspected.summary.candidate_review.reselection.status, 'accepted');
+  assert.deepEqual(inspected.summary.candidate_review.trace_width_review, candidateAudit.trace_width_review);
   assert.equal(inspected.summary.candidate_review.reselection.deltas.route_length_mm, '-0.500');
   const stalePackage = await inspectDesignApplyDryRunPackage({ rawText: exported.json,
     currentTaskId: 'a-different-task', currentTargetSha256: 'f'.repeat(64) });
@@ -181,6 +196,14 @@ test('offline apply-plan dry run rechecks the accepted candidate binding before 
   });
   assert.equal(tamperedPackage.status, 'rejected');
   assert.ok(tamperedPackage.reason_codes.includes('dry_run_candidate_review_invalid'));
+  const inconsistentWidthReview = { ...envelope.candidate_review,
+    trace_width_review: { ...envelope.candidate_review.trace_width_review,
+      nets: [{ ...envelope.candidate_review.trace_width_review.nets[0], adopted_mm: '0.1' }] } };
+  const inconsistentWidthPackage = await inspectDesignApplyDryRunPackage({ rawText: JSON.stringify({ ...envelope,
+    candidate_review: inconsistentWidthReview,
+    candidate_review_sha256: await sha256Hex(canonicalJson(digestValue(inconsistentWidthReview))) }) });
+  assert.equal(inconsistentWidthPackage.status, 'rejected');
+  assert.ok(inconsistentWidthPackage.reason_codes.includes('dry_run_candidate_review_invalid'));
   const legacyEnvelope = { ...envelope };
   delete legacyEnvelope.candidate_review;
   delete legacyEnvelope.candidate_review_sha256;
