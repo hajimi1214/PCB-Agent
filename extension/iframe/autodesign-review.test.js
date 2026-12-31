@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildAutodesignReview, buildRepairCandidateReviewPackage,
-  inspectRepairCandidateReviewPackage } from './autodesign-review.js';
+  inspectRepairCandidateReviewPackage, summarizeRepairCandidateReviewPackage } from './autodesign-review.js';
 
 function result() {
   return {
@@ -152,4 +152,29 @@ test('marks stale bindings and rejects package or candidate tampering without ac
     'repair_review_package_checksum_mismatch');
   assert.equal(await buildRepairCandidateReviewPackage({ ...context,
     review: { ...context.review, status: 'pending_review' } }), null);
+});
+
+test('compares review packages as matched, target changed, candidate changed, or damaged', async () => {
+  const context = repairPackageContext();
+  const packageValue = await buildRepairCandidateReviewPackage(context);
+  const matched = await inspectRepairCandidateReviewPackage(packageValue, context.current);
+  assert.equal(matched.comparison_status, 'matched');
+  assert.match(summarizeRepairCandidateReviewPackage(matched).message, /与当前目标\/候选匹配/);
+
+  const targetChanged = await inspectRepairCandidateReviewPackage(packageValue,
+    { ...context.current, captureSha256: '9'.repeat(64) });
+  assert.equal(targetChanged.comparison_status, 'target_changed');
+  assert.match(summarizeRepairCandidateReviewPackage(targetChanged).message, /PCB 目标或捕获已变化/);
+
+  const candidateChanged = await inspectRepairCandidateReviewPackage(packageValue,
+    { ...context.current, candidateId: 'candidate-other' });
+  assert.equal(candidateChanged.comparison_status, 'candidate_changed');
+  assert.match(summarizeRepairCandidateReviewPackage(candidateChanged).message, /当前任务或候选已变化/);
+
+  const damaged = structuredClone(packageValue);
+  damaged.candidate.eligible = false;
+  const packageDamaged = await inspectRepairCandidateReviewPackage(damaged, context.current);
+  assert.equal(packageDamaged.comparison_status, 'package_damaged');
+  assert.match(summarizeRepairCandidateReviewPackage(packageDamaged).message, /审核包损坏或结构无效/);
+  assert.equal((await inspectRepairCandidateReviewPackage(packageValue)).comparison_status, 'unbound');
 });

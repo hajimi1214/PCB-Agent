@@ -275,23 +275,64 @@ export async function buildRepairCandidateReviewPackage({ active, currentTarget,
   return { ...payload, package_sha256: await sha256Hex(canonicalPackageJson(payload)) };
 }
 
-function currentPackageBindingMatches(binding, current) {
-  if (!plainRecord(current) || current.status !== 'accepted' || current.authenticated !== true) return false;
+function compareCurrentPackageBinding(binding, current) {
+  if (!plainRecord(current) || current.status !== 'accepted' || current.authenticated !== true) return 'unbound';
+  if (current.targetSha256 !== binding.target_sha256 || current.captureSha256 !== binding.capture_sha256) {
+    return 'target_changed';
+  }
   return current.taskId === binding.result_task_id && current.taskInputSha256 === binding.result_input_sha256 &&
-    current.resultSha256 === binding.result_sha256 && current.targetSha256 === binding.target_sha256 &&
-    current.captureSha256 === binding.capture_sha256 && current.candidateId === binding.selected_candidate_id &&
-    current.repairId === binding.repair_id && current.patchSha256 === binding.patch_sha256;
+    current.resultSha256 === binding.result_sha256 && current.candidateId === binding.selected_candidate_id &&
+    current.repairId === binding.repair_id && current.patchSha256 === binding.patch_sha256
+    ? 'matched' : 'candidate_changed';
+}
+
+function invalidRepairPackage(reason) {
+  return { status: 'invalid', comparison_status: 'package_damaged', reason };
+}
+
+function formatPackageMetric(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return typeof value === 'string' && value.length <= 48 &&
+    /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) ? value : '未知';
+}
+
+export function summarizeRepairCandidateReviewPackage(inspected) {
+  if (inspected?.status !== 'valid_read_only_package') {
+    return { comparison_status: 'package_damaged',
+      message: '审核包拒绝只读检查：审核包损坏或结构无效；没有载入候选、任务或写回授权。' };
+  }
+  const labels = {
+    matched: '与当前目标/候选匹配（审核包仍未认证）',
+    target_changed: 'PCB 目标或捕获已变化',
+    candidate_changed: '当前任务或候选已变化',
+    unbound: '过期或无当前绑定（当前没有可信审核回执可比较）',
+  };
+  const comparisonStatus = ['matched', 'target_changed', 'candidate_changed', 'unbound']
+    .includes(inspected.comparison_status) ? inspected.comparison_status : 'unbound';
+  const review = inspected.package.review;
+  const before = review.metrics_before || {};
+  const after = review.metrics_after || {};
+  const comparisons = [
+    '线长 ' + formatPackageMetric(before.route_length_mm) + '→' + formatPackageMetric(after.route_length_mm) + ' mm',
+    '过孔 ' + formatPackageMetric(before.via_count) + '→' + formatPackageMetric(after.via_count),
+    '转弯 ' + formatPackageMetric(before.route_bend_count) + '→' + formatPackageMetric(after.route_bend_count),
+  ];
+  return { comparison_status: comparisonStatus,
+    message: '审核包有效但仅供审阅；' + labels[comparisonStatus] + '。前→后：' + comparisons.join('；') +
+      '；网格复核 ' + review.before_independent_grid_verification + '→' + review.after_independent_grid_verification +
+      '；修复范围 ' + inspected.package.binding.changed_fields.join('、') +
+      '。未恢复当前候选，未产生写回资格。' };
 }
 
 export async function inspectRepairCandidateReviewPackage(value, current = null) {
   if (!plainRecord(value) || value.schema !== 'pcb-agent-repair-candidate-review/1' ||
     value.status !== 'offline_review_only' || !plainRecord(value.binding) || !plainRecord(value.decision) ||
     !plainRecord(value.review) || !plainRecord(value.read_only_scope) || !plainRecord(value.candidate) ||
-    !Array.isArray(value.limitations)) return { status: 'invalid', reason: 'repair_review_package_schema_invalid' };
+    !Array.isArray(value.limitations)) return invalidRepairPackage('repair_review_package_schema_invalid');
   const { package_sha256: suppliedPackageSha256, ...payload } = value;
   if (!SHA256_PATTERN.test(suppliedPackageSha256 || '') ||
     await sha256Hex(canonicalPackageJson(payload)) !== suppliedPackageSha256) {
-    return { status: 'invalid', reason: 'repair_review_package_checksum_mismatch' };
+    return invalidRepairPackage('repair_review_package_checksum_mismatch');
   }
   const binding = value.binding;
   if (!SHA256_PATTERN.test(binding.target_sha256 || '') || !SHA256_PATTERN.test(binding.capture_sha256 || '') ||
@@ -311,13 +352,13 @@ export async function inspectRepairCandidateReviewPackage(value, current = null)
     value.read_only_scope.electrical_connectivity !== 'not_performed' ||
     value.read_only_scope.manufacturing_validation !== 'not_performed' ||
     value.read_only_scope.writeback_eligible !== false) {
-    return { status: 'invalid', reason: 'repair_review_package_binding_invalid' };
+    return invalidRepairPackage('repair_review_package_binding_invalid');
   }
-  const bindingStatus = currentPackageBindingMatches(binding, current)
-    ? 'matches_current_receipt_untrusted' : 'stale_or_unbound';
+  const comparisonStatus = compareCurrentPackageBinding(binding, current);
   return {
     status: 'valid_read_only_package',
-    binding_status: bindingStatus,
+    comparison_status: comparisonStatus,
+    binding_status: comparisonStatus === 'matched' ? 'matches_current_receipt_untrusted' : 'stale_or_unbound',
     origin_authenticated: false,
     writeback_eligible: false,
     package_sha256: suppliedPackageSha256,
