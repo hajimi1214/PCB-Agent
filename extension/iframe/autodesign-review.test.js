@@ -75,3 +75,16 @@ test('builds a bounded review summary without project or task identity', () => {
 test('rejects non-autodesign input', () => {
   assert.equal(buildAutodesignReview({ schema: 'pcb-agent-task-receipt/1' }), null);
 });
+
+test('keeps repair-feedback v2 review compatible with the bounded v1 summary', () => {
+  const value = result();
+  value.repair_feedback.schema = 'pcb-agent-autodesign-repair-feedback/2';
+  value.repair_feedback.repairs[0].rerun_patch = {
+    schema: 'pcb-agent-design-repair-rerun-patch/1', status: 'available',
+    placement: { objectives: { net_weight: '2' } },
+    changed_fields: ['placement.objectives'], hard_constraints_preserved: true,
+  };
+  const review = buildAutodesignReview(value, 'task_result');
+  assert.equal(review?.repair_summary?.status, 'repair_selected');
+  assert.doesNotMatch(JSON.stringify(review), /rerun_patch|net_weight|placement.objectives/);
+});

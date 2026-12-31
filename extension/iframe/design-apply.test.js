@@ -76,6 +76,14 @@ test('recomputed candidate review is task-bound and requires explicit acceptance
   const baseline = buildCandidateReselectionBaseline({ active: sourceActive, result: sourceResult,
     currentTarget: target, resultTaskId: sourceActive.taskId, requestedCandidateId: requestedId });
   assert.ok(baseline);
+  const sameCandidateResult = { selected: sourceResult.selected, candidates: [sourceResult.selected] };
+  assert.equal(buildCandidateReselectionBaseline({ active: sourceActive, result: sameCandidateResult,
+    currentTarget: target, resultTaskId: sourceActive.taskId, requestedCandidateId: previousId }), null,
+  'ordinary preview reselection does not allow re-running the current candidate');
+  const repairRecomputeBaseline = buildCandidateReselectionBaseline({ active: sourceActive, result: sameCandidateResult,
+    currentTarget: target, resultTaskId: sourceActive.taskId, requestedCandidateId: previousId, allowSameCandidate: true });
+  assert.equal(repairRecomputeBaseline?.same_candidate_recompute, true,
+    'a user-adopted repair proposal can explicitly rerun the current candidate');
   const active = { taskId: 'recomputed-task', taskType: 'design.autoplan', status: 'succeeded', target };
   const rerunResult = {
     schema: 'pcb-agent-autodesign/1', status: 'candidate', candidate_only: true, eda_written: false,

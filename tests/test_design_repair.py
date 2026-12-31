@@ -161,8 +161,18 @@ class DesignRepairTests(unittest.TestCase):
         group_repair = next(row for row in first["repairs"]
                             if row["strategy"] == "functional_groups")
         self.assertEqual(group_repair["movable_components"], ["R1", "U1"])
+        self.assertEqual(group_repair["rerun_patch"]["schema"], "pcb-agent-design-repair-rerun-patch/1")
+        self.assertEqual(group_repair["rerun_patch"]["status"], "available")
+        self.assertEqual(group_repair["rerun_patch"]["changed_fields"], ["placement.functional_groups"])
+        self.assertEqual(group_repair["rerun_patch"]["placement"]["functional_groups"],
+                         group_repair["problem"]["placement"]["functional_groups"])
+        self.assertNotIn("routing", group_repair["rerun_patch"])
+        self.assertNotIn("pads", group_repair["rerun_patch"])
         objective_repair = next(row for row in first["repairs"]
                                 if row["strategy"] == "affected_net_weights")
+        self.assertEqual(objective_repair["rerun_patch"]["changed_fields"], ["placement.nets"])
+        self.assertEqual(objective_repair["rerun_patch"]["placement"]["nets"],
+                         objective_repair["problem"]["placement"]["nets"])
         self.assertEqual(objective_repair["problem"]["routing"], source["routing"])
         self.assertEqual(objective_repair["problem"]["pads"], source["pads"])
         self.assertEqual(objective_repair["problem"]["nets"], source["nets"])

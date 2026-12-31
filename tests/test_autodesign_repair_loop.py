@@ -54,6 +54,9 @@ def repair(repair_id: str, problem_tag: str) -> dict:
         "strategy": "test_soft_objective",
         "source_candidate_id": "baseline-source",
         "problem": {"tag": problem_tag},
+        "rerun_patch": {"schema": "pcb-agent-design-repair-rerun-patch/1", "status": "available",
+                        "placement": {"objectives": {"net_weight": "2"}},
+                        "changed_fields": ["placement.objectives"], "hard_constraints_preserved": True},
     }
 
 
@@ -100,6 +103,7 @@ class AutodesignRepairLoopTests(unittest.TestCase):
         self.assertEqual(result["design_writes"], 0)
 
         feedback = result["repair_feedback"]
+        self.assertEqual(feedback["schema"], "pcb-agent-autodesign-repair-feedback/2")
         self.assertEqual(feedback["baseline"], results["baseline"])
         self.assertNotIn("mutated_by_suggestions", feedback["baseline"]["diagnostics"])
         self.assertEqual(feedback["attempt_limit"], 2)
@@ -108,6 +112,8 @@ class AutodesignRepairLoopTests(unittest.TestCase):
                          ["repair-b", "repair-a"])
         self.assertTrue(all(row["accepted"] for row in feedback["repairs"]))
         self.assertFalse("problem" in feedback["repairs"][0])
+        self.assertEqual(feedback["repairs"][0]["rerun_patch"]["placement"],
+                         {"objectives": {"net_weight": "2"}})
         self.assertFalse("result" in feedback["repairs"][1])
         self.assertTrue(feedback["repairs"][1]["result_promoted"])
         self.assertEqual(feedback["selection"]["policy"],

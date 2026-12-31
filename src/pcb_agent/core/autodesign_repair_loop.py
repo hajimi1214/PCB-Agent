@@ -13,7 +13,7 @@ from .autodesign import (
 from .design_repair import generate_design_repair_candidates
 
 _MAX_REPAIR_ATTEMPTS = 2
-_FEEDBACK_SCHEMA = "pcb-agent-autodesign-repair-feedback/1"
+_FEEDBACK_SCHEMA = "pcb-agent-autodesign-repair-feedback/2"
 
 
 def _selected_candidate(result: dict[str, Any]) -> dict[str, Any] | None:

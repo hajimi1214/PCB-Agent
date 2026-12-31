@@ -353,6 +353,9 @@ let routingObjectiveTargetSha = null;
 let currentDesignRepairResult = null;
 let currentDesignRepairPreview = null;
 let currentDesignRepairAdoption = null;
+let currentRepairRecomputeContext = null;
+const autodesignInputsByTaskId = new Map();
+let pendingAutodesignResubmission = null;
 let trustedAutodesignTaskId = null;
 let invalidatedAutodesignTaskId = null;
 let lastAutodesignDraftRuleFacts = null;
@@ -5587,6 +5590,8 @@ function clearBomCandidateSearch(message = '工程数据已刷新；候选搜索
 }
 
 function renderSnapshot(snapshot) {
+  const pendingResubmission = pendingAutodesignResubmission;
+  pendingAutodesignResubmission = null;
   hostApiRecaptureRequired = false;
   const capturedAt = new Date().toISOString();
   const previousRoutingObjectiveTargetSha = lastSnapshotTarget?.target_sha256 || routingObjectiveTargetSha;
@@ -5669,9 +5674,14 @@ function renderSnapshot(snapshot) {
   currentAutodesignResult = null;
   currentAutodesignResultSource = null;
   previewedAutodesignCandidateId = null;
-  candidateReselectionBaseline = null;
-  currentCandidateReselectionReview = null;
+  candidateReselectionBaseline = pendingResubmission?.baseline || null;
+  currentCandidateReselectionReview = pendingResubmission?.review || null;
   currentDesignRepairResult = null;
+  autodesignInputsByTaskId.clear();
+  if (pendingResubmission?.sourceTaskId && pendingResubmission.sourceInputRecord) {
+    autodesignInputsByTaskId.set(pendingResubmission.sourceTaskId, pendingResubmission.sourceInputRecord);
+  }
+  currentRepairRecomputeContext = pendingResubmission?.repairContext || null;
   resetDesignRepairProposalState('PCB/规则捕获已刷新；旧修复预览与采纳状态已作废，未写入 EDA。');
   trustedAutodesignTaskId = null;
   incrementalLockedRouteTaskId = null;
@@ -5695,6 +5705,27 @@ function renderSnapshot(snapshot) {
   void targetForSnapshot(snapshot).then(target => {
     if (generation !== snapshotTargetGeneration || lastSnapshot !== snapshot) return;
     lastSnapshotTarget = target;
+    if (pendingResubmission && target?.target_sha256 !== pendingResubmission.targetSha256) {
+      candidateReselectionBaseline = null;
+      currentCandidateReselectionReview = { ...(pendingResubmission.review || {}),
+        status: 'unverified', verified: false, reasons: ['reselection_capture_changed'],
+        result_task_id: null, selected_candidate_id: null };
+      currentRepairRecomputeContext = null;
+      autodesignInputsByTaskId.clear();
+      clearDesignRepairPreview('重算前捕获目标已变化；修复采纳已失效，未提交或写入候选。');
+      byId('autodesign-preview-recompute-status').textContent =
+        '重算捕获与修复提案来源不同；候选未提交，原候选只保留在历史任务中。';
+      const rollback = pendingResubmission.repairContext?.rollbackResult;
+      if (rollback?.schema === 'pcb-agent-autodesign/1') {
+        const rollbackPreview = { ...rollback, selection: { policy: 'stale_repair_recompute_rollback_preview/1' } };
+        renderAutodesignCandidatePreview(rollbackPreview);
+        byId('autodesign-preview-source').textContent =
+          '重算前捕获目标变化；原修复候选只读保留，不再是当前任务候选。';
+        byId('autodesign-result-json').textContent = JSON.stringify(rollbackPreview, null, 2);
+        byId('autodesign-result').textContent =
+          '修复重算捕获目标已变化；原候选仅只读回看且采纳失效，未提交候选或写入 EDA。';
+      }
+    }
     if (!previousRoutingObjectiveTargetSha || previousRoutingObjectiveTargetSha !== target?.target_sha256) {
       routingObjectiveRunContextByTaskId.clear();
       routingObjectiveComparisonsByContext.clear();
@@ -8615,12 +8646,70 @@ function repairCandidateStatus(candidate) {
   };
 }
 
-export function buildDesignRepairProposalPreview({ active, feedback, repairId, currentTarget } = {}) {
+const DESIGN_REPAIR_SOFT_PLACEMENT_FIELDS = new Set(['functional_groups', 'objectives', 'nets']);
+
+function validDesignRepairRerunPatch(patch) {
+  if (patch?.schema !== 'pcb-agent-design-repair-rerun-patch/1' || patch.status !== 'available' ||
+    patch.hard_constraints_preserved !== true || !patch.placement || typeof patch.placement !== 'object' ||
+    Array.isArray(patch.placement)) return false;
+  const fields = Object.keys(patch.placement).sort();
+  return fields.length > 0 && fields.every(field => DESIGN_REPAIR_SOFT_PLACEMENT_FIELDS.has(field)) &&
+    Array.isArray(patch.changed_fields) && JSON.stringify(patch.changed_fields) ===
+      JSON.stringify(fields.map(field => 'placement.' + field));
+}
+
+export function applyDesignRepairRerunPatch(baseInput, patch) {
+  if (!baseInput || typeof baseInput !== 'object' || Array.isArray(baseInput) ||
+    !baseInput.placement || typeof baseInput.placement !== 'object' || Array.isArray(baseInput.placement) ||
+    !validDesignRepairRerunPatch(patch)) return { status: 'unavailable', reason: 'repair_rerun_patch_invalid' };
+  const input = JSON.parse(JSON.stringify(baseInput));
+  const hardInput = value => {
+    const copy = JSON.parse(JSON.stringify(value));
+    for (const field of DESIGN_REPAIR_SOFT_PLACEMENT_FIELDS) delete copy.placement?.[field];
+    return copy;
+  };
+  const before = canonicalJson(hardInput(input));
+  for (const [field, value] of Object.entries(patch.placement)) input.placement[field] = value;
+  if (canonicalJson(hardInput(input)) !== before) {
+    return { status: 'unavailable', reason: 'repair_rerun_patch_changed_hard_input' };
+  }
+  return { status: 'ready', input, changed_fields: [...patch.changed_fields], hard_constraints_preserved: true };
+}
+
+export function assessRepairRecomputeOutcome({ context, active, result, currentTarget } = {}) {
+  const bindingValid = context?.schema === 'pcb-agent-repair-recompute/1' &&
+    context.hardConstraintsPreserved === true && context.resultTaskId === active?.taskId &&
+    active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
+    context.targetSha256 === active.target?.target_sha256 && context.targetSha256 === currentTarget?.target_sha256 &&
+    typeof context.sourceInputSha256 === 'string' && /^[0-9a-f]{64}$/.test(context.sourceInputSha256) &&
+    typeof context.resultInputSha256 === 'string' && /^[0-9a-f]{64}$/.test(context.resultInputSha256) &&
+    context.resultInputSha256 === active.inputSha256 &&
+    typeof context.patchSha256 === 'string' && /^[0-9a-f]{64}$/.test(context.patchSha256) &&
+    typeof context.requestedCandidateId === 'string' && context.requestedCandidateId.length > 0 &&
+    Array.isArray(context.changedFields) && context.changedFields.length > 0 &&
+    context.changedFields.every(field => ['placement.functional_groups', 'placement.objectives', 'placement.nets'].includes(field));
+  if (!bindingValid) return { verified: false, reason: 'repair_recompute_binding_mismatch' };
+  const selected = result?.selected;
+  if (result?.schema !== 'pcb-agent-autodesign/1' || result.candidate_only !== true || result.eda_written !== false ||
+    selected?.eligible !== true || selected.routing?.independent_verification?.status !== 'pass' ||
+    result.candidate_reselection?.status !== 'recomputed_verified_candidate_selected' ||
+    result.candidate_reselection?.requested_candidate_id !== context.requestedCandidateId ||
+    result.candidate_reselection?.selected_candidate_id !== selected?.placement_candidate_id ||
+    selected?.placement_candidate_id !== context.requestedCandidateId ||
+    result.candidate_reselection?.independent_verification !== 'pass' || result.candidate_reselection?.eda_written !== false) {
+    return { verified: false, reason: 'repair_recompute_result_not_verified' };
+  }
+  return { verified: true, reason: null };
+}
+
+export function buildDesignRepairProposalPreview({ active, feedback, repairId, currentTarget,
+  sourceInput = autodesignInputsByTaskId.get(active?.taskId)?.input } = {}) {
   if (active?.taskType !== 'design.autoplan' || active.status !== 'succeeded' ||
     typeof active.taskId !== 'string' || !active.taskId ||
     typeof active.target?.target_sha256 !== 'string' ||
     active.target.target_sha256 !== currentTarget?.target_sha256 ||
-    feedback?.schema !== 'pcb-agent-autodesign-repair-feedback/1' || !Array.isArray(feedback.repairs)) {
+    !['pcb-agent-autodesign-repair-feedback/1', 'pcb-agent-autodesign-repair-feedback/2'].includes(feedback?.schema) ||
+    !Array.isArray(feedback.repairs)) {
     return { status: 'unavailable', reason: 'repair_preview_target_or_result_unavailable' };
   }
   const matchingRows = feedback.repairs.filter(row => row?.repair_id === repairId);
@@ -8634,6 +8723,11 @@ export function buildDesignRepairProposalPreview({ active, feedback, repairId, c
     ? repairCandidateById(baselineResult, row.source_candidate_id) : baselineResult?.selected || null;
   const before = repairCandidateStatus(beforeCandidate);
   const after = repairCandidateStatus(candidate);
+  const rerunPatchAvailable = feedback.schema === 'pcb-agent-autodesign-repair-feedback/2' &&
+    validDesignRepairRerunPatch(row.rerun_patch);
+  const rerunInput = rerunPatchAvailable ? applyDesignRepairRerunPatch(sourceInput, row.rerun_patch) : null;
+  const rerunInputBound = rerunInput?.status === 'ready' && typeof active.inputSha256 === 'string' &&
+    /^[0-9a-f]{64}$/.test(active.inputSha256);
   const categories = Array.isArray(row.classification) ? row.classification.filter(value => typeof value === 'string') : [];
   const categoryLabels = {
     unrouted_nets: '未布网络', pad_contact: 'Pad 端点接触/焊盘连接',
@@ -8652,6 +8746,10 @@ export function buildDesignRepairProposalPreview({ active, feedback, repairId, c
     strategy: typeof row.strategy === 'string' ? row.strategy : 'unknown',
     strategy_reason: typeof row.strategy_reason === 'string' ? row.strategy_reason : 'unknown',
     change_scope: changeScope || 'unknown_or_unsupported_change_scope',
+    rerun_patch_available: rerunPatchAvailable,
+    rerun_patch_fields: rerunPatchAvailable ? [...row.rerun_patch.changed_fields] : [],
+    rerun_input_bound: rerunInputBound,
+    source_input_sha256: rerunInputBound ? active.inputSha256 : null,
     source_candidate_match: typeof row.source_candidate_id === 'string' && before.candidate_id === row.source_candidate_id,
     hard_constraints_preserved: row.hard_constraints_preserved === true,
     before,
@@ -8661,35 +8759,58 @@ export function buildDesignRepairProposalPreview({ active, feedback, repairId, c
   };
   const adoptable = row.accepted === true && row.hard_constraints_preserved === true && Boolean(changeScope) &&
     summary.source_candidate_match && before.independent_grid_verification !== 'unknown' &&
+    rerunPatchAvailable && rerunInputBound &&
     typeof candidateId === 'string' && candidate.eligible === true &&
     candidate.routing?.independent_verification?.status === 'pass';
   return { status: 'ready', taskId: active.taskId, targetSha256: active.target.target_sha256,
     repairId: row.repair_id, candidateId: typeof candidateId === 'string' ? candidateId : null,
-    candidate, summary, adoptable };
+    candidate, beforeCandidate, rerunPatch: rerunPatchAvailable ? row.rerun_patch : null,
+    rerunInputReady: rerunInputBound, rerunInputSha256: rerunInputBound ? active.inputSha256 : null,
+    summary, adoptable };
 }
 
-export function isDesignRepairProposalPreviewCurrent(preview, active, feedback, currentTarget) {
+export function isDesignRepairProposalPreviewCurrent(preview, active, feedback, currentTarget,
+  sourceInput = autodesignInputsByTaskId.get(active?.taskId)?.input) {
   if (!preview || preview.status !== 'ready' || active?.taskType !== 'design.autoplan' ||
     active.status !== 'succeeded' || active.taskId !== preview.taskId ||
     active.target?.target_sha256 !== preview.targetSha256 ||
-    currentTarget?.target_sha256 !== preview.targetSha256 || feedback?.schema !== 'pcb-agent-autodesign-repair-feedback/1' ||
+    currentTarget?.target_sha256 !== preview.targetSha256 ||
+    !['pcb-agent-autodesign-repair-feedback/1', 'pcb-agent-autodesign-repair-feedback/2'].includes(feedback?.schema) ||
     !Array.isArray(feedback.repairs)) return false;
-  const current = buildDesignRepairProposalPreview({ active, feedback, repairId: preview.repairId, currentTarget });
+  const sourceRecord = autodesignInputsByTaskId.get(active.taskId);
+  if (sourceRecord && (sourceRecord.inputSha256 !== active.inputSha256 || canonicalJson(sourceRecord.input) !== canonicalJson(sourceInput))) {
+    return false;
+  }
+  const current = buildDesignRepairProposalPreview({ active, feedback, repairId: preview.repairId, currentTarget, sourceInput });
   return current.status === 'ready' && current.candidateId === preview.candidateId &&
-    current.adoptable === preview.adoptable && JSON.stringify(current.summary) === JSON.stringify(preview.summary);
+    current.adoptable === preview.adoptable && JSON.stringify(current.summary) === JSON.stringify(preview.summary) &&
+    canonicalJson(current.rerunPatch) === canonicalJson(preview.rerunPatch) &&
+    current.rerunInputReady === preview.rerunInputReady && current.rerunInputSha256 === preview.rerunInputSha256;
 }
 
 export function resultWithAdoptedRepairCandidate(result, preview) {
-  if (!result || preview?.status !== 'ready' || preview.adoptable !== true ||
+  if (!result || preview?.status !== 'ready' || preview.adoptable !== true || preview.rerunInputReady !== true ||
     !preview.candidate || (preview.candidate.placement_candidate_id || preview.candidate.candidate_id) !== preview.candidateId) return null;
   const candidate = preview.candidate;
-  return { ...result, selected: candidate, eda_written: false, design_writes: 0, chosen: {
+  const candidateById = new Map();
+  for (const row of Array.isArray(result.candidates) ? result.candidates : []) {
+    const identity = row?.placement_candidate_id || row?.candidate_id;
+    if (typeof identity === 'string' && identity !== preview.candidateId) candidateById.set(identity, row);
+  }
+  if (preview.beforeCandidate) {
+    const identity = preview.beforeCandidate.placement_candidate_id || preview.beforeCandidate.candidate_id;
+    if (typeof identity === 'string') candidateById.set(identity, preview.beforeCandidate);
+  }
+  candidateById.set(preview.candidateId, candidate);
+  return { ...result, candidates: [...candidateById.values()], selected: candidate, eda_written: false, design_writes: 0, chosen: {
     layout_candidate_id: preview.candidateId,
     routing_status: candidate.routing?.status || 'routed',
     independent_verification_status: candidate.routing?.independent_verification?.status || 'unknown',
   }, selection: {
     policy: 'user_confirmed_repair_preview/1', repair_id: preview.repairId,
-    selected_candidate_id: preview.candidateId, evidence_scope: preview.summary.evidence_scope,
+    selected_candidate_id: preview.candidateId, source_candidate_id: preview.summary.source_candidate_id,
+    source_input_sha256: preview.rerunInputSha256,
+    evidence_scope: preview.summary.evidence_scope, rerun_patch_fields: preview.summary.rerun_patch_fields,
     hard_constraints_preserved: preview.summary.hard_constraints_preserved,
     eda_written: false, native_drc: 'not_performed',
   } };
@@ -8918,15 +9039,17 @@ export function renderTaskState(state) {
     currentAutodesignResultTaskId = currentAutodesignResult && active.taskId === trustedAutodesignTaskId ? active.taskId : null;
     if (candidateReselectionBaseline && active.taskId !== candidateReselectionBaseline.source_task_id) {
       if (active.status === 'succeeded' && currentAutodesignResultTaskId === active.taskId) {
-        currentCandidateReselectionReview = buildCandidateReselectionReview({ baseline: candidateReselectionBaseline,
-          active, result: currentAutodesignResult, currentTarget: lastSnapshotTarget, resultTaskId: active.taskId });
+        currentCandidateReselectionReview = attachRepairRecomputeContext(
+          buildCandidateReselectionReview({ baseline: candidateReselectionBaseline,
+            active, result: currentAutodesignResult, currentTarget: lastSnapshotTarget, resultTaskId: active.taskId }), active);
       } else if (active.status === 'failed' || active.status === 'cancelled' || active.status === 'outcome_unknown') {
-        currentCandidateReselectionReview = buildCandidateReselectionFailureReview({ baseline: candidateReselectionBaseline,
+        currentCandidateReselectionReview = attachRepairRecomputeContext(buildCandidateReselectionFailureReview({ baseline: candidateReselectionBaseline,
           active, reason: active.status === 'cancelled' ? 'reselection_task_cancelled'
-            : active.status === 'outcome_unknown' ? 'reselection_task_outcome_unknown' : 'reselection_task_failed' });
+            : active.status === 'outcome_unknown' ? 'reselection_task_outcome_unknown' : 'reselection_task_failed' }), active);
       } else if (active.status === 'succeeded') {
-        currentCandidateReselectionReview = buildCandidateReselectionFailureReview({ baseline: candidateReselectionBaseline,
-          active, reason: 'reselection_result_not_trusted' });
+        currentCandidateReselectionReview = attachRepairRecomputeContext(
+          buildCandidateReselectionFailureReview({ baseline: candidateReselectionBaseline,
+            active, reason: 'reselection_result_not_trusted' }), active);
       } else if (currentCandidateReselectionReview?.status === 'running') {
         currentCandidateReselectionReview = { ...currentCandidateReselectionReview, result_task_id: active.taskId };
       }
@@ -8940,7 +9063,8 @@ export function renderTaskState(state) {
         currentDesignRepairResult, lastSnapshotTarget) && adoptionPreview.adoptable &&
         adoptionPreview.candidateId === currentDesignRepairAdoption.candidateId &&
         active.taskId === currentDesignRepairAdoption.taskId &&
-        active.target?.target_sha256 === currentDesignRepairAdoption.targetSha256;
+        active.target?.target_sha256 === currentDesignRepairAdoption.targetSha256 &&
+        adoptionPreview.rerunInputSha256 === currentDesignRepairAdoption.sourceInputSha256;
       if (adoptionCurrent) {
         const adoptedResult = resultWithAdoptedRepairCandidate(active.result, adoptionPreview);
         if (adoptedResult) {
@@ -8986,12 +9110,35 @@ export function renderTaskState(state) {
       : '修复反馈不可用；结果不会被标记为已修复。';
     if (!currentAutodesignResult) currentDesignApplyPlan = null;
     updateDesignApplyControls();
-    byId('export-autodesign-result').disabled = !currentAutodesignResult;
+    const repairRecomputePending = currentAutodesignResult?.selection?.policy === 'user_confirmed_repair_preview/1' &&
+      !(currentDesignRepairAdoption &&
+        currentCandidateReselectionReview?.repair_recompute?.repair_id === currentDesignRepairAdoption.repairId &&
+        currentCandidateReselectionReview.repair_recompute?.source_task_id === currentDesignRepairAdoption.taskId &&
+        currentCandidateReselectionReview.repair_recompute?.requested_candidate_id === currentDesignRepairAdoption.candidateId &&
+        candidateReselectionReviewCurrent(currentCandidateReselectionReview, active) &&
+        currentCandidateReselectionReview.status === 'accepted');
+    byId('export-autodesign-result').disabled = !currentAutodesignResult || repairRecomputePending;
     exportAutodesignReviewButton.disabled = !currentAutodesignResult;
     exportDesignReportButton.disabled = !currentAutodesignResult;
     byId('autodesign-result-export-status').textContent = currentAutodesignResult
       ? '当前有内核自动设计结果，可保存原结果 JSON；不含任务回执或工程身份。'
       : '尚无可保存的自动设计结果。';
+  }
+  if (currentRepairRecomputeContext?.resultTaskId === active?.taskId &&
+    ['failed', 'cancelled', 'outcome_unknown'].includes(active?.status)) {
+    const rollback = currentRepairRecomputeContext.rollbackResult;
+    if (rollback?.schema === 'pcb-agent-autodesign/1') {
+      const rollbackPreview = { ...rollback, selection: { policy: 'failed_repair_recompute_rollback_preview/1' } };
+      renderAutodesignCandidatePreview(rollbackPreview);
+      byId('autodesign-preview-source').textContent =
+        '重算失败或结果未知；原已采纳的软件候选仅作为只读回看保留，不再是当前审核候选。';
+      byId('autodesign-result-json').textContent = JSON.stringify(rollbackPreview, null, 2);
+      byId('autodesign-result').textContent =
+        '修复重算未通过或结果未知；原候选只读保留，采纳态失效。没有恢复写回资格，也没有写入 EDA。';
+      byId('export-autodesign-result').disabled = true;
+      exportAutodesignReviewButton.disabled = true;
+      exportDesignReportButton.disabled = true;
+    }
   }
   const retryMetadata = result?.grid_retry;
   const retrySelected = !(routingIrRetryTask || incrementalLockedRouteTask) ||
@@ -10832,6 +10979,10 @@ async function submitAutodesignTask(inputOverride) {
     return;
   }
   const requestedCandidatePresent = Object.hasOwn(input, 'requested_candidate_id');
+  if (currentRepairRecomputeContext && (!requestedCandidatePresent ||
+      currentRepairRecomputeContext.requestedCandidateId !== input.requested_candidate_id)) {
+    currentRepairRecomputeContext = null;
+  }
   if (requestedCandidatePresent && (!candidateReselectionBaseline ||
       candidateReselectionBaseline.requested_candidate_id !== input.requested_candidate_id ||
       currentCandidateReselectionReview?.status !== 'running')) {
@@ -10861,6 +11012,7 @@ async function submitAutodesignTask(inputOverride) {
   }
   const usesFreshCapturedPcbIr = Object.hasOwn(input, 'pcb_ir');
   const submittedSnapshot = lastSnapshot;
+  let submittedAutodesignPayload = null;
   let pairBinding = null;
   if (usesIncrementalLockedRoute) {
     const inventory = capturedDifferentialPairInventory(submittedSnapshot);
@@ -10886,6 +11038,19 @@ async function submitAutodesignTask(inputOverride) {
     }
   }
   byId('autodesign-result').textContent = '正在重新捕获当前 PCB 身份并提交布局/布线任务…';
+  if (requestedCandidatePresent && candidateReselectionBaseline) {
+    const sourceTaskId = candidateReselectionBaseline.source_task_id;
+    pendingAutodesignResubmission = {
+      baseline: candidateReselectionBaseline,
+      review: currentCandidateReselectionReview,
+      repairContext: currentRepairRecomputeContext,
+      targetSha256: candidateReselectionBaseline.target_sha256,
+      sourceTaskId,
+      sourceInputRecord: autodesignInputsByTaskId.get(sourceTaskId) || null,
+    };
+  } else {
+    pendingAutodesignResubmission = null;
+  }
   incrementalLockedRouteTaskId = null;
   currentDesignApplyPlan = null;
   currentAutodesignResultTaskId = null;
@@ -10913,6 +11078,9 @@ async function submitAutodesignTask(inputOverride) {
   updateDesignApplyControls();
   try {
     const task = await modelTasks.submitInput(submittedSnapshot, 'design.autoplan', async (fresh, target) => {
+      if (requestedCandidatePresent && target.target_sha256 !== candidateReselectionBaseline?.target_sha256) {
+        throw new Error('重算任务捕获与原候选目标不一致；未提交。请基于当前 PCB 重新运行候选。');
+      }
       const submitted = JSON.parse(JSON.stringify(input));
       if (usesIncrementalLockedRoute) {
         const freshInventory = capturedDifferentialPairInventory(fresh);
@@ -10920,12 +11088,13 @@ async function submitAutodesignTask(inputOverride) {
           throw new Error('PCB 差分对清单在增量路由提交前发生变化或不完整；请重新捕获，本次未提交。');
         }
         const ratlineInput = await buildStableRatlineRoutingInput(globalThis.eda, fresh, target);
-        return {
+        submittedAutodesignPayload = JSON.parse(JSON.stringify({
           ...submitted,
           board_id: target.board.native_id,
           pcb_ir: await buildCapturePcbIrV1(fresh, target),
           ...ratlineInput,
-        };
+        }));
+        return submittedAutodesignPayload;
       }
       if (Object.hasOwn(submitted, 'pcb_ir')) {
         const freshInventory = capturedDifferentialPairInventory(fresh);
@@ -10941,40 +11110,100 @@ async function submitAutodesignTask(inputOverride) {
           submitted.rules.differential_pair_rules = pairBinding.rules;
           routingIrDifferentialPairRulesBoundSnapshot = fresh;
         }
-        return submitted;
+        submittedAutodesignPayload = JSON.parse(JSON.stringify(submitted));
+        return submittedAutodesignPayload;
       }
       if (!submitted.placement || typeof submitted.placement !== 'object' || Array.isArray(submitted.placement) ||
           !submitted.placement.board || typeof submitted.placement.board !== 'object' || Array.isArray(submitted.placement.board)) {
         throw new Error('自动设计输入缺少 placement.board，未提交任务。');
       }
       submitted.placement.board.board_id = target.board.native_id;
-      return submitted;
+      submittedAutodesignPayload = JSON.parse(JSON.stringify(submitted));
+      return submittedAutodesignPayload;
     });
+    if (submittedAutodesignPayload && typeof task?.taskId === 'string') {
+      autodesignInputsByTaskId.set(task.taskId, { input: submittedAutodesignPayload,
+        inputSha256: task.inputSha256 || null });
+      while (autodesignInputsByTaskId.size > 4) {
+        autodesignInputsByTaskId.delete(autodesignInputsByTaskId.keys().next().value);
+      }
+    }
+    if (requestedCandidatePresent && currentRepairRecomputeContext?.requestedCandidateId === input.requested_candidate_id) {
+      currentRepairRecomputeContext.resultTaskId = task.taskId;
+      currentRepairRecomputeContext.resultInputSha256 = task.inputSha256 || null;
+      if (['succeeded', 'failed', 'cancelled', 'outcome_unknown'].includes(task.status)) {
+        currentCandidateReselectionReview = attachRepairRecomputeContext(currentCandidateReselectionReview, task);
+        renderTaskState({ busy: modelTasks?.busy ?? false, active: task, error: modelTasks?.error ?? null });
+      } else if (currentCandidateReselectionReview?.status === 'running') {
+        currentCandidateReselectionReview = { ...currentCandidateReselectionReview,
+          repair_recompute: repairRecomputeReviewContext(currentRepairRecomputeContext, task) };
+        renderCandidateReselectionReviewStatus();
+      }
+    }
     if (task.taskId !== invalidatedAutodesignTaskId) invalidatedAutodesignTaskId = null;
     incrementalLockedRouteTaskId = usesIncrementalLockedRoute ? task.taskId : null;
     trustedAutodesignTaskId = usesFreshCapturedPcbIr ? task.taskId : null;
     byId('autodesign-result').textContent = `自动设计任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；正在自动读取结果。`;
   } catch (error) {
+    pendingAutodesignResubmission = null;
     byId('autodesign-result').textContent = error instanceof Error ? error.message : '自动设计任务提交失败。';
     if (requestedCandidatePresent && currentCandidateReselectionReview?.status === 'running') {
       currentCandidateReselectionReview = { ...currentCandidateReselectionReview, status: 'failed', verified: false,
         reasons: ['reselection_task_submission_failed'], result_task_id: modelTasks?.active?.taskId || null };
+      currentCandidateReselectionReview = attachRepairRecomputeContext(currentCandidateReselectionReview,
+        modelTasks?.active || null);
       renderCandidateReselectionReviewStatus();
       updateDesignApplyControls();
     }
   }
 }
 
+function repairRecomputeReviewContext(context, active = null) {
+  if (!context) return null;
+  return {
+    schema: 'pcb-agent-repair-recompute/1',
+    repair_id: context.repairId,
+    source_task_id: context.sourceTaskId,
+    result_task_id: context.resultTaskId || active?.taskId || null,
+    target_sha256: context.targetSha256,
+    source_input_sha256: context.sourceInputSha256,
+    result_input_sha256: context.resultInputSha256 || active?.inputSha256 || null,
+    patch_sha256: context.patchSha256,
+    requested_candidate_id: context.requestedCandidateId,
+    previous_candidate_id: context.previousCandidateId,
+    hard_constraints_preserved: context.hardConstraintsPreserved === true,
+    changed_fields: Array.isArray(context.changedFields) ? [...context.changedFields] : [],
+  };
+}
+
+function attachRepairRecomputeContext(review, active) {
+  const context = currentRepairRecomputeContext;
+  if (!context || context.resultTaskId !== active?.taskId) return review;
+  const repairRecompute = repairRecomputeReviewContext(context, active);
+  const outcome = review.status === 'pending_review'
+    ? assessRepairRecomputeOutcome({ context, active, result: currentAutodesignResult,
+      currentTarget: lastSnapshotTarget }) : { verified: true };
+  return outcome.verified ? { ...review, repair_recompute: repairRecompute }
+    : { ...review, status: 'unverified', verified: false,
+      reasons: [...(Array.isArray(review.reasons) ? review.reasons : []), outcome.reason], repair_recompute: repairRecompute };
+}
+
 async function recomputePreviewedAutodesignCandidate() {
   if (recomputeAutodesignPreviewCandidateButton.disabled) return;
   const active = modelTasks?.active;
   const candidateId = previewedAutodesignCandidateId;
-  const candidate = currentAutodesignResult?.candidates?.find(row =>
-    row?.placement_candidate_id === candidateId);
+  const repairAdoption = currentDesignRepairAdoption;
+  const repairPreview = currentDesignRepairPreview;
+  const isRepairRecompute = Boolean(repairAdoption && repairPreview?.adopted === true &&
+    repairAdoption.taskId === active?.taskId && repairAdoption.candidateId === candidateId &&
+    isDesignRepairProposalPreviewCurrent(repairPreview, active, currentDesignRepairResult, lastSnapshotTarget));
+  const candidate = currentAutodesignResult?.candidates?.find(row => row?.placement_candidate_id === candidateId) ||
+    (isRepairRecompute && currentAutodesignResult?.selected?.placement_candidate_id === candidateId
+      ? currentAutodesignResult.selected : null);
   if (currentAutodesignResultSource !== 'task_result' || active?.taskId !== currentAutodesignResultTaskId ||
       active?.target?.target_sha256 !== lastSnapshotTarget?.target_sha256 || candidate?.eligible !== true ||
       candidate.routing?.independent_verification?.status !== 'pass' ||
-      candidateId === currentAutodesignResult?.selected?.placement_candidate_id) {
+      (!isRepairRecompute && candidateId === currentAutodesignResult?.selected?.placement_candidate_id)) {
     byId('autodesign-preview-recompute-status').textContent =
       '当前候选、任务或 PCB 捕获已变化；未提交重算任务。请刷新并重新生成当前候选。';
     updateDesignApplyControls();
@@ -10986,26 +11215,60 @@ async function recomputePreviewedAutodesignCandidate() {
     return;
   }
   let input;
-  try {
-    input = JSON.parse(autodesignInput.value);
-  } catch {
-    byId('autodesign-preview-recompute-status').textContent =
-      '当前自动设计输入不是有效 JSON；未提交重算任务。请恢复或重新生成与当前 PCB 对应的输入。';
-    return;
+  let patchSha256 = null;
+  if (isRepairRecompute) {
+    const sourceRecord = autodesignInputsByTaskId.get(active.taskId);
+    const sourceInput = sourceRecord?.input;
+    const patched = applyDesignRepairRerunPatch(sourceInput, repairPreview.rerunPatch);
+    if (sourceRecord?.inputSha256 !== active.inputSha256 ||
+        active.inputSha256 !== repairAdoption.sourceInputSha256 || patched.status !== 'ready' ||
+        repairPreview.rerunInputSha256 !== active.inputSha256) {
+      byId('autodesign-preview-recompute-status').textContent =
+        '已采纳提案的原任务输入或补丁无法重新绑定；候选未重算，未提交任务。请基于最新捕获重新生成。';
+      currentDesignRepairAdoption = null;
+      updateDesignApplyControls();
+      return;
+    }
+    input = patched.input;
+    patchSha256 = await sha256Hex(canonicalJson(repairPreview.rerunPatch));
+  } else {
+    try {
+      input = JSON.parse(autodesignInput.value);
+    } catch {
+      byId('autodesign-preview-recompute-status').textContent =
+        '当前自动设计输入不是有效 JSON；未提交重算任务。请恢复或重新生成与当前 PCB 对应的输入。';
+      return;
+    }
   }
   if (!input || typeof input !== 'object' || Array.isArray(input) || input.mode !== undefined) {
     byId('autodesign-preview-recompute-status').textContent =
       '仅支持全板自动设计输入的候选重算；增量路线未提交。';
     return;
   }
-  const baseline = buildCandidateReselectionBaseline({ active, result: currentAutodesignResult,
-    currentTarget: lastSnapshotTarget, resultTaskId: currentAutodesignResultTaskId, requestedCandidateId: candidateId });
+  const baselineResult = isRepairRecompute
+    ? { ...currentAutodesignResult, selected: repairPreview.beforeCandidate }
+    : currentAutodesignResult;
+  const baseline = buildCandidateReselectionBaseline({ active, result: baselineResult,
+    currentTarget: lastSnapshotTarget, resultTaskId: currentAutodesignResultTaskId,
+    requestedCandidateId: candidateId, allowSameCandidate: isRepairRecompute });
   if (!baseline) {
     byId('autodesign-preview-recompute-status').textContent =
       '当前基线候选审核或捕获绑定已变化；没有提交重算。请刷新当前任务后重新选择。';
     return;
   }
   candidateReselectionBaseline = baseline;
+  if (isRepairRecompute) {
+    currentRepairRecomputeContext = {
+      schema: 'pcb-agent-repair-recompute/1',
+      repairId: repairAdoption.repairId, sourceTaskId: active.taskId, resultTaskId: null,
+      targetSha256: active.target.target_sha256, sourceInputSha256: active.inputSha256,
+      resultInputSha256: null, patchSha256, requestedCandidateId: candidateId,
+      previousCandidateId: baseline.previous_candidate_id, changedFields: [...repairPreview.rerunPatch.changed_fields],
+      hardConstraintsPreserved: true, rollbackResult: currentAutodesignResult,
+    };
+  } else {
+    currentRepairRecomputeContext = null;
+  }
   const emptyMetrics = Object.fromEntries(Object.keys(baseline.metrics_before).map(key => [key, null]));
   currentCandidateReselectionReview = {
     schema: 'pcb-agent/candidate-reselection-review/1', status: 'running', verified: false, reasons: [],
@@ -11013,21 +11276,28 @@ async function recomputePreviewedAutodesignCandidate() {
     requested_candidate_id: baseline.requested_candidate_id, previous_candidate_id: baseline.previous_candidate_id,
     selected_candidate_id: null, independent_grid_verification: 'not_run',
     metrics_before: baseline.metrics_before, metrics_after: emptyMetrics, deltas: emptyMetrics,
+    ...(isRepairRecompute ? { repair_recompute: repairRecomputeReviewContext(currentRepairRecomputeContext) } : {}),
   };
   input.requested_candidate_id = candidateId;
-  byId('autodesign-preview-recompute-status').textContent =
-    '正在重新捕获并完整重跑该候选；不会直接提交预览坐标或走线。';
+  byId('autodesign-preview-recompute-status').textContent = isRepairRecompute
+    ? '正在使用已采纳提案的软布局补丁重跑；硬输入绑定到来源任务和当前 PCB 捕获，预览几何本身不会提交。'
+    : '正在重新捕获并完整重跑该候选；不会直接提交预览坐标或走线。';
   renderCandidateReselectionReviewStatus();
   try {
     await runTaskAction(() => submitAutodesignTask(input));
   } finally {
     const activeAfter = modelTasks?.active || active;
+    if (currentRepairRecomputeContext?.resultTaskId === activeAfter?.taskId &&
+        activeAfter?.taskId !== baseline.source_task_id) {
+      renderTaskState({ busy: modelTasks?.busy ?? false, active: activeAfter, error: modelTasks?.error ?? null });
+    }
     if (currentCandidateReselectionReview?.status === 'running' &&
         activeAfter?.taskId === baseline.source_task_id) {
-      currentCandidateReselectionReview = buildCandidateReselectionFailureReview({ baseline, active: activeAfter,
-        reason: 'reselection_task_not_submitted' });
+      currentCandidateReselectionReview = { ...buildCandidateReselectionFailureReview({ baseline, active: activeAfter,
+        reason: 'reselection_task_not_submitted' }),
+        ...(isRepairRecompute ? { repair_recompute: repairRecomputeReviewContext(currentRepairRecomputeContext) } : {}) };
       byId('autodesign-preview-recompute-status').textContent =
-        '重算任务未被接受；旧候选数据未改变。可恢复默认策略重新运行，或重新选择候选再重算。';
+        '重算任务未被接受；原修复候选保留为只读回看，采纳态已失效。请检查失败原因后基于当前捕获重跑。';
       renderCandidateReselectionReviewStatus();
       updateDesignApplyControls();
     }
@@ -11726,7 +11996,19 @@ function candidateReselectionReviewTaskBound(review, active = modelTasks?.active
 }
 
 function candidateReselectionReviewCurrent(review, active = modelTasks?.active) {
-  return candidateReselectionReviewTaskBound(review, active) && review.verified === true &&
+  const repair = review?.repair_recompute;
+  const repairBound = repair === undefined || Boolean(repair?.schema === 'pcb-agent-repair-recompute/1' &&
+    repair.hard_constraints_preserved === true && repair.result_task_id === active?.taskId &&
+    repair.source_task_id === review.source_task_id && repair.target_sha256 === review.target_sha256 &&
+    repair.result_input_sha256 === active?.inputSha256 && /^[0-9a-f]{64}$/.test(repair.source_input_sha256 || '') &&
+    /^[0-9a-f]{64}$/.test(repair.patch_sha256 || '') && repair.requested_candidate_id === review.requested_candidate_id &&
+    repair.previous_candidate_id === review.previous_candidate_id && Array.isArray(repair.changed_fields) &&
+    repair.changed_fields.length > 0 && repair.changed_fields.every(field =>
+      ['placement.functional_groups', 'placement.objectives', 'placement.nets'].includes(field)) &&
+    currentRepairRecomputeContext?.resultTaskId === active?.taskId &&
+    currentRepairRecomputeContext?.patchSha256 === repair.patch_sha256 &&
+    currentRepairRecomputeContext?.targetSha256 === repair.target_sha256);
+  return repairBound && candidateReselectionReviewTaskBound(review, active) && review.verified === true &&
     active?.status === 'succeeded' && currentAutodesignResultTaskId === active.taskId &&
     currentAutodesignResult?.candidate_reselection?.requested_candidate_id === review.requested_candidate_id &&
     currentAutodesignResult?.selected?.placement_candidate_id === review.selected_candidate_id;
@@ -11768,6 +12050,15 @@ function renderCandidateReselectionReviewStatus() {
     candidate_trace_width_rules_incomplete: '逐网最小线宽事实不完整，不能接受候选',
     candidate_trace_width_rules_inconsistent: 'Track 操作宽度未满足合并后的逐网规则，不能接受候选',
   };
+  const repairBinding = review.repair_recompute;
+  const repairBindingLines = repairBinding?.schema === 'pcb-agent-repair-recompute/1' ? [
+    '修复重算绑定：提案 ' + (repairBinding.repair_id || '未知') + ' · 来源输入 ' +
+      (repairBinding.source_input_sha256?.slice(0, 12) || '未知') + '… → 重算输入 ' +
+      (repairBinding.result_input_sha256?.slice(0, 12) || '未知') + '…',
+    '硬约束保持 ' + (repairBinding.hard_constraints_preserved ? '是' : '未知') +
+      ' · 软字段 ' + (repairBinding.changed_fields?.join(', ') || '未知') +
+      ' · 补丁摘要 ' + (repairBinding.patch_sha256?.slice(0, 12) || '未知') + '…',
+  ] : [];
   diffNode.textContent = [
     '来源任务 ' + (review.source_task_id?.slice(0, 12) || '未知') + '… → 新任务 ' +
       (review.result_task_id?.slice(0, 12) || '未知') + '… · 捕获 ' +
@@ -11788,6 +12079,7 @@ function renderCandidateReselectionReviewStatus() {
     }),
     '独立网格复核：' + (review.independent_grid_verification || '未知') +
       ' · 原生 DRC/保存重开/制造：未验证',
+    ...repairBindingLines,
   ].join('\n');
   acceptCandidateReselectionButton.disabled = !current || review.status !== 'pending_review';
   rejectCandidateReselectionButton.disabled = !current || review.status !== 'pending_review';
@@ -11901,25 +12193,36 @@ function updateDesignApplyControls() {
     currentDesignApplyPlan = null;
     byId('design-apply-plan-json').textContent = '当前候选任务或捕获已变化；旧写回计划已作废，请重新审核。';
   }
+  const repairRecomputeMustRun = currentAutodesignResult?.selection?.policy === 'user_confirmed_repair_preview/1' &&
+    !(currentDesignRepairAdoption &&
+      currentCandidateReselectionReview?.repair_recompute?.repair_id === currentDesignRepairAdoption.repairId &&
+      currentCandidateReselectionReview.repair_recompute?.source_task_id === currentDesignRepairAdoption.taskId &&
+      currentCandidateReselectionReview.repair_recompute?.requested_candidate_id === currentDesignRepairAdoption.candidateId &&
+      candidateReselectionReviewCurrent(currentCandidateReselectionReview, active) &&
+      currentCandidateReselectionReview.status === 'accepted');
   const currentTaskResult = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
     currentAutodesignResult?.schema === 'pcb-agent-autodesign/1' && lastSnapshotTarget &&
     active.taskId === currentAutodesignResultTaskId &&
-    active.target?.target_sha256 === lastSnapshotTarget.target_sha256 && candidateAudit.eligible;
+    active.target?.target_sha256 === lastSnapshotTarget.target_sha256 && candidateAudit.eligible && !repairRecomputeMustRun;
   const previewedCandidate = currentAutodesignResult?.candidates?.find(candidate =>
     candidate?.placement_candidate_id === previewedAutodesignCandidateId);
   const previewedCandidateVerified = previewedCandidate?.eligible === true &&
     previewedCandidate.routing?.independent_verification?.status === 'pass';
+  const adoptedRepairMatches = Boolean(currentDesignRepairAdoption && currentDesignRepairPreview?.adopted === true &&
+    currentDesignRepairAdoption.taskId === active?.taskId &&
+    currentDesignRepairAdoption.candidateId === previewedAutodesignCandidateId &&
+    isDesignRepairProposalPreviewCurrent(currentDesignRepairPreview, active, currentDesignRepairResult, lastSnapshotTarget));
   recomputeAutodesignPreviewCandidateButton.disabled = !currentTaskResult ||
     currentAutodesignResultSource !== 'task_result' || !previewedCandidateVerified ||
-    previewedAutodesignCandidateId === currentAutodesignResult?.selected?.placement_candidate_id ||
+    (previewedAutodesignCandidateId === currentAutodesignResult?.selected?.placement_candidate_id && !adoptedRepairMatches) ||
     currentNetlistGate?.canGenerateCandidate !== true || currentDesignInputPreflight?.ready !== true ||
     Boolean(modelTasks?.busy);
   const reselectionNeedsAcceptance = Boolean(currentAutodesignResult?.candidate_reselection);
   const reselectionAccepted = !reselectionNeedsAcceptance ||
     (candidateReselectionReviewCurrent(currentCandidateReselectionReview, active) &&
       currentCandidateReselectionReview.status === 'accepted');
-  exportAutodesignReviewButton.disabled = !currentAutodesignResult || !reselectionAccepted;
-  exportDesignReportButton.disabled = !currentAutodesignResult || !reselectionAccepted;
+  exportAutodesignReviewButton.disabled = !currentAutodesignResult || !reselectionAccepted || repairRecomputeMustRun;
+  exportDesignReportButton.disabled = !currentAutodesignResult || !reselectionAccepted || repairRecomputeMustRun;
   const currentRoutingCopperReady = routingCopperVerificationState(currentRoutingIrResult).passed;
   const currentRoutingTaskResult = active?.taskType === 'routing.ir.plan' && active.status === 'succeeded' &&
     currentRoutingIrResult?.schema === 'pcb-agent-routing-ir/1' && lastSnapshotTarget &&
@@ -12030,6 +12333,8 @@ function updateDesignApplyControls() {
   else if (currentCandidateViaDrillUnknown && !currentDesignApplyPlan) {
     byId('design-apply-status').textContent = '写回计划关闭：当前候选包含过孔，但没有同一 PCB 的已观测钻孔尺寸；请重新读取完整规则并重新生成候选。当前不会创建过孔或写入 EDA。';
   }
+  else if (repairRecomputeMustRun) byId('design-apply-status').textContent =
+    '修复提案已采纳为本地软件候选；须先点击“重算并复核当前预览候选”，再接受新的完整重算审核。当前写回计划和候选导出保持关闭，未写入 EDA。';
   else if (!currentTaskResult && !currentRoutingTaskResult && !currentRoutingRetryTaskResult && !currentIncrementalRatlineTaskResult) byId('design-apply-status').textContent = '只有当前任务返回的候选可进入写回计划；导入 JSON 或旧任务结果不会获得写回资格。';
   else if (currentIncrementalRatlineTaskResult && !currentDesignApplyPlan) byId('design-apply-status').textContent = '当前原生飞线对候选通过独立网格与指定端点铜接触复核；可生成仅追加审核计划，不代表整网、整板或原生 DRC 完成。';
   else if (!currentDesignApplyPlan) byId('design-apply-status').textContent = '候选需通过独立网格与铜接触复核；生成计划前还会重新核对当前目标和原生 Net 名称映射。铜接触复核不等于原生 DRC 或整网电气验收。';
@@ -12601,7 +12906,10 @@ function adoptDesignRepairPreview() {
     return;
   }
   currentDesignRepairAdoption = { taskId: preview.taskId, targetSha256: preview.targetSha256,
-    repairId: preview.repairId, candidateId: preview.candidateId };
+    repairId: preview.repairId, candidateId: preview.candidateId,
+    sourceInputSha256: preview.rerunInputSha256,
+    previousCandidateId: preview.beforeCandidate?.placement_candidate_id || null,
+    previousCandidate: preview.beforeCandidate };
   currentAutodesignResult = resultWithAdoptedRepairCandidate(active.result, preview);
   if (!currentAutodesignResult) {
     currentDesignRepairAdoption = null;
@@ -12616,6 +12924,8 @@ function adoptDesignRepairPreview() {
   byId('autodesign-result-json').textContent = JSON.stringify(currentAutodesignResult, null, 2);
   byId('autodesign-result').textContent = '用户已选择修复候选 ' + preview.candidateId +
     ' 作为当前软件审核候选；独立网格复核通过。未写入 EDA，未运行原生 DRC、保存重开或制造验证。';
+  byId('autodesign-preview-recompute-status').textContent =
+    '提案已采纳；点击“重算并复核当前预览候选”会从原任务输入重放仅含软布局字段的补丁，重新捕获 PCB-IR 并运行完整布局/布线与独立网格复核。重算成功后仍须接受新审核。';
   byId('design-repair-status').textContent = '已明确采纳本地修复预览为当前软件候选；这不会写入 EDA，也不代表原生 DRC 通过。';
   updateDesignApplyControls();
 }
@@ -12630,6 +12940,9 @@ async function importAutodesignResult() {
   currentAutodesignResultTaskId = null;
   trustedAutodesignTaskId = null;
   currentDesignRepairResult = null;
+  currentRepairRecomputeContext = null;
+  pendingAutodesignResubmission = null;
+  autodesignInputsByTaskId.clear();
   resetDesignRepairProposalState('本地导入的结果不绑定当前 PCB 捕获；修复预览与采纳保持关闭。');
   byId('design-apply-plan-json').textContent = '导入文件仅供预览，不能生成写回计划。';
   byId('export-autodesign-result').disabled = true;
@@ -14097,6 +14410,9 @@ function invalidateHostBoundState(message) {
   currentAutodesignResultTaskId = null;
   currentAutodesignResultSource = null;
   currentDesignRepairResult = null;
+  currentRepairRecomputeContext = null;
+  pendingAutodesignResubmission = null;
+  autodesignInputsByTaskId.clear();
   resetDesignRepairProposalState('宿主状态变化已清除修复预览与采纳状态。');
   currentRoutingIrResult = null;
   currentRoutingIrResultTaskId = null;

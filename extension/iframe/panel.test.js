@@ -146,7 +146,8 @@ test('repair proposal preview is capture-bound and requires passing software ver
   globalThis.document = panelDocument(nodes);
   globalThis.eda = undefined;
   try {
-    const { buildDesignRepairProposalPreview, isDesignRepairProposalPreviewCurrent, resultWithAdoptedRepairCandidate } =
+    const { applyDesignRepairRerunPatch, assessRepairRecomputeOutcome, buildDesignRepairProposalPreview,
+      isDesignRepairProposalPreviewCurrent, resultWithAdoptedRepairCandidate } =
       await import('./panel.js?repair-proposal-preview-contract');
     const target = { target_sha256: 'a'.repeat(64) };
     const before = { placement_candidate_id: 'source-candidate', eligible: false,
@@ -154,16 +155,22 @@ test('repair proposal preview is capture-bound and requires passing software ver
     const after = { placement_candidate_id: 'repaired-candidate', eligible: true,
       routing: { independent_verification: { status: 'pass' }, summary: { length_mm_estimate: '8.5', via_count: 1 } } };
     const active = { taskType: 'design.autoplan', status: 'succeeded', taskId: 'repair-task', target,
+      inputSha256: 'c'.repeat(64),
       result: { selected: before } };
-    const feedback = { schema: 'pcb-agent-autodesign-repair-feedback/1', selected_repair_id: 'repair-1',
+    const baseInput = { board_id: 'board-1', rules: { clearance_mm: '0.2' },
+      placement: { board: { width_mm: '20' }, functional_groups: [] } };
+    const feedback = { schema: 'pcb-agent-autodesign-repair-feedback/2', selected_repair_id: 'repair-1',
       baseline: { selected: before }, repairs: [{ repair_id: 'repair-1', source_candidate_id: 'source-candidate',
         accepted: true,
         classification: ['unrouted_nets', 'congestion'], affected_net_ids: ['net-a'], movable_components: ['U1', 'R1'],
         strategy: 'functional_groups', strategy_reason: 'group the affected unlocked components',
+        rerun_patch: { schema: 'pcb-agent-design-repair-rerun-patch/1', status: 'available',
+          placement: { functional_groups: [{ name: 'safe-group', components: ['U1', 'R1'], weight: '2' }] },
+          changed_fields: ['placement.functional_groups'], hard_constraints_preserved: true },
         hard_constraints_preserved: true, changes: { 'placement.functional_groups': { action: 'append',
           group: { name: 'safe-group', components: ['U1', 'R1'] } } },
         result: { selected: after } }] };
-    const preview = buildDesignRepairProposalPreview({ active, feedback, repairId: 'repair-1', currentTarget: target });
+    const preview = buildDesignRepairProposalPreview({ active, feedback, repairId: 'repair-1', currentTarget: target, sourceInput: baseInput });
     assert.equal(preview.status, 'ready');
     assert.equal(preview.adoptable, true);
     assert.deepEqual(preview.summary.triggering_issues, ['未布网络', '拥塞']);
@@ -172,16 +179,45 @@ test('repair proposal preview is capture-bound and requires passing software ver
     assert.equal(preview.summary.after.independent_grid_verification, 'pass');
     assert.equal(preview.summary.eda_written, false);
     assert.equal(preview.summary.native_drc, 'not_performed');
+    assert.equal(preview.summary.rerun_patch_available, true);
+    assert.equal(preview.summary.rerun_input_bound, true);
+    const rerun = applyDesignRepairRerunPatch(baseInput, preview.rerunPatch);
+    assert.equal(rerun.status, 'ready');
+    assert.deepEqual(rerun.input.rules, baseInput.rules);
+    assert.deepEqual(rerun.input.placement.board, baseInput.placement.board);
+    assert.equal(rerun.input.placement.functional_groups[0].name, 'safe-group');
+    assert.equal(applyDesignRepairRerunPatch(baseInput, { ...preview.rerunPatch, placement: { routing: {} },
+      changed_fields: ['placement.routing'] }).status, 'unavailable',
+      'a patch that touches a hard field cannot be submitted');
+    const repairBinding = { schema: 'pcb-agent-repair-recompute/1', repairId: 'repair-1',
+      sourceTaskId: 'repair-task', resultTaskId: 'rerun-task', targetSha256: target.target_sha256,
+      sourceInputSha256: active.inputSha256, resultInputSha256: 'd'.repeat(64), patchSha256: 'e'.repeat(64),
+      requestedCandidateId: 'repaired-candidate', previousCandidateId: 'source-candidate',
+      hardConstraintsPreserved: true, changedFields: ['placement.functional_groups'] };
+    const rerunActive = { taskType: 'design.autoplan', status: 'succeeded', taskId: 'rerun-task', target,
+      inputSha256: repairBinding.resultInputSha256 };
+    const rerunResult = { schema: 'pcb-agent-autodesign/1', status: 'candidate', candidate_only: true, eda_written: false,
+      selected: after, candidate_reselection: { status: 'recomputed_verified_candidate_selected',
+        requested_candidate_id: 'repaired-candidate',
+        selected_candidate_id: 'repaired-candidate', independent_verification: 'pass', eda_written: false } };
+    assert.deepEqual(assessRepairRecomputeOutcome({ context: repairBinding, active: rerunActive,
+      result: rerunResult, currentTarget: target }), { verified: true, reason: null });
+    assert.equal(assessRepairRecomputeOutcome({ context: repairBinding, active: rerunActive,
+      result: { ...rerunResult, selected: { ...after, eligible: false } }, currentTarget: target }).verified, false,
+    'a rerun result without an eligible independently verified candidate is rejected');
+    assert.equal(assessRepairRecomputeOutcome({ context: repairBinding, active: rerunActive,
+      result: rerunResult, currentTarget: { target_sha256: 'f'.repeat(64) } }).verified, false,
+    'a changed capture invalidates the rerun binding');
     const adopted = resultWithAdoptedRepairCandidate(active.result, preview);
     assert.equal(adopted.selected, after);
     assert.equal(adopted.selection.policy, 'user_confirmed_repair_preview/1');
     assert.equal(adopted.design_writes, 0);
     assert.equal(adopted.eda_written, false);
     assert.equal(resultWithAdoptedRepairCandidate(active.result, { ...preview, adoptable: false }), null);
-    assert.equal(isDesignRepairProposalPreviewCurrent(preview, active, feedback, target), true);
+    assert.equal(isDesignRepairProposalPreviewCurrent(preview, active, feedback, target, baseInput), true);
     assert.equal(isDesignRepairProposalPreviewCurrent(preview, active, feedback,
-      { target_sha256: 'b'.repeat(64) }), false, 'a refreshed capture invalidates this preview');
-    assert.equal(isDesignRepairProposalPreviewCurrent(preview, { ...active, taskId: 'replacement-task' }, feedback, target),
+      { target_sha256: 'b'.repeat(64) }, baseInput), false, 'a refreshed capture invalidates this preview');
+    assert.equal(isDesignRepairProposalPreviewCurrent(preview, { ...active, taskId: 'replacement-task' }, feedback, target, baseInput),
       false, 'a replacement task invalidates this preview');
     const failedAfter = { ...feedback, repairs: [{ ...feedback.repairs[0], result: { selected: { ...after,
       eligible: false, routing: { independent_verification: { status: 'fail' } } } } }] };

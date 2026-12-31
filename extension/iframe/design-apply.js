@@ -298,13 +298,14 @@ function dryRunCandidateReviewSummary(candidateAudit, reselectionReview) {
   };
 }
 
-export function buildCandidateReselectionBaseline({ active, result, currentTarget, resultTaskId, requestedCandidateId }) {
+export function buildCandidateReselectionBaseline({ active, result, currentTarget, resultTaskId, requestedCandidateId,
+  allowSameCandidate = false }) {
   const candidate = result?.candidates?.find(row => row?.placement_candidate_id === requestedCandidateId);
   if (active?.taskType !== 'design.autoplan' || active.status !== 'succeeded' ||
       typeof active.taskId !== 'string' || active.taskId !== resultTaskId ||
       !active.target?.target_sha256 || active.target.target_sha256 !== currentTarget?.target_sha256 ||
       typeof requestedCandidateId !== 'string' || !/^[0-9a-f]{64}$/.test(requestedCandidateId) ||
-      requestedCandidateId === result?.selected?.placement_candidate_id ||
+      (requestedCandidateId === result?.selected?.placement_candidate_id && allowSameCandidate !== true) ||
       candidate?.eligible !== true || candidate.routing?.independent_verification?.status !== 'pass' ||
       !result?.selected?.placement_candidate_id) return null;
   return {
@@ -313,6 +314,7 @@ export function buildCandidateReselectionBaseline({ active, result, currentTarge
     target_sha256: active.target.target_sha256,
     requested_candidate_id: requestedCandidateId,
     previous_candidate_id: result.selected.placement_candidate_id,
+    ...(requestedCandidateId === result.selected.placement_candidate_id ? { same_candidate_recompute: true } : {}),
     metrics_before: candidateReselectionMetrics(result.selected),
   };
 }

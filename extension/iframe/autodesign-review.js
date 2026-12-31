@@ -82,7 +82,7 @@ function candidateReview(candidate) {
 function repairSummary(result) {
   const feedback = result.repair_feedback;
   if (!feedback || typeof feedback !== 'object' || Array.isArray(feedback) ||
-    feedback.schema !== 'pcb-agent-autodesign-repair-feedback/1') return null;
+    !['pcb-agent-autodesign-repair-feedback/1', 'pcb-agent-autodesign-repair-feedback/2'].includes(feedback.schema)) return null;
   const provenance = feedback.provenance && typeof feedback.provenance === 'object'
     ? feedback.provenance : {};
   const source = ['baseline', 'repair'].includes(provenance.source) ? provenance.source : 'unknown';

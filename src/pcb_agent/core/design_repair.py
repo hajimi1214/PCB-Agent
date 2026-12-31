@@ -253,6 +253,25 @@ def _hard_snapshot(problem: dict) -> dict:
     return snapshot
 
 
+def _rerun_patch(original: dict, repaired: dict) -> dict:
+    if _hard_snapshot(original) != _hard_snapshot(repaired):
+        return {"schema": "pcb-agent-design-repair-rerun-patch/1", "status": "unavailable",
+                "reason": "hard_constraints_changed", "placement": {}}
+    source_placement = original.get("placement")
+    repaired_placement = repaired.get("placement")
+    if not isinstance(source_placement, dict) or not isinstance(repaired_placement, dict):
+        return {"schema": "pcb-agent-design-repair-rerun-patch/1", "status": "unavailable",
+                "reason": "placement_input_missing", "placement": {}}
+    patch = {key: deepcopy(repaired_placement[key]) for key in sorted(_SOFT_PLACEMENT_KEYS)
+             if key in repaired_placement and source_placement.get(key) != repaired_placement[key]}
+    if not patch:
+        return {"schema": "pcb-agent-design-repair-rerun-patch/1", "status": "unavailable",
+                "reason": "no_soft_placement_change", "placement": {}}
+    return {"schema": "pcb-agent-design-repair-rerun-patch/1", "status": "available",
+            "placement": patch, "changed_fields": [f"placement.{key}" for key in patch],
+            "hard_constraints_preserved": True}
+
+
 def _candidate_pads(problem: dict, candidate: dict) -> dict[str, dict]:
     pads = candidate.get("pads")
     if not isinstance(pads, list):
@@ -531,6 +550,7 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
                 "affected_net_ids": list(source["affected_net_ids"]),
                 "movable_components": movable,
                 "changes": changes,
+                "rerun_patch": _rerun_patch(original, repaired),
                 "problem": repaired,
                 "hard_constraints_preserved": True,
             })
@@ -556,6 +576,7 @@ def generate_design_repair_candidates(problem: dict, autodesign_result: dict) ->
                 "affected_net_ids": list(source["affected_net_ids"]),
                 "movable_components": movable,
                 "changes": changes,
+                "rerun_patch": _rerun_patch(original, repaired),
                 "problem": repaired,
                 "hard_constraints_preserved": True,
             })
