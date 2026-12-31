@@ -149,6 +149,7 @@ def _parse(payload: Any) -> tuple[dict, Decimal, tuple[str, ...], list[_Obstacle
     via_cost = _integer(rules.get("via_cost"), "via_cost_invalid", minimum=1, maximum=1_000_000)
     bend_cost = _integer(rules.get("bend_cost", 0), "bend_cost_invalid", maximum=1_000_000)
     congestion_cost = _integer(rules.get("congestion_cost", 100), "congestion_cost_invalid", minimum=1, maximum=1_000_000)
+    planar_cost = _integer(rules.get("planar_cost", 1), "planar_cost_invalid", minimum=1, maximum=1_000_000)
     iterations = _integer(rules.get("negotiation_iterations", 4), "negotiation_iterations_invalid",
                           minimum=1, maximum=_MAX_ITERATIONS)
     max_expansions = _integer(rules.get("max_expansions_per_net", 50_000), "search_limit_invalid",
@@ -227,6 +228,7 @@ def _parse(payload: Any) -> tuple[dict, Decimal, tuple[str, ...], list[_Obstacle
     return {"width": width, "height": height, "via_diameter": via_diameter,
             "via_clearance": via_clearance, "via_drill": global_via_drill}, pitch, layers, obstacles, nets, {
                 "via_cost": via_cost, "bend_cost": bend_cost, "congestion_cost": congestion_cost,
+                "planar_cost": planar_cost,
                 "iterations": iterations, "max_expansions": max_expansions,
             }
 
@@ -264,7 +266,8 @@ def _neighborhood_usage(usage: dict[tuple[int, int, str], list[tuple[str, Decima
 def _route_net(net: _Net, board: dict, all_layers: tuple[str, ...], obstacles: list[_Obstacle], pitch: Decimal,
                via_cost: int, bend_cost: int,
                congestion_cost: int, usage: dict[tuple[int, int, str], list[tuple[str, Decimal]]],
-               history: dict[tuple[int, int, str], int], max_expansions: int) -> dict | None:
+               history: dict[tuple[int, int, str], int], max_expansions: int,
+               planar_cost: int = 1) -> dict | None:
     width, height = board["width"], board["height"]
     track_radius = _grid_radius(net.width / 2 + net.clearance, pitch)
     via_radius = _grid_radius(net.via_diameter / 2 + net.via_clearance, pitch)
@@ -289,7 +292,7 @@ def _route_net(net: _Net, board: dict, all_layers: tuple[str, ...], obstacles: l
     parent: dict[tuple[int, int, str, int, int], tuple[int, int, str, int, int] | None] = {}
 
     def heuristic(x: int, y: int, layer: str) -> int:
-        planar = _octile((x, y), net.end)
+        planar = _octile((x, y), net.end) * planar_cost
         if layer in end_layers:
             return planar
         return planar + via_cost
@@ -326,7 +329,7 @@ def _route_net(net: _Net, board: dict, all_layers: tuple[str, ...], obstacles: l
             if dx and dy and ((x + dx, y) in track_blocked[layer] or (x, y + dy) in track_blocked[layer]):
                 continue
             bend = bend_cost if direction >= 0 and direction != direction_index else 0
-            neighbors.append(((nx, ny, layer, direction_index, vias), move_cost + bend, False))
+            neighbors.append(((nx, ny, layer, direction_index, vias), move_cost * planar_cost + bend, False))
 
         if vias < net.max_vias:
             for other_layer in net.layers:
@@ -383,7 +386,7 @@ def _route_net(net: _Net, board: dict, all_layers: tuple[str, ...], obstacles: l
                          "from_layer": previous[2], "to_layer": current[2]})
     planar_steps = sum(1 for a, b in zip(states, states[1:]) if a[:2] != b[:2])
     movement_cost = sum(14 if abs(a[0]-b[0]) == 1 and abs(a[1]-b[1]) == 1 else 10
-                        for a, b in zip(states, states[1:]) if a[:2] != b[:2])
+                        for a, b in zip(states, states[1:]) if a[:2] != b[:2]) * planar_cost
     bends = sum(1 for a, b in zip(states, states[1:])
                 if a[3] >= 0 and b[3] >= 0 and a[3] != b[3])
     via_penalty = len(vias) * via_cost
@@ -403,7 +406,8 @@ def _route_net(net: _Net, board: dict, all_layers: tuple[str, ...], obstacles: l
     return {"net_id": net.net_id, "status": "routed", "path": points, "vias": vias,
             "via_diameter_mm": str(net.via_diameter), "via_clearance_mm": str(net.via_clearance),
             **({"via_drill_mm": str(net.via_drill)} if net.via_drill is not None else {}),
-            "cost": {"movement_cost": movement_cost, "bend_count": bends,
+            "cost": {"movement_cost": movement_cost, "planar_cost": planar_cost,
+                      "bend_count": bends,
                      "bend_penalty": bend_penalty, "via_penalty": via_penalty,
                      "negotiated_congestion_penalty": congestion_penalty,
                      "search_cost": best[goal], "grid_steps": planar_steps,
@@ -421,7 +425,7 @@ def _route_net_via_waypoints(net: _Net, board: dict, all_layers: tuple[str, ...]
                              bend_cost: int, congestion_cost: int,
                              usage: dict[tuple[int, int, str], list[tuple[str, Decimal]]],
                              history: dict[tuple[int, int, str], int],
-                             max_expansions: int) -> dict:
+                             max_expansions: int, planar_cost: int = 1) -> dict:
     common_layers = [layer for layer in net.layers
                      if layer in net.start_layers and layer in net.end_layers]
     if not common_layers:
@@ -436,7 +440,7 @@ def _route_net_via_waypoints(net: _Net, board: dict, all_layers: tuple[str, ...]
                                (layer,), net.width, net.clearance, 0, (), net.via_diameter,
                                net.via_clearance, net.via_drill)
             segment = _route_net(segment_net, board, all_layers, obstacles, pitch, via_cost,
-                                 bend_cost, congestion_cost, usage, history, max_expansions)
+                                 bend_cost, congestion_cost, usage, history, max_expansions, planar_cost)
             if (segment is None or segment.get("_failure_reason") or
                     segment["cost"]["via_count"] > 0):
                 break
@@ -471,7 +475,7 @@ def _route_net_via_waypoints(net: _Net, board: dict, all_layers: tuple[str, ...]
                 break
             directions.append((dx, dy))
             diagonal = bool(dx and dy)
-            movement_cost += 14 if diagonal else 10
+            movement_cost += (14 if diagonal else 10) * planar_cost
             length += (diagonal_length if diagonal else Decimal(1)) * pitch
         if not directions:
             continue
@@ -489,6 +493,7 @@ def _route_net_via_waypoints(net: _Net, board: dict, all_layers: tuple[str, ...]
             "vias": [],
             "cost": {
                 "movement_cost": movement_cost,
+                "planar_cost": planar_cost,
                 "bend_count": bend_count,
                 "bend_penalty": bend_count * bend_cost,
                 "via_penalty": 0,
@@ -702,7 +707,7 @@ def route_differential_pair(payload: dict, *, pair_id: str, positive_net_id: str
                                           "via_clearance": board["via_clearance"]},
                        all_layers, transformed_obstacles, pitch, costs["via_cost"],
                        costs["bend_cost"], costs["congestion_cost"], {}, {},
-                       costs["max_expansions"])
+                       costs["max_expansions"], costs["planar_cost"])
     if route is None or route.get("_failure_reason"):
         return {"status": "unrouted", "pair_id": pair_id,
                 "routes": [{"net_id": positive_net_id, "status": "unrouted", "path": [], "vias": []},
@@ -773,12 +778,12 @@ def route_board(payload: dict) -> dict:
                 route = _route_net_via_waypoints(
                     net, board, _layers, obstacles, pitch, costs["via_cost"],
                     costs["bend_cost"], costs["congestion_cost"], usage, history,
-                    costs["max_expansions"],
+                    costs["max_expansions"], costs["planar_cost"],
                 )
             else:
                 route = _route_net(net, board, _layers, obstacles, pitch, costs["via_cost"],
                                    costs["bend_cost"], costs["congestion_cost"], usage, history,
-                                   costs["max_expansions"])
+                                   costs["max_expansions"], costs["planar_cost"])
             if route is not None and route.get("_failure_reason"):
                 failure_reasons[net.net_id] = route["_failure_reason"]
             elif route is not None:

@@ -1,5 +1,6 @@
 # G2 真实 PCB 自主设计进度
 
+2026-12-31：修复多目标路由 `shorter_planar_path` profile 只降低拥塞权重、未真正提高平面长度权重的问题。A* 现在以正整数 `planar_cost` 缩放平面步进与启发式代价；合成墙障场景中该 profile 选出估算 10 mm/2 vias，balanced 为 16.485 mm/0 vias，二者均通过独立网格复核。硬规则不变；本证据不代表原生 DRC、真实 EDA 或制造通过。
 2026-12-31：补齐 per-net clearance unknown → PCB-IR partial constraint coverage → route candidate rejection 的窄集成证据。投影保留每网已知与 unknown 状态，缺任一网间距不会补成默认值；Python 路由预检拒绝 partial constraints，不能进入可选候选。PCB-IR 投影与路由资格各 1/1 定向回归通过。此为离线候选门禁证据，真实 EDA 规则优先级、DRC、写回及保存重开仍 NOT VERIFIED。
 
 2026-12-31：缺失/未知板边安全间距现在在 PCB-IR 保留为 board 级 unknown mechanical constraint，约束表覆盖计数同步包含该行；路由内核遇到它会拒绝候选，而不会把 unknown 当作无板边要求。PCB-IR/ Python 后端定向边界各 1/1 通过。仅为离线 fail-closed 接线，真实 EDA规则读取、原生 DRC、写回、保存重开和制造仍 NOT VERIFIED。

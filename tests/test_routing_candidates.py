@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+from decimal import Decimal
 from pathlib import Path
 import unittest
 
@@ -13,6 +14,36 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples/routing-plan.synthetic
 
 
 class RoutingCandidateTests(unittest.TestCase):
+    def test_shorter_planar_profile_trades_vias_for_a_shorter_route(self):
+        request = {
+            "board": {"width_cells": 15, "height_cells": 11, "grid_pitch_mm": "1.0",
+                      "layers": ["F.Cu", "B.Cu"]},
+            "rules": {"trace_width_mm": "0.10", "clearance_mm": "0.10",
+                       "via_diameter_mm": "0.20", "via_clearance_mm": "0.10",
+                       "via_cost": 100, "bend_cost": 0, "congestion_cost": 1,
+                       "negotiation_iterations": 1},
+            "obstacles": [{"id": "wall", "min_x": 7, "max_x": 7, "min_y": 0,
+                             "max_y": 8, "layers": ["F.Cu"]}],
+            "nets": [{"id": "N1", "start": {"x": 2, "y": 5, "layers": ["F.Cu"]},
+                        "end": {"x": 12, "y": 5, "layers": ["F.Cu"]},
+                        "allowed_layers": ["F.Cu", "B.Cu"], "max_vias": 2}],
+        }
+
+        result = generate_routing_candidates(request)
+        shorter = next(candidate for candidate in result["candidates"]
+                       if "shorter_planar_path" in candidate["profiles"])
+        balanced = next(candidate for candidate in result["candidates"]
+                        if "balanced" in candidate["profiles"])
+        shorter_route = shorter["route_candidate"]["routes"][0]
+        balanced_route = balanced["route_candidate"]["routes"][0]
+
+        self.assertTrue(shorter["eligible"])
+        self.assertTrue(balanced["eligible"])
+        self.assertLess(Decimal(shorter["metrics"]["total_length_mm_estimate"]),
+                        Decimal(balanced["metrics"]["total_length_mm_estimate"]))
+        self.assertEqual(shorter_route["cost"]["via_count"], 2)
+        self.assertEqual(balanced_route["cost"]["via_count"], 0)
+
     def test_candidates_preserve_hard_input_and_include_independent_verification(self):
         request = json.loads(EXAMPLE.read_bytes())
         original = copy.deepcopy(request)
@@ -33,6 +64,10 @@ class RoutingCandidateTests(unittest.TestCase):
         self.assertTrue(all(candidate["profiles"] for candidate in result["candidates"]))
         self.assertTrue(all(len(candidate["objective_costs"]) == len(candidate["profiles"])
                             for candidate in result["candidates"]))
+        profile_costs = {row["profile"]: row for candidate in result["candidates"]
+                         for row in candidate["objective_costs"]}
+        self.assertGreater(profile_costs["shorter_planar_path"]["planar_cost"],
+                           profile_costs["balanced"]["planar_cost"])
         for candidate in result["candidates"]:
             for route in candidate["route_candidate"]["routes"]:
                 if route["status"] in {"routed", "congested"}:

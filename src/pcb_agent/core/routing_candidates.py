@@ -15,11 +15,11 @@ from pcb_agent.core.routing import RoutingError, route_board
 
 
 _PROFILES = (
-    ("balanced", 1, 1, 1),
-    ("shorter_planar_path", 1, 1, 0.25),
-    ("few_vias", 4, 1, 1),
-    ("few_bends", 1, 4, 1),
-    ("congestion_aware", 1, 1, 4),
+    ("balanced", 1, 1, 1, 1),
+    ("shorter_planar_path", 1, 1, 1, 4),
+    ("few_vias", 4, 1, 1, 1),
+    ("few_bends", 1, 4, 1, 1),
+    ("congestion_aware", 1, 1, 4, 1),
 )
 
 
@@ -46,13 +46,15 @@ def _objective_profiles(request: Any) -> list[tuple[str, dict]]:
     via_cost = _cost(rules.get("via_cost"), "via_cost", minimum=1)
     bend_cost = _cost(rules.get("bend_cost"), "bend_cost", minimum=0, default=0)
     congestion_cost = _cost(rules.get("congestion_cost"), "congestion_cost", minimum=1, default=100)
+    planar_cost = _cost(rules.get("planar_cost"), "planar_cost", minimum=1, default=1)
     profiles = []
-    for name, via_scale, bend_scale, congestion_scale in _PROFILES:
+    for name, via_scale, bend_scale, congestion_scale, planar_scale in _PROFILES:
         candidate_request = deepcopy(request)
         candidate_rules = candidate_request["rules"]
         candidate_rules["via_cost"] = _scaled_cost(via_cost, via_scale, minimum=1)
         candidate_rules["bend_cost"] = _scaled_cost(bend_cost, bend_scale, minimum=0)
         candidate_rules["congestion_cost"] = _scaled_cost(congestion_cost, congestion_scale, minimum=1)
+        candidate_rules["planar_cost"] = _scaled_cost(planar_cost, planar_scale, minimum=1)
         profiles.append((name, candidate_request))
     return profiles
 
@@ -126,6 +128,7 @@ def generate_routing_candidates(request: dict) -> dict:
             "via_cost": profile_request["rules"]["via_cost"],
             "bend_cost": profile_request["rules"]["bend_cost"],
             "congestion_cost": profile_request["rules"]["congestion_cost"],
+            "planar_cost": profile_request["rules"]["planar_cost"],
         }
         existing = candidates_by_signature.get(signature)
         if existing is not None:
@@ -179,7 +182,7 @@ def generate_routing_candidates(request: dict) -> dict:
         },
         "candidates": candidates,
         "limitations": [
-            "Objective weights vary only among via, bend, and negotiated-congestion costs; grid movement weights are fixed by the base router.",
+            "Objective profiles vary via, bend, planar movement, and negotiated-congestion costs; electrical and manufacturing constraints are unchanged.",
             "Only candidates passing the independent grid verifier are marked eligible; native EDA DRC and electrical connectivity are not tested.",
             "Rectangular obstacles and grid paths are approximations, not native copper geometry.",
         ],

@@ -38,6 +38,20 @@ def route_by_id(result, net_id):
 
 
 class RoutingTests(unittest.TestCase):
+    def test_planar_cost_weights_grid_distance_without_changing_hard_geometry(self):
+        base = route_board(request(nets=[net("N1", (1, 4), (8, 4))], layers=("F.Cu",)))
+        weighted = route_board(request(nets=[net("N1", (1, 4), (8, 4))],
+                                      layers=("F.Cu",), planar_cost=4))
+        base_route = route_by_id(base, "N1")
+        weighted_route = route_by_id(weighted, "N1")
+
+        self.assertEqual(weighted_route["path"], base_route["path"])
+        self.assertEqual(weighted_route["cost"]["planar_cost"], 4)
+        self.assertEqual(weighted_route["cost"]["movement_cost"],
+                         base_route["cost"]["movement_cost"] * 4)
+        self.assertEqual(weighted_route["cost"]["length_mm_estimate"],
+                         base_route["cost"]["length_mm_estimate"])
+
     def test_net_specific_via_dimensions_are_used_and_returned(self):
         routed_net = net("N1", (1, 4), (13, 4), start_layers=("F.Cu",), end_layers=("B.Cu",),
                          allowed_layers=("F.Cu", "B.Cu"), max_vias=1)
