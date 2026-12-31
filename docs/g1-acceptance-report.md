@@ -1,5 +1,7 @@
 # G1 验收台账
 
+2026-12-31 自动设计候选预览增加当前候选检查摘要：候选表选择仍只切换布局预览，旁边显示候选资格、独立网格复核、估算线长/过孔/转弯，并明确不替换算法默认候选或写回目标；PCB/规则捕获刷新清除预览选择和旧摘要。定向面板合成用例 1/1、候选预览合同 8/8 通过，语法与差异检查通过。未构建/导入新 `.eext`，没有真实工程写入；原生 DRC、保存重开与制造仍 **NOT VERIFIED**。
+
 2026-12-31 面板新增目标绑定的只读设计流程摘要：按当前 PCB capture target 展示捕获、PCB-IR、布局/布线候选数与选中方案估算长度/过孔、独立软件复核及下一步；捕获变化会使旧 PCB-IR/候选不再显示为当前结果。结果固定声明未执行原生写回，DRC/制造未验证。流程纯函数回归 3/3、`.eext` 构建成员合同 2/2、语法与差异检查通过；panel suite 中此项 PCB-IR 集成断言通过，但整文件仍有其他用例失败，未记为全套通过。未重新构建或安装 `.eext`，没有操作真实工程；宿主读取、写回、保存重开、原生 DRC 与制造仍 **NOT VERIFIED**。
 
 2026-12-30 直连 autodesign 的板边门禁统一：无论 PCB-IR adapter 是否已提前归一，autodesign 都将 global 与 Net-specific Track/Via 净空钳制到 Board edge rule，并在 differential-pair 的最小间距检查中使用正负 Net 各自的线宽和净空；Via drill 回退按每 Net 外径检查。定向 autodesign 模块 40/40、Net/IR routing 组合回归 5/5；真实 EDA DRC 与板边制造检查仍 NOT VERIFIED。

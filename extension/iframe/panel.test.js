@@ -5713,17 +5713,28 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
   globalThis.eda = undefined;
   try {
     const { renderTaskState } = await import('./panel.js?autodesign-receipt-preview');
+    const selectedCandidate = {
+      placement_candidate_id: 'candidate-a', eligible: true,
+      placement: { placements: [{ reference: 'U1', center: { x: '2', y: '3', unit: 'mm' },
+        envelope: { width: '1', height: '2', unit: 'mm' } }] },
+      pads: [{ id: 'p1', x_mm: '2', y_mm: '3', diameter_mm: '0.4', layer: 'F.Cu' }],
+      operations: [{ type: 'track.create', start_mm: { x: '2', y: '3' },
+        end_mm: { x: '4', y: '3' }, width_mm: '0.2', layer: 'F.Cu' }],
+      routing: { routes: [{ status: 'routed' }],
+        independent_verification: { status: 'pass' },
+        summary: { length_mm_estimate: '1.25', via_count: 1, bend_count: 2 } },
+    };
+    const alternateCandidate = {
+      ...selectedCandidate, placement_candidate_id: 'candidate-b', eligible: false,
+      placement: { placements: [{ reference: 'U1', center: { x: '5', y: '6', unit: 'mm' },
+        envelope: { width: '1', height: '2', unit: 'mm' } }] },
+      routing: { ...selectedCandidate.routing, independent_verification: { status: 'fail' },
+        summary: { length_mm_estimate: '8.5', via_count: 3, bend_count: 7 } },
+    };
     const result = {
       schema: 'pcb-agent-autodesign/1', status: 'candidate', design_writes: 0,
       chosen: { routing_status: 'routed', independent_verification_status: 'pass' },
-      selected: {
-        placement: { placements: [{ reference: 'U1', center: { x: '2', y: '3', unit: 'mm' },
-          envelope: { width: '1', height: '2', unit: 'mm' } }] },
-        pads: [{ id: 'p1', x_mm: '2', y_mm: '3', diameter_mm: '0.4', layer: 'F.Cu' }],
-        operations: [{ type: 'track.create', start_mm: { x: '2', y: '3' },
-          end_mm: { x: '4', y: '3' }, width_mm: '0.2', layer: 'F.Cu' }],
-        routing: { routes: [{ status: 'routed' }], independent_verification: { status: 'pass' } },
-      },
+      selected: selectedCandidate, candidates: [selectedCandidate, alternateCandidate],
       repair_feedback: {
         schema: 'pcb-agent-autodesign-repair-feedback/1', status: 'candidate',
         attempted_repair_count: 1,
@@ -5749,7 +5760,20 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
     assert.equal(reportButton.disabled, false);
     assert.match(nodes.get('autodesign-preview-source').textContent, /本地导入文件（未经认证）.*1 个器件包络、1 条已布分支/);
     assert.match(nodes.get('autodesign-preview-source').textContent, /未提交任务、未读取或修改当前工程/);
+    assert.match(nodes.get('autodesign-preview-candidate-summary').textContent,
+      /算法默认候选 candidate-a.*资格 通过.*独立网格复核 通过.*估算线长 1.25 mm.*过孔 1.*不替换算法选择或写回目标/);
     assert.match(deepText(nodes.get('autodesign-preview')), /U1/);
+    const previewButtons = [];
+    const collectButtons = node => {
+      if (node?.listeners?.has('click') && typeof node.textContent === 'string') previewButtons.push(node);
+      for (const child of node?.children || []) collectButtons(child);
+    };
+    collectButtons(nodes.get('autodesign-preview'));
+    const alternatePreviewButton = previewButtons.find(button => button.textContent === '仅预览此候选');
+    assert.ok(alternatePreviewButton);
+    await alternatePreviewButton.click();
+    assert.match(nodes.get('autodesign-preview-candidate-summary').textContent,
+      /备选只读预览 candidate-b.*资格 未通过.*独立网格复核 失败.*估算线长 8.5 mm.*过孔 3.*不替换算法选择或写回目标/);
     assert.equal(nodes.get('submit-autodesign').disabled, true);
     assert.equal(nodes.get('recompute-autodesign-preview-candidate').disabled, true,
       'Untrusted imported results cannot request a kernel candidate reselection.');
@@ -5810,6 +5834,7 @@ test('autodesign receipt import previews millimeter geometry without an EDA sess
     assert.equal(exportButton.disabled, true);
     assert.equal(reviewButton.disabled, true);
     assert.doesNotMatch(deepText(nodes.get('autodesign-preview')), /U1/);
+    assert.match(nodes.get('autodesign-preview-candidate-summary').textContent, /当前没有可检查的候选/);
   } finally {
     URL.createObjectURL = previousCreateObjectURL;
     URL.revokeObjectURL = previousRevokeObjectURL;

@@ -5672,6 +5672,7 @@ function renderSnapshot(snapshot) {
   retryDesignRepairButton.disabled = true;
   byId('design-apply-plan-json').textContent = '当前没有可审查的写回计划。';
   byId('autodesign-preview-source').textContent = 'PCB/规则已重新捕获；旧候选已失效。';
+  byId('autodesign-preview-candidate-summary').textContent = '候选检查：旧候选已清除；请基于最新捕获重新运行。';
   byId('autodesign-preview-recompute-status').textContent = '请基于最新捕获重新生成候选；旧审核、预览和写回计划不可复用。';
   byId('autodesign-result').textContent = 'PCB/规则已重新捕获；旧自动设计结果不能接受或导出，请生成新候选。';
   byId('autodesign-result-json').textContent = '旧任务回执仍保留在任务历史中，但不再作为当前候选。';
@@ -8500,14 +8501,42 @@ function differentialPairQualitySummary(verification) {
     maximumBendsPerLeg + ' · 非阻抗或原生差分 DRC 结果';
 }
 
+function autodesignPreviewMetricText(value, integer = false) {
+  if (integer) return Number.isSafeInteger(value) && value >= 0 ? String(value) : '未知';
+  return typeof value === 'string' && value.length <= 64 && /^\d+(?:\.\d+)?$/.test(value)
+    ? value : typeof value === 'number' && Number.isFinite(value) && value >= 0 ? String(value) : '未知';
+}
+
+function updateAutodesignPreviewCandidateSummary(result, candidateId) {
+  const candidate = result?.candidates?.find(row => row?.placement_candidate_id === candidateId) ||
+    (result?.selected?.placement_candidate_id === candidateId ? result.selected : null);
+  if (!candidate || typeof candidateId !== 'string') {
+    byId('autodesign-preview-candidate-summary').textContent = '候选检查：当前没有可检查的候选。预览选择不更改写回目标。';
+    return;
+  }
+  const eligible = candidate.eligible === true ? '通过' : candidate.eligible === false ? '未通过' : '未知';
+  const verification = candidate.routing?.independent_verification?.status ||
+    candidate.independent_verification?.status || 'unknown';
+  const verificationText = verification === 'pass' ? '通过' : verification === 'fail' ? '失败' : '未知';
+  const role = candidateId === result?.selected?.placement_candidate_id ? '算法默认候选' : '备选只读预览';
+  byId('autodesign-preview-candidate-summary').textContent =
+    `${role} ${candidateId.slice(0, 12)}… · 资格 ${eligible} · 独立网格复核 ${verificationText} · ` +
+    `估算线长 ${autodesignPreviewMetricText(candidate.routing?.summary?.length_mm_estimate)} mm · ` +
+    `过孔 ${autodesignPreviewMetricText(candidate.routing?.summary?.via_count, true)} · ` +
+    `转弯 ${autodesignPreviewMetricText(candidate.routing?.summary?.bend_count, true)}。` +
+    '只读查看，不替换算法选择或写回目标；不代表原生 DRC。';
+}
+
 function renderAutodesignCandidatePreview(result) {
   if (result !== autodesignPreviewResult) {
     autodesignPreviewResult = result;
     previewedAutodesignCandidateId = result?.selected?.placement_candidate_id || null;
   }
+  updateAutodesignPreviewCandidateSummary(result, previewedAutodesignCandidateId);
   return renderAutodesignPreview(byId('autodesign-preview'), result, candidateId => {
     previewedAutodesignCandidateId = candidateId;
     const candidate = result?.candidates?.find(row => row?.placement_candidate_id === candidateId);
+    updateAutodesignPreviewCandidateSummary(result, candidateId);
     const independentlyVerified = candidate?.eligible === true &&
       candidate.routing?.independent_verification?.status === 'pass';
     byId('autodesign-preview-source').textContent = independentlyVerified
