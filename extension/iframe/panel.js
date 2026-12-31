@@ -13571,9 +13571,23 @@ async function queryEdaCliStatus() {
   button.setAttribute('aria-busy', 'true');
   message.textContent = '正在查询嘉立创 EDA CLI 状态…';
   try {
-    renderEdaCliStatus(validateEdaCliStatus(await kernel.getEdaStatus()));
+    const status = validateEdaCliStatus(await kernel.getEdaStatus());
+    renderEdaCliStatus(status);
+    currentHostDiagnostics = null;
+    byId('export-host-diagnostics').disabled = true;
+    byId('host-diagnostics-result').textContent = 'CLI 状态已更新；请运行完整宿主诊断生成新回执。';
+    const applied = await applyHostApiHandshake(resolveHostApiHandshake({ status: 'observed', ...status }));
+    if (applied.transition.recapture) {
+      message.textContent += applied.recaptured
+        ? ' 兼容状态恢复；已重读当前工程与规则，旧候选已失效。'
+        : ' 兼容状态已恢复，但规则重读未完成；请确认焦点并重试。';
+    }
   } catch (error) {
     clearEdaCliStatus();
+    currentHostDiagnostics = null;
+    byId('export-host-diagnostics').disabled = true;
+    byId('host-diagnostics-result').textContent = 'CLI 状态未知；请修复连接后重新运行宿主诊断。';
+    await applyHostApiHandshake({ status: 'unknown', reason: 'host_api_handshake_unavailable' });
     message.textContent = `嘉立创 EDA CLI 状态查询失败（${error instanceof Error ? error.message : 'unknown_error'}）；状态保持未知。`;
   } finally {
     button.removeAttribute('aria-busy');
@@ -13786,6 +13800,24 @@ function updateHostApiControls() {
   const ready = currentHostApiHandshake.status !== 'incompatible';
   refreshButton.disabled = !ready || activeDocumentReadTimedOut;
   byId('preview-ir').disabled = !ready || refreshButton.getAttribute('aria-busy') === 'true';
+}
+
+async function applyHostApiHandshake(hostApi) {
+  const transition = hostApiHandshakeTransition(currentHostApiHandshake, hostApi);
+  currentHostApiHandshake = hostApi;
+  if (transition.recapture) {
+    invalidateHostBoundState('宿主 API 兼容状态已恢复；旧捕获、候选和写回计划已失效，正在重新读取规则。');
+    await readCurrentDocument();
+  } else if (transition.invalidate) {
+    invalidateHostBoundState(hostApi.reason === 'eda_api_version_mismatch'
+      ? '扩展与 EDA API 版本不匹配；工程捕获、候选及写回计划已清除。修复版本后重新诊断。'
+      : '宿主 API 版本握手不可用；工程捕获、候选及写回计划已清除。恢复 CLI 连接后重新诊断。');
+  } else {
+    updateHostApiControls();
+    updateDesignApplyControls();
+    updateIsolatedCopyControls();
+  }
+  return { transition, recaptured: snapshotIdentityIsObserved(lastSnapshot) };
 }
 
 function invalidateHostBoundState(message) {
