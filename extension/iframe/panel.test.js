@@ -70,7 +70,8 @@ test('autodesign draft drops only superseded captured routing overrides', async 
   globalThis.document = panelDocument(nodes);
   globalThis.eda = undefined;
   try {
-    const { reconcileAutodesignRulesWithCapture } = await import('./panel.js?draft-rule-refresh');
+    const { reconcileAutodesignRulesWithCapture, isAutodesignResultInvalidated, resolveCurrentAutodesignResult } =
+      await import('./panel.js?draft-rule-refresh');
     const snapshot = { statistics: { routingRuleFacts: { status: 'observed', value: {
       trace_width_mm: { status: 'observed', value: { value: '0.25', unit: 'mm' } },
       clearance_mm: { status: 'unknown', reason: 'safe_spacing_not_observed' },
@@ -85,9 +86,26 @@ test('autodesign draft drops only superseded captured routing overrides', async 
     assert.equal(result.rules.via_diameter_mm, '0.60', 'unchanged captured facts are retained');
     assert.equal(result.rules.minimum_trace_width_mm, '0.18', 'unmatched explicit user rules are preserved');
     assert.deepEqual(result.rules.allowed_layers_by_net, { 'net:A': ['F.Cu'] });
+    const numericallyUnchanged = reconcileAutodesignRulesWithCapture({ trace_width_mm: '0.20' },
+      { trace_width_mm: '0.2' }, { statistics: { routingRuleFacts: { status: 'observed', value: {
+        trace_width_mm: { status: 'observed', value: { value: '0.20', unit: 'mm' } },
+      } } } });
+    assert.equal(numericallyUnchanged.rules.trace_width_mm, '0.20',
+      'equivalent numeric formatting must not clear an unchanged captured rule');
+    assert.deepEqual(numericallyUnchanged.clearedFields, []);
     const manualOverride = reconcileAutodesignRulesWithCapture({ trace_width_mm: '0.22' },
       { trace_width_mm: '0.20' }, snapshot);
     assert.equal(manualOverride.rules.trace_width_mm, '0.22', 'a value not matching the old capture remains user-controlled');
+    const staleTask = { taskType: 'design.autoplan', taskId: 'old-task', result: { schema: 'pcb-agent-autodesign/1' } };
+    const refreshedTask = { taskType: 'design.autoplan', taskId: 'new-task', result: { schema: 'pcb-agent-autodesign/1' } };
+    assert.equal(isAutodesignResultInvalidated(staleTask, 'old-task'), true);
+    assert.equal(isAutodesignResultInvalidated(refreshedTask, 'old-task'), false);
+    assert.equal(isAutodesignResultInvalidated({ taskType: 'routing.ir.plan', taskId: 'old-task' }, 'old-task'), false);
+    assert.equal(resolveCurrentAutodesignResult(staleTask, { invalidatedTaskId: 'old-task' }), null,
+      'the invalidated task result cannot be reused by candidate review');
+    const currentResult = { schema: 'pcb-agent-autodesign/1', selected: { placement_candidate_id: 'current' } };
+    assert.equal(resolveCurrentAutodesignResult(refreshedTask, { invalidatedTaskId: 'old-task',
+      currentTaskId: 'new-task', currentResult }), currentResult, 'a new task can bind its own fresh candidate');
   } finally {
     globalThis.document = previousDocument;
     globalThis.eda = previousEda;

@@ -8500,8 +8500,7 @@ export function renderTaskState(state) {
     ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256 ? `${active.inputSha256.slice(0, 16)}…` : '重启后未保存'} · 事件 ${active.lastSequence}${targetFreshness ? ` · ${targetFreshness}` : ''}`
     : state.ready === false ? '正在恢复本地任务记录…' : '需要先读取工程身份并连接本地计算内核。');
   renderTaskEventTimeline(active);
-  const staleAutodesignTask = active?.taskType === 'design.autoplan' &&
-    active.taskId === invalidatedAutodesignTaskId;
+  const staleAutodesignTask = isAutodesignResultInvalidated(active, invalidatedAutodesignTaskId);
   const result = !staleAutodesignTask && !state.busy && !state.error && active?.status === 'succeeded' && active.result
     ? active.result : null;
   const freeroutingTask = active?.taskType === 'routing.freerouting.candidate';
@@ -10608,6 +10607,7 @@ async function submitAutodesignTask(inputOverride) {
       submitted.placement.board.board_id = target.board.native_id;
       return submitted;
     });
+    if (task.taskId !== invalidatedAutodesignTaskId) invalidatedAutodesignTaskId = null;
     incrementalLockedRouteTaskId = usesIncrementalLockedRoute ? task.taskId : null;
     trustedAutodesignTaskId = usesFreshCapturedPcbIr ? task.taskId : null;
     byId('autodesign-result').textContent = `自动设计任务 ${task.taskId} 已${task.status === 'succeeded' ? '完成' : '接受'}；正在自动读取结果。`;
@@ -10718,8 +10718,9 @@ export function reconcileAutodesignRulesWithCapture(rules, previousCapturedValue
     const parsedOverride = typeof nextRules[key] === 'string' || typeof nextRules[key] === 'number'
       ? Number(nextRules[key]) : NaN;
     const parsedPrevious = Number(previousValue);
+    const parsedCurrentCapture = capturedValues[key] === undefined ? NaN : Number(capturedValues[key]);
     if (Number.isFinite(parsedOverride) && Number.isFinite(parsedPrevious) && parsedOverride === parsedPrevious &&
-        capturedValues[key] !== previousValue) {
+        (!Number.isFinite(parsedCurrentCapture) || parsedCurrentCapture !== parsedPrevious)) {
       delete nextRules[key];
       clearedFields.push(key);
     }
@@ -11499,13 +11500,25 @@ function currentCandidateReviewAudit(active = modelTasks?.active) {
   const resultTaskId = active?.taskType === 'design.autoplan'
     ? currentAutodesignResultTaskId || (active.taskId === incrementalLockedRouteTaskId ? currentRoutingIrResultTaskId : null)
     : currentRoutingIrResultTaskId;
-  const result = active?.taskType === 'design.autoplan' && active.taskId === currentAutodesignResultTaskId
-    ? currentAutodesignResult
+  const result = active?.taskType === 'design.autoplan'
+    ? resolveCurrentAutodesignResult(active, { invalidatedTaskId: invalidatedAutodesignTaskId,
+      currentTaskId: currentAutodesignResultTaskId, currentResult: currentAutodesignResult })
     : active?.taskType === 'routing.ir.plan' || active?.taskType === 'routing.ir.retry'
       ? currentRoutingIrResult || active?.result
       : active?.result;
   return buildCandidateReviewAudit({ active, result, currentTarget: lastSnapshotTarget, resultTaskId,
     reselectionReview: currentCandidateReselectionReview });
+}
+
+export function isAutodesignResultInvalidated(active, invalidatedTaskId) {
+  return active?.taskType === 'design.autoplan' && typeof active.taskId === 'string' &&
+    active.taskId.length > 0 && active.taskId === invalidatedTaskId;
+}
+
+export function resolveCurrentAutodesignResult(active, { invalidatedTaskId, currentTaskId, currentResult } = {}) {
+  if (isAutodesignResultInvalidated(active, invalidatedTaskId)) return null;
+  if (active?.taskType !== 'design.autoplan') return null;
+  return active.taskId === currentTaskId ? currentResult : active?.result || null;
 }
 
 function updateDesignApplyControls() {
