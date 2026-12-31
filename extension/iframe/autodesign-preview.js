@@ -9,6 +9,7 @@ const COMMON_LAYER_COLORS = new Map([
 ]);
 const FALLBACK_COLORS = ['#c56a18', '#45824c', '#6755a5', '#9b3f37'];
 const NOTE = '布局/网格候选示意，单位 mm；不访问 EDA、不执行设计修改，也不证明原生 DRC、连通性或制造规则。';
+const previewSelections = new WeakMap();
 
 function numberMm(value) {
   if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) return null;
@@ -168,7 +169,7 @@ function metricText(value, integer = false) {
   return String(value).trim();
 }
 
-function candidateComparison(documentRef, candidates) {
+function candidateComparison(documentRef, candidates, previewCandidateId, onPreview) {
   if (candidates.length < 2) return null;
   const table = documentRef.createElement('table');
   table.setAttribute('class', 'autodesign-candidate-comparison');
@@ -220,9 +221,30 @@ function candidateComparison(documentRef, candidates) {
     body.append(row);
   }
   table.append(body);
+  const foot = documentRef.createElement('tfoot');
+  const previewRow = documentRef.createElement('tr');
+  const previewHeading = documentRef.createElement('th');
+  previewHeading.setAttribute('scope', 'row');
+  previewHeading.textContent = '只读布局预览';
+  previewRow.append(previewHeading);
+  for (const candidate of candidates) {
+    const cell = documentRef.createElement('td');
+    const id = typeof candidate?.placement_candidate_id === 'string'
+      ? candidate.placement_candidate_id : '';
+    const button = documentRef.createElement('button');
+    button.setAttribute('type', 'button');
+    button.className = 'secondary';
+    button.textContent = id && id === previewCandidateId ? '当前预览' : '仅预览此候选';
+    button.disabled = !id || id === previewCandidateId;
+    if (id && id !== previewCandidateId) button.addEventListener('click', () => onPreview(id));
+    cell.append(button);
+    previewRow.append(cell);
+  }
+  foot.append(previewRow);
+  table.append(foot);
 
   const note = documentRef.createElement('p');
-  note.textContent = '仅显示结果实际提供的估算指标；未知不表示 0，候选顺序不代表排名或推荐。';
+  note.textContent = '仅显示结果实际提供的估算指标；未知不表示 0，候选顺序不代表排名或推荐。预览按钮只切换只读布局示意，不改变算法选中候选或写回计划。';
   const section = documentRef.createElement('section');
   section.setAttribute('aria-label', '自动设计候选比较');
   section.append(table, note);
@@ -266,10 +288,23 @@ export function renderAutodesignPreview(container, result) {
     return clearWithMessage(container, documentRef, 'empty', '当前结果没有可预览的已选候选。');
   }
 
-  const selected = result.selected;
+  const candidates = Array.isArray(result.candidates) ? result.candidates : [];
+  const previousSelection = previewSelections.get(container);
+  const preferredId = previousSelection?.result === result
+    ? previousSelection.candidateId : result.selected.placement_candidate_id;
+  const selected = preferredId && preferredId !== result.selected.placement_candidate_id
+    ? candidates.find(candidate => candidate?.placement_candidate_id === preferredId) || result.selected
+    : result.selected;
+  const alternatePreview = selected !== result.selected;
+  if (!alternatePreview) previewSelections.set(container, { result, candidateId: result.selected.placement_candidate_id });
   const components = componentGeometry(selected.placement?.placements);
   const pads = padGeometry(selected.pads);
-  const previewGeometry = obstacleGeometry(selected.preview_geometry);
+  const previewGeometrySource = alternatePreview && !selected.preview_geometry && result.selected.preview_geometry
+    ? { board_bounds_mm: result.selected.preview_geometry.board_bounds_mm,
+      board_outline_points_mm: result.selected.preview_geometry.board_outline_points_mm,
+      board_outline_holes_mm: result.selected.preview_geometry.board_outline_holes_mm, obstacles: [] }
+    : selected.preview_geometry;
+  const previewGeometry = obstacleGeometry(previewGeometrySource);
   const { tracks, vias } = operationGeometry(selected.operations);
   const branchCount = routedBranchCount(selected.routing);
   const mechanicalHoleCount = pads.filter(pad => pad.kind === 'npth').length;
@@ -484,13 +519,17 @@ export function renderAutodesignPreview(container, result) {
       groupingNote = 'PCB-IR 连通簇软目标因规模限制跳过；硬约束未放宽。';
     }
   }
-  note.textContent = ['已选候选：', components.length, ' 个器件包络、', pads.length,
+  note.textContent = [alternatePreview ? '只读预览候选：' : '已选候选：', components.length, ' 个器件包络、', pads.length,
     ' 个 Pad（含 ', mechanicalHoleCount, ' 个全层禁布机械孔）、', branchCount, ' 条已布分支。',
     previewGeometry.obstaclesTruncated ? '预览障碍数量已达上限。' : ''].join('') +
     (missingTracks ? '结果未提供可用的毫米走线操作，路径未绘制。' : '') +
+    (alternatePreview ? '仅供布局对照，不改变算法选中候选或写回计划；此候选未提供的路径/障碍不会推测绘制。' : '') +
     (vias.length ? ` ${vias.length} 个过孔为候选位置。` : '') +
     (groupingNote ? ` ${groupingNote}` : '') + ` ${NOTE}`;
-  const comparison = candidateComparison(documentRef, Array.isArray(result.candidates) ? result.candidates : []);
+  const comparison = candidateComparison(documentRef, candidates, selected.placement_candidate_id, candidateId => {
+    previewSelections.set(container, { result, candidateId });
+    renderAutodesignPreview(container, result);
+  });
   container.replaceChildren(...(comparison ? [svg, comparison, note] : [svg, note]));
   return { status: 'rendered', componentCount: components.length, branchCount };
 }

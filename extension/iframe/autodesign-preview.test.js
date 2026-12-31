@@ -7,6 +7,7 @@ class Element {
     this.name = name;
     this.attributes = new Map();
     this.children = [];
+    this.listeners = new Map();
     this._textContent = '';
   }
 
@@ -14,6 +15,7 @@ class Element {
   set textContent(value) { this._textContent = String(value); this.replaceChildren(); }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
+  addEventListener(name, listener) { this.listeners.set(name, listener); }
   append(...children) { for (const child of children) this.children.push(child); }
   replaceChildren(...children) { this.children = [...children]; }
 }
@@ -257,6 +259,47 @@ test('compares only candidate metrics present in the result and marks missing va
       ['未知', '未知'],
     ]);
     assert.match(section.textContent, /未知不表示 0/);
+  } finally {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  }
+});
+
+test('switches the read-only layout preview without changing the selected writeback candidate', () => {
+  const priorDocument = globalThis.document;
+  globalThis.document = documentRef;
+  try {
+    const container = new Element('container');
+    const current = result();
+    current.selected.placement_candidate_id = 'selected-a';
+    current.candidates = [
+      { placement_candidate_id: 'selected-a', routing: { summary: { via_count: 0 } } },
+      { placement_candidate_id: 'alternate-b',
+        placement: { placements: [{ reference: 'R2', center: { x: '15', y: '7', unit: 'mm' },
+          envelope: { width: '2', height: '1', unit: 'mm' } }] },
+        pads: [], operations: [], routing: { routes: [{ status: 'routed' }] },
+        placement_objectives: { hpwl: '3' } },
+    ];
+
+    renderAutodesignPreview(container, current);
+
+    const comparison = container.children.find(child => child.name === 'section');
+    const table = comparison.children.find(child => child.name === 'table');
+    const previewRow = table.children.find(child => child.name === 'tfoot').children[0];
+    const previewButton = previewRow.children[2].children[0];
+    assert.equal(previewButton.textContent, '仅预览此候选');
+    previewButton.listeners.get('click')();
+
+    const [svg, updatedComparison, note] = container.children;
+    assert.match(svg.textContent, /R2/);
+    assert.doesNotMatch(svg.textContent, /J1|U1/);
+    assert.match(note.textContent, /只读预览候选/);
+    assert.match(note.textContent, /不改变算法选中候选或写回计划/);
+    assert.ok(note.textContent.includes('路径/障碍不会推测绘制'));
+    assert.equal(current.selected.placement_candidate_id, 'selected-a');
+    const updatedTable = updatedComparison.children.find(child => child.name === 'table');
+    assert.equal(updatedTable.children.find(child => child.name === 'tfoot').children[0].children[2]
+      .children[0].textContent, '当前预览');
   } finally {
     if (priorDocument === undefined) delete globalThis.document;
     else globalThis.document = priorDocument;
