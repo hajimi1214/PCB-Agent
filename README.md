@@ -6,11 +6,12 @@ PCB-Agent 正在建立一个以证据为基础、与 EDA 厂商解耦的 PCB 工
 
 本仓库 `hajimi1214/PCB-Agent` 按项目负责人于 2026-12-07 提供的最新要求保持 **公开**。远端曾由 public 改为 private，随后于北京时间 2026-12-07 20:29 按最新指令恢复 public 并回读确认；完整状态变化和公开前扫描记录见[迁移报告](docs/migration-report.md)。每个实质研发里程碑均须提交、推送并核对远端提交，私有工程和运行证据继续留在 Git 忽略目录。
 
-当前源码 manifest 升至 `v0.1.101`。嘉立创 EDA 原生异步布线仅面向可信本地隔离副本；按完整飞线网络和已观测启用 SIGNAL/PLANE 铜层运行，保留既有走线，提供轮询与取消。另新增可选本机 FreeRouting CLI：从当前 PCB 导出 DSN，经认证 IPC 生成 SES 候选；仅在隔离副本、离线模式、网表门禁通过和 EDA 原生确认后允许 SES 导入并请求保存，随后重新捕获、检查飞线和原生 DRC。失败或结果不确定时防重放门禁锁定。FreeRouting 需由用户单独安装；v2.6.0 有后台 GitHub 版本查询。该导入接线尚未在真实宿主验证，不能视为可生产路由。
+当前源码 manifest 为 `v0.1.104`。嘉立创 EDA 原生异步布线仅面向可信本地隔离副本；按完整飞线网络和已观测启用 SIGNAL/PLANE 铜层运行，保留既有走线，提供轮询与取消。另新增可选本机 FreeRouting CLI：从当前 PCB 导出 DSN，经认证 IPC 生成 SES 候选；仅在隔离副本、离线模式、网表门禁通过和 EDA 原生确认后允许 SES 导入并请求保存，随后重新捕获、检查飞线和原生 DRC。失败或结果不确定时防重放门禁锁定。FreeRouting 需由用户单独安装；v2.6.0 有后台 GitHub 版本查询。该导入接线尚未在真实宿主验证，不能视为可生产路由。
 
-v0.1.100 是历史包。当前 `v0.1.101` 源码重构建为 56 个成员、646,760 bytes、SHA-256 `67e7031c8545d5a49c725437971c48fb7f9aa4a0881778de04ff3c212b85f224`；尚未安装到真实 EDA，也不是 GitHub Release artifact。FreeRouting SES 导入在源码中已接入面板内私有 SCH↔PCB 覆盖证明及比较后完整原生 DRC 门禁；只有精确隔离副本绑定、OFFLINE 模式、用户确认和防重放写回记录都满足时才可派发。此接线尚未在真实宿主运行；官方网表导出与 SES 导入 API 为 Beta，不能视为正式生产写回路径。FreeRouting 路由边界见[技术说明](docs/freerouting-candidate.md)。
+当前 `v0.1.104` 官方 SDK 1.6.31 候选为 56 个成员、727,325 bytes，SHA-256 `cd8a80c480cf22f13c9b86254ccfb5f45e92d16f67f085f09eb35314d3ec6124`；使用固定 SDK commit 双构建可复现。它保存在本机忽略目录，未安装到真实 EDA，也不是公开下载 artifact。FreeRouting 路由边界见[技术说明](docs/freerouting-candidate.md)。
 
-2026-12-30 真实宿主只读状态：JLCEDA Pro `4.1.126.e878aa07` 的 CLI `doctor` 为 connected/versionMatch=true，运行模式 ONLINE；脱敏 session 摘要仅有一个 alive 用户 GUI 会话。开发热推端口 59394 只有 LISTEN、无 ESTABLISHED 客户端；CLI extension-function 索引为空，但不据此判定 IFrame 菜单插件未安装。当前源码不会热推送，因此没有重复导入包。未读取工程路径/标题、未操作工程、未写入。真实工程读取、规则实读、认证 IPC、原生路由执行、保存/独立重开、DRC、CAM/DFM 和生产仍 **NOT VERIFIED**。
+2026-12-30 真实宿主只读状态：JLCEDA Pro `4.1.126.e878aa07` 的 CLI `doctor` 为 connected/versionMatch=true，运行模式 ONLINE；脱敏 session 摘要仅有一个 alive 用户 GUI 会话。开发热推端口 59394 只有 LISTEN、无 ESTABLISHED 客户端，因此没有证据证明热推已生效；CLI extension-function 索引为空，但不据此判定 IFrame 菜单插件未安装。v0.1.104 候选另行生成于本机忽略目录，尚未安装到真实 EDA。未读取工程路径/标题、未操作工程、未写入。真实工程读取、规则实读、认证 IPC、原生路由执行、保存/独立重开、DRC、CAM/DFM 和生产仍 **NOT VERIFIED**。
+2026-12-31 合成 loopback 测试返回的 `synthetic_no_eda` 是明确注入的无真实 EDA 状态，只证明本地合成 IPC 生命周期；不证明宿主连接、工程读取或规则实读成功。
 
 ## 5 分钟：安装并运行一个比较案例
 
@@ -25,6 +26,8 @@ python -m venv .venv
 
 ### 开发包与正式更新
 
+首次本地安装时，在嘉立创 EDA 扩展管理器导入并启用一个 `.eext`；本机 `v0.1.104` 候选位于 `local/ci/official-eext-v0.1.104/pcb-agent_v0.1.104.eext`（该忽略目录不随公开仓库分发）。普通源码改动优先使用下述 Debug 热推送，不重复导入包；只有热推端确有已连接 EDA 客户端时才能确认热更新生效。
+
 本仓库生成的 `.eext` 是开发候选包；**普通源码改动不应重新导入**。首次安装一个版本后，开发者在另一个终端运行 `cd extension; npm run dev`，让嘉立创 EDA 的开发联调端连接 `ws://127.0.0.1:59394`；源码变化会自动重新打包并推送，EDA 端无需再次走扩展管理器。EDA 页面必须处于官方 Debug 模式（编辑器 URL 带 `cll=debug`；普通 `cll=warn` 页面不会订阅热加载通道）。桌面客户端可连续按 `F12` 三次打开开发者工具，在 Console 执行 `window.location.href = 'https://client/editor?cll=debug';`；该操作会重载编辑器，先确认当前没有未保存工程内容。不要附加 `safetyMode=true`，该选项会全局禁用扩展。终端若持续显示 `Updated 0 connected EDA development client(s)`，说明宿主尚未连接开发通道，此时不能把“热更新”误报为已生效。详见[官方调试指南](https://prodocs.lceda.cn/cn/api/guide/invoke-apis.html)。
 
 源码检出目录也可直接运行 `Start-PCB-Agent.cmd dev` 启动同一开发通道；便携预览包不包含 Node.js 和扩展源码，因此该命令会明确提示不可用，不会尝试覆盖已安装扩展。该 watcher 只热推送 `extension/` 目录的面板/扩展代码；Python 内核源码变化需先在内核窗口停止进程（确保没有运行中的 IPC 任务），再运行 `Start-PCB-Agent.cmd kernel` 重新启动；这不要求重新导入扩展包。
@@ -37,7 +40,7 @@ Windows 可交付预览包把 `.eext`、本地内核、KiCad 合成示例和启�
 首次运行时，启动器会自动在仓库 `.venv` 创建 Python 3.11+ 虚拟环境并安装项目依赖，不修改全局 Python；已有环境只做依赖检查。运行本地只读内核启动器：
 
 ```powershell
-.\tools\start-kernel.ps1
+.\Start-PCB-Agent.cmd kernel
 ```
 
 在 EDA 的 PCB-Agent 面板中，将“本地计算内核”区域显示的 IFrame Origin 原样填入启动器的 Origin 白名单，再启动内核并复制配对口令；回到面板粘贴口令并连接。Origin 只用于限制 WebSocket 来源，不证明工程身份或授权写入；`null` 不透明来源无法通过本机内核的 Origin 校验。PCB-IR 模型校验、几何关系试算与 BOM 成本优化通过同一认证任务通道访问本地计算内核，不会修改 EDA。连接内核后还可查询官方 CLI 的 `doctor`、纯文本 `--help` 版本首行与 `mode query` 状态；面板展示连接、版本匹配、客户端版本、Bridge 版本和运行模式，不传工程路径或会话清单。便携启动器的 CLI 只读诊断还会显示“PCB-Agent 扩展=已识别 / 未识别 / 未知”：它只读取 CLI 会话的扩展函数注册清单，显示是否发现注册项、已检查会话数及检查完整性；会话 ID、窗口标题、工程路径和原始清单不会返回面板。这个状态只代表 CLI 会话观察，不等于嘉立创 EDA 宿主已经安装、加载或运行插件，也不认证当前工程或授权写入。另可查询安装端 CLI 文档中的固定 API 能力目录，包括 PCB Net 长度读取声明；这只显示当前客户端文档与可见性，不是插件宿主调用测试。完整检查仍未发现注册项，只表示本次检查的 CLI 会话注册表中没有该项，不等于扩展未安装或不可用；检查不完整时状态为未知。以上 CLI 诊断都不证明插件面板正在运行。当前客户端没有可信 IFrame 到 EDA 会话/工程路径绑定能力，原生写入因此保持禁用；扩展在 Pro 4.1.126 中的安装、真实面板捕获和端到端通信尚未验收。
