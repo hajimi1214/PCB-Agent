@@ -5894,6 +5894,8 @@ test('routing plan reports tscircuit hint use and still requires complete copper
   const storage = new Map();
   const project = { uuid: 'routing-copper-project', name: 'routing-copper-project', friendlyName: 'Routing Fixture' };
   const previousSubmitInput = ModelValidationTasks.prototype.submitInput;
+  let netRows = [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }];
+  let routeSubmissionCount = 0;
   let taskManager;
   const api = {
     dmt_Project: { async getCurrentProjectInfo() { return project; } },
@@ -5907,7 +5909,7 @@ test('routing plan reports tscircuit hint use and still requires complete copper
     pcb_PrimitiveComponent: { async getAll() { return [{
       getState_PrimitiveId() { return 'routing-copper-component'; },
     }]; } },
-    pcb_Net: { async getAllNets() { return [{ net: 'GND', length: 0 }, { net: 'VCC', length: 0 }]; } },
+    pcb_Net: { async getAllNets() { return netRows; } },
     pcb_Drc: {
       async getAllDifferentialPairs() { return []; },
       async checkDetailed() { return { state: 'passed', totalCount: 0, failedItems: 0, violations: [], groups: [] }; },
@@ -5943,12 +5945,20 @@ test('routing plan reports tscircuit hint use and still requires complete copper
     }, traceHintUsage);
     ModelValidationTasks.prototype.submitInput = async function (_snapshot, taskType) {
       assert.equal(taskType, 'routing.ir.plan');
+      routeSubmissionCount += 1;
       const fresh = await this.capture();
+      if (routeSubmissionCount > 1) {
+        assert.notEqual(fresh.statistics?.routingRuleFacts?.status, 'observed',
+          'The second attempt uses the new capture with incomplete rule facts.');
+      }
       this.onCapture(fresh);
       const { targetForSnapshot } = await import('./ipc.js');
       const target = await targetForSnapshot(fresh);
       taskManager = this;
-      this.active = { taskId: 'routing-copper-task', taskType, status: 'succeeded', result: fullyVerified,
+      const incompleteRules = routeSubmissionCount > 1;
+      this.active = { taskId: 'routing-copper-task-' + routeSubmissionCount, taskType,
+        status: incompleteRules ? 'failed' : 'succeeded', result: incompleteRules ? null : fullyVerified,
+        error: incompleteRules ? { code: 'routing_ir_global_rule_unknown' } : null,
         target, events: [], lastSequence: 1 };
       this.busy = false;
       this.error = null;
@@ -5996,6 +6006,20 @@ test('routing plan reports tscircuit hint use and still requires complete copper
       [{ type: 'via.candidate', drill_mm: null }]);
     assert.equal(nodes.get('build-design-apply-plan').disabled, true);
     assert.ok(nodes.get('design-apply-status').textContent.includes('没有同一 PCB 的已观测钻孔尺寸'));
+
+    netRows = [...netRows, { net: 'SENSE', length: 0 }];
+    await nodes.get('refresh').click();
+    await waitFor(() => nodes.get('routing-ir-result').textContent.includes('旧路由候选和写回计划已清除') ||
+      nodes.get('routing-ir-result').textContent.includes('绑定旧 PCB/规则捕获'));
+    assert.equal(nodes.get('export-routing-ir-report').disabled, true);
+    assert.match(nodes.get('routing-ir-result').textContent, /重新评估/);
+
+    await nodes.get('submit-routing-ir').click();
+    assert.equal(routeSubmissionCount, 2, 'The current capture can submit a fresh routing plan after stale results are invalidated.');
+    taskManager.onUpdate({ ready: true, storageAvailable: true, busy: false, error: null, active: taskManager.active });
+    await waitFor(() => nodes.get('task-message').textContent.includes('结果目标与当前工程捕获一致'));
+    assert.match(nodes.get('routing-ir-result').textContent, /全局硬路由规则仍未知/);
+    assert.doesNotMatch(nodes.get('routing-ir-result').textContent, /软件候选：/);
   } finally {
     ModelValidationTasks.prototype.submitInput = previousSubmitInput;
     globalThis.document = previousDocument;
