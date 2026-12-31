@@ -27,6 +27,40 @@ async def main():
 asyncio.run(main())
 `;
 
+const pythonRunnerServer = [
+  'import json, os, sys',
+  'from pcb_agent.ipc import service',
+  'from pcb_agent.ipc.launcher import KernelRunner',
+  'service._read_eda_status = lambda: {"status": "unavailable", "reason": "synthetic_no_eda", "project_selected": False, "eda_access": False, "design_writes": 0}',
+  'runner = KernelRunner("https://pcb-agent-loopback-test.invalid", port=int(os.environ.get("PCB_AGENT_TEST_PORT", "0")))',
+  'runner.start()',
+  'try:',
+  '    event, result = runner.events.get(timeout=8)',
+  'except Exception:',
+  '    print(json.dumps({"status": "failed", "code": "runner_ready_timeout"}), flush=True)',
+  '    sys.exit(2)',
+  'if event != "ready":',
+  '    print(json.dumps({"status": "failed", "code": result}), flush=True)',
+  '    sys.exit(2)',
+  'port, token = result',
+  'print(json.dumps({"status": "ready", "port": port, "token": token}), flush=True)',
+  'command = sys.stdin.readline().strip()',
+  'if command != "stop":',
+  '    runner.stop()',
+  '    runner.thread.join(timeout=5)',
+  '    print(json.dumps({"status": "failed", "code": "stop_command_missing"}), flush=True)',
+  '    sys.exit(3)',
+  'runner.stop()',
+  'runner.thread.join(timeout=5)',
+  'try:',
+  '    event, _ = runner.events.get(timeout=1)',
+  'except Exception:',
+  '    event = "missing"',
+  'stopped = event == "stopped" and not runner.thread.is_alive()',
+  'print(json.dumps({"status": "stopped" if stopped else "failed", "thread_alive": runner.thread.is_alive()}), flush=True)',
+  'sys.exit(0 if stopped else 4)',
+].join(String.fromCharCode(10));
+
 function findPython() {
   const candidates = [
     path.join(projectRoot, '.venv', 'Scripts', 'python.exe'),
@@ -56,6 +90,36 @@ function readReadyLine(child) {
         clearTimeout(timer);
         reject(new Error(`python_kernel_exited_before_ready:${code}`));
       }
+    });
+  });
+}
+
+function waitForChildExit(child, timeoutMs = 5_000) {
+  if (child.exitCode !== null) return Promise.resolve(child.exitCode);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('python_kernel_stop_timeout')), timeoutMs);
+    child.once('exit', code => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
+}
+
+function portRejectsLoopbackConnect(port) {
+  return new Promise(resolve => {
+    const socket = connectTcp(port, '127.0.0.1');
+    const timer = setTimeout(() => {
+      socket.destroy();
+      resolve(false);
+    }, 1_000);
+    socket.once('connect', () => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(false);
+    });
+    socket.once('error', error => {
+      clearTimeout(timer);
+      resolve(error.code === 'ECONNREFUSED');
     });
   });
 }
@@ -143,6 +207,166 @@ test('kernel probe verifies one unauthenticated challenge without submitting cre
       const exited = new Promise(resolve => child.once('exit', resolve));
       child.kill();
       await exited;
+    }
+  }
+});
+
+test('KernelRunner lifecycle reports startup failure, serves read-only rules/status, and stops cleanly', async () => {
+  const entry = readFileSync(path.join(projectRoot, 'Start-PCB-Agent.cmd'), 'utf8');
+  const launcherScript = readFileSync(path.join(projectRoot, 'tools', 'start-kernel.ps1'), 'utf8');
+  assert.match(entry, /if \/i "%~1"=="kernel" goto kernel/i);
+  assert.match(entry, /powershell\.exe -NoProfile -File "%~dp0tools\\start-kernel\.ps1"/i);
+  assert.match(launcherScript, /\[DateTime\]::UtcNow\.AddSeconds\(10\)/);
+
+  const python = findPython();
+  assert.ok(python, 'Python 3 with project dependencies must be available.');
+  const baseEnv = {
+    ...process.env,
+    PYTHONPATH: [path.join(projectRoot, 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
+  };
+
+  const occupiedPort = createTcpServer();
+  await new Promise((resolve, reject) => {
+    occupiedPort.once('error', reject);
+    occupiedPort.listen(0, '127.0.0.1', resolve);
+  });
+  const failedChild = spawn(python, ['-u', '-c', pythonRunnerServer], {
+    cwd: projectRoot,
+    env: { ...baseEnv, PCB_AGENT_TEST_PORT: String(occupiedPort.address().port) },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  try {
+    const startupFailure = await readReadyLine(failedChild);
+    assert.deepEqual(startupFailure, { status: 'failed', code: 'service_port_unavailable' },
+      'A busy loopback port must never be reported as a ready EDA host.');
+    assert.equal(await waitForChildExit(failedChild), 2);
+  } finally {
+    if (failedChild.exitCode === null) {
+      failedChild.kill();
+      await waitForChildExit(failedChild).catch(() => {});
+    }
+    occupiedPort.closeAllConnections?.();
+    await new Promise(resolve => occupiedPort.close(resolve));
+  }
+
+  const child = spawn(python, ['-u', '-c', pythonRunnerServer], {
+    cwd: projectRoot, env: baseEnv, stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  let proxy;
+  let socket;
+  let client;
+  let orderlyStopRequested = false;
+  let servicePort = null;
+  try {
+    const ready = await readReadyLine(child);
+    assert.equal(ready.status, 'ready');
+    assert.ok(Number.isInteger(ready.port) && ready.port > 0);
+    servicePort = ready.port;
+    proxy = originRewritingProxy(ready.port);
+    await new Promise((resolve, reject) => {
+      proxy.once('error', reject);
+      proxy.listen(0, '127.0.0.1', resolve);
+    });
+    const sentMessages = [];
+    let syntheticDesignWrites = 0;
+    const api = {
+      sys_WebSocket: {
+        register(_id, _uri, messageHandler, connectedHandler) {
+          socket = new WebSocket('ws://127.0.0.1:' + proxy.address().port + '/');
+          socket.addEventListener('message', messageHandler);
+          socket.addEventListener('open', connectedHandler, { once: true });
+        },
+        send(_id, data) { sentMessages.push(JSON.parse(data)); socket.send(data); },
+        close(_id, code, reason) { socket?.close(code, reason); },
+      },
+      pcb_PrimitiveTrack: { create() { syntheticDesignWrites += 1; } },
+    };
+    client = new KernelConnection(api);
+    const health = await client.connect(ready.token, {
+      extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810',
+      extensionVersion: '0.1.103', coreVersion: '0.1.0',
+    });
+    assert.equal(health.ready, true);
+    const cliStatus = await client.getEdaStatus();
+    assert.equal(cliStatus.status, 'succeeded');
+    assert.deepEqual(cliStatus.result, {
+      status: 'unavailable', reason: 'synthetic_no_eda', project_selected: false,
+      eda_access: false, design_writes: 0,
+    }, 'Synthetic service status must not masquerade as an EDA host connection.');
+
+    const snapshot = captureSnapshot('pcb');
+    const observed = value => ({ status: 'observed', value, reason: null });
+    snapshot.details.boardInventory = observed([{
+      ordinal: 1, name: observed('Synthetic Board'), parentProjectUuid: observed('project-1'),
+      schematicUuid: observed('schematic-1'), schematicPageCount: observed(1),
+      schematicPageUuids: observed(['schematic-page-1']), pcbUuid: observed('pcb-1'),
+      current: observed(true),
+    }]);
+    Object.assign(snapshot.details.components[0], {
+      libraryComponentLibraryUuid: observed('device-library'), libraryComponentUuid: observed('device-1'),
+      footprintLibraryUuid: observed('footprint-library'), footprintUuid: observed('footprint-1'),
+    });
+    const numericRule = value => ({
+      status: 'observed',
+      value: { value, unit: 'mm', sources: ['synthetic-kernel-lifecycle'],
+        conversion: 'explicit_or_internal_unit_normalized' },
+      evidence_refs: [], limitation_codes: [],
+    });
+    snapshot.statistics.routingRuleFacts = observed({
+      trace_width_mm: numericRule('0.2'), clearance_mm: numericRule('0.25'),
+      via_diameter_mm: numericRule('0.6'), via_clearance_mm: numericRule('0.3'),
+      via_drill_mm: numericRule('0.25'), edge_clearance_mm: numericRule('0.45'),
+    });
+    const submitted = [];
+    const realSubmitTask = client.submitTask.bind(client);
+    client.submitTask = async (...args) => { submitted.push(args); return realSubmitTask(...args); };
+    const tasks = new ModelValidationTasks({
+      capture: async () => snapshot, getKernel: () => client,
+      store: { load: async () => null, save: async () => {} },
+    });
+    const task = await tasks.submit(snapshot);
+    assert.equal(submitted[0][0], 'model.validate');
+    const constraints = submitted[0][1].project.boards[0].constraints;
+    const expectedRules = {
+      'captured:trace_width_mm': '0.2', 'captured:clearance_mm': '0.25',
+      'captured:via_diameter_mm': '0.6', 'captured:via_clearance_mm': '0.3',
+      'captured:via_drill_mm': '0.25', 'captured:edge_clearance_mm': '0.45',
+    };
+    for (const [constraintId, value] of Object.entries(expectedRules)) {
+      assert.equal(constraints.find(row => row.constraint_id === constraintId)?.value?.value?.value, value, constraintId);
+    }
+    const deadline = Date.now() + 5_000;
+    do {
+      await tasks.refresh();
+      if (isFinishedTask(task.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    } while (Date.now() < deadline);
+    assert.equal(task.status, 'succeeded', task.error?.code);
+    assert.equal(task.result.valid, true);
+    assert.equal(task.result.identity_sha256_revalidated, false);
+    assert.equal(syntheticDesignWrites, 0);
+    for (const operation of ['session.hello', 'session.prove', 'health.get', 'eda.status.get', 'task.submit']) {
+      assert.ok(sentMessages.some(message => message.operation === operation), operation);
+    }
+
+    client.disconnect();
+    child.stdin.write('stop\n');
+    orderlyStopRequested = true;
+    assert.equal(await waitForChildExit(child), 0);
+    assert.equal(await portRejectsLoopbackConnect(servicePort), true,
+      'The KernelRunner-owned listener must be closed after orderly stop.');
+  } finally {
+    client?.disconnect();
+    socket?.close();
+    proxy?.closeAllConnections?.();
+    if (proxy?.listening) await new Promise(resolve => proxy.close(resolve));
+    if (child.exitCode === null) {
+      if (!orderlyStopRequested) child.stdin.write('stop\n');
+      try { await waitForChildExit(child); }
+      catch {
+        child.kill();
+        await waitForChildExit(child).catch(() => {});
+      }
     }
   }
 });
