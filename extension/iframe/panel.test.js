@@ -542,7 +542,7 @@ test('authentication failure state callback immediately disables the real task c
     if (blob.type === 'application/json') {
       exportedGeometryJson = blob.text();
       exportedHostDiagnostics = exportedGeometryJson.then(text =>
-        JSON.parse(text).schema_version === 'pcb-agent-host-diagnostics/1' ? text : null);
+        JSON.parse(text).schema_version === 'pcb-agent-host-diagnostics/2' ? text : null);
     }
     return 'blob:panel-test-export';
   };
@@ -857,7 +857,7 @@ test('authentication failure state callback immediately disables the real task c
       session_count: 2, inspected_sessions: 2, complete: true };
     await nodes.get('run-host-diagnostics').click();
     let hostDiagnostics = JSON.parse(nodes.get('host-diagnostics-result').textContent);
-    assert.equal(hostDiagnostics.schema_version, 'pcb-agent-host-diagnostics/1');
+    assert.equal(hostDiagnostics.schema_version, 'pcb-agent-host-diagnostics/2');
     assert.equal(hostDiagnostics.status, 'complete', JSON.stringify(hostDiagnostics));
     assert.equal(hostDiagnostics.panel.active, true);
     assert.deepEqual(hostDiagnostics.run_mode, { status: 'observed', mode: 'online' });

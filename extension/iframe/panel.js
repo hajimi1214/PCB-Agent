@@ -60,7 +60,7 @@ import { bindNativeNetlistComparisonTarget, compareNativeNetlists,
   proveNativeNetlistCaptureCoverage } from './native-netlist-compare.js';
 import { buildProductionGate } from './production-gate.js';
 import { buildDesignInputPreflight, designInputPreflightMessage } from './design-input-preflight.js';
-import { buildHostPreflight } from './host-preflight.js';
+import { buildHostPreflight, hostApiHandshakeTransition, resolveHostApiHandshake } from './host-preflight.js';
 import { createPendingReopenReceipt, persistPendingReopenReceipt, restorePendingReopenReceipt,
   persistWritebackSummary, restoreWritebackSummary, safeReopenSummary, safeWritebackSummary } from './independent-reopen.js';
 import { createSchematicLayoutBoard } from './schematic-layout.js';
@@ -364,6 +364,8 @@ let selectedDrcRule = null;
 let kernel = null;
 let kernelState = 'disconnected';
 let currentHostDiagnostics = null;
+let currentHostApiHandshake = { status: 'unknown', reason: 'host_api_handshake_unavailable' };
+let hostApiRecaptureRequired = false;
 let modelTasks = null;
 let taskAutoRefreshTimer = null;
 let taskAutoRefreshId = null;
@@ -388,6 +390,13 @@ function showMessage(text, tone = 'neutral') {
 
 function setKernelState(state, message) {
   kernelState = state;
+  if (state !== 'connected') {
+    const previousHandshake = currentHostApiHandshake;
+    currentHostApiHandshake = { status: 'unknown', reason: 'host_api_handshake_unavailable' };
+    if (previousHandshake.status === 'compatible') {
+      invalidateHostBoundState('本机内核连接已断开；当前捕获、候选和写回计划已清除。重新认证并检查宿主版本后再读取。');
+    }
+  }
   byId('pairing-token').disabled = state !== 'disconnected';
   byId('probe-kernel').disabled = state !== 'disconnected';
   byId('connect-kernel').disabled = state !== 'disconnected';
@@ -404,7 +413,7 @@ function setKernelState(state, message) {
     currentHostDiagnostics = null;
     byId('export-host-diagnostics').disabled = true;
     byId('host-diagnostics-result').textContent = '尚未运行';
-    byId('host-diagnostics-message').textContent = '可先运行本机 IFrame 只读预检；认证内核后会补充 CLI 状态。';
+    byId('host-diagnostics-message').textContent = '宿主 API 版本状态已清除；IFrame 只读捕获可用，但候选资格与隔离写入需重新认证并核对版本。';
   }
   if (state !== 'connected') {
     clearEdaCliStatus();
@@ -412,6 +421,9 @@ function setKernelState(state, message) {
     clearCliExtensionStatus();
     clearCliCapabilities();
   }
+  updateHostApiControls();
+  updateDesignApplyControls();
+  updateIsolatedCopyControls();
 }
 
 function kernelStateChanged(state, message) {
@@ -3243,12 +3255,14 @@ function updateNativeRoutingControls() {
     return;
   }
   const api = globalThis.eda;
-  const runMode = summarizeRunMode(api);
+  const runMode = currentHostApiHandshake.status === 'incompatible'
+    ? { status: 'unknown', mode: 'unknown' } : summarizeRunMode(api);
   const ratlines = currentRatlineExport?.result;
   const ratlineCaptureReady = currentRatlineSnapshot === lastSnapshot && ratlines?.status === 'observed' &&
     ratlines.complete === true && ratlines.truncated === false && Number.isSafeInteger(ratlines.total) &&
     ratlines.total > 0 && Array.isArray(ratlines.rows) && ratlines.rows.length === ratlines.total;
-  runNativeRoutingButton.disabled = nativeRoutingRunning || refreshButton.getAttribute('aria-busy') === 'true' ||
+  runNativeRoutingButton.disabled = currentHostApiHandshake.status !== 'compatible' ||
+    nativeRoutingRunning || refreshButton.getAttribute('aria-busy') === 'true' ||
     !nativeRoutingBindingMatchesSnapshot(lastSnapshot) || currentNetlistGate?.canWrite !== true ||
     nativeRoutingOutcomeUnknown ||
     !ratlineCaptureReady || runMode.status !== 'observed' || runMode.mode !== 'offline' ||
@@ -4698,6 +4712,10 @@ async function monitorNativeRoutingJob(api) {
 }
 
 async function runNativeRoutingOnIsolatedCopy() {
+  if (currentHostApiHandshake.status !== 'compatible') {
+    byId('native-routing-status').textContent = '原生布线已拒绝：宿主 API 版本握手未通过；未启动 EDA 操作。';
+    return;
+  }
   if (nativeRoutingRunning) return;
   const api = globalThis.eda;
   if (!api) return;
@@ -5546,6 +5564,7 @@ function clearBomCandidateSearch(message = '工程数据已刷新；候选搜索
 }
 
 function renderSnapshot(snapshot) {
+  hostApiRecaptureRequired = false;
   const capturedAt = new Date().toISOString();
   const previousRoutingObjectiveTargetSha = lastSnapshotTarget?.target_sha256 || routingObjectiveTargetSha;
   const beforeSnapshot = lastSuccessfulPcbSnapshot;
@@ -5607,7 +5626,8 @@ function renderSnapshot(snapshot) {
     option.selected = previousLayerSelection.has(option.value);
     autodesignAllowedLayers.append(option);
   }
-  prepareAutodesignInputButton.disabled = !currentDesignInputPreflight.ready || !activeCopperLayers.length;
+  prepareAutodesignInputButton.disabled = currentHostApiHandshake.status === 'incompatible' ||
+    !currentDesignInputPreflight.ready || !activeCopperLayers.length;
   byId('autodesign-input-helper-status').textContent = activeCopperLayers.length
     ? '本次 PCB 捕获有 ' + activeCopperLayers.length + ' 个可用铜层；请选择路由策略层。草稿只引用当前捕获 ID/同板已读规则，不会自动提交。'
     : '可路由铜层尚未完整捕获；草稿生成保持关闭。';
@@ -5992,7 +6012,7 @@ async function openBoardDocument(board, button, documentUuid, documentType, labe
     button.textContent = `已打开${label}，正在刷新…`;
     await readCurrentDocument();
   } catch (error) {
-    button.disabled = false;
+  button.disabled = currentHostApiHandshake.status === 'incompatible';
     button.textContent = error instanceof Error ? `打开失败：${error.message}` : `打开${label}失败`;
   }
 }
@@ -6355,6 +6375,7 @@ function renderPcbIrCoverage(model) {
 }
 
 function clearCapturedSnapshot(message) {
+  hostApiRecaptureRequired = true;
   const missing = { status: 'unknown', reason: 'capture_unavailable' };
   releaseFootprintRenderImages();
   lastSnapshot = null;
@@ -8484,6 +8505,7 @@ export function renderTaskState(state) {
     ...state,
   };
   const active = state.active;
+  const hostApiReady = currentHostApiHandshake.status !== 'incompatible';
   const status = active?.status || 'idle';
   const badge = byId('task-state');
   badge.textContent = taskStatusText[status] || '等待操作';
@@ -8499,12 +8521,14 @@ export function renderTaskState(state) {
           : '任务结果对应先前或不同的工程捕获；当前诊断导航已禁用。'
     : null;
   const failureSummary = taskFailureSummary(active);
-  byId('task-message').textContent = state.error || storageMessage || failureSummary || (active
+  byId('task-message').textContent = currentHostApiHandshake.status === 'incompatible'
+    ? '宿主 API 版本握手未通过；读取、候选与写回操作保持关闭。请运行宿主诊断并按恢复提示处理。'
+    : state.error || storageMessage || failureSummary || (active
     ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256 ? `${active.inputSha256.slice(0, 16)}…` : '重启后未保存'} · 事件 ${active.lastSequence}${targetFreshness ? ` · ${targetFreshness}` : ''}`
     : state.ready === false ? '正在恢复本地任务记录…' : '需要先读取工程身份并连接本地计算内核。');
   renderTaskEventTimeline(active);
   const staleAutodesignTask = isAutodesignResultInvalidated(active, invalidatedAutodesignTaskId);
-  const result = !staleAutodesignTask && !state.busy && !state.error && active?.status === 'succeeded' && active.result
+  const result = hostApiReady && !hostApiRecaptureRequired && !staleAutodesignTask && !state.busy && !state.error && active?.status === 'succeeded' && active.result
     ? active.result : null;
   const freeroutingTask = active?.taskType === 'routing.freerouting.candidate';
   const freeroutingTargetCurrent = freeroutingTask &&
@@ -8514,12 +8538,13 @@ export function renderTaskState(state) {
     result.eda_written === false && result.native_drc === 'not_performed' &&
     result.independent_verification === 'not_performed' &&
     Number.isSafeInteger(result.output_bytes) && /^[0-9a-f]{64}$/.test(result.input_dsn_sha256 || '') ? result : null;
-  submitFreeroutingCandidateButton.disabled = state.busy || modelTasks?.busy === true || !kernel?.connected ||
+  submitFreeroutingCandidateButton.disabled = !hostApiReady || state.busy || modelTasks?.busy === true || !kernel?.connected ||
     lastSnapshot?.currentDocument?.status !== 'observed' ||
     lastSnapshot.currentDocument.value.documentType !== 3 ||
     Boolean(active && !isFinishedTask(active.status));
-  downloadFreeroutingCandidateButton.disabled = !freeroutingCandidate;
-  const importRunMode = summarizeRunMode(globalThis.eda);
+  downloadFreeroutingCandidateButton.disabled = !hostApiReady || !freeroutingCandidate;
+  const importRunMode = currentHostApiHandshake.status === 'incompatible'
+    ? { status: 'unknown', mode: 'unknown' } : summarizeRunMode(globalThis.eda);
   const bindingMatchesFreeroutingCandidate = freeroutingCandidate &&
     isTrustedIsolatedCopyBinding(trustedIsolatedBinding) &&
     trustedIsolatedBinding.target?.target_sha256 === active.target.target_sha256 &&
@@ -8532,7 +8557,7 @@ export function renderTaskState(state) {
           ? 'SES 导入仅在已确认 OFFLINE 模式下可用；当前不会自动切换全局模式。'
           : (designWriteOutcomeUnknown || Boolean(designWriteGuardError))
             ? '已有未决或防重放异常写回记录；请先人工检查隔离副本。' : null;
-  applyFreeroutingCandidateButton.disabled = !freeroutingCandidate || !bindingMatchesFreeroutingCandidate ||
+  applyFreeroutingCandidateButton.disabled = !hostApiReady || !freeroutingCandidate || !bindingMatchesFreeroutingCandidate ||
     (currentDesignApplyReceipt?.candidate_id === 'freerouting-ses-candidate' &&
       currentDesignApplyReceipt?.target_sha256 === active?.target?.target_sha256 &&
       currentDesignApplyReceipt?.status === 'save_requested') ||
@@ -9139,36 +9164,36 @@ export function renderTaskState(state) {
   byId('export-task-result').disabled = !receipt;
   byId('task-result').textContent = receipt ? JSON.stringify(receipt, null, 2) : '尚无任务结果。';
   const designInputReady = currentDesignInputPreflight?.ready === true;
-  byId('submit-ir').disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+  byId('submit-ir').disabled = !hostApiReady || state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     Boolean(active && !isFinishedTask(active.status));
-  submitGeometryButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+  submitGeometryButton.disabled = !hostApiReady || state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || Boolean(active && !isFinishedTask(active.status));
-  const autodesignUnavailable = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+  const autodesignUnavailable = !hostApiReady || state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || !autodesignInput.value.trim() ||
     currentNetlistGate?.canGenerateCandidate === false ||
     Boolean(active && !isFinishedTask(active.status));
   submitAutodesignButton.disabled = autodesignUnavailable || !designInputReady;
-  submitIncrementalRouteButton.disabled = state.busy || state.ready === false || !state.storageAvailable ||
+  submitIncrementalRouteButton.disabled = !hostApiReady || state.busy || state.ready === false || !state.storageAvailable ||
     !kernel?.connected || refreshButton.getAttribute('aria-busy') === 'true' ||
     !snapshotIdentityIsObserved(lastSnapshot) || lastSnapshot?.currentDocument?.value?.documentType !== 3 ||
     currentNetlistGate?.canGenerateCandidate === false ||
     Boolean(active && !isFinishedTask(active.status)) || !designInputReady;
-  submitRoutingIrButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+  submitRoutingIrButton.disabled = !hostApiReady || state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 ||
     currentNetlistGate?.canGenerateCandidate === false ||
     !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(routingIrGridPitch.value.trim()) ||
     Number(routingIrGridPitch.value) <= 0 || Boolean(active && !isFinishedTask(active.status)) || !designInputReady;
   const retryPitches = routingIrRetryPitches.value.split(',').map(value => value.trim()).filter(Boolean);
-  submitRoutingIrRetryButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+  submitRoutingIrRetryButton.disabled = !hostApiReady || state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || currentNetlistGate?.canGenerateCandidate === false || retryPitches.length < 1 || retryPitches.length > 3 ||
     retryPitches.some(value => !/^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(value) || Number(value) <= 0) ||
     Boolean(active && !isFinishedTask(active.status)) || !designInputReady;
-  submitBomCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+  submitBomCostButton.disabled = !hostApiReady || state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 1 || Boolean(active && !isFinishedTask(active.status));
   let manufacturingCostInputValid = false;
@@ -9184,7 +9209,7 @@ export function renderTaskState(state) {
   } catch {
     manufacturingCostInputValid = false;
   }
-  submitManufacturingCostButton.disabled = state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
+  submitManufacturingCostButton.disabled = !hostApiReady || state.busy || state.ready === false || !state.storageAvailable || !kernel?.connected ||
     refreshButton.getAttribute('aria-busy') === 'true' || !snapshotIdentityIsObserved(lastSnapshot) ||
     lastSnapshot?.currentDocument?.value?.documentType !== 3 || !manufacturingCostInputValid ||
     Boolean(active && !isFinishedTask(active.status));
@@ -9358,6 +9383,9 @@ let activeDocumentRead = null;
 let activeDocumentReadTimedOut = false;
 
 async function captureWithPreflight(api) {
+  if (currentHostApiHandshake.status === 'incompatible') {
+    throw new Error(currentHostApiHandshake.reason || 'host_api_handshake_unavailable');
+  }
   const updateProgress = message => showMessage(message);
   const preflight = await preflightCurrentScope(api, updateProgress);
   if (preflight.status !== 'observed') {
@@ -9372,7 +9400,7 @@ function completeActiveDocumentRead(operation) {
   if (!activeDocumentReadTimedOut) return;
   activeDocumentReadTimedOut = false;
   refreshButton.removeAttribute('aria-busy');
-  refreshButton.disabled = false;
+  refreshButton.disabled = currentHostApiHandshake.status === 'incompatible';
   refreshButton.textContent = '读取当前文档';
   refreshButton.setAttribute('aria-label', '上次宿主读取已结束；可重新读取当前文档');
   updateDesignApplyControls();
@@ -9406,6 +9434,11 @@ async function awaitDocumentReadOperation(operation, timeoutMs, timeoutMessage) 
 
 async function readCurrentDocument() {
   if (refreshButton.getAttribute('aria-busy') === 'true' || activeDocumentRead) return;
+  if (currentHostApiHandshake.status === 'incompatible') {
+    showMessage('宿主 API 版本握手未通过；读取保持关闭。请运行宿主诊断，兼容恢复后面板会自动重新读取规则。', 'bad');
+    updateHostApiControls();
+    return;
+  }
   const refreshLabel = refreshButton.textContent;
   const readStartedAt = Date.now();
   refreshButton.setAttribute('aria-busy', 'true');
@@ -9446,8 +9479,8 @@ async function readCurrentDocument() {
       initializeModelTasks();
     }
   } catch (error) {
-    clearCapturedSnapshot('读取失败；旧工程预览和统计已清除。');
     const message = error instanceof Error ? error.message : '读取失败，错误详情未知。';
+    invalidateHostBoundState('读取失败；旧工程捕获、候选、审核和写回计划已失效。');
     const guidance = {
       current_project_unavailable: '请先在嘉立创 EDA 中打开工程，再点击“读取当前文档”重试。',
       current_document_unavailable: '请先在嘉立创 EDA 中选中原理图或 PCB 文档，再点击“读取当前文档”重试。',
@@ -9469,7 +9502,7 @@ async function readCurrentDocument() {
     } else {
       activeDocumentRead = null;
       activeDocumentReadTimedOut = false;
-      refreshButton.disabled = false;
+      refreshButton.disabled = currentHostApiHandshake.status === 'incompatible';
       refreshButton.setAttribute('aria-label', '读取当前文档（最近尝试 ' + (Date.now() - readStartedAt) + ' ms）');
     }
     updateDrcButton();
@@ -9505,7 +9538,7 @@ async function previewLocalPcbIr() {
     byId('ir-preview-json').textContent = '预览生成失败。';
     byId('ir-preview-message').textContent = error instanceof Error ? error.message : '本地 PCB-IR 生成失败。';
   } finally {
-    button.disabled = false;
+    button.disabled = currentHostApiHandshake.status === 'incompatible';
     refreshButton.removeAttribute('aria-busy');
     updateDrcButton();
     updateRatlineButton();
@@ -10082,6 +10115,10 @@ async function captureFreeroutingImportPreflight(api) {
 }
 
 async function applyFreeroutingCandidateToIsolatedCopy() {
+  if (currentHostApiHandshake.status !== 'compatible') {
+    freeroutingCandidateStatus.textContent = 'SES 导入已拒绝：宿主 API 版本握手未通过；未写入 EDA。';
+    return;
+  }
   const active = modelTasks?.active;
   const binding = trustedIsolatedBinding;
   const api = globalThis.eda;
@@ -10904,13 +10941,14 @@ function capturedNativeCopperLayerIds(snapshot) {
 
 function updateIsolatedCopyControls() {
   const api = globalThis.eda;
-  checkIsolatedCopyButton.disabled = !api;
+  checkIsolatedCopyButton.disabled = !api || currentHostApiHandshake.status !== 'compatible';
   const available = typeof api?.sys_Environment?.isOfflineMode === 'function' &&
     typeof api?.sys_FileManager?.importProjectByProjectFile === 'function' &&
     typeof api?.sys_Dialog?.showConfirmationMessage === 'function';
-  const runMode = summarizeRunMode(api);
+  const runMode = currentHostApiHandshake.status === 'incompatible'
+    ? { status: 'unknown', mode: 'unknown' } : summarizeRunMode(api);
   const offlineReady = runMode.status === 'observed' && runMode.mode === 'offline';
-  prepareIsolatedCopyButton.disabled = !available || !offlineReady || isolatedCopyInProgress || isolatedCopyOutcomeUnknown ||
+  prepareIsolatedCopyButton.disabled = currentHostApiHandshake.status !== 'compatible' || !available || !offlineReady || isolatedCopyInProgress || isolatedCopyOutcomeUnknown ||
     Boolean(trustedIsolatedCopy) || Boolean(modelTasks?.busy) || refreshButton.getAttribute('aria-busy') === 'true';
   const schematicFocused = lastSnapshot?.status === 'observed' && lastSnapshot.currentDocument?.status === 'observed' &&
     lastSnapshot.currentDocument.value?.documentType === 1;
@@ -10943,6 +10981,10 @@ function renderIsolatedCopyPreflight(result) {
 }
 
 async function checkIsolatedCopyReadiness() {
+  if (currentHostApiHandshake.status === 'incompatible') {
+    byId('isolated-copy-status').textContent = '隔离副本检查已拒绝：宿主 API 版本不兼容；未读取工程或执行写回。';
+    return;
+  }
   if (!globalThis.eda) {
     byId('isolated-copy-status').textContent = '当前没有可用 EDA 宿主 API；没有读取归档或执行写回。';
     return;
@@ -10980,7 +11022,8 @@ function probeDesignWriteGuard(plan, key) {
 }
 
 export function isolatedCopyErrorMessage(error) {
-  const runMode = summarizeRunMode(globalThis.eda);
+  const runMode = currentHostApiHandshake.status === 'incompatible'
+    ? { status: 'unknown', mode: 'unknown' } : summarizeRunMode(globalThis.eda);
   if (error?.retry_allowed === false) {
     return '导入结果不确定，目标副本可能已创建；不要重试或覆盖。请在刚选择的目标父目录下检查该副本和当前项目，再重新打开面板。';
   }
@@ -11164,6 +11207,10 @@ export function exportIsolatedCopyDiagnosticReceipt() {
 }
 
 async function prepareIsolatedCopy() {
+  if (currentHostApiHandshake.status !== 'compatible') {
+    byId('isolated-copy-status').textContent = '隔离副本准备已拒绝：宿主 API 版本握手未通过；没有打开文件选择器或写入 EDA。';
+    return;
+  }
   if (isolatedCopyInProgress || isolatedCopyOutcomeUnknown || trustedIsolatedCopy) return;
   isolatedCopyRecoveryState = transitionImportRecovery(isolatedCopyRecoveryState, { type: 'begin' });
   renderIsolatedCopyRecoveryState(isolatedCopyRecoveryState);
@@ -11268,6 +11315,10 @@ async function restoreRegisteredIsolatedCopy() {
 }
 
 async function createLayoutBoardFromSchematic() {
+  if (currentHostApiHandshake.status !== 'compatible') {
+    byId('isolated-copy-status').textContent = '布局板创建已拒绝：宿主 API 版本握手未通过；未写入 EDA。';
+    return;
+  }
   if (createLayoutBoardButton.disabled || !trustedIsolatedCopy) return;
   const snapshot = lastSnapshot;
   const componentCount = snapshot?.statistics?.components?.status === 'observed'
@@ -11535,6 +11586,7 @@ export function resolveCurrentAutodesignResult(active, { invalidatedTaskId, curr
 }
 
 function updateDesignApplyControls() {
+  const hostApiReady = currentHostApiHandshake.status !== 'incompatible';
   const active = modelTasks?.active;
   renderCandidateReselectionReviewStatus();
   const candidateAudit = currentCandidateReviewAudit(active);
@@ -11597,11 +11649,11 @@ function updateDesignApplyControls() {
       (operation.drill_mm === null || operation.drill_mm === undefined));
   retryDesignRepairButton.disabled = !currentTaskResult || !Array.isArray(currentDesignRepairResult?.repairs) ||
     currentDesignRepairResult.repairs.length === 0 || Boolean(modelTasks?.busy);
-  buildDesignApplyPlanButton.disabled = !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult ||
+  buildDesignApplyPlanButton.disabled = !hostApiReady || !(currentTaskResult || currentRoutingTaskResult || currentRoutingRetryTaskResult ||
     currentIncrementalRatlineTaskResult) || !candidateAudit.eligible || currentCandidateViaDrillUnknown ||
     currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy) ||
     nativeRoutingJobId !== null;
-  exportDesignApplyPlanButton.disabled = !currentDesignApplyPlan ||
+  exportDesignApplyPlanButton.disabled = !hostApiReady || !currentDesignApplyPlan ||
     currentNetlistGate?.canPrepareReviewPlan !== true || Boolean(modelTasks?.busy);
   const bindingReady = isTrustedIsolatedCopyBinding(trustedIsolatedBinding) && lastSnapshotTarget &&
     isolatedCopyRegistrationReady && trustedIsolatedBinding.target.target_sha256 === lastSnapshotTarget.target_sha256;
@@ -11611,7 +11663,8 @@ function updateDesignApplyControls() {
   const boardIdentityAvailable = typeof globalThis.eda?.dmt_Board?.getCurrentBoardInfo === 'function';
   const writebackGuardAvailable = typeof globalThis.eda?.sys_Storage?.getExtensionUserConfig === 'function' &&
     typeof globalThis.eda?.sys_Storage?.setExtensionUserConfig === 'function';
-  const runMode = summarizeRunMode(globalThis.eda);
+  const runMode = currentHostApiHandshake.status === 'incompatible'
+    ? { status: 'unknown', mode: 'unknown' } : summarizeRunMode(globalThis.eda);
   const offlineReady = runMode.status === 'observed' && runMode.mode === 'offline';
   const guardProbeKey = planMatchesBinding
     ? currentDesignApplyPlan.plan_sha256 + ':' + currentDesignApplyPlan.target.target_sha256 : null;
@@ -11624,7 +11677,7 @@ function updateDesignApplyControls() {
   }
   const guardReady = Boolean(guardProbeKey) && designWriteGuardProbeKey === guardProbeKey &&
     designWriteGuardProbeState === 'ready';
-  applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) ||
+  applyDesignCandidateButton.disabled = currentHostApiHandshake.status !== 'compatible' || !planMatchesBinding || Boolean(modelTasks?.busy) ||
     !candidateAudit.eligible || !currentPlanMatchesCandidate ||
     nativeRoutingJobId !== null ||
     currentNetlistGate?.canWrite !== true ||
@@ -11708,6 +11761,10 @@ function updateDesignApplyControls() {
 }
 
 async function applyCurrentDesignCandidate() {
+  if (currentHostApiHandshake.status !== 'compatible') {
+    byId('design-apply-status').textContent = '写回已拒绝：宿主 API 版本握手未通过；未写入 EDA。';
+    return;
+  }
   const plan = currentDesignApplyPlan;
   const binding = trustedIsolatedBinding;
   const applyTaskId = modelTasks?.active?.taskId || null;
@@ -13390,7 +13447,11 @@ function renderEdaCliStatus(status) {
   byId('eda-cli-client-version').textContent = status.client_version || '未知';
   byId('eda-cli-bridge-version').textContent = status.bridge_version || '未知';
   byId('eda-cli-mode').textContent = ({ online: '在线', half_offline: '半离线', offline: '离线', unknown: '未知' })[status.mode];
-  byId('eda-cli-status-message').textContent = '状态由固定只读 CLI 查询取得；它不证明当前 IFrame 与工程身份绑定，也不授权 EDA 写入。';
+  byId('eda-cli-status-message').textContent = !status.connected
+    ? 'EDA CLI 未连接，宿主版本握手不可用；只读 IFrame 探测可以单独检查，隔离写入保持关闭。恢复 Debug/CLI 连接后重新诊断。'
+    : !status.version_match
+      ? '扩展与 EDA API 版本不匹配；面板读取、候选和写回保持关闭。对齐扩展/桥接版本后重新运行诊断。'
+      : '宿主 API 版本匹配；该状态仍不证明工程身份绑定，也不单独授权 EDA 写入。';
 }
 
 function validateEdaCliStatus(response) {
@@ -13698,12 +13759,18 @@ function hostPreflightMessage(preflight) {
     extension_registration_not_confirmed: '扩展注册未确认',
     run_mode_not_observed: '运行模式未知',
     online_mode_blocks_isolated_workflow: '在线模式禁止隔离写回流程',
+    host_api_handshake_unavailable: '宿主 API 版本握手不可用',
+    eda_cli_disconnected: 'EDA CLI/宿主连接未就绪',
+    eda_api_version_mismatch: '扩展与 EDA API 版本不匹配',
   };
   const stepText = {
     open_and_select_project_then_refresh: '在 EDA 打开并选中工程后重新读取当前文档',
     select_pcb_document_then_refresh: '切换到目标 PCB 文档后重新读取当前文档',
     authenticate_local_kernel: '输入本机内核配对口令并完成认证',
     repair_extension_registration_then_rerun_check: '修复扩展注册后重新运行联调检查',
+    authenticate_kernel_then_check_host_api: '连接并认证本机内核，再运行宿主诊断；未确认版本前候选资格与隔离写入保持关闭',
+    restore_eda_cli_connection_then_check_host_api: '恢复 EDA CLI/Debug 连接后重新运行宿主诊断',
+    align_extension_and_eda_api_versions_then_reread: '安装与当前 EDA API 兼容的扩展/桥接版本，再运行诊断并重新读取规则',
     observe_eda_run_mode: '确认 EDA 当前运行模式后重新运行联调检查',
     use_user_selected_offline_isolated_session: '由用户选择离线隔离会话，插件不会自动切换模式',
     keep_native_writeback_disabled_until_trusted_copy_binding: '在获得可信隔离副本绑定前保持原生写回关闭',
@@ -13715,20 +13782,56 @@ function hostPreflightMessage(preflight) {
   return statusText + '；' + (reasons || '无阻塞原因') + '。写回始终关闭，除非以后获得可信隔离副本绑定。' + nextStepText;
 }
 
+function updateHostApiControls() {
+  const ready = currentHostApiHandshake.status !== 'incompatible';
+  refreshButton.disabled = !ready || activeDocumentReadTimedOut;
+  byId('preview-ir').disabled = !ready || refreshButton.getAttribute('aria-busy') === 'true';
+}
+
+function invalidateHostBoundState(message) {
+  const activeTask = modelTasks?.active;
+  invalidatedAutodesignTaskId = activeTask?.taskId || currentAutodesignResultTaskId || null;
+  currentAutodesignResult = null;
+  currentAutodesignResultTaskId = null;
+  currentAutodesignResultSource = null;
+  currentDesignRepairResult = null;
+  currentRoutingIrResult = null;
+  currentRoutingIrResultTaskId = null;
+  currentDesignApplyPlan = null;
+  currentCandidateReselectionReview = null;
+  candidateReselectionBaseline = null;
+  previewedAutodesignCandidateId = null;
+  trustedAutodesignTaskId = null;
+  incrementalLockedRouteTaskId = null;
+  trustedIsolatedBinding = null;
+  clearCapturedSnapshot(message);
+  byId('routing-ir-result').textContent = message;
+  byId('autodesign-result').textContent = message;
+  byId('design-apply-plan-json').textContent = '宿主 API 未通过版本握手；旧写回计划已失效。';
+  byId('design-apply-status').textContent = message;
+  updateDesignApplyControls();
+  updateHostApiControls();
+  showMessage(message, 'bad');
+}
+
 async function runHostDiagnostics() {
   const button = byId('run-host-diagnostics');
   const message = byId('host-diagnostics-message');
+  const previousHandshake = currentHostApiHandshake;
+  currentHostApiHandshake = { status: 'unknown', reason: 'host_api_handshake_in_progress' };
+  updateHostApiControls();
+  renderTaskState({ busy: modelTasks?.busy ?? false, active: modelTasks?.active ?? null, error: modelTasks?.error ?? null });
+  updateDesignApplyControls();
+  updateIsolatedCopyControls();
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
   const authenticated = kernel?.connected === true;
   message.textContent = authenticated
-    ? '正在并行检查插件只读捕获、CLI 状态和扩展注册…'
-    : '正在检查 IFrame 可用性与当前文档；未认证内核的 CLI 状态将保留为未知…';
+    ? '先检查 CLI/宿主 API 版本握手；匹配前不生成可选候选或执行写入…'
+    : '宿主 API 版本未确认；正在进行只读 API 探测。认证内核后才能确认版本并解锁隔离写入…';
   const cliRequest = authenticated ? kernel.getEdaStatus() : Promise.resolve(null);
   const extensionRequest = authenticated ? kernel.getEdaExtensionStatus() : Promise.resolve(null);
-  const [cliResult, extensionResult, captureResult] = await Promise.allSettled([
-    cliRequest, extensionRequest, captureWithPreflight(globalThis.eda),
-  ]);
+  const [cliResult, extensionResult] = await Promise.allSettled([cliRequest, extensionRequest]);
   const summarizeResult = (result, validate) => {
     if (!authenticated) return { status: 'unknown', reason: 'kernel_not_authenticated' };
     if (result.status === 'rejected') return { status: 'unknown', reason: diagnosticErrorCode(result.reason) };
@@ -13738,17 +13841,50 @@ async function runHostDiagnostics() {
   const cli = summarizeResult(cliResult, validateEdaCliStatus);
   const extension = summarizeResult(extensionResult, validateCliExtensionStatus);
   const hostTransport = summarizeHostTransport(globalThis.eda, kernel);
-  const capture = captureResult.status === 'fulfilled'
-    ? summarizedCapture(captureResult.value)
-    : { ...summarizedCapture(null), reason: diagnosticErrorCode(captureResult.reason) };
-  const runModeSummary = summarizeRunMode(globalThis.eda);
+  const hostApi = resolveHostApiHandshake(cli);
+  const transition = hostApiHandshakeTransition(previousHandshake, hostApi);
+  currentHostApiHandshake = hostApi;
+  let capture = { ...summarizedCapture(null), reason: hostApi.reason };
+  let recoveryMessage = '';
+  if (hostApi.status === 'compatible') {
+    updateHostApiControls();
+    const previousSnapshot = lastSnapshot;
+    if (transition.recapture) {
+      invalidateHostBoundState('宿主 API 兼容状态已恢复；旧捕获、候选和写回计划已失效，正在重新读取规则。');
+      await readCurrentDocument();
+      const recaptured = lastSnapshot !== previousSnapshot && snapshotIdentityIsObserved(lastSnapshot);
+      recoveryMessage = recaptured
+        ? '兼容版本已恢复；已重新读取工程与当前规则，旧候选/写回计划已清除。'
+        : '版本兼容已确认，但完整规则重读未完成；候选保持关闭，请检查 EDA 文档焦点后重试。';
+    } else {
+      try {
+        capture = summarizedCapture(await captureWithPreflight(globalThis.eda));
+      } catch (error) {
+        capture = { ...summarizedCapture(null), reason: diagnosticErrorCode(error) };
+      }
+    }
+    if (transition.recapture) capture = summarizedCapture(lastSnapshot);
+  } else {
+    if (hostApi.status !== 'incompatible') {
+      try {
+        capture = summarizedCapture(await captureWithPreflight(globalThis.eda));
+      } catch (error) {
+        capture = { ...summarizedCapture(null), reason: diagnosticErrorCode(error) };
+      }
+    }
+    invalidateHostBoundState(hostApi.reason === 'eda_api_version_mismatch'
+      ? '扩展与 EDA API 版本不匹配；工程捕获、候选及写回计划已清除。修复版本后重新运行宿主诊断。'
+      : '宿主 API 版本握手不可用；工程捕获、候选及写回计划已清除。认证内核或恢复 EDA CLI 后重新诊断。');
+  }
+  const runModeSummary = hostApi.status === 'compatible'
+    ? summarizeRunMode(globalThis.eda) : { status: 'unknown', reason: 'host_api_handshake_not_compatible' };
   const preflight = buildHostPreflight({
     hostTransport, capture, runMode: runModeSummary, cli, extension,
   });
   currentHostDiagnostics = {
-    schema_version: 'pcb-agent-host-diagnostics/1',
+    schema_version: 'pcb-agent-host-diagnostics/2',
     generated_at: new Date().toISOString(),
-    status: hostTransport.status === 'connected' && cli.status === 'observed' &&
+    status: hostApi.status === 'compatible' && hostTransport.status === 'connected' && cli.status === 'observed' &&
       extension.status === 'observed' && extension.complete && capture.status === 'observed'
       ? 'complete' : 'partial',
     panel: { active: true, iframe_origin: typeof globalThis.location?.origin === 'string'
@@ -13756,6 +13892,7 @@ async function runHostDiagnostics() {
     run_mode: runModeSummary,
     kernel: { authenticated },
     host_transport: hostTransport,
+    host_api: hostApi,
     cli,
     extension_registry: extension,
     current_project_capture: capture,
@@ -13777,9 +13914,10 @@ async function runHostDiagnostics() {
     ? '插件→内核链路 connected（SYS_WebSocket 已认证）'
     : hostTransport.status === 'unavailable'
       ? '插件→内核链路 unavailable' : '插件→内核链路 unknown';
-  message.textContent = `${transportText}；${captureText}；${runModeText}；CLI ${cli.status === 'observed' ? '已查询' : '未知'}；扩展注册 ${extension.status === 'observed' ? '已查询' : '未知'}。` +
-    `回执仅含计数、连接和模式状态，不含工程标识；不证明工程身份授权，也不执行设计写入。${hostDiagnosticsNextStep(hostTransport, capture, runMode)}`;
+  message.textContent = `${transportText}；宿主 API ${hostApi.status}；${captureText}；${runModeText}；CLI ${cli.status === 'observed' ? '已查询' : '未知'}；扩展注册 ${extension.status === 'observed' ? '已查询' : '未知'}。` +
+    `回执仅含计数、连接和模式状态，不含工程标识；不证明工程身份授权，也不执行设计写入。${recoveryMessage ? ` ${recoveryMessage}` : ''}${hostDiagnosticsNextStep(hostTransport, capture, runMode)}`;
   byId('host-preflight-status').textContent = hostPreflightMessage(preflight);
+  updateHostApiControls();
   button.removeAttribute('aria-busy');
   button.disabled = false;
 }
@@ -13996,7 +14134,8 @@ renderTaskState({ busy: false, active: null, error: null });
 boardInventoryFilter.addEventListener('input', () =>
   renderBoardInventory(lastSnapshot?.details?.boardInventory, lastSnapshot?.project?.value?.uuid));
 byId('run-host-diagnostics').disabled = false;
-byId('host-diagnostics-message').textContent = '可先运行本机 IFrame 只读预检；认证内核后会补充 CLI 状态。';
+  byId('host-diagnostics-message').textContent = '认证本机内核并运行宿主版本握手；兼容确认前只允许只读捕获，不启用候选资格或写入。';
+updateHostApiControls();
 void (async () => {
   try {
     const writebackSummary = await restoreWritebackSummary(globalThis.eda?.sys_Storage);
