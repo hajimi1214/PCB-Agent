@@ -1756,18 +1756,19 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       });
     }
     const edgeFact = capturedRoutingRuleFacts.value.edge_clearance_mm;
-    if (edgeFact?.status === 'observed' && typeof edgeFact.value?.value === 'string' &&
-        edgeFact.value.unit === 'mm') {
-      const ruleEvidence = evidence(documentType, documentInfo.uuid,
-        '/statistics/routingRuleFacts/edge_clearance_mm');
-      numericRoutingConstraints.push({
-        constraint_id: 'captured:edge_clearance_mm',
-        kind: factObserved('mechanical', ruleEvidence),
-        value: factObserved({ parameter: 'edge_clearance_mm', value: edgeFact.value.value, unit: 'mm' }, ruleEvidence),
-        applicability: factObserved('board', ruleEvidence),
-        evidence_refs: [ruleEvidence],
-      });
-    }
+    const ruleEvidence = evidence(documentType, documentInfo.uuid,
+      '/statistics/routingRuleFacts/edge_clearance_mm');
+    const edgeClearanceObserved = edgeFact?.status === 'observed' &&
+      typeof edgeFact.value?.value === 'string' && edgeFact.value.unit === 'mm';
+    numericRoutingConstraints.push({
+      constraint_id: 'captured:edge_clearance_mm',
+      kind: factObserved('mechanical', ruleEvidence),
+      value: edgeClearanceObserved
+        ? factObserved({ parameter: 'edge_clearance_mm', value: edgeFact.value.value, unit: 'mm' }, ruleEvidence)
+        : factUnknown(edgeFact?.reason || 'routing_rule_edge_clearance_not_observed', ruleEvidence),
+      applicability: factObserved('board', ruleEvidence),
+      evidence_refs: [ruleEvidence],
+    });
     const viaDrillFact = capturedRoutingRuleFacts.value.via_drill_mm;
     if (viaDrillFact?.status === 'observed' && typeof viaDrillFact.value?.value === 'string' &&
         viaDrillFact.value.unit === 'mm') {
@@ -1807,6 +1808,17 @@ export async function buildCapturePcbIrV1(snapshot, target) {
       }
     }
   }
+  if (isPcb && !numericRoutingConstraints.some(row => row.constraint_id === 'captured:edge_clearance_mm')) {
+    const ruleEvidence = evidence(documentType, documentInfo.uuid,
+      '/statistics/routingRuleFacts/edge_clearance_mm');
+    numericRoutingConstraints.push({
+      constraint_id: 'captured:edge_clearance_mm',
+      kind: factObserved('mechanical', ruleEvidence),
+      value: factUnknown(capturedRoutingRuleFacts?.reason || 'routing_rule_edge_clearance_not_observed', ruleEvidence),
+      applicability: factObserved('board', ruleEvidence),
+      evidence_refs: [ruleEvidence],
+    });
+  }
   const allConstraintRows = [...uniqueRegionRows, ...numericRoutingConstraints, ...perNetRoutingConstraints];
   const perNetRuleComplete = parameter => Number.isInteger(expectedNetCount) && expectedNetCount > 0 &&
     perNetFactsMatchBoard &&
@@ -1842,14 +1854,20 @@ export async function buildCapturePcbIrV1(snapshot, target) {
     (globalViaDrillObserved ? 1 : perNetViaDrillObserved ? expectedViaDrillRuleCount : 0);
   const viaDrillFactsPartial = !globalViaDrillObserved && perNetViaDrillObserved &&
     !perNetViaDrillsComplete;
-  const allConstraintsCoverage = capturedRoutingRuleFacts?.status === 'observed'
-    ? capturedNumericRulesComplete && !viaDrillFactsPartial && constraintsCoverage.status === 'complete'
-      ? exactCoverage(allConstraintRows.length)
-      : partialCoverage(Number.isInteger(regionCount) && regionCount >= 0
-        ? regionCount + expectedNumericRuleCount + optionalCapturedRuleCount : null, allConstraintRows.length,
-      viaDrillFactsPartial ? 'net_via_drill_coverage_incomplete'
-        : capturedNumericRulesComplete ? 'constraint_region_rows_incomplete' : 'global_routing_rule_facts_incomplete')
-    : constraintsCoverage;
+  const allConstraintsCoverage = !isPcb
+    ? constraintsCoverage
+    : capturedRoutingRuleFacts?.status === 'observed'
+      ? capturedNumericRulesComplete && !viaDrillFactsPartial && constraintsCoverage.status === 'complete'
+        ? exactCoverage(allConstraintRows.length)
+        : partialCoverage(Number.isInteger(regionCount) && regionCount >= 0
+          ? regionCount + expectedNumericRuleCount + optionalCapturedRuleCount : null, allConstraintRows.length,
+        viaDrillFactsPartial ? 'net_via_drill_coverage_incomplete'
+          : capturedNumericRulesComplete ? 'constraint_region_rows_incomplete' : 'global_routing_rule_facts_incomplete')
+      : constraintsCoverage.status === 'complete'
+        ? exactCoverage(allConstraintRows.length)
+        : partialCoverage(Number.isInteger(constraintsCoverage.expected)
+          ? constraintsCoverage.expected + 1 : null, allConstraintRows.length,
+        constraintsCoverage.omitted_reason || 'routing_rule_facts_not_observed');
 
   const capturedStackup = snapshot.details?.stackup?.status === 'observed'
     ? snapshot.details.stackup.value : null;

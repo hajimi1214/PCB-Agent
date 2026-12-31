@@ -357,6 +357,11 @@ test('capture projection retains unknown engineering facts and passes the Python
     assert.equal(board.coverage.layers.status, kind === 'pcb' ? 'complete' : 'unknown');
     assert.equal(board.coverage.frames.status, kind === 'pcb' ? 'partial' : 'unknown');
     assert.equal(board.coverage.constraints.status, kind === 'pcb' ? 'complete' : 'unknown');
+    if (kind === 'pcb') {
+      const edgeConstraint = board.constraints.find(row => row.constraint_id === 'captured:edge_clearance_mm');
+      assert.equal(edgeConstraint?.value.status, 'unknown');
+      assert.equal(edgeConstraint?.applicability.value, 'board');
+    }
     assert.equal(board.coverage.bindings.status, 'unknown');
     assert.equal(board.coverage.primitives.status, kind === 'pcb' ? 'partial' : 'unknown');
     const projectedComponent = kind === 'pcb'
@@ -471,7 +476,7 @@ test('capture projection retains unknown engineering facts and passes the Python
       assert.equal(board.primitives[0].net_id.value.net_id, 'net:GND');
       assert.equal(board.primitives[2].layer_ids.status, 'unknown');
       assert.equal(board.coverage.primitives.status, 'partial');
-      assert.equal(board.constraints.length, 1);
+      assert.equal(board.constraints.length, 2);
       assert.equal(board.constraints[0].constraint_id, 'region:region-1');
       assert.deepEqual(board.constraints[0].kind.value, 'opaque');
       assert.equal(board.constraints[0].applicability.status, 'unknown');

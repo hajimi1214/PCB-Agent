@@ -2136,6 +2136,20 @@ class RoutingFromIrTests(unittest.TestCase):
 
         self.assertEqual(error.exception.code, "routing_ir_global_rules_incomplete")
 
+    def test_unknown_edge_clearance_blocks_route_candidate(self):
+        board = constrained_board()
+        constraints = tuple(
+            replace(row, value=unknown("edge_clearance_not_observed"))
+            if row.constraint_id == "edge-clearance" else row
+            for row in board.constraints
+        )
+        board = replace(board, constraints=constraints)
+
+        with self.assertRaises(RoutingIrError) as error:
+            route_board_ir(board, grid_pitch_mm="1")
+
+        self.assertEqual(error.exception.code, "routing_ir_design_constraints_unresolved")
+
     def test_differential_pair_pins_are_not_routed_as_independent_nets(self):
         board = board_fixture()
         component = board.components[0]
