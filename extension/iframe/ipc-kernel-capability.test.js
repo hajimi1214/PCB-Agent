@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  KernelConnection, createTaskId, deriveSessionKey, hmacSha256Hex, responseAuthMac,
+} from './ipc.js';
+
+const TOKEN = 'K'.repeat(43);
+const PROTOCOL = 'pcb-agent-ipc/1';
+
+class SyntheticKernel {
+  constructor(capabilities) {
+    this.capabilities = capabilities;
+    this.operations = [];
+    this.pendingUploads = new Map();
+    this.receive = null;
+    this.challenge = null;
+    this.sessionKey = null;
+  }
+
+  register(receive, connected) {
+    this.receive = receive;
+    queueMicrotask(connected);
+  }
+
+  close() {
+    this.receive = null;
+    this.sessionKey = null;
+    this.pendingUploads.clear();
+  }
+
+  send(data) {
+    const request = JSON.parse(data);
+    this.operations.push(request);
+    void this.handle(request);
+  }
+
+  async respond(request, status, result) {
+    const response = {
+      protocol: PROTOCOL, kind: 'response', message_id: createTaskId(),
+      in_reply_to: request.message_id, task_id: request.task_id, status, result, auth_mac: null,
+    };
+    if (this.sessionKey && request.operation !== 'session.hello') {
+      response.auth_mac = await responseAuthMac(this.sessionKey, response);
+    }
+    this.receive?.({ data: JSON.stringify(response) });
+  }
+
+  async handle(request) {
+    if (request.operation === 'session.hello') {
+      this.challenge = {
+        protocol: PROTOCOL, challenge_id: createTaskId(), session_id: createTaskId(),
+        client_nonce: request.payload.client_nonce, server_nonce: 'synthetic-server-nonce', expires_in_ms: 60_000,
+      };
+      await this.respond(request, 'challenge', this.challenge);
+      return;
+    }
+    if (request.operation === 'session.prove') {
+      const message = [PROTOCOL, this.challenge.challenge_id, this.challenge.session_id,
+        this.challenge.client_nonce, this.challenge.server_nonce].join('\0');
+      const expected = await hmacSha256Hex(TOKEN, message);
+      assert.equal(request.payload.proof, expected);
+      this.sessionKey = await deriveSessionKey(TOKEN, message, expected);
+      await this.respond(request, 'succeeded', {
+        authenticated: true, session_id: this.challenge.session_id, protocol: PROTOCOL,
+        kernel_version: 'synthetic', capabilities: this.capabilities,
+      });
+      return;
+    }
+    if (request.operation === 'health.get') {
+      await this.respond(request, 'succeeded', {
+        ready: true, protocol: PROTOCOL, kernel_version: 'synthetic', capabilities: this.capabilities,
+      });
+      return;
+    }
+    if (request.operation === 'task.submit.begin') {
+      this.pendingUploads.set(request.task_id, {
+        target_sha256: request.target.target_sha256,
+        input_bytes: request.payload.input_bytes,
+        input_sha256: request.payload.input_sha256,
+        received_bytes: 0,
+        next_chunk_index: 0,
+      });
+      await this.respond(request, 'succeeded', {
+        ready: true, received_bytes: 0, next_chunk_index: 0, chunk_bytes: 128 * 1_024,
+      });
+      return;
+    }
+    if (request.operation === 'task.submit.chunk') {
+      const upload = this.pendingUploads.get(request.task_id);
+      assert.ok(upload);
+      assert.equal(request.target.target_sha256, upload.target_sha256);
+      assert.equal(request.payload.chunk_index, upload.next_chunk_index);
+      upload.received_bytes += Buffer.from(request.payload.chunk_base64, 'base64').length;
+      upload.next_chunk_index += 1;
+      await this.respond(request, 'succeeded', {
+        received_bytes: upload.received_bytes, next_chunk_index: upload.next_chunk_index,
+      });
+      return;
+    }
+    if (request.operation === 'task.submit.commit') {
+      const upload = this.pendingUploads.get(request.task_id);
+      assert.ok(upload);
+      assert.equal(request.target.target_sha256, upload.target_sha256);
+      assert.equal(request.payload.input_sha256, upload.input_sha256);
+      assert.equal(upload.received_bytes, upload.input_bytes);
+      this.pendingUploads.delete(request.task_id);
+      await this.respond(request, 'accepted', {
+        task_id: request.task_id, status: 'accepted', request_sha256: 'a'.repeat(64),
+      });
+      return;
+    }
+    if (request.operation === 'task.submit.abort') {
+      this.pendingUploads.delete(request.task_id);
+      await this.respond(request, 'succeeded', { aborted: true });
+      return;
+    }
+    throw new Error('synthetic_kernel_operation_unexpected');
+  }
+}
+
+test('old kernel refuses oversized tasks and reconnect refreshes chunked IPC without reusing stale upload state', async () => {
+  const oldKernel = new SyntheticKernel(['model.validate']);
+  let activeKernel = oldKernel;
+  const api = { sys_WebSocket: {
+    register(_id, _uri, receive, connected) { activeKernel.register(receive, connected); },
+    send(_id, data) { activeKernel.send(data); },
+    close() { activeKernel.close(); },
+  } };
+  const client = new KernelConnection(api);
+  const identity = { extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810', extensionVersion: '0.1.106', coreVersion: '0.1.0' };
+  const target = { target_sha256: 'b'.repeat(64) };
+  const input = { payload: 'x'.repeat(1_100_000) };
+  const oldTaskId = createTaskId();
+
+  try {
+    await client.connect(TOKEN, identity);
+    assert.equal(client.chunkedIpcCapabilityStatus, 'unsupported');
+    oldKernel.pendingUploads.set(oldTaskId, { target_sha256: target.target_sha256, received_bytes: 128 * 1_024 });
+    await assert.rejects(
+      client.submitTask('model.validate', input, target, 30_000, oldTaskId),
+      error => error.code === 'chunked_submit_unavailable' && error.message.includes('Start-PCB-Agent.cmd kernel'),
+    );
+    assert.equal(oldKernel.operations.some(request => request.operation.startsWith('task.submit.')), false);
+    assert.equal(oldKernel.pendingUploads.get(oldTaskId).received_bytes, 128 * 1_024);
+
+    client.disconnect();
+    assert.equal(client.chunkedIpcCapabilityStatus, 'unknown');
+    assert.equal(oldKernel.pendingUploads.size, 0, 'restarting the old kernel discards connection-scoped partial input');
+
+    const newKernel = new SyntheticKernel(['model.validate', 'transport.task_submit_chunked']);
+    activeKernel = newKernel;
+    await client.connect(TOKEN, identity);
+    assert.equal(client.chunkedIpcCapabilityStatus, 'supported');
+    assert.equal(newKernel.pendingUploads.size, 0, 'new connection starts without stale chunks');
+
+    const newTaskId = createTaskId();
+    const submitted = await client.submitTask('model.validate', input, target, 30_000, newTaskId);
+    assert.equal(submitted.taskId, newTaskId);
+    assert.equal(submitted.status, 'accepted');
+    assert.equal(newKernel.pendingUploads.size, 0);
+    assert.equal(newKernel.operations.filter(request => request.operation === 'task.submit.begin').length, 1);
+    assert.ok(newKernel.operations.some(request => request.operation === 'task.submit.chunk'));
+    assert.equal(newKernel.operations.at(-1).operation, 'task.submit.commit');
+    assert.equal(newKernel.operations.at(-1).target.target_sha256, target.target_sha256);
+  } finally {
+    client.disconnect();
+  }
+});

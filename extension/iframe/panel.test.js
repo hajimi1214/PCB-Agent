@@ -478,9 +478,9 @@ test('authentication failure state callback immediately disables the real task c
             const message = ['pcb-agent-ipc/1', challenge.challenge_id, challenge.session_id, challenge.client_nonce, challenge.server_nonce].join('\0');
             assert.equal(request.payload.proof, await hmacSha256Hex(token, message));
             sessionKey = await deriveSessionKey(token, message, request.payload.proof);
-            await emitResponse(request, 'succeeded', { authenticated: true, session_id: challenge.session_id, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan', 'routing.ir.plan'] });
+            await emitResponse(request, 'succeeded', { authenticated: true, session_id: challenge.session_id, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan', 'routing.ir.plan', 'transport.task_submit_chunked'] });
           } else if (request.operation === 'health.get') {
-            await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan', 'routing.ir.plan'] });
+            await emitResponse(request, 'succeeded', { ready: true, protocol: 'pcb-agent-ipc/1', kernel_version: '0.1.0', capabilities: ['model.validate', 'geometry.evaluate', 'bom.cost.optimize', 'design.autoplan', 'routing.ir.plan', 'transport.task_submit_chunked'] });
           } else if (request.operation === 'eda.status.get') {
             cliStatusRequests.push(request);
             if (cliStatusError) {

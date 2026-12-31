@@ -60,7 +60,8 @@ import { bindNativeNetlistComparisonTarget, compareNativeNetlists,
   proveNativeNetlistCaptureCoverage } from './native-netlist-compare.js';
 import { buildProductionGate } from './production-gate.js';
 import { buildDesignInputPreflight, designInputPreflightMessage } from './design-input-preflight.js';
-import { buildHostPreflight, hostApiHandshakeTransition, resolveHostApiHandshake } from './host-preflight.js';
+import { buildHostPreflight, hostApiHandshakeTransition, resolveHostApiHandshake,
+  summarizeChunkedIpcCapability } from './host-preflight.js';
 import { createPendingReopenReceipt, persistPendingReopenReceipt, restorePendingReopenReceipt,
   persistWritebackSummary, restoreWritebackSummary, safeReopenSummary, safeWritebackSummary } from './independent-reopen.js';
 import { createSchematicLayoutBoard } from './schematic-layout.js';
@@ -424,6 +425,20 @@ function setKernelState(state, message) {
   updateHostApiControls();
   updateDesignApplyControls();
   updateIsolatedCopyControls();
+  refreshHostPreflightStatus();
+}
+
+function refreshHostPreflightStatus() {
+  const diagnostics = currentHostDiagnostics;
+  const hostTransport = summarizeHostTransport(globalThis.eda, kernel);
+  const preflight = buildHostPreflight({
+    hostTransport,
+    capture: diagnostics?.current_project_capture,
+    runMode: diagnostics?.run_mode,
+    cli: diagnostics?.cli,
+    extension: diagnostics?.extension_registry,
+  });
+  byId('host-preflight-status').textContent = hostPreflightMessage(preflight);
 }
 
 function kernelStateChanged(state, message) {
@@ -13706,25 +13721,28 @@ function summarizedCapture(snapshot) {
 function summarizeHostTransport(api, connection) {
   let websocket;
   let connected;
+  const chunkedIpc = ['supported', 'unsupported'].includes(connection?.chunkedIpcCapabilityStatus)
+    ? connection.chunkedIpcCapabilityStatus : 'unknown';
   try {
     websocket = api?.sys_WebSocket;
     connected = connection?.connected;
     if (!api || !websocket) {
-      return { status: 'unavailable', reason: 'eda_websocket_api_unavailable' };
+      return { status: 'unavailable', reason: 'eda_websocket_api_unavailable', chunked_ipc: chunkedIpc };
     }
     if (['register', 'send', 'close'].some(name => typeof websocket[name] !== 'function')) {
-      return { status: 'unavailable', reason: 'eda_websocket_methods_unavailable' };
+      return { status: 'unavailable', reason: 'eda_websocket_methods_unavailable', chunked_ipc: chunkedIpc };
     }
   } catch {
-    return { status: 'unknown', reason: 'host_transport_probe_failed' };
+    return { status: 'unknown', reason: 'host_transport_probe_failed', chunked_ipc: chunkedIpc };
   }
   if (connected === true) {
     return {
       status: 'connected', transport: 'SYS_WebSocket', evidence: 'authenticated_kernel_roundtrip',
+      chunked_ipc: chunkedIpc,
     };
   }
-  if (connected === false) return { status: 'unknown', reason: 'kernel_transport_not_established' };
-  return { status: 'unknown', reason: 'kernel_transport_state_unknown' };
+  if (connected === false) return { status: 'unknown', reason: 'kernel_transport_not_established', chunked_ipc: chunkedIpc };
+  return { status: 'unknown', reason: 'kernel_transport_state_unknown', chunked_ipc: chunkedIpc };
 }
 
 function summarizeRunMode(api) {
@@ -13787,13 +13805,17 @@ function hostPreflightMessage(preflight) {
     align_extension_and_eda_api_versions_then_reread: '安装与当前 EDA API 兼容的扩展/桥接版本，再运行诊断并重新读取规则',
     observe_eda_run_mode: '确认 EDA 当前运行模式后重新运行联调检查',
     use_user_selected_offline_isolated_session: '由用户选择离线隔离会话，插件不会自动切换模式',
+    restart_local_kernel_for_chunked_ipc: '在可见内核窗口停止旧内核，在 PCB-Agent 源码目录运行 Start-PCB-Agent.cmd kernel；窗口就绪后重新连接并重新提交完整任务。便携版需先更新含分块 IPC 的内核。插件不会自动重启或续传旧分块',
+    reconnect_to_refresh_kernel_capabilities: '重新连接本机内核以重新读取能力清单；能力未确认前，大于 1 MiB 的任务保持拒绝',
     keep_native_writeback_disabled_until_trusted_copy_binding: '在获得可信隔离副本绑定前保持原生写回关闭',
   };
+  const chunkedIpc = summarizeChunkedIpcCapability(preflight);
   const reasons = Array.isArray(preflight?.reasons)
     ? preflight.reasons.map(reason => reasonText[reason] || reason).join('、') : '状态未知';
-  const nextStepText = Array.isArray(preflight?.next_steps) && preflight.next_steps.length > 0
-    ? ' 下一步：' + (stepText[preflight.next_steps[0]] || preflight.next_steps[0]) + '。' : '';
-  return statusText + '；' + (reasons || '无阻塞原因') + '。写回始终关闭，除非以后获得可信隔离副本绑定。' + nextStepText;
+  const nextStep = chunkedIpc.recovery_step || preflight?.next_steps?.[0];
+  const nextStepText = nextStep ? ' 下一步：' + (stepText[nextStep] || nextStep) + '。' : '';
+  return statusText + '；' + (reasons || '无阻塞原因') + `。本机内核 chunked_ipc：${chunkedIpc.text}。` +
+    '写回始终关闭，除非以后获得可信隔离副本绑定。' + nextStepText;
 }
 
 function updateHostApiControls() {

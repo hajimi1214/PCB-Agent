@@ -332,6 +332,7 @@ export class KernelConnection {
     this.connectionTimer = null;
     this.sessionKey = null;
     this.chunkedSubmitSupported = false;
+    this.chunkedIpcCapabilityStatus = 'unknown';
   }
 
   async sendRequest(operation, payload, timeoutMs = REQUEST_TIMEOUT_MS, options = {}) {
@@ -532,8 +533,12 @@ export class KernelConnection {
       if (health.result.ready !== true || health.result.protocol !== PROTOCOL) {
         throw new Error('本地计算内核尚未就绪。');
       }
-      this.chunkedSubmitSupported = Array.isArray(health.result.capabilities) &&
-        health.result.capabilities.includes('transport.task_submit_chunked');
+      const kernelCapabilities = health.result.capabilities;
+      this.chunkedIpcCapabilityStatus = Array.isArray(kernelCapabilities) &&
+        kernelCapabilities.every(capability => typeof capability === 'string')
+        ? kernelCapabilities.includes('transport.task_submit_chunked') ? 'supported' : 'unsupported'
+        : 'unknown';
+      this.chunkedSubmitSupported = this.chunkedIpcCapabilityStatus === 'supported';
       this.connected = true;
       this.onState('connected', `内核版本 ${String(health.result.kernel_version || authenticated.result.kernel_version || '未知')}，认证与健康检查通过。`);
       return health.result;
@@ -576,8 +581,11 @@ export class KernelConnection {
     } catch (error) {
       if (!(error instanceof KernelResponseError) || error.code !== 'message_too_large') throw error;
       if (!this.chunkedSubmitSupported) {
+        const capabilityMessage = this.chunkedIpcCapabilityStatus === 'unsupported'
+          ? '当前连接的本地内核明确不支持 chunked_ipc。'
+          : '当前连接未能确认本地内核的 chunked_ipc 能力。';
         throw new KernelResponseError('chunked_submit_unavailable',
-          '本次任务超过单消息上限，当前内核未声明分块上传能力；任务未发送、EDA 未修改。请重启与插件版本匹配的本地内核。');
+          `${capabilityMessage}本次大任务未发送，未创建或续用分块暂存，EDA 未修改。请在当前 PCB-Agent 源码目录的可见内核窗口停止旧内核，再运行 Start-PCB-Agent.cmd kernel；确认窗口就绪后重新连接并重新提交完整任务。若使用便携包，请先更新含分块 IPC 的内核版本。插件不会自动重启、降级或重放旧分块。`);
       }
       response = await this.submitTaskChunked(taskType, inputBytes, inputSha256, target, deadlineMs, taskId);
     }
@@ -671,6 +679,7 @@ export class KernelConnection {
     this.connected = false;
     this.sessionKey = null;
     this.chunkedSubmitSupported = false;
+    this.chunkedIpcCapabilityStatus = 'unknown';
     if (this.connectionTimer !== null) {
       clearTimeout(this.connectionTimer);
       this.connectionTimer = null;
