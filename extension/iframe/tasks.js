@@ -96,6 +96,11 @@ export function isFinishedTask(status) {
   return FINISHED.has(status);
 }
 
+export function taskConnectionRecoveryMessage(active, kernelConnected) {
+  if (!active || kernelConnected === true || isFinishedTask(active.status)) return null;
+  return `本机内核已断开；任务 ${active.taskId} 的结果尚未确认。显式重连后先刷新同一任务状态，不会自动续传或重提。`;
+}
+
 /**
  * Coordinate bounded, read-only model tasks. EDA writes are deliberately absent.
  * The target and task ID survive a lost reply so a user can query the same task

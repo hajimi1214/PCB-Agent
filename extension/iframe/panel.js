@@ -3,7 +3,8 @@ import extensionManifest from '../extension.json' with { type: 'json' };
 globalThis.__pcbAgentPanelBooted = true;
 import { captureCurrentScope, preflightCurrentScope } from './capture.js';
 import { canonicalJson, KernelConnection, sha256Hex, targetForSnapshot } from './ipc.js';
-import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask } from './tasks.js';
+import { createStorageModelTaskStore, ModelValidationTasks, isFinishedTask,
+  taskConnectionRecoveryMessage } from './tasks.js';
 import { createPcbPreview } from './preview.js';
 import { renderAutodesignPreview } from './autodesign-preview.js';
 import { buildAutodesignReview } from './autodesign-review.js';
@@ -8536,9 +8537,10 @@ export function renderTaskState(state) {
           : '任务结果对应先前或不同的工程捕获；当前诊断导航已禁用。'
     : null;
   const failureSummary = taskFailureSummary(active);
+  const connectionRecovery = taskConnectionRecoveryMessage(active, kernel?.connected === true);
   byId('task-message').textContent = currentHostApiHandshake.status === 'incompatible'
     ? '宿主 API 版本握手未通过；读取、候选与写回操作保持关闭。请运行宿主诊断并按恢复提示处理。'
-    : state.error || storageMessage || failureSummary || (active
+    : state.error || storageMessage || failureSummary || connectionRecovery || (active
     ? `任务 ${active.taskId} · 输入摘要 ${active.inputSha256 ? `${active.inputSha256.slice(0, 16)}…` : '重启后未保存'} · 事件 ${active.lastSequence}${targetFreshness ? ` · ${targetFreshness}` : ''}`
     : state.ready === false ? '正在恢复本地任务记录…' : '需要先读取工程身份并连接本地计算内核。');
   renderTaskEventTimeline(active);

@@ -3,6 +3,8 @@ const SERVICE_URI = 'ws://127.0.0.1:49621/';
 const SOCKET_ID = 'pcb-agent.kernel';
 const CONNECT_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+const HEALTH_CHECK_INTERVAL_MS = 5_000;
+const HEALTH_CHECK_TIMEOUT_MS = 2_500;
 const EDA_STATUS_TIMEOUT_MS = 20_000;
 const MAX_MESSAGE_BYTES = 1_048_576;
 const MAX_TASK_INPUT_BYTES = 32 * 1_024 * 1_024;
@@ -26,6 +28,11 @@ function nonce() {
   const bytes = new Uint8Array(32);
   globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+}
+
+function kernelCapabilitiesFingerprint(capabilities) {
+  if (!Array.isArray(capabilities) || !capabilities.every(capability => typeof capability === 'string')) return null;
+  return JSON.stringify([...new Set(capabilities)].sort());
 }
 
 function requestEnvelope(operation, payload, options = {}) {
@@ -322,9 +329,12 @@ async function parseResponse(data, pending, sessionKey) {
 }
 
 export class KernelConnection {
-  constructor(api, onState = () => {}) {
+  constructor(api, onState = () => {}, { healthIntervalMs = HEALTH_CHECK_INTERVAL_MS,
+    healthTimeoutMs = HEALTH_CHECK_TIMEOUT_MS } = {}) {
     this.api = api;
     this.onState = onState;
+    this.healthIntervalMs = healthIntervalMs;
+    this.healthTimeoutMs = healthTimeoutMs;
     this.pending = new Map();
     this.connected = false;
     this.nextConnect = null;
@@ -333,6 +343,9 @@ export class KernelConnection {
     this.sessionKey = null;
     this.chunkedSubmitSupported = false;
     this.chunkedIpcCapabilityStatus = 'unknown';
+    this.kernelCapabilitiesFingerprint = null;
+    this.healthTimer = null;
+    this.healthGeneration = 0;
   }
 
   async sendRequest(operation, payload, timeoutMs = REQUEST_TIMEOUT_MS, options = {}) {
@@ -534,12 +547,14 @@ export class KernelConnection {
         throw new Error('本地计算内核尚未就绪。');
       }
       const kernelCapabilities = health.result.capabilities;
+      this.kernelCapabilitiesFingerprint = kernelCapabilitiesFingerprint(kernelCapabilities);
       this.chunkedIpcCapabilityStatus = Array.isArray(kernelCapabilities) &&
         kernelCapabilities.every(capability => typeof capability === 'string')
         ? kernelCapabilities.includes('transport.task_submit_chunked') ? 'supported' : 'unsupported'
         : 'unknown';
       this.chunkedSubmitSupported = this.chunkedIpcCapabilityStatus === 'supported';
       this.connected = true;
+      this.startHealthMonitor();
       this.onState('connected', `内核版本 ${String(health.result.kernel_version || authenticated.result.kernel_version || '未知')}，认证与健康检查通过。`);
       return health.result;
     } catch (error) {
@@ -556,6 +571,41 @@ export class KernelConnection {
           : reason;
       this.onState('disconnected', message);
       throw error;
+    }
+  }
+
+  startHealthMonitor() {
+    this.stopHealthMonitor();
+    const generation = this.healthGeneration;
+    const check = async () => {
+      this.healthTimer = null;
+      if (generation !== this.healthGeneration || !this.connected) return;
+      try {
+        const health = await this.sendRequest('health.get', {}, this.healthTimeoutMs);
+        if (health.result?.ready !== true || health.result.protocol !== PROTOCOL ||
+          kernelCapabilitiesFingerprint(health.result.capabilities) !== this.kernelCapabilitiesFingerprint) {
+          throw new Error('kernel_health_changed');
+        }
+      } catch {
+        if (generation === this.healthGeneration && this.connected) {
+          this.failConnection('本机内核健康检查未通过；连接和能力状态已清除。确认内核运行后，请显式重新连接；任务不会自动恢复或重提。');
+        }
+        return;
+      }
+      if (generation === this.healthGeneration && this.connected) {
+        this.healthTimer = setTimeout(check, this.healthIntervalMs);
+        this.healthTimer?.unref?.();
+      }
+    };
+    this.healthTimer = setTimeout(check, this.healthIntervalMs);
+    this.healthTimer?.unref?.();
+  }
+
+  stopHealthMonitor() {
+    this.healthGeneration += 1;
+    if (this.healthTimer !== null) {
+      clearTimeout(this.healthTimer);
+      this.healthTimer = null;
     }
   }
 
@@ -676,10 +726,12 @@ export class KernelConnection {
   }
 
   disconnect() {
+    this.stopHealthMonitor();
     this.connected = false;
     this.sessionKey = null;
     this.chunkedSubmitSupported = false;
     this.chunkedIpcCapabilityStatus = 'unknown';
+    this.kernelCapabilitiesFingerprint = null;
     if (this.connectionTimer !== null) {
       clearTimeout(this.connectionTimer);
       this.connectionTimer = null;

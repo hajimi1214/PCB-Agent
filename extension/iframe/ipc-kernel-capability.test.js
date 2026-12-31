@@ -4,13 +4,13 @@ import {
   KernelConnection, createTaskId, deriveSessionKey, hmacSha256Hex, responseAuthMac,
 } from './ipc.js';
 import { buildHostPreflight, summarizeChunkedIpcCapability } from './host-preflight.js';
-import { ModelValidationTasks } from './tasks.js';
+import { ModelValidationTasks, taskConnectionRecoveryMessage } from './tasks.js';
 
 const TOKEN = 'K'.repeat(43);
 const PROTOCOL = 'pcb-agent-ipc/1';
 
-function summarizeKernelRecovery(client) {
-  const preflight = buildHostPreflight({
+function kernelHostPreflight(client) {
+  return buildHostPreflight({
     hostTransport: {
       status: client.connected ? 'connected' : 'unknown',
       chunked_ipc: client.chunkedIpcCapabilityStatus,
@@ -20,7 +20,10 @@ function summarizeKernelRecovery(client) {
     cli: { status: 'observed', connected: true, version_match: true },
     extension: { status: 'observed', complete: true, recognized: true, dashboard_callback_registered: true },
   });
-  return summarizeChunkedIpcCapability(preflight);
+}
+
+function summarizeKernelRecovery(client) {
+  return summarizeChunkedIpcCapability(kernelHostPreflight(client));
 }
 
 function createSnapshot() {
@@ -96,6 +99,12 @@ class SyntheticKernel {
     if (request.operation === 'health.get') {
       await this.respond(request, 'succeeded', {
         ready: true, protocol: PROTOCOL, kernel_version: 'synthetic', capabilities: this.capabilities,
+      });
+      return;
+    }
+    if (request.operation === 'task.submit') {
+      await this.respond(request, 'accepted', {
+        task_id: request.task_id, status: 'accepted', request_sha256: 'c'.repeat(64),
       });
       return;
     }
@@ -213,6 +222,77 @@ test('old kernel refuses oversized tasks and reconnect refreshes chunked IPC wit
     assert.ok(newKernel.operations.some(request => request.operation === 'task.submit.chunk'));
     assert.equal(newKernel.operations.at(-1).operation, 'task.submit.commit');
     assert.equal(newKernel.operations.at(-1).target.target_sha256, target.target_sha256);
+  } finally {
+    client.disconnect();
+  }
+});
+
+test('kernel health monitor clears stale connection after restart and waits for explicit reconnect', async () => {
+  const oldKernel = new SyntheticKernel(['model.validate']);
+  let activeKernel = oldKernel;
+  let registerCount = 0;
+  let resolveDisconnected;
+  const disconnected = new Promise(resolve => { resolveDisconnected = resolve; });
+  const states = [];
+  const visibleStates = [];
+  let tasks = null;
+  const api = { sys_WebSocket: {
+    register(_id, _uri, receive, connected) {
+      registerCount += 1;
+      activeKernel.register(receive, connected);
+    },
+    send(_id, data) { activeKernel.send(data); },
+    close() { activeKernel.close(); },
+  } };
+  let client;
+  client = new KernelConnection(api, (state, message) => {
+    states.push({ state, message });
+    const preflight = kernelHostPreflight(client);
+    visibleStates.push({
+      state, preflightStatus: preflight.status, candidateReady: preflight.candidate_ready,
+      kernelCapability: summarizeChunkedIpcCapability(preflight),
+      taskRecovery: taskConnectionRecoveryMessage(tasks?.active, client.connected),
+    });
+    if (state === 'disconnected') resolveDisconnected(message);
+  }, { healthIntervalMs: 5, healthTimeoutMs: 20 });
+  const identity = { extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810', extensionVersion: '0.1.106', coreVersion: '0.1.0' };
+
+  try {
+    await client.connect(TOKEN, identity);
+    assert.equal(client.connected, true);
+    assert.equal(client.chunkedIpcCapabilityStatus, 'unsupported');
+    let persistedTask = null;
+    const snapshot = createSnapshot();
+    tasks = new ModelValidationTasks({
+      capture: async () => snapshot, getKernel: () => client,
+      store: { async load() { return persistedTask; }, async save(task) { persistedTask = structuredClone(task); } },
+    });
+    const submittedBeforeRestart = await tasks.submitInput(snapshot, 'model.validate', async () => ({ payload: 'small' }));
+    assert.equal(submittedBeforeRestart.status, 'accepted');
+    oldKernel.close();
+    await Promise.race([disconnected, new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('kernel_health_disconnect_timeout')), 500))]);
+    assert.equal(client.connected, false);
+    assert.equal(client.chunkedIpcCapabilityStatus, 'unknown');
+    assert.equal(client.chunkedSubmitSupported, false);
+    assert.equal(registerCount, 1, 'A failed health check never reconnects automatically.');
+    assert.equal(states.at(-1).state, 'disconnected');
+    assert.equal(visibleStates.at(-1).candidateReady, false, 'A stale kernel is no longer shown as runnable.');
+    assert.equal(visibleStates.at(-1).kernelCapability.status, 'unknown');
+    assert.match(visibleStates.at(-1).taskRecovery, /任务 .*结果尚未确认.*显式重连后先刷新同一任务状态/);
+    assert.equal(tasks.active.taskId, submittedBeforeRestart.taskId, 'A disconnect does not silently replace the active task.');
+
+    const newKernel = new SyntheticKernel(['model.validate', 'transport.task_submit_chunked']);
+    activeKernel = newKernel;
+    await client.connect(TOKEN, identity);
+    assert.equal(registerCount, 2, 'Only the explicit user reconnect registers a new socket.');
+    assert.equal(client.connected, true);
+    assert.equal(client.chunkedIpcCapabilityStatus, 'supported');
+    assert.equal(visibleStates.at(-1).candidateReady, true);
+    assert.equal(visibleStates.at(-1).kernelCapability.status, 'supported');
+    assert.equal(visibleStates.at(-1).taskRecovery, null,
+      'Reconnect clears the disconnected warning but does not auto-query or resubmit the prior task.');
+    assert.equal(newKernel.operations.filter(request => request.operation === 'task.submit').length, 0);
   } finally {
     client.disconnect();
   }
