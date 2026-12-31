@@ -8511,6 +8511,10 @@ export function renderTaskState(state) {
         ? result.ratline_pair_count : routeRows.length) + ' 条捕获飞线对 · 整板网络未统计'
       : ' · 已布 ' + routedCount + '/' + routeRows.length + ' 条两端网络 · 未处理网络 ' +
         (Array.isArray(result?.omitted_nets) ? result.omitted_nets.length : '未知');
+    const viaGeometrySummary = result?.via_geometry?.status === 'unknown'
+      ? ' · 过孔几何不完整：缺钻孔值 ' +
+        (Number.isSafeInteger(result.via_geometry.unknown_drill_count)
+          ? result.via_geometry.unknown_drill_count : '未知') + ' 个' : '';
     const routeErrorCode = active?.error?.code;
     const retryQuality = retrySelected && copperCheck.passed
       ? routingRetryQualitySummary(retryMetadata) : null;
@@ -8729,7 +8733,7 @@ export function renderTaskState(state) {
       ? 'PCB-IR 软件候选：' + (ratlinePairScoped && gridStatus === 'pass' && copperCheck.passed
         ? '限定飞线对已复核（不代表整板完成）'
         : complete ? '支持范围内完整' : '部分或失败') +
-        routeCountSummary +
+        routeCountSummary + viaGeometrySummary +
         ' · 候选操作 ' + operationCount + ' 条 · 坐标 ' + coordinateStatus +
         ' · 独立网格复核 ' + gridStatus + copperSummary + differentialPairSummary + traceHintSummary + retrySummary + ratlineScope +
         '。未写入 EDA，未运行原生 DRC。'

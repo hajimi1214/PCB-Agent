@@ -418,6 +418,49 @@ class RoutingFromIrTests(unittest.TestCase):
         }
         self.assertEqual(candidate_widths, {"net-1": "0.2", "net-2": "0.1"})
 
+    def test_via_candidates_without_observed_drill_are_partial_not_complete(self):
+        board = board_with_two_nets()
+        rules = {
+            "trace_width_mm": observed(q("0.2"), "/rules/width"),
+            "clearance_mm": observed(q("0.1"), "/rules/clearance"),
+            "via_diameter_mm": observed(q("0.6"), "/rules/via_diameter"),
+            "via_clearance_mm": observed(q("0.1"), "/rules/via_clearance"),
+        }
+
+        def routed_with_unknown_drill(payload):
+            net = payload["nets"][0]
+            start = net["start"]
+            end = net["end"]
+            start_layer = sorted(start["layers"])[0]
+            via_layer = "B.Cu" if start_layer != "B.Cu" else "F.Cu"
+            via = {"x": start["x"], "y": start["y"],
+                   "from_layer": start_layer, "to_layer": via_layer}
+            return {"routes": [{
+                "net_id": net["id"], "status": "routed",
+                "path": [{"x": start["x"], "y": start["y"], "layer": start_layer},
+                         {"x": start["x"], "y": start["y"], "layer": via_layer},
+                         {"x": end["x"], "y": end["y"], "layer": via_layer}],
+                "vias": [via], "via_diameter_mm": net.get("via_diameter_mm", payload["rules"]["via_diameter_mm"]),
+                "via_clearance_mm": net.get("via_clearance_mm", payload["rules"]["via_clearance_mm"]),
+                "cost": {"via_count": 1, "length_mm_estimate": "1"},
+            }]}
+
+        with patch("pcb_agent.core.routing_from_ir.route_board", side_effect=routed_with_unknown_drill), \
+             patch("pcb_agent.core.routing_from_ir.verify_route_candidate",
+                   return_value={"status": "pass", "diagnostics": []}), \
+             patch("pcb_agent.core.routing_from_ir.analyze_routed_connectivity",
+                   return_value={"candidate_status": "pass", "nets": [{"status": "pass"}, {"status": "pass"}],
+                                 "uncovered_reasons": []}):
+            result = route_board_ir(board, grid_pitch_mm="0.5", rules=rules)
+
+        self.assertEqual(result["independent_grid_verification"], "pass")
+        self.assertEqual(result["via_geometry"], {
+            "status": "unknown", "candidate_count": 2, "unknown_drill_count": 2,
+        })
+        self.assertEqual(result["status"], "partial_candidate")
+        self.assertTrue(all(operation["drill_mm"] is None for operation in result["candidate_operations"]
+                            if operation["type"] == "via.candidate"))
+
     def test_routing_request_decoder_binds_board_and_rejects_invalid_pitch(self):
         model = build_ir(
             project_fixture(), AdapterVersion("lceda", "4.1.126", "4.1.126", "1.6.31"),

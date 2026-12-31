@@ -2553,16 +2553,23 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         grid_checks.append(joint)
     verification_status = ("fail" if any(item["status"] == "fail" for item in grid_checks) else
                            "partial" if any(item["status"] != "pass" for item in grid_checks) else "pass")
+    grid_transform, candidate_operations = _route_candidate_operations(rows, problem, provenance)
+    via_operations = [operation for operation in candidate_operations if operation.get("type") == "via.candidate"]
+    unknown_via_drills = sum(1 for operation in via_operations
+                             if not isinstance(operation.get("drill_mm"), str) or not operation["drill_mm"])
+    via_geometry_status = ("not_required" if not via_operations else
+                           "unknown" if unknown_via_drills else "complete")
     complete = (ratline_pair_provenance is None and not provenance["omitted_nets"] and
                 all(row["status"] == "routed" for row in rows) and
-                verification_status == "pass")
-    grid_transform, candidate_operations = _route_candidate_operations(rows, problem, provenance)
+                verification_status == "pass" and unknown_via_drills == 0)
     limitations = provenance["known_limitations"] + [
         "Observed tracks, arcs, vias and copper regions are included as conservative obstacles; missing geometry or layer facts fail closed, and unresolved net ownership may block all nets.",
         "Same-net obstacle overlap is permitted for candidate routing, but copper connectivity to prior track geometry is not independently proven.",
         "Candidate operations use Board-frame grid-cell centers and require native net/layer crosswalk plus user authorization before any writeback.",
         "Native DRC, electrical connectivity, and manufacturing checks are required before any use.",
     ]
+    if unknown_via_drills:
+        limitations.append("Via candidates without an observed drill diameter are incomplete and cannot be treated as writeback-ready.")
     result = {
         "schema": "pcb-agent-routing-ir/1",
         "status": "candidate" if complete else "partial_candidate",
@@ -2570,6 +2577,8 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         "board": {"board_id": board.board_id, **problem["board"]},
         "routes": rows, "omitted_nets": provenance["omitted_nets"],
         "grid_transform": grid_transform, "candidate_operations": candidate_operations,
+        "via_geometry": {"status": via_geometry_status, "candidate_count": len(via_operations),
+                         "unknown_drill_count": unknown_via_drills},
         "independent_grid_verification": verification_status,
         "rule_evidence": provenance["rule_evidence"],
         "routing_algorithm": ALGORITHM,
