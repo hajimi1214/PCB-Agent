@@ -4,6 +4,7 @@ import {
   KernelConnection, createTaskId, deriveSessionKey, hmacSha256Hex, responseAuthMac,
 } from './ipc.js';
 import { buildHostPreflight, summarizeChunkedIpcCapability } from './host-preflight.js';
+import { ModelValidationTasks } from './tasks.js';
 
 const TOKEN = 'K'.repeat(43);
 const PROTOCOL = 'pcb-agent-ipc/1';
@@ -20,6 +21,17 @@ function summarizeKernelRecovery(client) {
     extension: { status: 'observed', complete: true, recognized: true, dashboard_callback_registered: true },
   });
   return summarizeChunkedIpcCapability(preflight);
+}
+
+function createSnapshot() {
+  return {
+    status: 'observed',
+    project: { status: 'observed', value: { uuid: 'synthetic-project' } },
+    currentDocument: { status: 'observed', value: { uuid: 'synthetic-pcb', documentType: 3 } },
+    board: { status: 'observed', value: { identity: { status: 'observed', value: 'synthetic-board' } } },
+    statistics: {},
+    details: {},
+  };
 }
 
 class SyntheticKernel {
@@ -143,9 +155,17 @@ test('old kernel refuses oversized tasks and reconnect refreshes chunked IPC wit
   } };
   const client = new KernelConnection(api);
   const identity = { extensionUuid: 'fc2772281b9343f9ad5a1fdcf366c810', extensionVersion: '0.1.106', coreVersion: '0.1.0' };
-  const target = { target_sha256: 'b'.repeat(64) };
+  const snapshot = createSnapshot();
+  let persistedTask = null;
+  const tasks = new ModelValidationTasks({
+    capture: async () => snapshot,
+    getKernel: () => client,
+    store: {
+      async load() { return persistedTask; },
+      async save(task) { persistedTask = structuredClone(task); },
+    },
+  });
   const input = { payload: 'x'.repeat(1_100_000) };
-  const oldTaskId = createTaskId();
 
   try {
     await client.connect(TOKEN, identity);
@@ -155,13 +175,17 @@ test('old kernel refuses oversized tasks and reconnect refreshes chunked IPC wit
       text: '不支持，大于 1 MiB 的任务将拒绝且不发送分块',
       recovery_step: 'restart_local_kernel_for_chunked_ipc',
     });
-    oldKernel.pendingUploads.set(oldTaskId, { target_sha256: target.target_sha256, received_bytes: 128 * 1_024 });
     await assert.rejects(
-      client.submitTask('model.validate', input, target, 30_000, oldTaskId),
+      tasks.submitInput(snapshot, 'model.validate', async () => input),
       error => error.code === 'chunked_submit_unavailable' &&
         error.message.includes('面板点击“断开内核”') && error.message.includes('停止内核') &&
         error.message.includes('Start-PCB-Agent.cmd kernel') && error.message.includes('不会自动重启、降级、续传或重提旧任务'),
     );
+    assert.equal(tasks.active.status, 'failed');
+    assert.equal(persistedTask.status, 'failed');
+    const oldTaskId = tasks.active.taskId;
+    const target = tasks.active.target;
+    oldKernel.pendingUploads.set(oldTaskId, { target_sha256: target.target_sha256, received_bytes: 128 * 1_024 });
     assert.equal(oldKernel.operations.some(request => request.operation.startsWith('task.submit.')), false);
     assert.equal(oldKernel.pendingUploads.get(oldTaskId).received_bytes, 128 * 1_024);
 
@@ -179,11 +203,11 @@ test('old kernel refuses oversized tasks and reconnect refreshes chunked IPC wit
     });
     assert.equal(newKernel.pendingUploads.size, 0, 'new connection starts without stale chunks');
 
-    const newTaskId = createTaskId();
-    assert.notEqual(newTaskId, oldTaskId, 'Resubmission after reconnect creates a fresh task ID.');
-    const submitted = await client.submitTask('model.validate', input, target, 30_000, newTaskId);
-    assert.equal(submitted.taskId, newTaskId);
+    const submitted = await tasks.submitInput(snapshot, 'model.validate', async () => input);
+    assert.notEqual(submitted.taskId, oldTaskId, 'Manual resubmission after reconnect creates a fresh task ID.');
     assert.equal(submitted.status, 'accepted');
+    assert.equal(submitted.target.target_sha256, target.target_sha256);
+    assert.equal(persistedTask.taskId, submitted.taskId);
     assert.equal(newKernel.pendingUploads.size, 0);
     assert.equal(newKernel.operations.filter(request => request.operation === 'task.submit.begin').length, 1);
     assert.ok(newKernel.operations.some(request => request.operation === 'task.submit.chunk'));
