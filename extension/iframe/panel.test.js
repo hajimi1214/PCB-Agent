@@ -120,6 +120,65 @@ test('offline design-plan dry-run refuses stale state without creating a downloa
   }
 });
 
+test('panel locally reviews a dry-run package without restoring an executable plan', async () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
+  const previousDocument = globalThis.document;
+  const previousEda = globalThis.eda;
+  const taskId = 'dry-run-task-123456';
+  const targetSha256 = 'a'.repeat(64);
+  const candidateId = 'b'.repeat(64);
+  const candidateAudit = { schema: 'pcb-agent/candidate-review/1', task_id: taskId,
+    candidate_id: candidateId, eligible: true, reasons: [], target_sha256: targetSha256,
+    routing_strategy: 'balanced', constraint_coverage: { status: 'complete', expected: 4, observed: 4 },
+    independent_grid_verification: 'pass', candidate_reselection_review: { status: 'accepted',
+      result_task_id: taskId, selected_candidate_id: candidateId } };
+  const plan = { schema: 'pcb-agent-design-apply-plan/1', target: { target_sha256: targetSha256 },
+    candidate_id: candidateId, operations: [{ type: 'track.create' }], operation_count: 1, candidate_audit: candidateAudit };
+  const normalizeDigestValues = value => {
+    if (typeof value === 'number') return String(value);
+    if (Array.isArray(value)) return value.map(normalizeDigestValues);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort()
+      .map(key => [key, normalizeDigestValues(value[key])]));
+    return value;
+  };
+  const digestInput = { target: plan.target, candidate_id: plan.candidate_id, operations: plan.operations,
+    candidate_audit: plan.candidate_audit };
+  plan.plan_sha256 = await sha256Hex(canonicalJson(normalizeDigestValues(digestInput)));
+  const candidateReview = { schema: 'pcb-agent-design-apply-dry-run-review/1',
+    status: 'accepted_for_dry_run_review', task_ref: taskId.slice(0, 12),
+    target_ref: targetSha256.slice(0, 12), candidate_ref: candidateId.slice(0, 12),
+    routing_strategy: 'balanced', constraint_coverage: candidateAudit.constraint_coverage,
+    independent_grid_verification: 'pass', rejection_reasons: [],
+    reselection: { status: 'accepted', source_task_ref: 'source-task12',
+      result_task_ref: taskId.slice(0, 12), previous_candidate_ref: 'c'.repeat(12),
+      requested_candidate_ref: 'd'.repeat(12),
+      metrics_before: { route_length_mm: '18.0' }, metrics_after: { route_length_mm: '17.5' },
+      deltas: { route_length_mm: '-0.500' } } };
+  const envelope = { schema: 'pcb-agent-design-apply-dry-run/1', mode: 'offline_review_only',
+    status: 'ready_for_manual_review', task_id: taskId, target_sha256: targetSha256, candidate_id: candidateId,
+    plan_sha256: plan.plan_sha256, candidate_review: candidateReview,
+    candidate_review_sha256: await sha256Hex(canonicalJson(normalizeDigestValues(candidateReview))),
+    native_write_performed: false, plugin_execution_authority: 'none', plan };
+  globalThis.document = panelDocument(nodes);
+  globalThis.eda = undefined;
+  try {
+    await import('./panel.js?dry-run-package-read-only-review');
+    const fileInput = nodes.get('design-apply-dry-run-file');
+    fileInput.files = [{ size: JSON.stringify(envelope).length, text: async () => JSON.stringify(envelope) }];
+    await nodes.get('inspect-design-apply-dry-run').click();
+    assert.match(nodes.get('design-apply-dry-run-status').textContent, /本地结构与摘要核对/);
+    assert.match(nodes.get('design-apply-dry-run-summary').textContent, /18.0 → 17.5 mm/);
+    assert.match(nodes.get('design-apply-dry-run-summary').textContent, /无 EDA 执行权限|不启用写回/);
+    assert.equal(nodes.get('apply-design-candidate').disabled, true);
+    assert.equal(nodes.get('build-design-apply-plan').disabled, true);
+    assert.equal(fileInput.value, '');
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.eda = previousEda;
+  }
+});
+
 test('authentication failure state callback immediately disables the real task controls', async () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));

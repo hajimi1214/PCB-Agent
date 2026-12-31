@@ -114,6 +114,58 @@ function candidateMetricDeltas(before, after) {
   }));
 }
 
+const RESELECTION_METRIC_KEYS = ['route_length_mm', 'via_count', 'bend_count', 'congestion_penalty',
+  'hpwl_mm', 'functional_group_spread_mm', 'movement_from_current_mm', 'placement_spread_mm'];
+
+function sanitizedReselectionMetrics(value) {
+  return Object.fromEntries(RESELECTION_METRIC_KEYS.map(key => {
+    const raw = value?.[key];
+    const decimal = key.endsWith('_mm') ? metricDecimal(raw)
+      : (Number.isSafeInteger(raw) && raw >= 0 ? raw : null);
+    return [key, decimal];
+  }));
+}
+
+function dryRunCandidateReviewSummary(candidateAudit, reselectionReview) {
+  const reselection = candidateAudit?.candidate_reselection_review ? {
+    status: reselectionReview?.status === 'accepted' && reselectionReview?.verified === true ? 'accepted' : 'unverified',
+    source_task_ref: typeof reselectionReview?.source_task_id === 'string' ? reselectionReview.source_task_id.slice(0, 12) : null,
+    result_task_ref: typeof reselectionReview?.result_task_id === 'string' ? reselectionReview.result_task_id.slice(0, 12) : null,
+    previous_candidate_ref: typeof reselectionReview?.previous_candidate_id === 'string'
+      ? reselectionReview.previous_candidate_id.slice(0, 12) : null,
+    requested_candidate_ref: typeof reselectionReview?.requested_candidate_id === 'string'
+      ? reselectionReview.requested_candidate_id.slice(0, 12) : null,
+    metrics_before: sanitizedReselectionMetrics(reselectionReview?.metrics_before),
+    metrics_after: sanitizedReselectionMetrics(reselectionReview?.metrics_after),
+    deltas: Object.fromEntries(RESELECTION_METRIC_KEYS.map(key => {
+      const value = reselectionReview?.deltas?.[key];
+      return [key, typeof value === 'string' && /^[+-]?(?:0|[1-9]\d*)(?:\.\d{1,3})?$/.test(value) ? value : null];
+    })),
+  } : null;
+  return {
+    schema: 'pcb-agent-design-apply-dry-run-review/1',
+    status: candidateAudit?.eligible === true ? 'accepted_for_dry_run_review' : 'rejected',
+    task_ref: typeof candidateAudit?.task_id === 'string' ? candidateAudit.task_id.slice(0, 12) : null,
+    target_ref: typeof candidateAudit?.target_sha256 === 'string' ? candidateAudit.target_sha256.slice(0, 12) : null,
+    candidate_ref: typeof candidateAudit?.candidate_id === 'string' ? candidateAudit.candidate_id.slice(0, 12) : null,
+    routing_strategy: typeof candidateAudit?.routing_strategy === 'string' && /^[a-z0-9_/-]{1,80}$/i.test(candidateAudit.routing_strategy)
+      ? candidateAudit.routing_strategy : 'unknown',
+    constraint_coverage: {
+      status: typeof candidateAudit?.constraint_coverage?.status === 'string'
+        ? candidateAudit.constraint_coverage.status : 'unknown',
+      expected: Number.isSafeInteger(candidateAudit?.constraint_coverage?.expected)
+        ? candidateAudit.constraint_coverage.expected : null,
+      observed: Number.isSafeInteger(candidateAudit?.constraint_coverage?.observed)
+        ? candidateAudit.constraint_coverage.observed : null,
+    },
+    independent_grid_verification: typeof candidateAudit?.independent_grid_verification === 'string'
+      ? candidateAudit.independent_grid_verification : 'unknown',
+    rejection_reasons: Array.isArray(candidateAudit?.reasons)
+      ? candidateAudit.reasons.filter(reason => typeof reason === 'string' && /^[a-z0-9_-]{1,64}$/i.test(reason)) : [],
+    reselection,
+  };
+}
+
 export function buildCandidateReselectionBaseline({ active, result, currentTarget, resultTaskId, requestedCandidateId }) {
   const candidate = result?.candidates?.find(row => row?.placement_candidate_id === requestedCandidateId);
   if (active?.taskType !== 'design.autoplan' || active.status !== 'succeeded' ||
@@ -235,7 +287,8 @@ export async function serializeDesignApplyPlanDryRun({ plan, active, currentTarg
   selectedCandidateId, candidateAudit, reselectionReview = null, netlistGateReady = false, getCurrentState = null }) {
   const reasons = [];
   if (!record(plan) || plan.schema !== PLAN_SCHEMA || !Array.isArray(plan.operations) ||
-      !Number.isSafeInteger(plan.operation_count) || plan.operation_count !== plan.operations.length) {
+      !Number.isSafeInteger(plan.operation_count) || plan.operation_count < 1 ||
+      plan.operation_count !== plan.operations.length) {
     reasons.push('plan_invalid');
   }
   if (!active || active.status !== 'succeeded' ||
@@ -269,13 +322,21 @@ export async function serializeDesignApplyPlanDryRun({ plan, active, currentTarg
     }
   }
   if (record(plan) && plan.schema === PLAN_SCHEMA && Array.isArray(plan.operations) &&
-      Number.isSafeInteger(plan.operation_count) && plan.operation_count === plan.operations.length) {
+      Number.isSafeInteger(plan.operation_count) && plan.operation_count > 0 &&
+      plan.operation_count === plan.operations.length) {
     try {
       const expectedDigest = await sha256Hex(canonicalJson(digestValue(planDigestInput(plan))));
       if (plan.plan_sha256 !== expectedDigest) reasons.push('plan_digest_mismatch');
     } catch {
       reasons.push('plan_digest_unverifiable');
     }
+  }
+  const candidateReview = dryRunCandidateReviewSummary(candidateAudit, reselectionReview);
+  let candidateReviewSha256;
+  try {
+    candidateReviewSha256 = await sha256Hex(canonicalJson(digestValue(candidateReview)));
+  } catch {
+    reasons.push('candidate_review_unverifiable');
   }
   if (typeof getCurrentState === 'function') {
     let live;
@@ -298,11 +359,144 @@ export async function serializeDesignApplyPlanDryRun({ plan, active, currentTarg
     target_sha256: currentTarget.target_sha256,
     candidate_id: selectedCandidateId,
     plan_sha256: plan.plan_sha256,
+    candidate_review: candidateReview,
+    candidate_review_sha256: candidateReviewSha256,
     native_write_performed: false,
     plugin_execution_authority: 'none',
     plan: JSON.parse(JSON.stringify(plan)),
   };
   return { status: 'ready', reason_codes: [], json: JSON.stringify(envelope, null, 2) };
+}
+
+export async function inspectDesignApplyDryRunPackage({ rawText, currentTaskId = null, currentTargetSha256 = null }) {
+  const rejected = reason => ({ status: 'rejected', reason_codes: [reason], summary: null });
+  if (typeof rawText !== 'string') return rejected('dry_run_input_invalid');
+  if (rawText.length > 2 * 1024 * 1024) return rejected('dry_run_file_too_large');
+  let envelope;
+  try { envelope = JSON.parse(rawText); } catch { return rejected('dry_run_json_invalid'); }
+  if (!record(envelope) || envelope.schema !== 'pcb-agent-design-apply-dry-run/1' ||
+      envelope.mode !== 'offline_review_only' || envelope.status !== 'ready_for_manual_review' ||
+      envelope.native_write_performed !== false || envelope.plugin_execution_authority !== 'none') {
+    return rejected('dry_run_schema_or_authority_invalid');
+  }
+  const plan = envelope.plan;
+  if (!record(plan) || plan.schema !== PLAN_SCHEMA || !Array.isArray(plan.operations) ||
+      !Number.isSafeInteger(plan.operation_count) || plan.operation_count < 1 ||
+      plan.operation_count !== plan.operations.length ||
+      plan.operations.length > MAX_OPERATIONS || !record(plan.candidate_audit) ||
+      plan.candidate_audit.schema !== 'pcb-agent/candidate-review/1' || plan.candidate_audit.eligible !== true ||
+      typeof plan.candidate_audit.task_id !== 'string' || !plan.target?.target_sha256 ||
+      !/^[0-9a-f]{64}$/.test(plan.target.target_sha256) ||
+      plan.candidate_audit.target_sha256 !== plan.target.target_sha256 ||
+      plan.candidate_id !== envelope.candidate_id || envelope.task_id !== plan.candidate_audit.task_id ||
+      envelope.target_sha256 !== plan.target.target_sha256 || envelope.plan_sha256 !== plan.plan_sha256) {
+    return rejected('dry_run_plan_binding_invalid');
+  }
+  try {
+    const expectedPlanSha256 = await sha256Hex(canonicalJson(digestValue(planDigestInput(plan))));
+    if (expectedPlanSha256 !== plan.plan_sha256) return rejected('dry_run_plan_digest_mismatch');
+    const operationCounts = new Map();
+    for (const operation of plan.operations) {
+      const type = typeof operation?.type === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(operation.type)
+        ? operation.type : 'unknown';
+      operationCounts.set(type, (operationCounts.get(type) || 0) + 1);
+    }
+    const bindingWarnings = [];
+    if (typeof currentTaskId === 'string' && currentTaskId && currentTaskId !== envelope.task_id) {
+      bindingWarnings.push('current_task_mismatch');
+    }
+    if (typeof currentTargetSha256 === 'string' && currentTargetSha256 &&
+        currentTargetSha256 !== envelope.target_sha256) bindingWarnings.push('current_capture_mismatch');
+    let safeCandidateReview;
+    if (envelope.candidate_review === undefined && envelope.candidate_review_sha256 === undefined) {
+      safeCandidateReview = {
+        schema: 'pcb-agent-design-apply-dry-run-review/1',
+        status: 'legacy_summary_unavailable',
+        task_ref: plan.candidate_audit.task_id.slice(0, 12),
+        target_ref: plan.target.target_sha256.slice(0, 12),
+        candidate_ref: plan.candidate_id.slice(0, 12),
+        routing_strategy: typeof plan.candidate_audit.routing_strategy === 'string'
+          ? plan.candidate_audit.routing_strategy : 'unknown',
+        constraint_coverage: { status: typeof plan.candidate_audit.constraint_coverage?.status === 'string'
+          ? plan.candidate_audit.constraint_coverage.status : 'unknown',
+        expected: Number.isSafeInteger(plan.candidate_audit.constraint_coverage?.expected)
+          ? plan.candidate_audit.constraint_coverage.expected : null,
+        observed: Number.isSafeInteger(plan.candidate_audit.constraint_coverage?.observed)
+          ? plan.candidate_audit.constraint_coverage.observed : null },
+        independent_grid_verification: typeof plan.candidate_audit.independent_grid_verification === 'string'
+          ? plan.candidate_audit.independent_grid_verification : 'unknown',
+        rejection_reasons: Array.isArray(plan.candidate_audit.reasons)
+          ? plan.candidate_audit.reasons.filter(reason => typeof reason === 'string' && /^[a-z0-9_-]{1,64}$/i.test(reason))
+            .slice(0, 16) : [],
+        reselection: null,
+      };
+    } else {
+      const review = envelope.candidate_review;
+      if (!record(review) || review.schema !== 'pcb-agent-design-apply-dry-run-review/1' ||
+        review.status !== 'accepted_for_dry_run_review' || !Array.isArray(review.rejection_reasons) ||
+        review.rejection_reasons.some(reason => typeof reason !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(reason)) ||
+        canonicalJson(review.rejection_reasons) !== canonicalJson(plan.candidate_audit.reasons || []) ||
+        review.task_ref !== plan.candidate_audit.task_id.slice(0, 12) ||
+        review.target_ref !== plan.target.target_sha256.slice(0, 12) ||
+        review.candidate_ref !== plan.candidate_id.slice(0, 12) ||
+        typeof envelope.candidate_review_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(envelope.candidate_review_sha256) ||
+        await sha256Hex(canonicalJson(digestValue(review))) !== envelope.candidate_review_sha256) {
+        return rejected('dry_run_candidate_review_invalid');
+      }
+      const auditHasReselection = Boolean(plan.candidate_audit.candidate_reselection_review);
+      if (auditHasReselection !== Boolean(review.reselection) ||
+        (review.reselection && (review.reselection.status !== 'accepted' ||
+          review.reselection.result_task_ref !== plan.candidate_audit.candidate_reselection_review.result_task_id?.slice(0, 12))) ||
+        review.routing_strategy !== plan.candidate_audit.routing_strategy ||
+        review.independent_grid_verification !== plan.candidate_audit.independent_grid_verification ||
+        canonicalJson(review.constraint_coverage) !== canonicalJson(plan.candidate_audit.constraint_coverage)) {
+        return rejected('dry_run_reselection_review_invalid');
+      }
+      safeCandidateReview = {
+      schema: review.schema,
+      status: review.status,
+      task_ref: review.task_ref,
+      target_ref: review.target_ref,
+      candidate_ref: review.candidate_ref,
+      routing_strategy: review.routing_strategy,
+      constraint_coverage: { status: review.constraint_coverage.status,
+        expected: review.constraint_coverage.expected, observed: review.constraint_coverage.observed },
+      independent_grid_verification: review.independent_grid_verification,
+      rejection_reasons: review.rejection_reasons.slice(0, 16),
+      reselection: review.reselection ? {
+        status: review.reselection.status,
+        source_task_ref: review.reselection.source_task_ref,
+        result_task_ref: review.reselection.result_task_ref,
+        previous_candidate_ref: review.reselection.previous_candidate_ref,
+        requested_candidate_ref: review.reselection.requested_candidate_ref,
+        metrics_before: sanitizedReselectionMetrics(review.reselection.metrics_before),
+        metrics_after: sanitizedReselectionMetrics(review.reselection.metrics_after),
+        deltas: Object.fromEntries(RESELECTION_METRIC_KEYS.map(key => {
+          const value = review.reselection.deltas?.[key];
+          return [key, typeof value === 'string' && /^[+-]?(?:0|[1-9]\d*)(?:\.\d{1,3})?$/.test(value) ? value : null];
+        })),
+      } : null,
+      };
+    }
+    return {
+      status: 'ready',
+      reason_codes: [],
+      binding_warnings: bindingWarnings,
+      summary: {
+        task_ref: envelope.task_id.slice(0, 12),
+        target_ref: envelope.target_sha256.slice(0, 12),
+        candidate_ref: envelope.candidate_id.slice(0, 12),
+        plan_sha256: envelope.plan_sha256,
+        operation_count: plan.operation_count,
+        operation_types: Object.fromEntries(operationCounts),
+        candidate_review: safeCandidateReview,
+        plugin_execution_authority: 'none',
+        native_write_performed: false,
+      },
+    };
+  } catch {
+    return rejected('dry_run_integrity_check_failed');
+  }
 }
 
 export function buildCandidateReviewAudit({ active, result, currentTarget, resultTaskId = null, reselectionReview = null }) {
@@ -366,6 +560,9 @@ export function buildCandidateReviewAudit({ active, result, currentTarget, resul
   return {
     schema: 'pcb-agent/candidate-review/1',
     task_id: typeof active?.taskId === 'string' ? active.taskId : null,
+    candidate_id: active?.taskType === 'design.autoplan'
+      ? (typeof result?.selected?.placement_candidate_id === 'string' ? result.selected.placement_candidate_id : null)
+      : 'routing-ir-candidate',
     eligible: reasons.length === 0,
     reasons,
     capture_sha256: pcbDocument?.capture_sha256 || null,

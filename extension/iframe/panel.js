@@ -46,7 +46,8 @@ import { buildStackupLayerCrosswalkCsv } from './stackup-layer-crosswalk-csv.js'
 import { buildCandidateReselectionBaseline, buildCandidateReselectionFailureReview,
   buildCandidateReselectionReview, buildCandidateReviewAudit,
   buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, buildRoutingApplyPlan, candidateReselectionReviewReceipt,
-  createDesignApplyController, createOfficialEdaWriteHost, serializeDesignApplyPlanDryRun } from './design-apply.js';
+  createDesignApplyController, createOfficialEdaWriteHost, inspectDesignApplyDryRunPackage,
+  serializeDesignApplyPlanDryRun } from './design-apply.js';
 import { bindIsolatedCopyToTarget, createIsolatedLocalCopy, inspectIsolatedCopyPreflight, isTrustedIsolatedCopyBinding,
   registerIsolatedCopy, requestEdaConfirmation, restoreIsolatedCopyFromRegistration } from './isolated-copy.js';
 import { buildSourceFormatRecoveryState } from './import-source.js';
@@ -233,6 +234,8 @@ const rerunDefaultAfterReselectionButton = byId('rerun-default-after-reselection
 const exportDesignReportButton = byId('export-design-report');
 const buildDesignApplyPlanButton = byId('build-design-apply-plan');
 const exportDesignApplyPlanButton = byId('export-design-apply-plan');
+const designApplyDryRunFileInput = byId('design-apply-dry-run-file');
+const inspectDesignApplyDryRunButton = byId('inspect-design-apply-dry-run');
 const applyDesignCandidateButton = byId('apply-design-candidate');
 const prepareIsolatedCopyButton = byId('prepare-isolated-copy');
 const checkIsolatedCopyButton = byId('check-isolated-copy');
@@ -11807,6 +11810,37 @@ async function applyCurrentDesignCandidate() {
   }
 }
 
+function dryRunReasonLabel(reason) {
+  const labels = {
+    plan_invalid: '计划结构不完整',
+    task_binding_mismatch: '任务不是当前成功结果',
+    capture_binding_mismatch: 'PCB 捕获已变化或不匹配',
+    candidate_review_mismatch: '候选审核回执不再对应当前任务',
+    candidate_binding_mismatch: '选中候选与计划不一致',
+    current_drc_gate_unavailable: '当前 DRC 准备门禁不可用',
+    reselection_review_not_currently_accepted: '重算候选未被当前任务明确接受',
+    plan_digest_mismatch: '计划摘要校验失败',
+    plan_digest_unverifiable: '无法核验计划摘要',
+    candidate_review_unverifiable: '无法核验候选审核摘要',
+    binding_changed_during_export: '导出过程中任务或捕获发生变化',
+    dry_run_file_too_large: '文件超过 2 MiB 上限',
+    dry_run_json_invalid: '文件不是有效 JSON',
+    dry_run_schema_or_authority_invalid: '格式或无写入权限声明不匹配',
+    dry_run_plan_binding_invalid: '包内计划、任务或捕获绑定不一致',
+    dry_run_plan_digest_mismatch: '包内写回计划摘要不匹配',
+    dry_run_candidate_review_invalid: '候选差异审核摘要无效',
+    dry_run_reselection_review_invalid: '重算审核回执不匹配',
+    dry_run_integrity_check_failed: '包完整性检查失败',
+    current_task_mismatch: '文件来源任务不是当前任务',
+    current_capture_mismatch: '文件来源捕获不是当前 PCB 捕获',
+  };
+  return labels[reason] || '检查未通过：' + String(reason).slice(0, 64);
+}
+
+function formatDryRunReasons(reasons) {
+  return (Array.isArray(reasons) ? reasons : []).map(reason => dryRunReasonLabel(reason) + '（' + reason + '）').join('；') || '原因未知';
+}
+
 async function exportDesignApplyPlan() {
   const plan = currentDesignApplyPlan;
   const active = modelTasks?.active;
@@ -11841,7 +11875,7 @@ async function exportDesignApplyPlan() {
       '离线 dry-run 导出已拒绝；未生成任何写回内容。请重新审核当前候选后再导出。';
     updateDesignApplyControls();
     byId('design-apply-status').textContent = '计划导出未通过即时复核：' +
-      (validation.reason_codes || ['dry_run_plan_invalid']).join('、') + '。没有创建下载文件或写入 EDA。';
+      formatDryRunReasons(validation.reason_codes || ['dry_run_plan_invalid']) + '。没有创建下载文件或写入 EDA。';
     return;
   }
   try {
@@ -11858,6 +11892,78 @@ async function exportDesignApplyPlan() {
       ' 条候选操作，摘要 ' + plan.plan_sha256.slice(0, 16) + '…）；执行权限为 none，未写入 EDA。';
   } catch {
     byId('design-apply-status').textContent = '写回计划 JSON 下载失败；当前计划仍保留在页面中，未写入 EDA。';
+  }
+}
+
+async function inspectDesignApplyDryRunFile() {
+  const statusNode = byId('design-apply-dry-run-status');
+  const summaryNode = byId('design-apply-dry-run-summary');
+  const file = designApplyDryRunFileInput.files?.[0];
+  summaryNode.textContent = '尚未载入 dry-run 包。';
+  if (!file) {
+    statusNode.textContent = '请先选择本地 dry-run JSON；文件只在本面板读取，不会上传或恢复写回计划。';
+    return;
+  }
+  if (Number.isFinite(file.size) && file.size > 2 * 1024 * 1024) {
+    designApplyDryRunFileInput.value = '';
+    statusNode.textContent = '审核包超过 2 MiB 上限；未读取内容、未导入计划。';
+    summaryNode.textContent = '拒绝原因：dry_run_file_too_large';
+    return;
+  }
+  statusNode.textContent = '正在本地检查 JSON 结构、计划摘要和当前任务/捕获绑定…';
+  try {
+    const result = await inspectDesignApplyDryRunPackage({ rawText: await file.text(),
+      currentTaskId: typeof modelTasks?.active?.taskId === 'string' ? modelTasks.active.taskId : null,
+      currentTargetSha256: lastSnapshotTarget?.target_sha256 || null });
+    if (result.status !== 'ready' || !result.summary) {
+      statusNode.textContent = '本地 dry-run 包被拒绝；未载入计划、未创建可写回内容。修复后可重新选择文件。';
+      summaryNode.textContent = '拒绝原因：' + formatDryRunReasons(result.reason_codes || ['dry_run_package_invalid']);
+      return;
+    }
+    const summary = result.summary;
+    const candidateReview = summary.candidate_review;
+    const reselection = candidateReview.reselection;
+    const candidateReviewStatus = candidateReview.status === 'legacy_summary_unavailable'
+      ? '旧版审核包（无新旧差异摘要）' : candidateReview.status;
+    const metricLabels = [
+      ['route_length_mm', '估算走线长度（mm）'], ['via_count', '过孔数'],
+      ['bend_count', '转弯数'], ['congestion_penalty', '拥塞搜索代价'],
+      ['hpwl_mm', 'HPWL（mm）'], ['functional_group_spread_mm', '功能组跨度（mm）'],
+      ['movement_from_current_mm', '位姿移动（mm）'], ['placement_spread_mm', '布局分散（mm）'],
+    ];
+    const metricLines = reselection ? metricLabels.map(([key, label]) => {
+      const unit = key.endsWith('_mm') ? ' mm' : '';
+      return label + '：' + (reselection.metrics_before?.[key] ?? '未知') + ' → ' +
+        (reselection.metrics_after?.[key] ?? '未知') + unit + '（Δ ' +
+        (reselection.deltas?.[key] ?? '未知') + (unit ? ' mm' : '') + '）';
+    }) : ['没有重算前基线；此包不含候选差异数据。'];
+    const operationTypes = Object.entries(summary.operation_types || {})
+      .map(([type, count]) => type + ': ' + count).join(' · ') || '无';
+    summaryNode.textContent = [
+      '只读回看 · 不恢复任务、不启用写回、不重跑 EDA/DRC。',
+      '任务 ' + summary.task_ref + '… · 捕获 ' + summary.target_ref + '… · 候选 ' + summary.candidate_ref + '…',
+      '计划摘要 ' + summary.plan_sha256 + ' · 操作数 ' + summary.operation_count + ' · ' + operationTypes,
+      '路由策略 ' + (candidateReview.routing_strategy || '未知') + ' · 约束 ' +
+        candidateReview.constraint_coverage.observed + '/' + candidateReview.constraint_coverage.expected +
+        '（' + candidateReview.constraint_coverage.status + '） · 独立网格复核 ' + candidateReview.independent_grid_verification,
+      '候选审核 ' + candidateReviewStatus + ' · 拒绝原因 ' +
+        (candidateReview.rejection_reasons.length ? formatDryRunReasons(candidateReview.rejection_reasons) : '无'),
+      ...(reselection ? [
+        '重算审核 ' + reselection.status + ' · 来源 ' + (reselection.source_task_ref || '未知') + '… · 原候选 ' +
+          (reselection.previous_candidate_ref || '未知') + '… · 请求候选 ' +
+          (reselection.requested_candidate_ref || '未知') + '…', ...metricLines,
+      ] : metricLines),
+      result.binding_warnings.length
+        ? '当前绑定警告：' + formatDryRunReasons(result.binding_warnings) + '。只可查看；如需当前计划，请重新生成候选并导出。'
+        : '当前任务/捕获绑定匹配（若未读取当前 PCB，则仅完成包内一致性检查）。',
+      '校验说明：摘要用于检测意外损坏，不是数字签名或来源认证。',
+    ].join('\n');
+    statusNode.textContent = 'dry-run 包已通过本地结构与摘要核对；仅显示脱敏摘要，原计划没有载入当前写回状态。';
+  } catch {
+    statusNode.textContent = '读取或校验失败；没有载入计划或联系 EDA。可重新选择有效的 dry-run JSON。';
+    summaryNode.textContent = '拒绝原因：dry_run_read_failed';
+  } finally {
+    designApplyDryRunFileInput.value = '';
   }
 }
 
@@ -13585,6 +13691,7 @@ byId('export-task-inventory-csv').addEventListener('click', exportCurrentTaskInv
 byId('export-geometry-result').addEventListener('click', exportGeometryResult);
 byId('export-autodesign-result').addEventListener('click', exportAutodesignResult);
 exportDesignApplyPlanButton.addEventListener('click', exportDesignApplyPlan);
+inspectDesignApplyDryRunButton.addEventListener('click', inspectDesignApplyDryRunFile);
 recomputeAutodesignPreviewCandidateButton.addEventListener('click', recomputePreviewedAutodesignCandidate);
 acceptCandidateReselectionButton.addEventListener('click', acceptCandidateReselection);
 rejectCandidateReselectionButton.addEventListener('click', rejectCandidateReselection);

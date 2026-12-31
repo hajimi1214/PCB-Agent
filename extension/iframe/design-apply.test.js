@@ -5,6 +5,7 @@ import { canonicalJson, sha256Hex, targetForSnapshot } from './ipc.js';
 import { buildCandidateReselectionBaseline, buildCandidateReselectionFailureReview,
   buildCandidateReselectionReview, candidateReselectionReviewReceipt, buildCandidateReviewAudit,
   buildDesignApplyPlan, buildIncrementalRatlineApplyPlan, serializeDesignApplyPlanDryRun,
+  inspectDesignApplyDryRunPackage,
   buildRoutingApplyPlan, createDesignApplyController, createOfficialEdaWriteHost } from './design-apply.js';
 
 const observed = value => ({ status: 'observed', value, reason: null });
@@ -126,7 +127,8 @@ test('offline apply-plan dry run rechecks the accepted candidate binding before 
   const previousId = 'c'.repeat(64);
   const requestedId = 'd'.repeat(64);
   const sourceActive = { taskId: 'dry-run-source', taskType: 'design.autoplan', status: 'succeeded', target };
-  const sourceResult = { selected: { placement_candidate_id: previousId },
+  const sourceResult = { selected: { placement_candidate_id: previousId,
+    routing: { summary: { length_mm_estimate: '18.0', via_count: 2 } } },
     candidates: [{ placement_candidate_id: requestedId, eligible: true,
       routing: { independent_verification: { status: 'pass' } } }] };
   const baseline = buildCandidateReselectionBaseline({ active: sourceActive, result: sourceResult,
@@ -138,7 +140,8 @@ test('offline apply-plan dry run rechecks the accepted candidate binding before 
     selected: { placement_candidate_id: requestedId, eligible: true,
       operations: [{ type: 'track.create', net_id: 'net:GND', layer: 'F.Cu',
         start_mm: { x: 1, y: 2 }, end_mm: { x: 3, y: 4 }, width_mm: 0.254 }],
-      routing: { independent_verification: { status: 'pass' }, terminal_tree_verification: [] } },
+      routing: { independent_verification: { status: 'pass' }, terminal_tree_verification: [],
+        summary: { length_mm_estimate: '17.5', via_count: 1 } } },
     candidate_reselection: { schema: 'pcb-agent-candidate-reselection/1',
       status: 'recomputed_verified_candidate_selected', requested_candidate_id: requestedId,
       selected_candidate_id: requestedId, independent_verification: 'pass', eda_written: false } };
@@ -163,6 +166,29 @@ test('offline apply-plan dry run rechecks the accepted candidate binding before 
   assert.equal(envelope.native_write_performed, false);
   assert.equal(envelope.plugin_execution_authority, 'none');
   assert.equal(envelope.plan.plan_sha256, plan.plan_sha256);
+  const inspected = await inspectDesignApplyDryRunPackage({ rawText: exported.json,
+    currentTaskId: active.taskId, currentTargetSha256: target.target_sha256 });
+  assert.equal(inspected.status, 'ready');
+  assert.deepEqual(inspected.binding_warnings, []);
+  assert.equal(inspected.summary.candidate_review.reselection.status, 'accepted');
+  assert.equal(inspected.summary.candidate_review.reselection.deltas.route_length_mm, '-0.500');
+  const stalePackage = await inspectDesignApplyDryRunPackage({ rawText: exported.json,
+    currentTaskId: 'a-different-task', currentTargetSha256: 'f'.repeat(64) });
+  assert.deepEqual(stalePackage.binding_warnings, ['current_task_mismatch', 'current_capture_mismatch']);
+  const tamperedPackage = await inspectDesignApplyDryRunPackage({
+    rawText: JSON.stringify({ ...envelope, candidate_review: { ...envelope.candidate_review,
+      reselection: { ...envelope.candidate_review.reselection, status: 'rejected' } } }),
+  });
+  assert.equal(tamperedPackage.status, 'rejected');
+  assert.ok(tamperedPackage.reason_codes.includes('dry_run_candidate_review_invalid'));
+  const legacyEnvelope = { ...envelope };
+  delete legacyEnvelope.candidate_review;
+  delete legacyEnvelope.candidate_review_sha256;
+  const legacyPackage = await inspectDesignApplyDryRunPackage({ rawText: JSON.stringify(legacyEnvelope),
+    currentTaskId: active.taskId, currentTargetSha256: target.target_sha256 });
+  assert.equal(legacyPackage.status, 'ready');
+  assert.equal(legacyPackage.summary.candidate_review.status, 'legacy_summary_unavailable');
+  assert.equal(legacyPackage.summary.candidate_review.reselection, null);
 
   const staleBindings = await serializeDesignApplyPlanDryRun({ plan, active,
     currentTarget: { ...target, target_sha256: 'e'.repeat(64) }, resultTaskId: active.taskId,
