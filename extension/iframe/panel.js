@@ -5643,6 +5643,7 @@ function renderSnapshot(snapshot) {
   clearBomCandidateSearch();
   renderBomCaptureCoverage(snapshot);
   lastSnapshotTarget = null;
+  updateDesignApplyControls();
   const generation = ++snapshotTargetGeneration;
   void targetForSnapshot(snapshot).then(target => {
     if (generation !== snapshotTargetGeneration || lastSnapshot !== snapshot) return;
