@@ -125,6 +125,7 @@ export function buildCandidateReviewAudit({ active, result, currentTarget, resul
   }
   return {
     schema: 'pcb-agent/candidate-review/1',
+    task_id: typeof active?.taskId === 'string' ? active.taskId : null,
     eligible: reasons.length === 0,
     reasons,
     capture_sha256: pcbDocument?.capture_sha256 || null,

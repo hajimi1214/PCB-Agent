@@ -36,6 +36,7 @@ test('candidate review binds the current capture and rejects stale, partial, or 
   const active = { taskId: 'route-current', taskType: 'routing.ir.plan', status: 'succeeded', target };
   const audit = buildCandidateReviewAudit({ active, result, currentTarget: target, resultTaskId: active.taskId });
   assert.equal(audit.eligible, true);
+  assert.equal(audit.task_id, active.taskId);
   assert.equal(buildCandidateReviewAudit({ active, result, currentTarget: target }).eligible, false);
   assert.equal(buildCandidateReviewAudit({ active, result, currentTarget: target, resultTaskId: 'older-task' }).eligible, false);
   assert.equal(audit.capture_sha256, target.documents[0].capture_sha256);

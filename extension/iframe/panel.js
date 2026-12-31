@@ -11103,19 +11103,28 @@ function candidateAuditStatusMessage(audit) {
   byId('design-apply-candidate-audit').className = 'message ' + (audit.eligible ? 'good' : 'bad');
 }
 
-function updateDesignApplyControls() {
-  const active = modelTasks?.active;
-  const reviewResultTaskId = active?.taskType === 'design.autoplan'
+function currentCandidateReviewAudit(active = modelTasks?.active) {
+  const resultTaskId = active?.taskType === 'design.autoplan'
     ? currentAutodesignResultTaskId || (active.taskId === incrementalLockedRouteTaskId ? currentRoutingIrResultTaskId : null)
     : currentRoutingIrResultTaskId;
-  const reviewResult = active?.taskType === 'design.autoplan' && active.taskId === currentAutodesignResultTaskId
+  const result = active?.taskType === 'design.autoplan' && active.taskId === currentAutodesignResultTaskId
     ? currentAutodesignResult
     : active?.taskType === 'routing.ir.plan' || active?.taskType === 'routing.ir.retry'
       ? currentRoutingIrResult || active?.result
       : active?.result;
-  const candidateAudit = buildCandidateReviewAudit({ active, result: reviewResult, currentTarget: lastSnapshotTarget,
-    resultTaskId: reviewResultTaskId });
+  return buildCandidateReviewAudit({ active, result, currentTarget: lastSnapshotTarget, resultTaskId });
+}
+
+function updateDesignApplyControls() {
+  const active = modelTasks?.active;
+  const candidateAudit = currentCandidateReviewAudit(active);
   candidateAuditStatusMessage(candidateAudit);
+  const currentPlanMatchesCandidate = currentDesignApplyPlan?.candidate_audit &&
+    canonicalJson(currentDesignApplyPlan.candidate_audit) === canonicalJson(candidateAudit);
+  if (currentDesignApplyPlan && !currentPlanMatchesCandidate) {
+    currentDesignApplyPlan = null;
+    byId('design-apply-plan-json').textContent = '当前候选任务或捕获已变化；旧写回计划已作废，请重新审核。';
+  }
   const currentTaskResult = active?.taskType === 'design.autoplan' && active.status === 'succeeded' &&
     currentAutodesignResult?.schema === 'pcb-agent-autodesign/1' && lastSnapshotTarget &&
     active.taskId === currentAutodesignResultTaskId &&
@@ -11180,6 +11189,7 @@ function updateDesignApplyControls() {
   const guardReady = Boolean(guardProbeKey) && designWriteGuardProbeKey === guardProbeKey &&
     designWriteGuardProbeState === 'ready';
   applyDesignCandidateButton.disabled = !planMatchesBinding || Boolean(modelTasks?.busy) ||
+    !candidateAudit.eligible || !currentPlanMatchesCandidate ||
     nativeRoutingJobId !== null ||
     currentNetlistGate?.canWrite !== true ||
     isolatedCopyInProgress || refreshButton.getAttribute('aria-busy') === 'true' ||
@@ -11265,6 +11275,14 @@ async function applyCurrentDesignCandidate() {
   const plan = currentDesignApplyPlan;
   const binding = trustedIsolatedBinding;
   const applyTaskId = modelTasks?.active?.taskId || null;
+  const liveCandidateAudit = currentCandidateReviewAudit();
+  if (plan && (!liveCandidateAudit.eligible || !plan.candidate_audit ||
+      canonicalJson(plan.candidate_audit) !== canonicalJson(liveCandidateAudit))) {
+    byId('design-apply-status').textContent = '写回已拒绝：计划审核回执已不对应当前任务或捕获；旧计划已作废，请重新审核。';
+    currentDesignApplyPlan = null;
+    updateDesignApplyControls();
+    return;
+  }
   if (!plan || currentNetlistGate?.canWrite !== true || !isTrustedIsolatedCopyBinding(binding) ||
     plan.target?.target_sha256 !== binding.target.target_sha256 ||
     plan.target?.target_sha256 !== lastSnapshotTarget?.target_sha256 || isolatedCopyInProgress ||
@@ -11330,7 +11348,9 @@ async function applyCurrentDesignCandidate() {
       },
       validateBeforeWrite: pending => {
         const mode = summarizeRunMode(globalThis.eda);
+        const liveAudit = currentCandidateReviewAudit(modelTasks?.active);
         return Boolean(authorizedFreshDrc && pending.target?.target_sha256 === plan.target.target_sha256 &&
+          liveAudit.eligible && canonicalJson(pending.candidate_audit) === canonicalJson(liveAudit) &&
           !drcRunning && currentNetlistGate?.canWrite === true && currentDrcResult === authorizedFreshDrc.result &&
           currentDrcSequence === authorizedFreshDrc.sequence && currentNativeNetlistComparison === authorizedFreshDrc.comparison &&
           currentDrcSnapshot === lastSnapshot && lastSnapshotTarget?.target_sha256 === authorizedFreshDrc.target.target_sha256 &&
