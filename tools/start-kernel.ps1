@@ -88,4 +88,26 @@ if ($OfflineDemo) {
     return
 }
 
-Start-Process -FilePath $pythonWindow -ArgumentList @('-m', 'pcb_agent.ipc.launcher') -WorkingDirectory $repoRoot
+$launcher = Start-Process -FilePath $pythonWindow -ArgumentList @('-m', 'pcb_agent.ipc.launcher') `
+    -WorkingDirectory $repoRoot -WindowStyle Normal -PassThru
+$windowDeadline = [DateTime]::UtcNow.AddSeconds(10)
+$windowReady = $false
+while ([DateTime]::UtcNow -lt $windowDeadline) {
+    $launcher.Refresh()
+    if ($launcher.HasExited) {
+        throw '本地内核启动器进程在显示窗口前退出；IPC 服务未启动。请在交互式 Windows 桌面重试。'
+    }
+    if ($launcher.MainWindowHandle -ne [IntPtr]::Zero) {
+        $windowReady = $true
+        break
+    }
+    Start-Sleep -Milliseconds 100
+}
+if (-not $windowReady) {
+    $launcher.Refresh()
+    if (-not $launcher.HasExited -and $launcher.MainWindowHandle -eq [IntPtr]::Zero) {
+        Stop-Process -Id $launcher.Id -ErrorAction SilentlyContinue
+    }
+    throw '本地内核启动器未在当前桌面显示窗口；IPC 服务未启动。请在交互式 Windows 桌面运行 Start-PCB-Agent.cmd kernel。'
+}
+Write-Host '内核启动器窗口已打开；请在窗口中填写精确 EDA Origin，再点击“启动只读内核”。'
