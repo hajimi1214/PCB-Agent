@@ -34,12 +34,10 @@ _MM_PER_UNIT = {
     LengthUnit.INCH: Decimal("25.4"),
 }
 
-# Exact names only. For example, ``minimum_trace_width_mm`` is retained as an
-# unsupported/unknown rule until a planner can enforce it as a bound; it is not
-# substituted for a selected routing width.
 _PARAMETERS: dict[str, tuple[ConstraintKind, str]] = {
     "clearance_mm": (ConstraintKind.CLEARANCE, "clearance_mm"),
     "trace_width_mm": (ConstraintKind.WIDTH, "trace_width_mm"),
+    "minimum_trace_width_mm": (ConstraintKind.WIDTH, "minimum_trace_width_mm"),
     "via_diameter_mm": (ConstraintKind.VIA, "via_diameter_mm"),
     "via_clearance_mm": (ConstraintKind.VIA, "via_clearance_mm"),
     "via_drill_mm": (ConstraintKind.VIA, "via_drill_mm"),
@@ -47,7 +45,7 @@ _PARAMETERS: dict[str, tuple[ConstraintKind, str]] = {
 }
 _KIND_TARGETS: dict[ConstraintKind, tuple[str, ...]] = {
     ConstraintKind.CLEARANCE: ("clearance_mm",),
-    ConstraintKind.WIDTH: ("trace_width_mm",),
+    ConstraintKind.WIDTH: ("trace_width_mm", "minimum_trace_width_mm"),
     ConstraintKind.VIA: ("via_diameter_mm", "via_clearance_mm", "via_drill_mm"),
     ConstraintKind.MECHANICAL: ("edge_clearance_mm",),
 }
@@ -205,7 +203,9 @@ def _parse_rule(constraint: Any) -> tuple[str, Decimal, tuple[EvidenceRef, ...]]
     unit = raw.get("unit")
     if number is None or not isinstance(unit, str) or unit not in {item.value for item in LengthUnit}:
         return None
-    if number < 0 or (target in {"trace_width_mm", "via_diameter_mm"} and number == 0):
+    if number < 0 or (
+        target in {"trace_width_mm", "minimum_trace_width_mm", "via_diameter_mm"} and number == 0
+    ):
         return None
     unit_enum = LengthUnit(unit)
     number_mm = number * _MM_PER_UNIT[unit_enum]
@@ -308,7 +308,7 @@ def _rules_for_board(board: Board, *, target_net_id: str | None = None) -> dict[
         values = {item[0] for item in entries}
         if unresolved_entries:
             result[target] = _unknown_rule_fact(target, "applicable_constraint_unresolved", ids, refs)
-        elif len(values) > 1:
+        elif len(values) > 1 and target != "minimum_trace_width_mm":
             result[target] = ConstraintFact(EvidenceStatus.CONFLICT,
                                             reason_code="applicable_constraints_disagree",
                                             source_ids=ids, evidence_paths=_evidence_paths(refs),
@@ -316,7 +316,7 @@ def _rules_for_board(board: Board, *, target_net_id: str | None = None) -> dict[
         elif not entries:
             result[target] = _unknown_rule_fact(target, "constraint_not_observed")
         else:
-            value = next(iter(values))
+            value = max(values) if target == "minimum_trace_width_mm" else next(iter(values))
             result[target] = ConstraintFact(EvidenceStatus.OBSERVED, _format_decimal(value), "mm",
                                             source_ids=ids, evidence_paths=_evidence_paths(refs),
                                             evidence_refs=refs)
@@ -470,7 +470,8 @@ def extract_design_constraints(board: Board) -> DesignConstraintReport:
         parameter = raw.get("parameter") if isinstance(raw, Mapping) else None
         if isinstance(parameter, str) and parameter in _PARAMETERS:
             unresolved_rule_targets.add(_PARAMETERS[parameter][1])
-    for target in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm"):
+    for target in ("trace_width_mm", "clearance_mm", "via_diameter_mm", "via_clearance_mm",
+                   "minimum_trace_width_mm"):
         if (rules[target].status is not EvidenceStatus.UNKNOWN or
                 rules[target].reason_code != "constraint_not_observed" or not net_routing or
                 target in unresolved_rule_targets):
@@ -491,7 +492,9 @@ def extract_design_constraints(board: Board) -> DesignConstraintReport:
         "clearance_mm": clearance,
         "edge_clearance_mm": edge_clearance,
     }
-    routing = {name: rules[name] for name in (*_ROUTING_FIELDS, "via_drill_mm")}
+    routing = {name: rules[name] for name in (
+        *_ROUTING_FIELDS, "via_drill_mm", "minimum_trace_width_mm",
+    )}
     via_drill = rules["via_drill_mm"]
     if via_drill.status is EvidenceStatus.CONFLICT:
         unresolved.append({

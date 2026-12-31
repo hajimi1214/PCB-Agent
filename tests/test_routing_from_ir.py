@@ -2116,25 +2116,47 @@ class RoutingFromIrTests(unittest.TestCase):
             route_board_ir(constrained_board(), grid_pitch_mm="1", rules=global_rules())
         self.assertEqual(error.exception.code, "routing_ir_captured_rules_override_rejected")
 
-    def test_unknown_minimum_width_constraint_blocks_global_route_candidate(self):
+    def test_captured_minimum_width_raises_candidate_route_width_and_reports_selection(self):
         board = constrained_board()
+        net = board.nets[0]
+        minimum_width_refs = (evidence("/constraints/net-width-minimum"), *net.name.evidence_refs)
         minimum_width = Constraint(
             "net-width-minimum",
-            observed(ConstraintKind.WIDTH, "/constraints/net-width-minimum/kind"),
-            observed({"parameter": "minimum_trace_width_mm", "value": "0.12", "unit": "mm"},
-                     "/constraints/net-width-minimum/value"),
-            observed("net:USB_DP", "/constraints/net-width-minimum/applicability"),
-            (evidence("/constraints/net-width-minimum"),),
+            Fact(EvidenceStatus.OBSERVED, ConstraintKind.WIDTH, minimum_width_refs),
+            Fact(EvidenceStatus.OBSERVED,
+                 {"parameter": "minimum_trace_width_mm", "value": "0.12", "unit": "mm"},
+                 minimum_width_refs),
+            Fact(EvidenceStatus.OBSERVED, "net:" + net.net_id, minimum_width_refs),
+            minimum_width_refs,
         )
         constraints = (*board.constraints, minimum_width)
         board = replace(board, constraints=constraints, coverage={
             **board.coverage, "constraints": Coverage(CoverageStatus.COMPLETE, len(constraints), len(constraints)),
         })
 
-        with self.assertRaises(RoutingIrError) as error:
-            route_board_ir(board, grid_pitch_mm="1")
+        result = route_board_ir(board, grid_pitch_mm="1")
 
-        self.assertEqual(error.exception.code, "routing_ir_global_rules_incomplete")
+        self.assertEqual(result["status"], "candidate")
+        self.assertEqual(result["constraint_coverage"]["status"], "complete")
+        route = result["routes"][0]
+        self.assertEqual(route["trace_width_mm"], "0.12")
+        self.assertEqual(route["minimum_trace_width_mm"], "0.12")
+        self.assertEqual(route["trace_width_requested_mm"], "0.1")
+        self.assertEqual(route["trace_width_selection"], "raised_to_captured_minimum")
+        track_operations = [row for row in result["candidate_operations"] if row["type"] == "track.create"]
+        self.assertTrue(track_operations)
+        self.assertTrue(all(row["width_mm"] == "0.12" for row in track_operations))
+
+    def test_explicit_minimum_width_legalizes_router_rules_without_constraint_rows(self):
+        rules = {**global_rules(), "minimum_trace_width_mm": observed(
+            q("0.16"), "/rules/minimum_trace_width")}
+        result = route_board_ir(board_fixture(), grid_pitch_mm="1", rules=rules)
+
+        route = result["routes"][0]
+        self.assertEqual(route["trace_width_requested_mm"], "0.10")
+        self.assertEqual(route["minimum_trace_width_mm"], "0.16")
+        self.assertEqual(route["trace_width_mm"], "0.16")
+        self.assertEqual(route["trace_width_selection"], "raised_to_captured_minimum")
 
     def test_unknown_edge_clearance_blocks_route_candidate(self):
         board = constrained_board()

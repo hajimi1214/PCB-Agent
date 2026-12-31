@@ -10,7 +10,7 @@
 
 2026-12-19 原生飞线对候选：仅为当前完整飞线捕获的唯一 Pad 端点生成保留现有铜障碍的 `partial_candidate`；前后 PCB 内容摘要及飞线行必须稳定，Net/Pad 证据绑定当前 PCB 捕获；有界重试只在每个选定飞线都独立网格通过后择优。镀通孔 Pad 仅在圆孔、孔径一致、零偏移且完整活动铜层跨度都有同源证据时作为候选端点。整网连接、DRC、制造与 EDA 写回仍不宣称通过。
 
-2026-12-19 规则硬门禁：Net 专属或其它当前不可执行的 applicability、已知类别下未建模的规则参数不再被忽略，提取器将关联 Board 级路由字段置为 UNKNOWN，避免局部或最小值约束被全局规则遮蔽。按 Net class 执行差异线宽/间距和最小线宽合法化仍待实现。
+2026-12-19 规则硬门禁：Net 专属或其它当前不可执行的 applicability、已知类别下未建模的规则参数不再被忽略，提取器将关联 Board 级路由字段置为 UNKNOWN，避免局部或最小值约束被全局规则遮蔽。当前软件切片支持显式 `minimum_trace_width_mm` 约束按 Net applicability 解析，并在 PCB-IR 路由中将低于下限的请求线宽抬升到已观测下限、回报请求值/最终值和选择原因。嘉立创 Pro 原生 minWidth 字段捕获、完整 Net-class 间距矩阵和真实 DRC 仍待验证。
 
 2026-12-19 差分对事实边界：Python PCB-IR 适配器保留原理图/PCB 声明网表 `pinInfoMap` 中出现的非空 `pinDifferentialPairClass`；插件原理图快照现通过既有网表身份映射将该字段写入 Pin IR 并显示在列表中，缺失仍为 UNKNOWN。该 JSON 字段无锁定公开类型契约，Pro 4.1.126 实际返回未验证；PCB 当前不提供完整逻辑 Pin/Pad crosswalk，故 live PCB 路由尚不能依赖此类事实。若 Board Pin IR 已明确观测到该类，软件路由与自动设计拒绝普通独立走线候选；耦合差分布线未实现。
 

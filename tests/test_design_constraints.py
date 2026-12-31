@@ -119,23 +119,23 @@ class DesignConstraintExtractionTests(unittest.TestCase):
 
         self.assertEqual(report.placement["board_bounds"].reason_code, "board_outline_missing")
         self.assertEqual(report.routing["trace_width_mm"].status, EvidenceStatus.UNKNOWN)
-        self.assertEqual(report.routing["trace_width_mm"].reason_code, "applicable_constraint_unresolved")
-        self.assertEqual(report.routing_rule_facts(), {})
+        self.assertEqual(report.routing["minimum_trace_width_mm"].status, EvidenceStatus.OBSERVED)
+        self.assertEqual(report.routing["minimum_trace_width_mm"].value, "0.12")
+        self.assertEqual(report.routing_rule_facts(), {"minimum_trace_width_mm": "0.12"})
         self.assertFalse(report.routing_ready)
-        self.assertEqual(report.unresolved_constraints[0]["reason_code"],
-                         "constraint_parameter_unsupported")
-        self.assertEqual(report.unresolved_constraints[0]["constraint_id"], "width-min")
+        self.assertEqual(report.unresolved_constraints, ())
 
-    def test_unrecognized_applicable_width_parameter_blocks_observed_global_width(self):
+    def test_minimum_width_bound_does_not_replace_observed_selected_width(self):
         report = extract_design_constraints(board((
             rule("width-global", ConstraintKind.WIDTH, "trace_width_mm", "0.20"),
             rule("width-min", ConstraintKind.WIDTH, "minimum_trace_width_mm", "0.12"),
+            rule("width-min-stronger", ConstraintKind.WIDTH, "minimum_trace_width_mm", "0.15"),
         )))
 
-        self.assertEqual(report.routing["trace_width_mm"].status, EvidenceStatus.UNKNOWN)
-        self.assertEqual(report.routing["trace_width_mm"].reason_code, "applicable_constraint_unresolved")
-        self.assertEqual(set(report.routing["trace_width_mm"].source_ids), {"width-global", "width-min"})
-        self.assertNotIn("trace_width_mm", report.routing_rule_facts())
+        self.assertEqual(report.routing["trace_width_mm"].status, EvidenceStatus.OBSERVED)
+        self.assertEqual(report.routing["trace_width_mm"].value, "0.2")
+        self.assertEqual(report.routing["minimum_trace_width_mm"].value, "0.15")
+        self.assertEqual(report.routing_rule_facts()["trace_width_mm"], "0.2")
 
     def test_net_scoped_hard_rule_blocks_board_wide_router_fallback(self):
         report = extract_design_constraints(board((
@@ -241,8 +241,9 @@ class DesignConstraintExtractionTests(unittest.TestCase):
 
         report = extract_design_constraints(source)
 
-        self.assertEqual(report.routing["trace_width_mm"].status, EvidenceStatus.UNKNOWN)
-        self.assertEqual(report.routing["trace_width_mm"].reason_code, "applicable_constraint_unresolved")
+        self.assertEqual(report.routing["trace_width_mm"].status, EvidenceStatus.OBSERVED)
+        self.assertEqual(report.routing["trace_width_mm"].value, "0.18")
+        self.assertEqual(report.routing["minimum_trace_width_mm"].value, "0.08")
         self.assertFalse(report.routing_ready)
 
     def test_net_scoped_rule_requires_same_capture_net_identity_evidence(self):

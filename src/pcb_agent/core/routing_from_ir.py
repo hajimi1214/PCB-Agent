@@ -922,6 +922,22 @@ def _rule_values(rules: Mapping[str, Fact], board: Board) -> tuple[dict, dict]:
             raise RoutingIrError("routing_ir_via_drill_value_invalid")
         values["via_drill_mm"] = str(via_drill_mm)
         evidence["via_drill_mm"] = [ref.field_path for ref in via_drill_fact.evidence_refs]
+    minimum_width_fact = rules.get("minimum_trace_width_mm")
+    if minimum_width_fact is not None:
+        minimum_width = _known(minimum_width_fact, "routing_ir_minimum_trace_width_unknown")
+        if not any((ref.artifact_sha256, ref.capture_id) in board_sources
+                   for ref in minimum_width_fact.evidence_refs):
+            raise RoutingIrError("routing_ir_minimum_trace_width_evidence_target_mismatch")
+        if not isinstance(minimum_width, Quantity):
+            raise RoutingIrError("routing_ir_minimum_trace_width_unit_required")
+        try:
+            minimum_width_mm = convert(minimum_width.value, minimum_width.unit.value, "mm")
+        except GeometryError:
+            raise RoutingIrError("routing_ir_minimum_trace_width_unit_unsupported") from None
+        if minimum_width_mm <= 0:
+            raise RoutingIrError("routing_ir_minimum_trace_width_invalid")
+        values["minimum_trace_width_mm"] = str(minimum_width_mm)
+        evidence["minimum_trace_width_mm"] = [ref.field_path for ref in minimum_width_fact.evidence_refs]
     return values, evidence
 
 
@@ -1412,7 +1428,9 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         if rules is None or not rules:
             rules = extracted_rules
         else:
-            for name in (*_ROUTE_RULES, *(('edge_clearance_mm',) if "edge_clearance_mm" in extracted_rules else ())):
+            for name in (*_ROUTE_RULES,
+                         *(("edge_clearance_mm",) if "edge_clearance_mm" in extracted_rules else ()),
+                         *(("minimum_trace_width_mm",) if "minimum_trace_width_mm" in extracted_rules else ())):
                 supplied, extracted = rules.get(name), extracted_rules.get(name)
                 if (not isinstance(supplied, Fact) or extracted is None or
                         supplied.value != extracted.value or
@@ -1436,7 +1454,7 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
         for net in board.nets:
             net_rules = {}
             for name in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
-                         "via_clearance_mm", "via_drill_mm"):
+                         "via_clearance_mm", "via_drill_mm", "minimum_trace_width_mm"):
                 fact = constraint_report.routing_input_facts_for_net(net.net_id).get(name)
                 if fact is None:
                     continue
@@ -1461,6 +1479,19 @@ def build_routing_problem(board: Board, *, grid_pitch_mm: str | Decimal,
                 net_rules[name] = str(rule_mm)
             if net_rules:
                 net_route_rule_values_by_id[net.net_id] = net_rules
+    for net in board.nets:
+        net_rules = net_route_rule_values_by_id.setdefault(net.net_id, {})
+        minimum_width = net_rules.get("minimum_trace_width_mm", rule_values.get("minimum_trace_width_mm"))
+        if minimum_width is not None:
+            requested_width = Decimal(net_rules.get("trace_width_mm", rule_values["trace_width_mm"]))
+            minimum_width = Decimal(minimum_width)
+            net_rules["minimum_trace_width_mm"] = str(minimum_width)
+            net_rules["trace_width_requested_mm"] = str(requested_width)
+            net_rules["trace_width_mm"] = str(max(requested_width, minimum_width))
+            net_rules["trace_width_selection"] = ("raised_to_captured_minimum"
+                if requested_width < minimum_width else "within_captured_minimum")
+        if net_rules:
+            net_route_rule_values_by_id[net.net_id] = net_rules
     board_frames = [frame for frame in board.frames if frame.kind == FrameKind.BOARD]
     if len(board_frames) != 1:
         raise RoutingIrError("routing_ir_board_frame_ambiguous")
@@ -2467,7 +2498,8 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
                 rows.append({**pair_route, "differential_pair_id": current_pair,
                              **{key: route_spec_by_net[pair_route["net_id"]][key]
                                 for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
-                                            "via_clearance_mm", "via_drill_mm")
+                                            "via_clearance_mm", "via_drill_mm", "minimum_trace_width_mm",
+                                            "trace_width_requested_mm", "trace_width_selection")
                                 if key in route_spec_by_net[pair_route["net_id"]]},
                              "independent_grid_verification": single_check["status"]})
                 if pair_route["status"] == "routed":
@@ -2529,7 +2561,8 @@ def route_board_ir(board: Board, *, grid_pitch_mm: str | Decimal,
         route = result["routes"][0]
         rows.append({**route, **pair_metadata,
                      **{key: row[key] for key in ("trace_width_mm", "clearance_mm", "via_diameter_mm",
-                                                  "via_clearance_mm", "via_drill_mm") if key in row},
+                                                  "via_clearance_mm", "via_drill_mm", "minimum_trace_width_mm",
+                                                  "trace_width_requested_mm", "trace_width_selection") if key in row},
                      "independent_grid_verification": grid_check["status"],
                      **({"trace_hint": {"id": trace_hint["trace_hint_id"], "status": trace_hint_status}}
                         if trace_hint else {})})
